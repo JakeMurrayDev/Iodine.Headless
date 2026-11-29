@@ -315,11 +315,14 @@ internal static class RenderPipeline
                 else if (MergeProps.IsHandler(entry.Name, entry.Value))
                 {
                     HandlerSlot slot = state.GetOrAddSlot(MergeProps.HandlerName(entry.Name));
-                    // IOD2005: Blazor's EventCallback has no typed equality, only Equals(object), so this comparison boxes the
-                    // slot's callback once per part handler per render; issue 57 removes it.
-#pragma warning disable IOD2005
-                    if (!(entry.Value.TryGetValue(out EventCallback callback) && callback.Equals(slot.Typed)))
-#pragma warning restore IOD2005
+                    // Issue 87: the created handler is on the element only in a render that adds it. Issue 57: a callback the
+                    // part adds under an event name it created a handler for is that handler (the rule CreateHandler states),
+                    // so it is recognised without comparing it; Blazor's EventCallback has only Equals(object), which boxed.
+                    if (slot.Typed.HasDelegate && entry.Value.TryGetValue(out EventCallback _))
+                    {
+                        slot.TypedAdded = true;
+                    }
+                    else
                     {
                         slot.Part = entry.Value;
                     }
@@ -475,9 +478,11 @@ internal static class RenderPipeline
             for (int i = 0; i < slots.Count; i++)
             {
                 HandlerSlot slot = slots[i];
-                if (slot.Typed.HasDelegate)
+                if (slot.TypedAdded)
                 {
-                    // The part's own handler: its callback is the real one and runs the chain itself.
+                    // The part's own handler, added this render (issue 87): its callback is the real one and runs the chain
+                    // itself. A created handler the part did not add is left off, so the event reaches C# only when the
+                    // part asks for it (ADR 16 rule 6).
                     merged.Set(slot.Name, slot.Typed);
                     continue;
                 }

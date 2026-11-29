@@ -3430,7 +3430,7 @@ describe('FloatingFocusManager', () => {
     // navigation's open focus, before any user move. A handle that attaches after the `composite` module's open focus moved
     // focus in finds the open's initial focus spent, and leaves the focus where it was moved since; an arm with no mark
     // still takes the initial focus.
-    it('port: an arm after the list module’s open focus takes no initial focus; an arm with no mark does', async () => {
+    it('port: an arm after the list module’s open focus takes no initial focus; an arm with no mark, or with an earlier open’s mark, does', async () => {
       const reference = element('button', 'reference', { id: 'reference' });
       document.body.append(reference);
       const options: FocusManagerOptions = { modal: false, domReferenceId: 'reference' };
@@ -3462,6 +3462,21 @@ describe('FloatingFocusManager', () => {
       expect(document.activeElement).toBe(plain.one);
       armed.handle.dispose();
       plain.floating.remove();
+
+      // A kept-mounted list can keep its mark past a close: the reopen's arm finds the earlier open's mark and still takes
+      // the initial focus.
+      const kept = open();
+      const keptManager = attachManager(kept.floating, { ...options, sessionToken: kept.popup.token });
+      await settle();
+      kept.data['iodine.composite.openFocus'] = { element: kept.one, origin: null };
+      kept.floating.removeAttribute('data-open');
+      await settle();
+      reference.focus();
+      kept.floating.setAttribute('data-open', '');
+      await settle();
+      expect(document.activeElement).toBe(kept.one);
+      keptManager.handle.dispose();
+      kept.floating.remove();
     });
 
     // `fireEvent`'s defaults: the events bubble (but mouseenter and mouseleave), are cancelable and composed.

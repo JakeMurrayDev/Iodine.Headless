@@ -3426,6 +3426,44 @@ describe('FloatingFocusManager', () => {
       expect(document.activeElement).toBe(document.body);
     });
 
+    // DP 10-179d (a), chosen by the user 2026-11-29 (issue 179): Base UI's initial focus runs in the open's commit, with list
+    // navigation's open focus, before any user move. A handle that attaches after the `composite` module's open focus moved
+    // focus in finds the open's initial focus spent, and leaves the focus where it was moved since; an arm with no mark
+    // still takes the initial focus.
+    it('port: an arm after the list module’s open focus takes no initial focus; an arm with no mark does', async () => {
+      const reference = element('button', 'reference', { id: 'reference' });
+      document.body.append(reference);
+      const options: FocusManagerOptions = { modal: false, domReferenceId: 'reference' };
+      const open = () => {
+        const popup = sessionPopup({ open: true });
+        popup.attachSession();
+        const floating = element('div', undefined, { 'data-open': '' });
+        const one = element('button', 'one');
+        floating.append(one, element('button', 'two'));
+        document.body.append(floating);
+        return { popup, floating, one, data: getSession(popup.token)!.dataRef.current };
+      };
+
+      // The list's open focus moved focus to its first item, then the focus moved to the trigger before the attach.
+      const listed = open();
+      listed.data['iodine.composite.openFocus'] = { element: listed.one, origin: reference };
+      listed.one.focus();
+      reference.focus();
+      const late = attachManager(listed.floating, { ...options, sessionToken: listed.popup.token });
+      await settle();
+      expect(document.activeElement).toBe(reference);
+      late.handle.dispose();
+      listed.floating.remove();
+
+      const plain = open();
+      reference.focus();
+      const armed = attachManager(plain.floating, { ...options, sessionToken: plain.popup.token });
+      await settle();
+      expect(document.activeElement).toBe(plain.one);
+      armed.handle.dispose();
+      plain.floating.remove();
+    });
+
     // `fireEvent`'s defaults: the events bubble (but mouseenter and mouseleave), are cancelable and composed.
     const mouse = (target: EventTarget, type: string, init: MouseEventInit = {}) => {
       const bubbles = type !== 'mouseenter' && type !== 'mouseleave';

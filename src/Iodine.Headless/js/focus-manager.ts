@@ -1544,6 +1544,14 @@ export function attach(
         return;
       }
 
+      // DP 10-179d (a), chosen by the user 2026-11-29 (issue 179): Base UI's initial focus runs in the open's commit, with
+      // list navigation's open focus, before any user move. A handle that attaches after the `composite` module's open
+      // focus moved focus in (its mark, F1 of PR 183) finds this open's initial focus spent, and leaves the focus where it
+      // was moved since.
+      if (session?.dataRef.current[LIST_OPEN_FOCUS_KEY] !== undefined) {
+        return;
+      }
+
       let focusableElements: FocusableElement[] | null = null;
       const getDefaultFocusElement = () => {
         if (focusableElements == null) {

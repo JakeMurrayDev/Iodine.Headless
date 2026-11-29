@@ -63,6 +63,8 @@ internal static class TwinModuleCache
             result = first.Task;
         }
 
+        // Not awaited: it cannot fault, since each waiter is completed once, and an inline continuation's exception goes to
+        // that twin's own task, not back through SetResult.
         _ = CompleteAsync(jsRuntime, modulePath, modules, started);
         return result;
     }

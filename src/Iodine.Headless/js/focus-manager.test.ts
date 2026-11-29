@@ -3430,7 +3430,7 @@ describe('FloatingFocusManager', () => {
     // navigation's open focus, before any user move. A handle that attaches after the `composite` module's open focus moved
     // focus in finds the open's initial focus spent, and leaves the focus where it was moved since; an arm with no mark
     // still takes the initial focus.
-    it('port: an arm after the list module’s open focus takes no initial focus; an arm with no mark, or with an earlier open’s mark, does', async () => {
+    it('port: an arm after the list module’s open focus takes no initial focus; an arm with no mark, with an earlier open’s mark, or with the list’s focus still queued, does', async () => {
       const reference = element('button', 'reference', { id: 'reference' });
       document.body.append(reference);
       const options: FocusManagerOptions = { modal: false, domReferenceId: 'reference' };
@@ -3477,6 +3477,19 @@ describe('FloatingFocusManager', () => {
       expect(document.activeElement).toBe(kept.one);
       keptManager.handle.dispose();
       kept.floating.remove();
+
+      // The list's open focus is still queued for the next frame: its focus has not moved in yet, and the initial focus
+      // replaces it, as Base UI's does in the same commit.
+      const queued = open();
+      const two = queued.floating.lastElementChild as HTMLElement;
+      queued.data['iodine.composite.openFocus'] = { element: two, origin: reference };
+      reference.focus();
+      enqueueFocus(two);
+      const replacing = attachManager(queued.floating, { ...options, sessionToken: queued.popup.token });
+      await settle();
+      expect(document.activeElement).toBe(queued.one);
+      replacing.handle.dispose();
+      queued.floating.remove();
     });
 
     // `fireEvent`'s defaults: the events bubble (but mouseenter and mouseleave), are cancelable and composed.

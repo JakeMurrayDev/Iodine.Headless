@@ -9,6 +9,7 @@ import { gotoPopupFixture, settle, type PopupFixtureOptions } from './suites/pop
 
 const FIXTURE = 'menubar-root';
 const SERVER_DELAY_MS = 40;
+const FOCUS_MANAGER_MODULE = /\/_content\/Iodine\.Headless\/js\/focus-manager(\.[0-9a-z]+)?\.js$/;
 
 async function renderFixture(page: Page, mode: RenderMode, options: PopupFixtureOptions = {}): Promise<Locator> {
   if (mode === 'server') {
@@ -410,6 +411,43 @@ test.describe('<Menubar />', () => {
       }
       await expect(page.getByTestId('file-menu')).toBeVisible();
       await expect.poll(() => at(edit)).toBe('edit-trigger');
+    });
+
+    test('port: with js/focus-manager.js stalled a bar menu\'s late focus manager leaves the focus the user moved after the list\'s open focus', async ({ page, mode }) => {
+      // FLT-FOC-06, MBR-FOC-03 (issue 179's import cache): Base UI's initial focus runs in the open's commit, with the
+      // list's open focus, before any user move. A focus manager whose handle attaches after the list moved the focus in
+      // finds the open's initial focus spent, as its return focus already does (F1 of PR 183), and moves no focus.
+      const held: Route[] = [];
+      let hits = 0;
+      let released = false;
+      await page.route(FOCUS_MANAGER_MODULE, (route) => {
+        hits += 1;
+        return released ? route.continue() : held.push(route);
+      });
+      const fixture = await render(page, mode);
+      await userClick(page.getByTestId('file-trigger'));
+      await expect(page.getByTestId('file-menu')).toBeVisible();
+      await focusInside(page, 'file-menu');
+      await expect.poll(() => hits).toBeGreaterThan(0);
+      expect(held.length).toBeGreaterThan(0);
+
+      const fileTrigger = page.getByTestId('file-trigger');
+      await fileTrigger.focus();
+      await expect(fileTrigger).toBeFocused();
+
+      const served = page.waitForResponse(FOCUS_MANAGER_MODULE);
+      released = true;
+      for (const route of held.splice(0)) {
+        await route.continue();
+      }
+      // The module is served, then each round trip of the fixture's sync button runs after the attach C# sent once the
+      // import resolved; the initial focus is queued to the next frame (enqueueFocus), after a microtask.
+      await (await served).finished();
+      await settle(fixture);
+      await settle(fixture);
+      await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      await expect(page.getByTestId('file-menu')).toBeVisible();
+      await expect(fileTrigger).toBeFocused();
     });
 
     test('port: a bar menu of a modal bar marks nothing outside it', async ({ page, mode }) => {

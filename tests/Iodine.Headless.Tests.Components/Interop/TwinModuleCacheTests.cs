@@ -64,11 +64,10 @@ public sealed class TwinModuleCacheTests
         Assert.Equal(["import", "import", "attach", "attach"], runtime.Calls);
     }
 
-    // Coverage (PR 434's verifier, 2026-11-29): passes on the base, whose twins each await an import of their own; it pins
-    // design point 10-179b (a)'s per-waiter shape against a shared task.
+    // PR 434's verifier, 2026-11-29: pins design point 10-179b (a)'s per-waiter shape; red when a shared task replaces the
+    // per-waiter completions.
     [Fact(DisplayName = "port: twins that ask while the import is pending each get a completion of their own, resumed inline in the order they asked")]
     [Trait("Requirement", "ADR04-import-per-runtime")]
-    [Trait("Coverage", "issue-179")]
     public async Task Waiting_twins_resume_inline_in_the_order_they_asked()
     {
         HeldImportRuntime runtime = new();
@@ -101,11 +100,10 @@ public sealed class TwinModuleCacheTests
         await Task.WhenAll(attaches).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
     }
 
-    // Coverage (PR 434's verifier, 2026-11-29): passes on the base, where every twin imports for itself; it pins design point
-    // 10-179c (a), the IsShared guard in TwinModuleCache.ImportAsync and TwinBase.DisposeAsync.
+    // PR 434's verifier, 2026-11-29: pins design point 10-179c (a), the IsShared guard in TwinModuleCache.ImportAsync and
+    // TwinBase.DisposeAsync; red when either is dropped.
     [Fact(DisplayName = "port: on an in-process runtime (WebAssembly) every twin imports the module for itself and disposes its own reference")]
     [Trait("Requirement", "ADR04-import-per-runtime")]
-    [Trait("Coverage", "issue-179")]
     public async Task In_process_twins_import_and_dispose_their_own_module()
     {
         InProcessRuntime runtime = new();

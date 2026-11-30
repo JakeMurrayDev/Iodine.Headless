@@ -164,7 +164,7 @@ The rejected alternatives were:
   - A second, different prefix in the same runtime is ignored with a development warning, and the first stays.
   - Limit: a part the runtime drew before its first scope rendered keeps the `base-ui-<n>` form. The part's documentation says to wrap every island of one runtime, for example every WebAssembly island, in a scope with the same prefix.
   - The default without a scope is unchanged, Base UI's form.
-- The development warning: each Blazor runtime reports itself and its prefix to the page at its first module import, and again when a scope sets its prefix later (`Interop/RuntimePageMarker`; development warnings only, and never from a test runtime). The `twin` module's `markRuntime`, kept on `globalThis`, warns once in the console when two runtimes share a prefix, none included.
+- The development warning: each Blazor runtime reports itself and its prefix to the page at its first module import, and again when a scope sets its prefix later (`Interop/RuntimePageMarker`; development warnings only, and never from a test runtime). The `twin` module's `markRuntime`, kept on `globalThis`, warns once in the console when two runtimes share a prefix, none included. `twin` is a chunk the entries share, not an entry of ADR 04 §1, so the `dom` entry re-exports `markRuntime` (and `resetRuntimeMarks`) for C# to import; ADR 04 §1's module list is unchanged.
 - Tests:
   - L1 `PartIdGeneratorTests`: two titles.
   - L2 `PartIdScopeTests`: interactive prefix, prerender unprefixed, the second prefix warned, an invalid prefix refused.

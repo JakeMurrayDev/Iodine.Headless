@@ -288,6 +288,30 @@ public sealed class OtpFieldInteractionTests : IDisposable
         Assert.Equal((1, 1), (runtime.LabelAttaches, runtime.LabelDisposals));
     }
 
+    // Issue 424 with design point 10-132a (b): a render in that window that ends the fallback (here the root gains an
+    // aria-labelledby, which names the group instead) reaches the module as one update once the attach completes, rather
+    // than waiting for a later render.
+    [Fact(DisplayName = "port: a render that ends slot 0's label fallback while its attach is in flight sends the change once the attach completes")]
+    [Trait("Requirement", "OTP-ARIA-04")]
+    public async Task A_render_that_ends_the_label_fallback_during_the_attach_sends_it_after()
+    {
+        HeldLabelRuntime runtime = new();
+        test.Context.Services.AddSingleton<IJSRuntime>(runtime);
+        IRenderedComponent<OtpFieldRoot> cut = test.RenderSix();
+        Assert.Equal(1, runtime.LabelAttaches);
+
+        cut.Render(p => p.AddUnmatched("aria-labelledby", "group-label"));
+        cut.FindComponents<OtpFieldInput>()[0].Render();
+        await cut.InvokeAsync(runtime.Release);
+        for (int wait = 0; wait < 500 && runtime.LabelUpdates.Count == 0; wait++)
+        {
+            await Task.Delay(10, Xunit.TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal(1, runtime.LabelAttaches);
+        Assert.False(Assert.Single(runtime.LabelUpdates).Control!.LabelFallback);
+    }
+
     // The modules' imports and attaches, answered at once except the `form` module's label attach (LabelFallback), which waits
     // for Release. BL0016 asks callers of JS interop to guard the call; this is the runtime itself, which only answers
     // (NavigationMenuRootTests' RefusingFirstAttachRuntime precedent).
@@ -297,6 +321,8 @@ public sealed class OtpFieldInteractionTests : IDisposable
         private readonly List<TaskCompletionSource<IJSObjectReference>> held = [];
         private int labelAttaches;
         private int labelDisposals;
+
+        public List<FormOptions> LabelUpdates { get; } = [];
 
         public int LabelAttaches => Volatile.Read(ref labelAttaches);
 
@@ -361,6 +387,13 @@ public sealed class OtpFieldInteractionTests : IDisposable
                 if (label && identifier == "dispose")
                 {
                     Interlocked.Increment(ref runtime.labelDisposals);
+                }
+                else if (label && identifier == "update")
+                {
+                    lock (runtime.LabelUpdates)
+                    {
+                        runtime.LabelUpdates.Add(System.Text.Json.JsonSerializer.Deserialize((string)args![0]!, IodineJsonContext.Default.FormOptions)!);
+                    }
                 }
 
                 return new(default(TValue)!);

@@ -367,6 +367,47 @@ public sealed class FocusManagerBehaviorTests : IDisposable
         Assert.Equal(2, runtime.Attaches);
     }
 
+    // Issue 189 (design point 10-189a (a), chosen by the user 2026-11-30): inputs set while the attach is in flight, such as a
+    // close's resolved return target, cannot wait for its answer, since on Server the popup's removal can reach the page
+    // first and the module returns focus by the attach's options. They go at once to the module's updateByElement, which
+    // follows the attach in the circuit's order; the attach's answer then sends nothing more.
+#pragma warning disable BL0016 // The calls below go to the test's fake runtime, not to JavaScript.
+    [Fact(DisplayName = "port: inputs set while the attach is in flight reach the module at once by element, and its answer sends nothing more")]
+    [Trait("Requirement", "FLT-FOC-07")]
+    [Trait("Requirement", "FLT-API-05")]
+    public async Task Inputs_set_while_the_attach_is_in_flight_reach_the_module_at_once_by_element()
+    {
+        HeldAttachRuntime runtime = new();
+        await using FocusManagerBehavior behavior = new(runtime, work => work(), _ => Task.CompletedTask);
+        ElementReference popup = new("popup");
+        ElementReference target = new("final-target");
+
+        Task attach = behavior.AfterRenderAsync(popup, null);
+        object?[]? late;
+        try
+        {
+            behavior.SetInputs(new FocusManagerInputs { ReturnFocus = new FocusTargetValue(target) });
+            late = runtime.Late.SingleOrDefault();
+            Assert.False(attach.IsCompleted);
+        }
+        finally
+        {
+            // A failed assertion must not leave the behavior's disposal waiting on the held attach.
+            runtime.Release();
+            await attach;
+        }
+
+        Assert.NotNull(late);
+        Assert.Equal(popup, late[0]);
+        Assert.Contains("\"returnFocus\":true,\"returnFocusElement\":0,", (string)late[1]!, StringComparison.Ordinal);
+        Assert.Equal([target], Assert.IsType<object[]>(late[2]));
+        Assert.Equal(["popup", "final-target"], Assert.IsType<string?[]>(late[3]));
+
+        Assert.True(behavior.TwinAttached.IsCompleted);
+        Assert.Equal(0, runtime.Updates);
+    }
+#pragma warning restore BL0016
+
     private async Task<IRenderedComponent<TestFocusManaged>> RenderAttachedAsync(Func<EventSnapshot, Task>? onFocusOutClose = null)
     {
         IRenderedComponent<TestFocusManaged> managed = test.Context.Render<TestFocusManaged>(p => p.Add(x => x.OnFocusOutClose, onFocusOutClose));
@@ -397,6 +438,64 @@ public sealed class FocusManagerBehaviorTests : IDisposable
 
             Attaches++;
             return ValueTask.FromException<TValue>(new JSException("Iodine: no element for the reference"));
+        }
+    }
+#pragma warning restore BL0016
+
+    /// <summary>A runtime whose module's <c>attach</c> answers only on <see cref="Release"/>, recording its other calls.</summary>
+    /// <remarks>BL0016 asks callers of JS interop to guard the call; this is the runtime itself, which only answers.</remarks>
+#pragma warning disable BL0016
+    private sealed class HeldAttachRuntime : IJSRuntime, IJSObjectReference
+    {
+        private readonly TaskCompletionSource<IJSObjectReference> attach = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public List<object?[]> Late { get; } = [];
+
+        public int Updates { get; private set; }
+
+        public void Release() => attach.TrySetResult(new Handle(this));
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => Answer<TValue>(identifier, args);
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) => Answer<TValue>(identifier, args);
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+        private static async ValueTask<TValue> Later<TValue>(Task<IJSObjectReference> pending) => (TValue)(object)await pending;
+
+        private ValueTask<TValue> Answer<TValue>(string identifier, object?[]? args)
+        {
+            switch (identifier)
+            {
+                case "import":
+                    return ValueTask.FromResult((TValue)(object)this);
+                case "attach":
+                    return Later<TValue>(attach.Task);
+                default:
+                    if (identifier == "updateByElement")
+                    {
+                        Late.Add(args!);
+                    }
+
+                    return ValueTask.FromResult(default(TValue)!);
+            }
+        }
+
+        private sealed class Handle(HeldAttachRuntime runtime) : IJSObjectReference
+        {
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+            public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
+            {
+                if (identifier == "update")
+                {
+                    runtime.Updates++;
+                }
+
+                return ValueTask.FromResult(default(TValue)!);
+            }
+
+            public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) => InvokeAsync<TValue>(identifier, args);
         }
     }
 #pragma warning restore BL0016

@@ -166,6 +166,55 @@ test.describe('Toast.Viewport', () => {
     expect(await present(page, fixture)).toBe(true);
   });
 
+  // TST-PTR-02, TST-FOC-05, TST-FOC-06 (ToastViewport.test.tsx:517-564, `it.each(['hovering', 'focused'])`): with the
+  // viewport both hovered and focus-visibly focused, ending one interaction keeps the timers paused while the other holds,
+  // and ending the second resumes them with the time that was left (4 s of 5 after 1 s ran). Base UI's `action.focus()`
+  // after F6 is focus-visible in the real browser too, and its `fireEvent.mouseEnter`/`mouseLeave` are the real mouse.
+  for (const remaining of ['hovering', 'focused'] as const) {
+    test(`keeps timers paused while still ${remaining} after the other interaction ends`, { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await openToast(page, mode);
+      const add = page.getByTestId('add');
+      await add.focus();
+      const root = await addToast(page);
+      await advanceTime(page, fixture, 1000);
+
+      await page.keyboard.press('F6');
+      await expect(page.getByTestId('viewport')).toBeFocused();
+      await expect.poll(async () => recorded(fixture, 'data-reports')).toContain('f6');
+      const action = page.getByRole('button', { name: 'action' });
+      await action.focus();
+      await expect(action).toBeFocused();
+      await hover(page, root);
+      await expect.poll(async () => recorded(fixture, 'data-reports')).toContain('enter');
+
+      if (remaining === 'hovering') {
+        await add.focus();
+        await expect.poll(async () => recorded(fixture, 'data-reports')).toContain('blur');
+      } else {
+        await leave(page);
+        await expect.poll(async () => recorded(fixture, 'data-reports')).toContain('leave');
+      }
+      await expect(remaining === 'hovering' ? add : action).toBeFocused();
+
+      await advanceTime(page, fixture, 5001);
+      expect(await present(page, fixture)).toBe(true);
+
+      if (remaining === 'hovering') {
+        await leave(page);
+        await expect.poll(async () => recorded(fixture, 'data-reports')).toContain('leave');
+      } else {
+        await add.focus();
+        await expect.poll(async () => recorded(fixture, 'data-reports')).toContain('blur');
+      }
+      await expect(add).toBeFocused();
+
+      await advanceTime(page, fixture, 3999);
+      expect(await present(page, fixture)).toBe(true);
+      await advanceTime(page, fixture, 2);
+      expect(await present(page, fixture)).toBe(false);
+    });
+  }
+
   test('keeps the viewport focused when Tab is pressed without shift', async ({ page, mode }) => {
     const fixture = await openToast(page, mode);
     await addToast(page);

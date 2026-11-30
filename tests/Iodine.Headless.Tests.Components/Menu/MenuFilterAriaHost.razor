@@ -14,7 +14,11 @@
    - `popup-id`: an open filterable menu, trigger "Fruit", whose popup takes `PopupId` (input, a list of Apple);
    - `empty-list-id`: an open filterable menu, trigger "Actions", whose list renders a substitute `<div id="">` (input, a list of Rename);
    - `trigger-render-id`: an open filterable menu whose trigger renders through `<button id="custom-trigger">`;
-   - `popup-render-label`: an open filterable menu whose popup renders through `<section aria-label="Available commands">`. *@
+   - `popup-render-label`: an open filterable menu whose popup renders through `<section aria-label="Available commands">`;
+   - `list-default`, `list-render-label`, `list-render-id`, `trigger-empty-id`: an open filterable menu, trigger "Actions",
+     input "Filter actions" and a list of Rename (MenuFilterRoot.test.tsx's `accessible names` and `ids` trees, 2026-11-30):
+     as is; the list rendering through `<div aria-label="Commands">`; the list rendering through
+     `<div id="filtered-actions">`; the trigger rendering through `<button id="">`. *@
 @switch (Case)
 {
     case "plain":
@@ -171,6 +175,24 @@
             </MenuRoot>
         </MenuFilterProvider>
         break;
+    case "list-default":
+    case "list-render-label":
+    case "list-render-id":
+    case "trigger-empty-id":
+        <MenuFilterProvider>
+            <MenuRoot TPayload="NoPayload" DefaultOpen="true">
+                <MenuTrigger TPayload="NoPayload" Render="@(Case == "trigger-empty-id" ? EmptyIdButton : null)">Actions</MenuTrigger>
+                <MenuPortal>
+                    <MenuPositioner>
+                        <MenuPopup>
+                            <MenuInput aria-label="Filter actions" />
+                            <MenuList Render="@ListElement"><MenuItem>Rename</MenuItem></MenuList>
+                        </MenuPopup>
+                    </MenuPositioner>
+                </MenuPortal>
+            </MenuRoot>
+        </MenuFilterProvider>
+        break;
     case "override-root":
         <MenuFilterProvider>
             <MenuRoot TPayload="NoPayload">
@@ -186,8 +208,26 @@
     private static readonly RenderFragment s_labelledSection = @<section aria-label="Available commands"></section>;
     private readonly MenuHandle<NoPayload> handle = new();
 
+    private static readonly RenderFragment s_commandsList = @<div aria-label="Commands"></div>;
+    private static readonly RenderFragment s_filteredActionsList = @<div id="filtered-actions"></div>;
+
     [Parameter]
     public string? Case { get; set; }
+
+    private RenderFragment? ListElement => Case switch
+    {
+        "list-render-label" => s_commandsList,
+        "list-render-id" => s_filteredActionsList,
+        _ => null,
+    };
+
+    // Base UI's `render={<button id="" />}`.
+    private static readonly RenderFragment EmptyIdButton = builder =>
+    {
+        builder.OpenElement(0, "button");
+        builder.AddAttribute(1, "id", string.Empty);
+        builder.CloseElement();
+    };
 
     [Parameter]
     public string? PopupId { get; set; }

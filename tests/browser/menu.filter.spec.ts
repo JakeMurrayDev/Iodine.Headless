@@ -1775,3 +1775,77 @@ test.describe('keys and presses while the popup animates out', () => {
     await expect(rename).not.toHaveAttribute('data-highlighted');
   });
 });
+
+// menu.md §13's table cites these MenuFilterRoot.test.tsx and useMenuFilterItem.test.tsx titles, which track 12 did not
+// port (2026-11-30, M6 lane A). Base UI's `user.type` and `user.keyboard` are Playwright's keyboard.
+test.describe('§13-cited titles on the root filter', () => {
+  async function renderWith(page: Page, mode: RenderMode, search: string): Promise<Locator> {
+    await page.goto(`/${mode}/menu-filter-root?${search}`, { waitUntil: 'commit' });
+    await page.locator(Fixture.started).waitFor({ state: 'attached' });
+    const fixture = page.locator(Fixture.interactive('menu-filter-root'));
+    await expect(fixture).toHaveAttribute('data-attached', 'true');
+    return fixture;
+  }
+
+  // MNU-STA-19, KEY-23, KEY-25. Base UI's list is Duplicate and Delete; here "d" matches Delete and Duplicate, in that order.
+  test('continues keyboard navigation from the automatic highlight and activates it', { tag: '@coverage' }, async ({ page, mode }) => {
+    const fixture = await renderWith(page, mode, 'auto=true');
+    await input(page).focus();
+
+    await input(page).pressSequentially('d');
+    await expect(item(page, 'Delete')).toHaveAttribute('data-highlighted', '');
+
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+
+    await expect(fixture).toHaveAttribute('data-presses', 'Duplicate');
+  });
+
+  // MNU-STA-19, KEY-23. The preview is the label of the latest highlight report (`data-highlights`).
+  test('preserves navigation with an inline filter and a highlighted-item preview', { tag: '@coverage' }, async ({ page, mode }) => {
+    const fixture = await renderWith(page, mode, 'auto=always');
+    await expect(input(page)).toBeFocused();
+    await expect(fixture).toHaveAttribute('data-highlights', /(^|\|)Rename$/);
+
+    await page.keyboard.press('ArrowDown');
+
+    await expect(input(page)).toHaveAttribute('aria-activedescendant', (await item(page, 'Delete').getAttribute('id')) ?? '');
+    await expect(fixture).toHaveAttribute('data-highlights', /(^|\|)Delete$/);
+
+    await page.keyboard.press('Enter');
+
+    await expect(fixture).toHaveAttribute('data-presses', 'Delete');
+  });
+
+  // MNU-STA-19. Base UI's list is Apple and Banana; here "du" leaves Duplicate, which Rename and Delete precede.
+  test('releases the highlight when the query is cleared', { tag: '@coverage' }, async ({ page, mode }) => {
+    const fixture = await render(page, mode);
+    await input(page).focus();
+    await input(page).pressSequentially('du');
+    await expect(item(page, 'Rename')).toHaveCount(0);
+
+    // Duplicate is now index 0.
+    await page.keyboard.press('ArrowDown');
+    await expect(input(page)).toHaveAttribute('aria-activedescendant', (await item(page, 'Duplicate').getAttribute('id')) ?? '');
+
+    await clear(page).click();
+
+    // Rename takes index 0 back, so a kept highlight would activate the wrong item.
+    await expect(input(page)).not.toHaveAttribute('aria-activedescendant');
+    await input(page).focus();
+    await page.keyboard.press('Enter');
+    await expect(fixture).toHaveAttribute('data-presses', '');
+  });
+
+  // MNU-KEY-07, KEY-32 (useMenuFilterItem.test.tsx `disabled items`): Delete is disabled.
+  test('keeps a disabled item reachable with the arrow keys', { tag: '@coverage' }, async ({ page, mode }) => {
+    await renderWith(page, mode, 'disabled=true');
+    await expect(input(page)).toBeFocused();
+
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+
+    // Menus keep disabled items discoverable rather than skipping them.
+    await expect(input(page)).toHaveAttribute('aria-activedescendant', (await item(page, 'Delete').getAttribute('id')) ?? '');
+  });
+});

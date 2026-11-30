@@ -2623,23 +2623,24 @@ function reportHighlight(state: ListState, handle: ListHandle, event: Event | un
 }
 
 // F1 of PR 183 (settled by the orchestrator 2026-11-04 as (b)): while open, the item the focus moves to and the element
-// focus came from, for a focus manager whose handle attaches after this focus moved focus in (FLT-FOC-20's dated note);
-// written as the focus lands (issue 433).
-function markOpenFocus(state: ListState, handle: ListHandle, item: HTMLElement): void {
-  if (!isOpen(state, handle.session)) {
-    return;
-  }
+// focus came from, for a focus manager whose handle attaches after this focus moved focus in (FLT-FOC-20's dated note).
+// Issue 433: the item is focused here, in its frame, and marked only when the focus landed on it, so a focus that
+// replaced this one (the page keeps one pending) or an item that took no focus leaves no mark.
+function focusAndMark(state: ListState, handle: ListHandle, item: HTMLElement): void {
+  const doc = ownerDocument(item);
   const data = handle.session.dataRef.current;
   const previous = data[LIST_OPEN_FOCUS_KEY] as ListOpenFocus | undefined;
   let origin = previous?.origin ?? null;
   if (previous === undefined) {
-    const doc = ownerDocument(item);
     const active = activeElement(doc);
     const floating = state.floating?.element ?? handle.session.floatingElement;
     origin = active === null || active === doc.body || contains(floating, active) ? null : active;
   }
-  const mark: ListOpenFocus = { element: item, origin };
-  data[LIST_OPEN_FOCUS_KEY] = mark;
+  item.focus({ preventScroll: true });
+  if (isOpen(state, handle.session) && activeElement(doc) === item) {
+    const mark: ListOpenFocus = { element: item, origin };
+    data[LIST_OPEN_FOCUS_KEY] = mark;
+  }
 }
 
 // Issue 433: the mark belongs to one open of the mounted list. A close a controlled consumer commits reaches the session as
@@ -2654,10 +2655,11 @@ function focusItem(state: ListState, handle: ListHandle): void {
   const virtual = handle.list().virtual === true;
   const runFocus = (item: HTMLElement): void => {
     if (!virtual) {
-      // Issue 433: marked as the focus lands, so a focus that replaced this one (the page keeps one pending) leaves no mark.
+      // Issue 433: the gate focuses the item itself, so it can mark only a focus that landed; `enqueueFocus` then focuses
+      // nothing more.
       const shouldFocus = (): boolean => {
-        markOpenFocus(state, handle, item);
-        return true;
+        focusAndMark(state, handle, item);
+        return false;
       };
       state.cancelQueuedFocus = enqueueFocus(item, { sync: state.forceSyncFocus, preventScroll: true, shouldFocus });
     }

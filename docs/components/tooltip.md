@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/tooltip/page.mdx` |
 | Prefix | `TIP` |
 | Status | implemented |
-| Revised | 2026-11-28 |
+| Revised | 2026-11-30 |
 | Builds on | none |
 | Derived by | none ([preview-card](preview-card.md) shares most of the mechanisms but is a separate component) |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [popup-store-and-handles](../architecture/popup-store-and-handles.md), [floating-and-positioning](../architecture/floating-and-positioning.md), [transitions-and-mounting](../architecture/transitions-and-mounting.md), [shared-utilities](../architecture/shared-utilities.md) |

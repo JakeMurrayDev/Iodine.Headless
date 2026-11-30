@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/drawer/page.mdx` |
 | Prefix | `DRW` |
 | Status | approved |
-| Revised | 2026-11-27 |
+| Revised | 2026-11-30 |
 | Builds on | [dialog](dialog.md) |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [popup-store-and-handles](../architecture/popup-store-and-handles.md) (swipe tracker §4.7.5), [transitions-and-mounting](../architecture/transitions-and-mounting.md), [button-behavior](../architecture/button-behavior.md), [floating-and-positioning](../architecture/floating-and-positioning.md), [shared-utilities](../architecture/shared-utilities.md) |

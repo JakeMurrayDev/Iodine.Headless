@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/dialog/page.mdx` |
 | Prefix | `DLG` |
 | Status | implemented |
-| Revised | 2026-11-27 |
+| Revised | 2026-11-30 |
 | Builds on | none |
 | Derived by | [alert-dialog](alert-dialog.md) (`useRenderDialogRoot('alert-dialog', …)`), [drawer](drawer.md) (`useRenderDialogRoot('drawer', …)`) |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [popup-store-and-handles](../architecture/popup-store-and-handles.md), [transitions-and-mounting](../architecture/transitions-and-mounting.md), [button-behavior](../architecture/button-behavior.md), [shared-utilities](../architecture/shared-utilities.md), [floating-and-positioning](../architecture/floating-and-positioning.md) (owns `useDismiss`, `useClick`, `FloatingFocusManager`, `FloatingPortal`) |

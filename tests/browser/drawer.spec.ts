@@ -2893,7 +2893,9 @@ test.describe('<Drawer.SwipeArea /> interruptions, thresholds and quick flicks',
   // of a 200 px popup stays closed, 120 px opens. WebAssembly renders the popup before the release, so the title is
   // Server's (its WebAssembly half is the title above).
   for (const [to, state] of [[130, 'data-closed'], [80, 'data-open']] as const) {
-    test(`port: on Server a release of ${200 - to} px before the popup renders is judged against the popup's size, so the area ends ${state}`, async ({ page, mode }) => {
+    // The 120 px companion clears the 40 px fallback too, so it passes without the fix: a coverage port (ADR 11 Amendments
+    // 2026-11-19), red under a judge that halves nothing.
+    test(`port: on Server a release of ${200 - to} px before the popup renders is judged against the popup's size, so the area ends ${state}`, state === 'data-open' ? { tag: '@coverage' } : {}, async ({ page, mode }) => {
       test.skip(mode === 'wasm', 'WebAssembly has no circuit to delay.');
       await delayCircuit(page, 150);
       const fixture = await areaCase(page, mode, { parts: true, ph: '200' });
@@ -2901,12 +2903,19 @@ test.describe('<Drawer.SwipeArea /> interruptions, thresholds and quick flicks',
 
       await areaUp(page, 200, to, { step: 100 });
       await expect(page.getByTestId('popup')).toHaveCount(0);
-      await settle(fixture);
-      await expect(area).toHaveAttribute(state, '');
       if (state === 'data-closed') {
+        await settle(fixture);
+        await expect(area).toHaveAttribute(state, '');
         await expect(page.getByTestId('popup')).toHaveCount(0);
+        await expect(fixture).toHaveAttribute('data-open-changes', 'true:swipe false:swipe');
       } else {
+        // The judge decides on the popup's first box, which comes before its floating handle attaches; a sync after the
+        // attach orders after any close the judge asked for.
         await expect(page.getByTestId('popup')).toHaveAttribute('data-open', '');
+        await expect(fixture).toHaveAttribute('data-popup-attached', 'true');
+        await settle(fixture);
+        await expect(area).toHaveAttribute(state, '');
+        await expect(fixture).toHaveAttribute('data-open-changes', 'true:swipe');
       }
     });
   }

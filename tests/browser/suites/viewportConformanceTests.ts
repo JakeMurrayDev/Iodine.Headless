@@ -1,5 +1,5 @@
 import { type Locator, type Page } from '@playwright/test';
-import { delayCircuit, expect, test, type RenderMode } from '../helpers';
+import { expect, test, type RenderMode } from '../helpers';
 import { gotoPopupFixture, pressInPage, settle, type PopupFixtureOptions } from './popupFixture';
 
 // Base UI's viewportConformanceTests (packages/react/test/viewportConformanceTests.tsx at v1.9.0), titles verbatim, as a
@@ -85,6 +85,10 @@ type ViewportRecorderWindow = {
   viewportIdOf?: (element: Element | null) => number | null;
   viewportStopRecording?: () => void;
 };
+
+// Issue 441: how much later a switch's request reaches C# in the latency titles, so the Viewport's handle, one round trip
+// (60 ms) after the opening render, attaches before the switch's render lands.
+const SWITCH_LAG_MS = 150;
 
 const morphTransitionStyles = `
   [data-transitioning] [data-current] {
@@ -454,6 +458,13 @@ export function viewportConformanceTests(config: ViewportConformanceConfig): voi
       // handle can attach in between. These titles run there under a 30 ms one-way circuit delay, where they were red 8 of
       // 8 per family on main's module at `--repeat-each=8` (2026-11-19); at 20 ms two of Tooltip's were 7 of 8. They do
       // not wait for the attach. Server only: WebAssembly has no circuit.
+      // Issue 441: the attach comes one round trip after the opening render, and so does the render of a switch made at
+      // once, so the two raced (the attach lands 40 to 60 ms after the switch's focus here, the render about 60 ms after
+      // it). A switch whose render landed first morphed nothing, which ADR 01's relaxation row of 2026-11-19 allows, and
+      // the activation-direction title failed 12 of 80 at `--repeat-each=40`. So the page's requests after the opening one
+      // (the interactions module's `OnRequest`: the switches) reach C# SWITCH_LAG_MS later (lagSwitchRequests): the
+      // reference still moves at the focus and the handle still attaches after it, and the switch's render lands after
+      // the attach, the case the relaxation keeps.
       const latencyTitles = new Set(
         openOn === 'focus'
           ? [
@@ -466,7 +477,7 @@ export function viewportConformanceTests(config: ViewportConformanceConfig): voi
       for (const [title, body] of morphTitles.filter(([name]) => latencyTitles.has(name))) {
         it(`port: ${title}, under circuit latency on Server`, async ({ page, mode }) => {
           test.skip(mode !== 'server', 'No circuit to delay on WebAssembly');
-          await delayCircuit(page, 30);
+          await lagSwitchRequests(page, 30, SWITCH_LAG_MS);
           await body({ page, mode });
         });
       }
@@ -672,4 +683,25 @@ function getTriggerStyles(positions: readonly TriggerPosition[]): string {
       return `[data-testid="trigger-${index + 1}"] { ${rule} }`;
     })
     .join('\n');
+}
+
+/**
+ * `delayCircuit` with `lagMs` more on each of the page's interaction requests (the `interactions` module's `OnRequest`)
+ * after the first, the opening one: a switch reaches C# that much later while the rest of the circuit flows (issue 441).
+ * The requests keep their order among themselves, as do the other messages. Call it before the page's first navigation.
+ */
+async function lagSwitchRequests(page: Page, oneWayMs: number, lagMs: number): Promise<void> {
+  let requests = 0;
+  await page.routeWebSocket(/_blazor/, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const text = typeof message === 'string' ? message : message.toString('latin1');
+      const request = text.includes('OnRequest');
+      requests += request ? 1 : 0;
+      setTimeout(() => server.send(message), oneWayMs + (request && requests > 1 ? lagMs : 0));
+    });
+    server.onMessage((message) => {
+      setTimeout(() => socket.send(message), oneWayMs);
+    });
+  });
 }

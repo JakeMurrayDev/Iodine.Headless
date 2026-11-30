@@ -182,6 +182,11 @@ public sealed class SwitchRoot : PartBase<SwitchRootState>
     [CascadingParameter]
     private CompositeRootContext? CompositeContext { get; set; }
 
+    // DP 10-115 (d), chosen by the user 2026-11-30 (issue 115): a composite whose item passed this root its id learns the
+    // id on the root's element, which in non-native mode is not the received one (SWT-API-11).
+    [CascadingParameter]
+    private ICompositeLandedIdHost? LandedIdHost { get; set; }
+
     // SWT-API-01; ADR 05 §2
     /// <summary>Gets or sets a value indicating whether the switch is on, when the consumer owns the value.</summary>
     /// <value>
@@ -341,6 +346,7 @@ public sealed class SwitchRoot : PartBase<SwitchRootState>
         behavior.ReadOnly = ReadOnly;
         behavior.SetConsumerAttributes(AdditionalAttributes);
         UpdateState();
+        LandedIdHost?.LandedIds.Report(RenderedId.ConsumerId(AdditionalAttributes), RootId);
 
         // The cascade wraps the consumer's content inside the root's element; it is rebuilt only when the consumer supplied
         // other content, and a parameter set without ChildContent keeps the cascade (the Meter precedent).

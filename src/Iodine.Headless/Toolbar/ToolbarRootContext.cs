@@ -8,7 +8,7 @@ namespace Iodine.Headless;
 // compares what it renders and renders only when that changed; the root's diff never reaches them. ToggleGroup and,
 // from M4, the popups read it optionally.
 /// <summary>The state a toolbar shares with the parts in its subtree.</summary>
-internal sealed class ToolbarRootContext
+internal sealed class ToolbarRootContext : ICompositeLandedIdHost
 {
     private readonly List<Action> listeners = [];
     private List<Task>? pendingItemAttaches;
@@ -32,6 +32,11 @@ internal sealed class ToolbarRootContext
     /// <summary>Gets the toolbar's orientation.</summary>
     /// <value>The toolbar's <c>Orientation</c> parameter.</value>
     public Orientation Orientation { get; private set; }
+
+    // DP 10-115 (d), chosen by the user 2026-11-30 (issue 115): a toolbar button registers the id it passes its component
+    // substitute, and a checkable root reports the id that lands on its own element.
+    /// <inheritdoc />
+    public CompositeLandedIds LandedIds { get; } = new();
 
     /// <summary>Throws the error of a part rendered outside a toolbar.</summary>
     /// <param name="context">The cascaded context, or <see langword="null"/>.</param>

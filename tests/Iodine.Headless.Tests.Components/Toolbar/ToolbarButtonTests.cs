@@ -320,8 +320,9 @@ public sealed class ToolbarButtonTests : IDisposable
 
         test.WaitForCompositeAttaches();
         Assert.Equal([rootId], ToolbarTestContext.ItemIds(test.LastCompositeOptions));
-        Assert.NotEmpty(test.ButtonAttaches);
-        Assert.All(test.ButtonAttaches, id => Assert.Equal(rootId, id));
+        // The handles that attach by id (the toolbar button's; the root's own attaches by its element reference).
+        string[] attachedIds = [.. test.ButtonModule.Invocations["attach"].Select(i => i.Arguments[0]).OfType<string>()];
+        Assert.Equal([rootId], attachedIds);
     }
 
     [Fact(DisplayName = "renders a popover trigger")]

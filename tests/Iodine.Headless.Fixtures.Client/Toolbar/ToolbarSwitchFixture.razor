@@ -5,8 +5,8 @@
 @*
     The `toolbar-switch` fixture (tests/browser/toolbar.spec.ts): ToolbarButton.test.tsx's Switch block over a native
     SwitchRoot, `NativeButton="true"` over a `<button>`, the shape a checkable root supports inside a toolbar button
-    (design point 14.7, option (c), chosen by the user 2026-10-27: a non-native switch puts the id it receives on its
-    hidden input; the non-native shape is open to issue 115).
+    (design point 14.7, option (c), chosen by the user 2026-10-27). Base UI's non-native shape runs on the
+    `toolbar-switch-span` fixture since issue 115 (DP 10-115 (d), 2026-11-30).
     - `renders`: "renders a switch".
     - `interactions`: "handles interactions", the consumer's onclick and the switch's OnCheckedChange.
     - `disabled`: "disabled state", the same on a disabled button.

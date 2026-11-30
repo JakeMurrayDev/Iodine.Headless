@@ -46,9 +46,10 @@ public static class ToolbarButtonDataAttributes
 //   hoverable otherwise (TLB-PTR-01).
 // - One keydown gate (ADR 01 and ADR 04 Amendments 2026-10-26, chosen by the user; the Radio and Toggle precedent): the
 //   composite's navigation keys take the item's gate (`navigate`), every other key the button's (`activate`).
-// - A checkable root (SwitchRoot, CheckboxRoot, RadioRoot) substitutes as a native one only: a non-native one applies the
-//   id it receives to its hidden input (SWT-API-11), so the item and the twins would find the input (design point 14.7,
-//   option (c), chosen by the user 2026-10-27; the non-native shape is open to issue 115).
+// - A component substitute that puts the id it receives on another element than its root (a non-native SwitchRoot or
+//   CheckboxRoot, on its hidden input, SWT-API-11) reports the id on its root to the toolbar, and the button registers
+//   the item and attaches its handle by that id (DP 10-115 (d), chosen by the user 2026-11-30, issue 115; ADR 04
+//   Amendments 2026-11-30). RadioRoot does not report (not measured).
 /// <summary>
 /// Represents a button in a toolbar: Base UI's <c>Toolbar.Button</c>, rendered as a <c>button</c> element that the
 /// toolbar's arrow keys move focus to. Substitute another part, such as a <see cref="Toggle"/>, to make it a toolbar item.
@@ -60,9 +61,10 @@ public static class ToolbarButtonDataAttributes
 /// arrow-key order.
 /// </para>
 /// <para>
-/// A <see cref="SwitchRoot"/>, <see cref="CheckboxRoot"/> or <see cref="RadioRoot{TValue}"/> substituted into the button must be
-/// a native one, <c>NativeButton="true"</c> with a <c>button</c> element as its own substitute: a non-native one renders
-/// the id the toolbar finds it by on its hidden input instead of its root.
+/// A <see cref="SwitchRoot"/> or <see cref="CheckboxRoot"/> substituted into the button is the toolbar's item whether it is
+/// native or not: a non-native one renders the button's id on its hidden input and tells the toolbar the id of its root.
+/// A <see cref="RadioRoot{TValue}"/> substituted into the button must be a native one, <c>NativeButton="true"</c> with a
+/// <c>button</c> element as its own substitute.
 /// </para>
 /// </remarks>
 public sealed class ToolbarButton : PartBase<ToolbarButtonState>
@@ -73,12 +75,15 @@ public sealed class ToolbarButton : PartBase<ToolbarButtonState>
     private readonly EventCallback onKeyDown;
     private readonly EventCallback onKeyUp;
     private readonly Action contextChanged;
+    private readonly Action<string> landed;
     private ButtonBehavior? behavior;
     private CompositeItemBehavior? item;
     private ToolbarRootContext? toolbar;
     private ToolbarGroupContext? group;
     private ToolbarButtonState? state;
     private TaskCompletionSource? pendingAttach;
+    private string? passedId;
+    private string? landedId;
 
     /// <summary>Initializes a new instance of the <see cref="ToolbarButton"/> class.</summary>
     public ToolbarButton()
@@ -86,6 +91,7 @@ public sealed class ToolbarButton : PartBase<ToolbarButtonState>
         onKeyDown = CreateHandler<KeyboardEventArgs>("onkeydown", HandleKeyDownAsync);
         onKeyUp = CreateHandler<KeyboardEventArgs>("onkeyup", e => behavior!.HandleKeyUpAsync(e));
         contextChanged = OnContextChanged;
+        landed = OnLanded;
     }
 
     [Inject]
@@ -99,6 +105,9 @@ public sealed class ToolbarButton : PartBase<ToolbarButtonState>
 
     [Inject]
     private PartIdGenerator IdGenerator { get; set; } = null!;
+
+    // DP 10-115 (d): the id on the element the button renders, which a component substitute may report (issue 115).
+    private string? ElementId => landedId ?? Id;
 
     // TLB-API-06
     private bool EffectiveDisabled => toolbar!.Disabled || (group?.Disabled ?? false) || Disabled;
@@ -181,9 +190,11 @@ public sealed class ToolbarButton : PartBase<ToolbarButtonState>
         behavior.Native = NativeButton;
         behavior.FocusableWhenDisabled = FocusableWhenDisabled;
         behavior.SetConsumerAttributes(AdditionalAttributes);
+        RegisterPassedId();
+
         // TLB-STA-03, M3 track 1's E3: the flags are the effective disabled state and FocusableWhenDisabled; this
         // registration is the element's when a substituted part registers it too (E4, the outer one wins).
-        item!.SetRegistration(Id, AdditionalAttributes, EffectiveDisabled, FocusableWhenDisabled);
+        item!.SetRegistration(ElementId, AdditionalAttributes, EffectiveDisabled, FocusableWhenDisabled);
 
         // TLB-API-10: a disabled button's key handlers are not invoked, so the root's key handling runs none either.
         item.SetConsumerAttributes(EffectiveDisabled ? null : AdditionalAttributes);
@@ -195,7 +206,7 @@ public sealed class ToolbarButton : PartBase<ToolbarButtonState>
     {
         try
         {
-            await behavior!.AfterRenderAsync(Enabled, Element, Id, composite: true);
+            await behavior!.AfterRenderAsync(Enabled, Element, ElementId, composite: true);
         }
         finally
         {
@@ -215,6 +226,11 @@ public sealed class ToolbarButton : PartBase<ToolbarButtonState>
             item?.Dispose();
             toolbar?.RemoveListener(contextChanged);
             group?.RemoveListener(contextChanged);
+            if (passedId is not null)
+            {
+                toolbar?.LandedIds.Unregister(passedId, landed);
+            }
+
             pendingAttach?.TrySetResult();
         }
 
@@ -257,7 +273,7 @@ public sealed class ToolbarButton : PartBase<ToolbarButtonState>
         {
             // TLB-STA-06: the new flags are sent after the render this change causes.
             behavior.Disabled = disabled;
-            item!.SetRegistration(Id, AdditionalAttributes, disabled, FocusableWhenDisabled);
+            item!.SetRegistration(ElementId, AdditionalAttributes, disabled, FocusableWhenDisabled);
             item.SetConsumerAttributes(disabled ? null : AdditionalAttributes);
         }
 
@@ -265,6 +281,43 @@ public sealed class ToolbarButton : PartBase<ToolbarButtonState>
         {
             StateHasChanged();
         }
+    }
+
+    // DP 10-115 (d): while substituted, the id the button passes is registered with the toolbar, so a substitute that puts
+    // it on another element than its root (a non-native SwitchRoot or CheckboxRoot, on its hidden input) reports the id on
+    // its root. A new passed id waits for a new report.
+    private void RegisterPassedId()
+    {
+        string? next = Render is not null || RenderFunction is not null ? Id : null;
+        if (string.Equals(next, passedId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (passedId is not null)
+        {
+            toolbar!.LandedIds.Unregister(passedId, landed);
+        }
+
+        passedId = next;
+        landedId = null;
+        if (next is not null)
+        {
+            toolbar!.LandedIds.Register(next, landed);
+        }
+    }
+
+    // The substitute's report, from its parameter set in this render batch: the item and the handle follow the root.
+    private void OnLanded(string id)
+    {
+        string? next = string.Equals(id, passedId, StringComparison.Ordinal) ? null : id;
+        if (string.Equals(next, landedId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        landedId = next;
+        item!.SetRegistration(ElementId, AdditionalAttributes, EffectiveDisabled, FocusableWhenDisabled);
     }
 
     // Returns whether the state changed; a new record is made only then (ADR 16 rule 7).

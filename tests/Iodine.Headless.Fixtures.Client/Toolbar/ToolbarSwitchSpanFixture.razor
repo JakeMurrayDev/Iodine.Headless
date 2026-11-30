@@ -10,6 +10,7 @@
     - `renders`: "renders a switch".
     - `interactions`: "handles interactions", the consumer's onclick and the switch's OnCheckedChange.
     - `disabled`: "disabled state", the same on a disabled button.
+    Each switch has text, so its span has a box a pointer can click (Base UI's test clicks without layout).
 *@
 <FixtureContainer Name="toolbar-switch-span" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync">
     <button type="button" data-sync-button @onclick="() => Sync++">Sync</button>
@@ -40,9 +41,9 @@
     private readonly ToolbarCase interactions = new();
     private readonly ToolbarCase disabled = new();
 
-    private RenderFragment RendersSwitch => @<SwitchRoot @ref="Switch" />;
+    private RenderFragment RendersSwitch => @<SwitchRoot @ref="Switch">Switch</SwitchRoot>;
 
-    private RenderFragment InteractionsSwitch => @<SwitchRoot @ref="Switch" DefaultChecked="false" OnCheckedChange="interactions.CheckedChange" />;
+    private RenderFragment InteractionsSwitch => @<SwitchRoot @ref="Switch" DefaultChecked="false" OnCheckedChange="interactions.CheckedChange">Switch</SwitchRoot>;
 
-    private RenderFragment DisabledSwitch => @<SwitchRoot @ref="Switch" OnCheckedChange="disabled.CheckedChange" />;
+    private RenderFragment DisabledSwitch => @<SwitchRoot @ref="Switch" OnCheckedChange="disabled.CheckedChange">Switch</SwitchRoot>;
 }

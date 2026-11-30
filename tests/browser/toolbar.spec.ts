@@ -1229,9 +1229,9 @@ test.describe('<Toolbar.Button />', () => {
     });
 
     test.describe('Switch', () => {
-      // TLB-STR-05, TLB-ARIA-09. Deviation (design point 14.7, option (c), chosen by the user 2026-10-27; the
-      // non-native shape is open to issue 115): the switch is native, `NativeButton="true"` over a `<button>`, because
-      // a non-native one puts the id it receives on its hidden input; so the switch element is the toolbar's item, and
+      // TLB-STR-05, TLB-ARIA-09. Over the native shape (design point 14.7, option (c), chosen by the user 2026-10-27; Base
+      // UI's non-native shape runs below since issue 115): `NativeButton="true"` over a `<button>`, so the switch element is
+      // the toolbar's item, and
       // the declared-mode check, which Base UI's span shape trips once, reports nothing (TLB-EDGE-02 is asserted at
       // L2).
       test('renders a switch', async ({ page, mode }) => {
@@ -1277,11 +1277,12 @@ test.describe('<Toolbar.Button />', () => {
         await expect(switchElement).toHaveAttribute('data-checked');
       });
 
-      // Issue 115: the three titles above over Base UI's shape, a non-native SwitchRoot (a `span`). Base UI's toolbar
-      // item is the element the toolbar button renders, the switch's span; the port registers the item, and attaches the
-      // toolbar button's handle, by the id the button passes, which a non-native switch applies to its hidden input
-      // (SWT-API-11). The declared-mode check reports once, as Base UI's console.error does: the toolbar button is native
-      // by default and renders a span. The cases are the `toolbar-switch-span` fixture's.
+      // Issue 115 (DP 10-115 (d), chosen by the user 2026-11-30): the three titles above over Base UI's shape, a non-native
+      // SwitchRoot (a `span`). Base UI's toolbar item is the element the toolbar button renders, the switch's span. The
+      // switch puts the id the button passes on its hidden input (SWT-API-11) and reports its span's id, by which the
+      // button registers the item and attaches its handle. The declared-mode check reports once, as Base UI's
+      // console.error does: the toolbar button is native by default and renders a span. The cases are the
+      // `toolbar-switch-span` fixture's.
       test('port: renders a switch, over a non-native switch (issue 115)', async ({ page, mode }) => {
         const fixture = await gotoToolbar(page, mode, 'toolbar-switch-span');
         const { item } = toolbarCase(fixture, 'renders');

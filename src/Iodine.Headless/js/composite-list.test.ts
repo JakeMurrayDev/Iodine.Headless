@@ -19,8 +19,8 @@ import {
   type CompositeListTwinHandle,
   type CompositeOptions,
 } from './composite';
-import { resetFocusManagerState } from './focus-manager';
-import { getSession, resetInteractionsForTest } from './interactions';
+import { enqueueFocus, resetFocusManagerState } from './focus-manager';
+import { attach as attachInteractions, getSession, resetInteractionsForTest } from './interactions';
 import { resetFrameScheduler } from './transitions';
 import type { DotNetTwin, TwinHandle } from './twin';
 import { createFakeTwin, type FakeTwin } from './test-support/fake-twin';
@@ -68,6 +68,27 @@ function keyDown(target: EventTarget, key: string, init: KeyboardEventInit = {})
 /** Testing Library's `waitFor`: the assertion, retried across tasks until it passes. */
 function waitFor(assertion: () => void): Promise<void> {
   return vi.waitFor(assertion, { timeout: 1000, interval: 5 });
+}
+
+/** Holds every animation frame until the returned function runs them, the frames they request included. */
+function holdFrames(): () => void {
+  let held: Array<FrameRequestCallback | null> = [];
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => held.push(callback));
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+    held[id - 1] = null;
+  });
+  return () => {
+    while (held.some((callback) => callback !== null)) {
+      const callbacks = held;
+      held = callbacks.map(() => null);
+      callbacks.forEach((callback) => callback?.(performance.now()));
+    }
+  };
+}
+
+/** Resolves after the pending microtasks and timers. */
+function settle(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 function menu(harness: ListHarness): HTMLElement {
@@ -211,6 +232,97 @@ describe('useListNavigation', () => {
     expect(slot()).toEqual({ element: harness.item(1), origin: harness.reference });
 
     harness.setOpen(false);
+    expect(slot()).toBeUndefined();
+  });
+
+  // Issue 433: a controlled consumer's close reaches the session as its next render's state, without an `openchange`
+  // (the relay is the request it answered), and a kept-mounted list stays attached; the mark is the open's, so the list's
+  // next update while closed clears it, and the next open marks the element its own focus came from.
+  it('port: a close the session applies without an openchange clears the open-focus mark at the list’s next update', async () => {
+    const harness = app({ keepMounted: true });
+    const slot = () => getSession(harness.popup.token)?.dataRef.current['iodine.composite.openFocus'];
+    harness.reference.focus();
+
+    keyDown(harness.reference, 'ArrowDown');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(harness.item(0));
+    });
+    expect(slot()).toEqual({ element: harness.item(0), origin: harness.reference });
+
+    // The Root's render of the consumer's committed close, with the relay of the open it answered: the harness's commit
+    // always relays a change, so a second session handle of the same token plays that render.
+    const relay = { revision: harness.popup.revision, reason: 'none', eventKind: null, eventType: null, pointerType: null, triggerId: null };
+    const session = { open: false, activeTriggerId: harness.popup.activeTriggerId, mounted: true };
+    const render = attachInteractions(null, JSON.stringify({ sessionToken: harness.popup.token, relay, session }), createFakeTwin().twin);
+    expect(getSession(harness.popup.token)?.open).toBe(false);
+    expect(slot()).toBeDefined();
+    harness.update({});
+    render.dispose();
+    expect(slot()).toBeUndefined();
+  });
+
+  // Issue 433: the mark names the mounted list's item, so the floating list's dispose clears it even while the session is
+  // still open.
+  it('port: the floating list’s dispose clears the open-focus mark', async () => {
+    const harness = app();
+    const slot = () => getSession(harness.popup.token)?.dataRef.current['iodine.composite.openFocus'];
+    harness.reference.focus();
+
+    keyDown(harness.reference, 'ArrowDown');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(harness.item(0));
+    });
+    expect(slot()).toEqual({ element: harness.item(0), origin: harness.reference });
+
+    attach(harness.floating!, '{"list":{}}', createFakeTwin().twin).dispose();
+    expect(harness.popup.open).toBe(true);
+    expect(slot()).toBeUndefined();
+  });
+
+  // Issue 433: the mark says the list's open focus moved focus in, so it is written when that focus lands; a focus queued
+  // after it replaces it (the page keeps one pending focus) and leaves no mark.
+  it('port: the open focus marks the item when its focus lands, and a focus that replaced it leaves no mark', async () => {
+    const runFrames = holdFrames();
+
+    const harness = app();
+    const slot = () => getSession(harness.popup.token)?.dataRef.current['iodine.composite.openFocus'];
+    harness.reference.focus();
+    keyDown(harness.reference, 'ArrowDown');
+    await settle();
+    expect(harness.floating).not.toBeNull();
+    expect(document.activeElement).toBe(harness.reference);
+    expect(slot()).toBeUndefined();
+    runFrames();
+    expect(document.activeElement).toBe(harness.item(0));
+    expect(slot()).toEqual({ element: harness.item(0), origin: harness.reference });
+
+    const replaced = app();
+    const replacedSlot = () => getSession(replaced.popup.token)?.dataRef.current['iodine.composite.openFocus'];
+    const other = document.createElement('button');
+    document.body.append(other);
+    replaced.reference.focus();
+    keyDown(replaced.reference, 'ArrowDown');
+    await settle();
+    expect(replaced.floating).not.toBeNull();
+    enqueueFocus(other);
+    runFrames();
+    expect(document.activeElement).toBe(other);
+    expect(replacedSlot()).toBeUndefined();
+  });
+
+  // PR 436's verifier: the mark says the focus moved in, so an item that takes no focus when the frame runs (it lost its
+  // `tabindex`, or left the document) leaves no mark, and a late focus manager still takes the initial focus.
+  it('port: an open focus that does not land leaves no mark', async () => {
+    const runFrames = holdFrames();
+    const harness = app();
+    const slot = () => getSession(harness.popup.token)?.dataRef.current['iodine.composite.openFocus'];
+    harness.reference.focus();
+    keyDown(harness.reference, 'ArrowDown');
+    await settle();
+    expect(harness.floating).not.toBeNull();
+    harness.item(0).removeAttribute('tabindex');
+    runFrames();
+    expect(document.activeElement).toBe(harness.reference);
     expect(slot()).toBeUndefined();
   });
 

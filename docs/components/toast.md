@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/toast/page.mdx` |
 | Prefix | `TST` |
 | Status | approved |
-| Revised | 2026-11-26 |
+| Revised | 2026-11-30 |
 | Builds on | none |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [transitions-and-mounting](../architecture/transitions-and-mounting.md), [button-behavior](../architecture/button-behavior.md), [popup-store-and-handles](../architecture/popup-store-and-handles.md), [floating-and-positioning](../architecture/floating-and-positioning.md), [shared-utilities](../architecture/shared-utilities.md) |
@@ -71,6 +71,7 @@ The consumer, not the library, decides which Roots exist: it reads `toasts` from
 - **TST-STR-13** — MUST. The Portal is optional: a Viewport rendered directly in the tree (or inside any other portal) behaves identically, binding its global listeners to its own owner window and document (TST-EDGE-08).
   Source: `toast/viewport/ToastViewport.tsx:49-55`. Test: [L4] `ToastViewport.test.tsx` "rebinds owner-document listeners once across empty store cycles" (Viewport portaled into an iframe without `Toast.Portal`).
   Port note (2026-11-19, M6 track 9b, [issue 280](https://github.com/JakeMurrayDev/Iodine.Headless/issues/280); DP8 of the Toast track, chosen by the user 2026-11-19, (a) probed first, then (b); kept open for track 10 by the user 2026-11-19, "Keep open for track 10"): *Open*, [issue 316](https://github.com/JakeMurrayDev/Iodine.Headless/issues/316) (the iframe attach seam, M6 track 10). A Viewport moved into a same-origin iframe keeps being rendered, but Blazor revives an element reference only against the host document, so its handles cannot attach ("Iodine: no element for the reference"; on Server the circuit ends). The title is `test.fixme` with an `open` annotation naming issue 316 in `toast.viewport.spec.ts`; the once-per-cycle binding on the host document is TST-FOC-14's port title.
+  Port note (2026-11-26, M6 track 10, [issue 316](https://github.com/JakeMurrayDev/Iodine.Headless/issues/316); design point 5 (a), chosen by the user 2026-11-26, [ADR 04](../decisions/04-js-interop-boundary.md) Amendments 2026-11-26): closed. The `portal` module registers a same-origin frame's document for the twin lookups, so a Viewport portaled into an iframe attaches and binds its listeners to the iframe's window and document. The title runs at L4 on both modes, on the `toast-portal` fixture's iframe case. Deviation, as for a shadow-root container: C# event handlers on elements inside the iframe do not fire (ADR 04 Amendments 2026-11-26). Green. Moved here on 2026-11-30 (M6 lane A, the track 10 audit) from §3.1, where it had landed under the Provider table.
 
 ## 3. Public API
 
@@ -89,7 +90,6 @@ The consumer, not the library, decides which Roots exist: it reads `toasts` from
 
 **Consumed (not forwarded to any element):** all of them (there is no element).
 
-  Port note (2026-11-26, M6 track 10, [issue 316](https://github.com/JakeMurrayDev/Iodine.Headless/issues/316); design point 5 (a), chosen by the user 2026-11-26, [ADR 04](../decisions/04-js-interop-boundary.md) Amendments 2026-11-26): closed. The `portal` module registers a same-origin frame's document for the twin lookups, so a Viewport portaled into an iframe attaches and binds its listeners to the iframe's window and document. The title runs at L4 on both modes, on the `toast-portal` fixture's iframe case. Deviation, as for a shadow-root container: C# event handlers on elements inside the iframe do not fire (ADR 04 Amendments 2026-11-26). Green.
 - **TST-API-01** — MUST. `timeout` defaults to `5000`. It is the delay used by TST-STA-18 for every toast whose own `timeout` is `undefined`; changing it affects only timers scheduled after the change lands (TST-STA-29).
   Source: `toast/provider/ToastProvider.tsx:16,76-78`; `toast/store.ts:119-138,193`. Test: [L2] `useToastManager.test.tsx` "adds a toast to the viewport that auto-dismisses after 5s by default", "applies a changed timeout to toasts added afterwards".
 - **TST-API-02** — MUST. `limit` defaults to `3`. The newest `limit` non-ending toasts are unlimited; every older non-ending toast is `limited` (TST-STA-03). A change of `limit` re-evaluates the flags of the existing toasts (TST-STA-04). `limit={0}` marks every toast limited.

@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/preview-card/page.mdx` |
 | Prefix | `PRV` |
 | Status | implemented |
-| Revised | 2026-11-28 |
+| Revised | 2026-11-30 |
 | Builds on | none (shares the popup store, hover/focus/dismiss interactions and positioning with [tooltip](tooltip.md) and [popover](popover.md), see §11) |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [popup-store-and-handles](../architecture/popup-store-and-handles.md), [floating-and-positioning](../architecture/floating-and-positioning.md), [transitions-and-mounting](../architecture/transitions-and-mounting.md), [shared-utilities](../architecture/shared-utilities.md) |

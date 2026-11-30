@@ -1088,6 +1088,8 @@ export function attach(
   // Whether the batch removed the popup element: the manager stops as it does on dispose (design point 1, chosen by
   // the user 2026-10-27: return focus also runs when the element leaves the document).
   let removed = false;
+  // The list module's open-focus mark the handle last saw while closed: an earlier open's (issue 433).
+  let closedOpenFocus: unknown;
   // Stops the one re-pick of the default initial focus (the attach-order rule); a recorded interaction calls it.
   let stopRepick: (() => void) | null = null;
   // The inside guards whose VoiceOver role has been written.
@@ -1547,9 +1549,11 @@ export function attach(
       // DP 10-179d (a), chosen by the user 2026-11-29 (issue 179): Base UI's initial focus runs in the open's commit, with
       // list navigation's open focus, before any user move. A handle that attaches after the `composite` module's open
       // focus moved focus in (its mark, F1 of PR 183, written as that focus lands) finds this open's initial focus spent,
-      // and leaves the focus where it was moved since. The `composite` module clears the mark when the open it belongs to
-      // ends (issue 433), so a mark present here is this open's.
-      if (session?.dataRef.current[LIST_OPEN_FOCUS_KEY] !== undefined) {
+      // and leaves the focus where it was moved since. A mark the handle saw while closed is an earlier open's: the
+      // `composite` module clears its mark when it hears the open end (issue 433), but C# sends a kept-mounted list no
+      // update on a close whose options did not change, and the handle's own close always reaches it.
+      const listFocus = session?.dataRef.current[LIST_OPEN_FOCUS_KEY];
+      if (listFocus !== undefined && listFocus !== closedOpenFocus) {
         return;
       }
 
@@ -1849,6 +1853,9 @@ export function attach(
   // layout effects run before the others, as React commits them.
   let managedReference: HTMLElement | null = null;
   const sync = (): void => {
+    if (!open) {
+      closedOpenFocus = session?.dataRef.current[LIST_OPEN_FOCUS_KEY];
+    }
     const disabled = disposed || removed || options.disabled === true;
     const modal = options.modal !== false;
     const closeOnFocusOut = options.closeOnFocusOut !== false;

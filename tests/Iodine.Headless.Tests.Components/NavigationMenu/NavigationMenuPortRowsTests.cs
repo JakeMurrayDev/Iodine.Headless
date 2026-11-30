@@ -57,11 +57,15 @@ public sealed class NavigationMenuPortRowsTests : IDisposable
 
         await test.PressAsync(cut, "trigger-item-1", open: true);
 
-        string viewportId = Element(cut, "viewport").Id!;
+        // Issue 446: the open renders once more after the press returns (the positioner's data-instant cleared on a later
+        // dispatcher turn), and bUnit parses the markup again after a render, so two queries can return nodes of two
+        // parses. Every node here comes from one parse.
+        INodeList nodes = cut.Nodes;
+        string viewportId = nodes.QuerySelector("[data-testid=\"viewport\"]")!.Id!;
         Assert.StartsWith("base-ui-", viewportId, StringComparison.Ordinal);
-        IElement owner = Assert.Single(cut.FindAll("[aria-owns]"));
+        IElement owner = Assert.Single(nodes.QuerySelectorAll("[aria-owns]"));
         Assert.Equal(viewportId, owner.GetAttribute("aria-owns"));
-        Assert.Same(Element(cut, "trigger-item-1").ParentElement, owner.ParentElement);
+        Assert.Same(nodes.QuerySelector("[data-testid=\"trigger-item-1\"]")!.ParentElement, owner.ParentElement);
     }
 
     [Fact(DisplayName = "port: a Trigger renders aria-disabled true while disabled and false while enabled, and never the disabled attribute")]

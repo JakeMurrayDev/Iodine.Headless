@@ -1964,6 +1964,8 @@ Coverage of each of the 38 test files by the requirements above. `describeConfor
 
 Port note (2026-11-30, M6 lane B, the implemented verification; ADR 13 §3): two titles above run under other names. "should open popup when readOnly" is [L4] `combobox.root-b.spec.ts` "should open the popup from the input and the trigger when readOnly" (the same press and the listbox's `aria-readonly`). "should handle multiple selection with chips when disabled" is [L2] `ComboboxChipsTests` "port: a chip has tabindex -1, and aria-disabled and aria-readonly from the root" and [L4] `combobox.chips.spec.ts` "should prevent deletion when disabled".
 
+Port note (2026-11-30, M6 lane B, [issue 467](https://github.com/JakeMurrayDev/Iodine.Headless/issues/467); ADR 13 §3): "should handle multiple selection with chips when readOnly" runs under its own name at [L4] `combobox.chips.spec.ts`, on both render modes (Backspace in the read-only input inside the Chips removes nothing). It is a coverage port.
+
 ### `item-indicator/ComboboxItemIndicator.test.tsx`
 
 | Test | Requirements |
@@ -2082,6 +2084,8 @@ Port note (2026-11-30, M6 lane B, the implemented verification; ADR 13 §3): two
 | "only applies accessors to group items" | CMB-API-67 |
 
 Port note (2026-11-30, M6 lane B, the implemented verification; ADR 13 §3): four titles above run under other names in `ComboboxItemsTests` and `ComboboxCreateItemsIntegrationTests` (L2). The flat "resolves the label of an initially selected value" (`createItems.test.tsx:502`) is "uses the derived value for selection and resolves the label while closed"; the grouped one (`:1938`) is "treats an array-valued items field as a group when its declared type is unknown" (a default value of 1 shows "Alice"). "renders every selected label via Combobox.Value in multiple mode" is "labels multiple selected values from the current external window" ("Alice, Bob"). "does not call the accessors when creating a grouped collection" is "does not call the accessors when creating a flat collection", which builds a grouped collection too and asserts no call.
+
+Port note (2026-11-30, M6 lane B, [issue 467](https://github.com/JakeMurrayDev/Iodine.Headless/issues/467); ADR 13 §3): six titles above run under their own names at [L2] `ComboboxCreateItemsIntegrationTests`, as coverage ports: "supports rich API-loaded items with primitive ID values end to end", "highlights an initially selected derived value when opened" (the port's half: the selected index C# sends the opening list; the visible highlight is the module's, as for its inline sibling), "passes the derived value to the Combobox.Value render prop", "selects the derived value with the keyboard", "uses explicit item values in the derived value domain" and "projects externally filtered grouped source items into the derived value domain". "resolves labels only for the values that need them" is red against the port and is a design point with the user.
 
 ### `label/ComboboxLabel.test.tsx`
 
@@ -2298,6 +2302,8 @@ Port note (2026-11-30, M6 lane B, the implemented verification; ADR 13 §3): fou
 | "displays placeholder when multiple mode has empty array" | CMB-API-47 |
 
 Port note (2026-11-30, M6 lane B, the implemented verification; ADR 13 §3): five titles above run under other names (L2). "renders complex ReactNode children" is `ComboboxValueTests` "overrides the value display when children is a static ReactNode"; "displays the label from items array when value is selected" is `ComboboxItemsTests` "renders the selected label via Combobox.Value"; "is not stale after items are updated" is `ComboboxCreateItemsIntegrationTests` "updates a selected label when a stable accessor returns a new result" (the relabel); "displays comma-separated labels from items array" is that class's "labels multiple selected values from the current external window"; "handles string values correctly" is `ComboboxValueTests` "falls back to raw values when items are not provided".
+
+Port note (2026-11-30, M6 lane B, [issue 467](https://github.com/JakeMurrayDev/Iodine.Headless/issues/467); ADR 13 §3): four titles above run under their own names at [L2], as coverage ports: "renders function child with complex objects", "handles number values correctly" and "handles boolean values correctly" (`ComboboxValueTests`), and "renders null item label when input is inside popup and no defaultValue" (`ComboboxItemsTests`).
 
 ### `root/ComboboxRoot.test.tsx`
 
@@ -2681,6 +2687,8 @@ Port note (2026-11-30, M6 lane B, the implemented verification; ADR 13 §3): fiv
 | "should navigate between combobox and composite items" | CMB-EDGE-09 |
 
 Port note (2026-11-30, M6 lane B, the implemented verification; ADR 13 §3): "should handle disabled state with chips" and "should handle readOnly state with chips" run under other names: [L2] `ComboboxChipsTests` "port: a chip has tabindex -1, and aria-disabled and aria-readonly from the root", and [L4] `combobox.chips.spec.ts` "should not remove chip when disabled" and "should not remove chip when readOnly".
+
+Port note (2026-11-30, M6 lane B, [issue 467](https://github.com/JakeMurrayDev/Iodine.Headless/issues/467); ADR 13 §3): ten titles above run under their own names, as coverage ports. At [L2]: "keeps filtering responsive when the selection close is canceled" (`ComboboxRootOnOpenChangeTests`), "restores the selected item with the input outside the popup" (`ComboboxRootHighlightRestorationTests`, with the root controlled as in Base UI), "shows the selected item as selected on initial open (no active highlight)" (`ComboboxRootAutoHighlightTests`), "keeps showing items after selecting in controlled input-inside-popup async load flow" (`ComboboxRootTests`), the dialog pattern's three multiple titles (`ComboboxRootDialogPatternTests`) and "clears the filter input when re-opening after a selection" (`ComboboxRootDialogPatternSingleTests`). At [L4] on both render modes: "does not transfer a stale highlight when clearing an inline list without a selection (items prop)" (`combobox.root-d.spec.ts`) and "opens with an empty input and highlights the first selected item (input inside popup)" (`combobox.root-a.spec.ts`).
 
 Test-environment notes: `isJSDOM` gates browser-only assertions (layout, scrolling, animations, real pointer events); the `strict` / `keepMounted` `it.each` variants assert that React Strict Mode double effects and kept-mounted portals do not change behavior; the conformance suites are shared with Select/Menu (`popupListConformanceTests`) and with every popup (`popupConformanceTests`, `positionerConformanceTests`).
 

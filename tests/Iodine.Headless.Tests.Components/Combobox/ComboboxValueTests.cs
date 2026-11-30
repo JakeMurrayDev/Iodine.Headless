@@ -8,7 +8,7 @@ namespace Iodine.Headless.Tests.Components;
 // CMB §3.10 at L2 (ComboboxValue.test.tsx's titles whose items carry no labels of their own): the content's order, the
 // placeholder, the labels in both modes, and the templates. Base UI's one `children` prop is the port's ChildContent beside a
 // template per mode (ValueContent, ValuesContent), so the port titles cover the template that does not fit the root's mode.
-// The titles whose items label a value, the null item among them, wait for ComboboxItems.Create (design point 2).
+// The titles whose items label a value, the null item among them, are ComboboxItemsTests' (ComboboxItems.Create, design point 2).
 /// <summary>Combobox's Value part at L2.</summary>
 public sealed class ComboboxValueTests : IDisposable
 {

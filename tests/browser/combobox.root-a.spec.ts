@@ -594,6 +594,24 @@ test.describe('<Combobox.Root />', () => {
         await expect(page.getByRole('option', { name: 'cherry' })).not.toHaveAttribute('data-highlighted');
       });
 
+      // ComboboxRoot.test.tsx (2026-11-30, M6 lane B, issue 467): Base UI's MultiplePopupCombobox, `apple` and `banana`
+      // selected; its ActiveIndexProbe's '0' is the highlight reported at index 0.
+      test('opens with an empty input and highlights the first selected item (input inside popup)', { tag: '@coverage' }, async ({ page, mode }) => {
+        const fixture = await gotoRoot(page, mode, { case: 'multi-popup', items: 'apple|banana|cherry', defaultValues: 'apple,banana' });
+
+        await page.getByTestId('trigger').click();
+        const field = input(page);
+        await expect(field).toBeFocused();
+        const apple = page.getByRole('option', { name: 'apple' });
+
+        await expect(field).toHaveValue('');
+        await expect(apple).toHaveAttribute('aria-selected', 'true');
+        await expect(page.getByRole('option', { name: 'banana' })).toHaveAttribute('aria-selected', 'true');
+        await expect(apple).toHaveAttribute('data-highlighted', '');
+        await expect(field).toHaveAttribute('aria-activedescendant', (await apple.getAttribute('id'))!);
+        await expect.poll(() => recorded(fixture, 'data-highlights')).toContain('apple:none:0');
+      });
+
       test('continues arrow navigation from the anchor rather than the top of the list', async ({ page, mode }) => {
         await gotoRoot(page, mode, { case: 'multi-popup', items: 'apple|banana|cherry', defaultValues: 'banana,cherry' });
 

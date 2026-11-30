@@ -220,6 +220,11 @@ public sealed class CheckboxRoot : PartBase<CheckboxRootState>
     [CascadingParameter]
     private CompositeRootContext? CompositeContext { get; set; }
 
+    // DP 10-115 (d), chosen by the user 2026-11-30 (issue 115): a composite whose item passed this root its id learns the
+    // id on the root's element, which in non-native mode is not the received one (CHK-API-14).
+    [CascadingParameter]
+    private ICompositeLandedIdHost? LandedIdHost { get; set; }
+
     // CHK-API-01, CHK-STA-03/05; ADR 05 §2
     /// <summary>Gets or sets a value indicating whether the box is ticked, when the consumer owns the value.</summary>
     /// <value>
@@ -426,6 +431,7 @@ public sealed class CheckboxRoot : PartBase<CheckboxRootState>
         behavior.ReadOnly = ReadOnly;
         behavior.SetConsumerAttributes(AdditionalAttributes);
         UpdateState();
+        LandedIdHost?.LandedIds.Report(RenderedId.ConsumerId(AdditionalAttributes), RootId);
 
         // The cascade wraps the consumer's content inside the root's element; it is rebuilt only when the consumer supplied
         // other content, and a parameter set without ChildContent keeps the cascade (the Meter precedent).

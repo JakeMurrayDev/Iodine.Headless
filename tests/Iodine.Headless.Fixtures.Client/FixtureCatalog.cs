@@ -209,6 +209,7 @@ public static class FixtureCatalog
         ["toolbar-input"] = new(typeof(ToolbarInputFixture)),
         ["toolbar-button"] = new(typeof(ToolbarButtonFixture)),
         ["toolbar-switch"] = new(typeof(ToolbarSwitchFixture)),
+        ["toolbar-switch-span"] = new(typeof(ToolbarSwitchSpanFixture)),
         ["toolbar-disabled"] = new(typeof(ToolbarDisabledFixture)),
         ["toolbar-toggle"] = new(typeof(ToolbarToggleFixture)),
         ["toolbar-dialog"] = new(typeof(ToolbarDialogFixture)),

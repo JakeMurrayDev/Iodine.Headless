@@ -13,7 +13,7 @@ import { gotoPopupFixture, openChanges, settle as settlePopup } from './suites/p
 const MISMATCH_MESSAGE =
   'Iodine: A component that acts as a button expected a native `<button>` because the `NativeButton` parameter is `true`.';
 
-type FixtureName = 'toolbar-orientation' | 'toolbar-keys' | 'toolbar-disabled' | 'toolbar-input' | 'toolbar-button' | 'toolbar-switch' | 'toolbar-toggle' | 'toolbar-dialog';
+type FixtureName = 'toolbar-orientation' | 'toolbar-keys' | 'toolbar-disabled' | 'toolbar-input' | 'toolbar-button' | 'toolbar-switch' | 'toolbar-switch-span' | 'toolbar-toggle' | 'toolbar-dialog';
 
 /** Opens a Toolbar fixture and waits until every toolbar and item has its behaviors attached. */
 async function gotoToolbar(page: Page, mode: RenderMode, name: FixtureName): Promise<Locator> {
@@ -1229,9 +1229,9 @@ test.describe('<Toolbar.Button />', () => {
     });
 
     test.describe('Switch', () => {
-      // TLB-STR-05, TLB-ARIA-09. Deviation (design point 14.7, option (c), chosen by the user 2026-10-27; the
-      // non-native shape is open to issue 115): the switch is native, `NativeButton="true"` over a `<button>`, because
-      // a non-native one puts the id it receives on its hidden input; so the switch element is the toolbar's item, and
+      // TLB-STR-05, TLB-ARIA-09. Over the native shape (design point 14.7, option (c), chosen by the user 2026-10-27; Base
+      // UI's non-native shape runs below since issue 115): `NativeButton="true"` over a `<button>`, so the switch element is
+      // the toolbar's item, and
       // the declared-mode check, which Base UI's span shape trips once, reports nothing (TLB-EDGE-02 is asserted at
       // L2).
       test('renders a switch', async ({ page, mode }) => {
@@ -1275,6 +1275,75 @@ test.describe('<Toolbar.Button />', () => {
         await expect(container).toHaveAttribute('data-changes', '3');
         await expect(container).toHaveAttribute('data-clicks', '3');
         await expect(switchElement).toHaveAttribute('data-checked');
+      });
+
+      // Issue 115 (DP 10-115 (d), chosen by the user 2026-11-30): the three titles above over Base UI's shape, a non-native
+      // SwitchRoot (a `span`). Base UI's toolbar item is the element the toolbar button renders, the switch's span. The
+      // switch puts the id the button passes on its hidden input (SWT-API-11) and reports its span's id, by which the
+      // button registers the item and attaches its handle. The declared-mode check reports once, as Base UI's
+      // console.error does: the toolbar button is native by default and renders a span. The cases are the
+      // `toolbar-switch-span` fixture's.
+      test('port: renders a switch, over a non-native switch (issue 115)', async ({ page, mode }) => {
+        const fixture = await gotoToolbar(page, mode, 'toolbar-switch-span');
+        const { item } = toolbarCase(fixture, 'renders');
+
+        await expect(item('button')).toHaveAttribute('role', 'switch');
+        await expect(item('button')).toHaveAttribute('tabindex', '0');
+        await expect(item('button').locator('xpath=following-sibling::input[@type="checkbox"]')).not.toHaveAttribute('tabindex', '0');
+        await settle(fixture);
+        const mismatches = (await readDiagnostics(page, mode, fixture)).filter((d) => d.message.startsWith(MISMATCH_MESSAGE));
+        expect(mismatches).toHaveLength(1);
+      });
+
+      test('port: handles interactions, over a non-native switch (issue 115)', async ({ page, mode }) => {
+        const fixture = await gotoToolbar(page, mode, 'toolbar-switch-span');
+        const { container, item, before } = toolbarCase(fixture, 'interactions');
+        const switchElement = item('button');
+        await expect(switchElement).toHaveAttribute('data-unchecked');
+
+        await tabIn(page, before);
+        await expect(switchElement).toBeFocused();
+        await expect(switchElement).toHaveAttribute('tabindex', '0');
+
+        await switchElement.click();
+        await settle(fixture);
+        await expect(container).toHaveAttribute('data-changes', '1');
+        await expect(container).toHaveAttribute('data-clicks', '1');
+        await expect(switchElement).toHaveAttribute('data-checked');
+
+        await page.keyboard.press('Enter');
+        await settle(fixture);
+        await expect(container).toHaveAttribute('data-changes', '2');
+        await expect(container).toHaveAttribute('data-clicks', '2');
+        await expect(switchElement).toHaveAttribute('data-unchecked');
+
+        await page.keyboard.press('Space');
+        await settle(fixture);
+        await expect(container).toHaveAttribute('data-changes', '3');
+        await expect(container).toHaveAttribute('data-clicks', '3');
+        await expect(switchElement).toHaveAttribute('data-checked');
+      });
+
+      test('port: disabled state, over a non-native switch (issue 115)', async ({ page, mode }) => {
+        const fixture = await gotoToolbar(page, mode, 'toolbar-switch-span');
+        const { container, item, before } = toolbarCase(fixture, 'disabled');
+        const switchElement = item('button');
+
+        await expect(switchElement).not.toHaveAttribute('disabled');
+        await expect(switchElement).toHaveAttribute('data-disabled');
+        await expect(switchElement).toHaveAttribute('aria-disabled', 'true');
+
+        await tabIn(page, before);
+        await expect(switchElement).toBeFocused();
+        await expect(switchElement).toHaveAttribute('tabindex', '0');
+
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Space');
+        await switchElement.click({ force: true });
+        await settle(fixture);
+
+        await expect(container).toHaveAttribute('data-changes', '0');
+        await expect(container).toHaveAttribute('data-clicks', '0');
       });
 
       // UBT-STA-01, UBT-KEY-12, UBT-DOM-05 (issue 107; the fixture case chosen by the user 2026-11-26): a Switch directly under

@@ -282,6 +282,49 @@ public sealed class ToolbarButtonTests : IDisposable
         Assert.Equal([element.GetAttribute("id")!], ToolbarTestContext.ItemIds(test.LastCompositeOptions));
     }
 
+    [Theory(DisplayName = "port: a non-native checkable root substituted into a toolbar button registers its root as the toolbar's item and the button handles' element")]
+    [InlineData("switch")]
+    [InlineData("checkbox")]
+    [Trait("Requirement", "TLB-STR-05")]
+    [Trait("Requirement", "TLB-ARIA-09")]
+    public void Port_a_non_native_checkable_root_substituted_into_a_toolbar_button_registers_its_root(string role)
+    {
+        // ToolbarButton.test.tsx "renders a switch" (L2 half) over Base UI's shape, a non-native Switch.Root, and the same
+        // shape for Checkbox.Root (issue 115): Base UI's item is the element the toolbar button renders, the root's span,
+        // whatever its id. The port's composite item and the toolbar button's handle find their element by the id the
+        // button passes, which a non-native checkable root applies to its hidden input (SWT-API-11, CHK-API-14).
+        Context.JSInterop.Mode = JSRuntimeMode.Loose;
+        RenderFragment substitute = builder =>
+        {
+            if (role == "switch")
+            {
+                builder.OpenComponent<SwitchRoot>(0);
+                builder.AddComponentParameter(1, nameof(SwitchRoot.DefaultChecked), true);
+            }
+            else
+            {
+                builder.OpenComponent<CheckboxRoot>(0);
+                builder.AddComponentParameter(1, nameof(CheckboxRoot.DefaultChecked), true);
+            }
+
+            builder.CloseComponent();
+        };
+        IRenderedComponent<ToolbarRoot> cut = Context.Render<ToolbarRoot>(p => p.AddChildContent<ToolbarButton>(b => b
+            .Add(x => x.Render, substitute)
+            .AddUnmatched("data-testid", "button")));
+
+        IElement element = cut.Find("[data-testid=button]");
+        Assert.Equal("SPAN", element.TagName);
+        Assert.Equal(role, element.GetAttribute("role"));
+        string rootId = element.GetAttribute("id")!;
+
+        test.WaitForCompositeAttaches();
+        Assert.Equal([rootId], ToolbarTestContext.ItemIds(test.LastCompositeOptions));
+        // The handles that attach by id (the toolbar button's; the root's own attaches by its element reference).
+        string[] attachedIds = [.. test.ButtonModule.Invocations["attach"].Select(i => i.Arguments[0]).OfType<string>()];
+        Assert.Equal([rootId], attachedIds);
+    }
+
     [Fact(DisplayName = "renders a popover trigger")]
     [Trait("Requirement", "TLB-ARIA-09")]
     public void Renders_a_popover_trigger()

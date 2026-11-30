@@ -3228,6 +3228,9 @@ function commonKeyDown(state: ListState, handle: ListHandle, dispatch: KeyDispat
     if (!isMainOrientationKey(event.key, parentOrientationOf(handle))) {
       stopDispatch(dispatch);
     }
+    // Issue 457 (MBR §16 Q4): the return element's focus can reopen a bar menu in this task, a reopen React's batching
+    // collapses, so the session hears of the close request first, as on the Shift+Tab path (issue 372).
+    noteCloseRequest(handle.session);
     requestOpen(handle, false, 'list-navigation', event, null);
     const returnElement = handle.returnFocusElement() ?? referenceElementOf(state, handle.session);
     if (isHTMLElement(returnElement)) {

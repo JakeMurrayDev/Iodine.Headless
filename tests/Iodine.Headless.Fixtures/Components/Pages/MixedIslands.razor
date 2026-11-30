@@ -1,0 +1,21 @@
+@page "/mixed-islands"
+@using Iodine.Headless.Fixtures.Client.PartIdScopeFixtures
+
+@*
+    Issue 90 (design point 10-90a, chosen by the user 2026-11-30): one static page with a Server island and a WebAssembly
+    island of the same fixture, so both runtimes draw their generated ids and tokens on one page. `?scope=<prefix>` wraps
+    the WebAssembly island in `<PartIdScope Prefix="<prefix>">`. Outside the catalog's
+    /{mode}/{fixture} route, which gives every root of a page one render mode. Prerendering is off, as for the catalog.
+*@
+<PageTitle>mixed-islands</PageTitle>
+
+<main data-fixture-page="mixed-islands" style="display: flex; gap: 320px; align-items: flex-start">
+    <MixedIslandFixture Island="server" @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+    <MixedIslandFixture Island="wasm" Scope="@Scope" @rendermode="new InteractiveWebAssemblyRenderMode(prerender: false)" />
+</main>
+
+@code {
+    /// <summary>Gets or sets the prefix the WebAssembly island's PartIdScope takes, from <c>?scope=</c>.</summary>
+    [SupplyParameterFromQuery]
+    public string? Scope { get; set; }
+}

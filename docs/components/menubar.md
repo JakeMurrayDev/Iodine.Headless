@@ -7,7 +7,7 @@
 | Tests | `packages/react/src/menubar/Menubar.test.tsx` (1 file); also `menu/positioner/MenuPositioner.test.tsx` "Menubar parent" (2 tests) |
 | Docs page | `docs/src/app/(docs)/react/components/menubar/page.mdx` |
 | Prefix | `MBR` |
-| Status | approved |
+| Status | implemented |
 | Revised | 2026-11-30 |
 | Builds on | [menu](menu.md) |
 | Derived by | none |
@@ -719,3 +719,5 @@ Non-normative.
 **Identity rename (2026-11-23, [ADR 17](../decisions/17-product-name-and-package-identity.md)).** Every `Blazix.Primitives` in this document now reads `Iodine.Headless`, the `Blazix: ` message prefix reads `Iodine: `, every other `Blazix`, `blazix` or `BLZX` name reads its `Iodine`, `iodine` or `IOD` form, and links point to `JakeMurrayDev/Iodine.Headless`. No requirement's meaning, level or test changed.
 
 **Citation paths (2026-11-28, [issue 391](https://github.com/JakeMurrayDev/Iodine.Headless/issues/391)).** A fidelity correction against the pinned source: a `Source:` citation named a path the v1.9.0 tree lacks (a file without its folder, a stale folder or a wrong extension), so it did not resolve under conventions §3.1; it now names the file's full path, with the same line numbers: `utils/popups/useAnchoredPopupScrollLock.ts` → `utils/useAnchoredPopupScrollLock.ts` (MBR-DIS-05). Statements, levels and `Test:` lines are unchanged.
+
+- **2026-11-30, `implemented` (Menubar is marked after the user's §16 rulings, "Resolve §16 first" and "Resolve all six", chosen by the user 2026-11-30, with [issue 457](https://github.com/JakeMurrayDev/Iodine.Headless/issues/457) fixed; verified and recorded by M6 lane A; ADR 13).** Every `Test:` row of this document is green at its layer, L4 on both render modes, on `main` e8269fb3 (PRs 460, 461 and 462 merged). Local runs, `CI=1`: L1 95 (`*Menu*`, with `ContextMenuApiTests`' menubar title); L2 `*Menubar*` 40 (the 2 skips are the conformance suite's non-native-button variants); L3, the whole vitest suite, 2344; and L4 `menubar.spec.ts` with `menubar.relaxations.spec.ts`, 319 runs on Server and WebAssembly. None failed. The skips are the one-mode declarations with reasons. This includes [PR 461](https://github.com/JakeMurrayDev/Iodine.Headless/pull/461)'s two close-key titles on both modes. Every title of `menubar/**` in Base UI v1.9.0 (43) and of §13's table (10) is ported. All nine §16 questions carry a Resolved or Decided line. No `fixme`, quarantine or open-by-ID clause remains. 91 rows, none open.

@@ -693,7 +693,8 @@ test.describe('<Drawer.Viewport /> touch swipe over a cross-axis scroll containe
 
 // Slice 2's selection handles and range inputs (DRW-PTR-19, PTR-21 (b); added 2026-11-20), on the fixture's
 // `case=controls` down drawer: its controls fill the popup's top 164 px, and the drags start in the free part below.
-const controlsCase = (page: Page, mode: RenderMode) => gotoPopupFixture(page, mode, 'drawer-swipe', { case: 'controls' });
+const controlsCase = (page: Page, mode: RenderMode, sliderIgnore?: boolean) =>
+  gotoPopupFixture(page, mode, 'drawer-swipe', { case: 'controls', sliderIgnore });
 const freePoint = { x: 100, y: 350 };
 // A window capture listener reads each move's defaultPrevented once every listener ran.
 const recordMoves = (page: Page) =>
@@ -827,6 +828,32 @@ test.describe('<Drawer.Viewport /> touch swipe over selections and range inputs'
     await dispatchTouch(thumb, 'touchstart', start.x);
     expect(await dispatchTouch(thumb, 'touchmove', start.x + 20)).toBe(true);
     await expect(backdrop).toHaveAttribute('data-swiping', '');
+  });
+
+  // Issue 331 (DP 10-331 (a), chosen by the user 2026-11-30: kept as Base UI's quirk, DRW-PTR-19's note of this date).
+  // Base UI's documented opt-out (drawer docs: "Add `data-base-ui-swipe-ignore` to a descendant to opt it out of swipe
+  // dismissal for all input types") on the SliderRoot: a real touch drag on the thumb leaves every move to the slider.
+  testWithTouch('port: a slider marked data-base-ui-swipe-ignore inside a drawer keeps a touch drag on its thumb from swiping (issue 331)', {
+    tag: '@coverage',
+  }, async ({ touchPage: page, mode }) => {
+    const fixture = await controlsCase(page, mode, true);
+    const thumb = page.getByTestId('slider-thumb');
+    const input = page.getByRole('slider', { name: 'Volume' });
+    const start = await pointOf(thumb);
+    await recordMoves(page);
+
+    await touchDrag(page, [[start, { x: start.x + 20, y: start.y }, { x: start.x + 40, y: start.y }]], {
+      steps: 2,
+      beforeRelease: async () => {
+        await settle(fixture);
+        await expect(page.getByTestId('backdrop')).not.toHaveAttribute('data-swiping');
+      },
+    });
+
+    const prevented = await preventedMoves(page);
+    expect(prevented.length).toBeGreaterThan(0);
+    expect(prevented.some(Boolean)).toBe(false);
+    await expect.poll(() => input.evaluate((element) => Number((element as HTMLInputElement).value))).toBeGreaterThan(50);
   });
 });
 

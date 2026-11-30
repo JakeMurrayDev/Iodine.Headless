@@ -20,7 +20,7 @@ import {
   type CompositeOptions,
 } from './composite';
 import { resetFocusManagerState } from './focus-manager';
-import { getSession, resetInteractionsForTest } from './interactions';
+import { attach as attachInteractions, getSession, resetInteractionsForTest } from './interactions';
 import { resetFrameScheduler } from './transitions';
 import type { DotNetTwin, TwinHandle } from './twin';
 import { createFakeTwin, type FakeTwin } from './test-support/fake-twin';
@@ -228,9 +228,15 @@ describe('useListNavigation', () => {
     });
     expect(slot()).toEqual({ element: harness.item(0), origin: harness.reference });
 
-    harness.popup.updateSession({ session: { open: false } });
-    expect(harness.popup.changes.at(-1)?.open).toBe(true);
+    // The Root's render of the consumer's committed close, with the relay of the open it answered: the harness's commit
+    // always relays a change, so a second session handle of the same token plays that render.
+    const relay = { revision: harness.popup.revision, reason: 'none', eventKind: null, eventType: null, pointerType: null, triggerId: null };
+    const session = { open: false, activeTriggerId: harness.popup.activeTriggerId, mounted: true };
+    const render = attachInteractions(null, JSON.stringify({ sessionToken: harness.popup.token, relay, session }), createFakeTwin().twin);
+    expect(getSession(harness.popup.token)?.open).toBe(false);
+    expect(slot()).toBeDefined();
     harness.update({});
+    render.dispose();
     expect(slot()).toBeUndefined();
   });
 

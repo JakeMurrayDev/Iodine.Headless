@@ -532,12 +532,20 @@ internal sealed class MenuTriggerBehavior<TPayload> : IAsyncDisposable, IMenuTri
         requestRender();
     }
 
+    // Fire-and-forget from a listener, so a failure goes to the part's renderer as the trigger's other background work does.
     private async Task RenderUnlessRenderedAsync(int seen)
     {
-        await Task.Yield();
-        if (renders == seen && !disposed)
+        try
         {
-            requestRender();
+            await Task.Yield();
+            if (renders == seen && !disposed)
+            {
+                requestRender();
+            }
+        }
+        catch (Exception exception)
+        {
+            await dispatchException(exception);
         }
     }
 

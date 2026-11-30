@@ -558,6 +558,56 @@ test.describe('<Menubar />', () => {
       await expect(fixture).toHaveAttribute('data-item-clicks', 'button');
     });
 
+    // MBR-KEY-05, §16 Q1 (resolved 2026-11-30, chosen by the user): ArrowUp is neither the horizontal bar's main key nor its
+    // open key, so the trigger ignores it (useListNavigation.ts:877-893). The bar open key then still opens the menu.
+    test('port: ArrowUp on a horizontal bar\'s trigger neither opens its menu nor moves the bar', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await render(page, mode);
+      await page.getByTestId('file-trigger').focus();
+
+      await page.keyboard.press('ArrowUp');
+      await settle(fixture);
+      await expect(page.getByRole('menu')).toHaveCount(0);
+      await expect(page.getByTestId('file-trigger')).toBeFocused();
+
+      await page.keyboard.press('ArrowDown');
+
+      await expect(page.getByTestId('file-menu')).toBeVisible();
+      await expect(fixture).toHaveAttribute('data-file-changes', 'true:list-navigation');
+      await expect(fixture).toHaveAttribute('data-edit-changes', '');
+    });
+
+    // MBR-DIS-03, MBR-EVT-03, §16 Q2 (resolved 2026-11-30, chosen by the user): M6 track 11's real-browser probe of Base UI
+    // recorded `sibling-open` for the outgoing menu of an ArrowRight switch (issue 298's body); the hover switch closes it
+    // the same way (issue 367's amendment of 2026-11-27).
+    test('port: a keyboard switch between bar menus closes the outgoing menu with sibling-open', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await render(page, mode);
+      await page.getByTestId('file-trigger').focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('file-item-1')).toBeFocused();
+
+      await page.keyboard.press('ArrowRight');
+
+      await expect(page.getByTestId('edit-menu')).toBeVisible();
+      await expect(page.getByTestId('file-menu')).toHaveCount(0);
+      await expect(fixture).toHaveAttribute('data-file-changes', 'true:trigger-press false:sibling-open');
+      await expect(fixture).toHaveAttribute('data-edit-changes', 'true:trigger-focus');
+      await expect(page.getByRole('menubar')).toHaveAttribute('data-has-submenu-open', '');
+    });
+
+    test('port: a hover switch between bar menus closes the outgoing menu with sibling-open', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await render(page, mode);
+      await page.getByTestId('file-trigger').click();
+      await expect(page.getByTestId('file-menu')).toBeVisible();
+
+      await moveTo(page, page.getByTestId('edit-trigger'));
+
+      await expect(page.getByTestId('edit-menu')).toBeVisible();
+      await expect(page.getByTestId('file-menu')).toHaveCount(0);
+      await expect(fixture).toHaveAttribute('data-file-changes', 'true:trigger-press false:sibling-open');
+      await expect(fixture).toHaveAttribute('data-edit-changes', 'true:trigger-hover');
+      await expect(page.getByRole('menubar')).toHaveAttribute('data-has-submenu-open', '');
+    });
+
     test('port: a switch between bar menus is instant as a group, and a submenu in a bar menu never is', async ({ page, mode }) => {
       // MBR-ANI-01.
       await render(page, mode);

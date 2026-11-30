@@ -136,6 +136,29 @@ test.describe('<Combobox.Root />', () => {
         await expect(option(page, 'blueberry')).not.toHaveAttribute('data-highlighted');
       });
 
+      // ComboboxRoot.test.tsx (2026-11-30, M6 lane B, issue 467): with no selection, clearing the query leaves nothing highlighted;
+      // the arrow keys' highlight on `blueberry` does not move to the item now at its index.
+      test('does not transfer a stale highlight when clearing an inline list without a selection (items prop)', { tag: '@coverage' }, async ({ page, mode }) => {
+        const fixture = await gotoRoot(page, mode, { items: 'apple|banana|blueberry|cherry' });
+
+        const field = input(page);
+        await field.click();
+        await page.keyboard.type('b');
+        await expect(option(page, 'cherry')).toHaveCount(0);
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('ArrowDown');
+
+        await expect(option(page, 'blueberry')).toHaveAttribute('data-highlighted', '');
+
+        await field.press('ControlOrMeta+a');
+        await field.press('Backspace');
+        await settle(fixture);
+        await waitFrames(page);
+
+        await expect(field).not.toHaveAttribute('aria-activedescendant');
+        await expect(option(page, 'banana')).not.toHaveAttribute('data-highlighted');
+      });
+
       test('waits for a controlled query clear to commit before restoring the selection (items prop)', async ({ page, mode }) => {
         // Deviation (2026-11-11): Base UI's ClearActiveIndexButton calls `store.context.setIndices({ activeIndex: null })`; the
         // fixture's button calls the store's ClearHighlightAsync, which clears the highlight the same way and also forgets the selected

@@ -34,6 +34,26 @@ public sealed class ComboboxRootHighlightRestorationTests : IDisposable
         Assert.Equal("cherry", cut.HighlightedText(cut.Instance.Root!.Store));
     }
 
+    // ComboboxRoot.test.tsx (2026-11-30, M6 lane B, issue 467): the root is controlled with no handler, so the input's clear
+    // leaves the selection, and clearing the query returns the highlight to it (the module writes aria-activedescendant from
+    // the index C# sends).
+    [Fact(DisplayName = "restores the selected item with the input outside the popup")]
+    [Trait("Requirement", "CMB-STA-26")]
+    [Trait("Coverage", "issue-467")]
+    public async Task Restores_the_selected_item_with_the_input_outside_the_popup()
+    {
+        IRenderedComponent<ComboboxHarness> cut = test.Context.Render<ComboboxHarness>(p => p
+            .Add(x => x.RootParameters, new Dictionary<string, object?> { ["Items"] = (IReadOnlyList<string>)s_fruits, ["Value"] = "banana", ["DefaultOpen"] = true }));
+
+        await test.TypeEachAsync(cut, "cherry", "banana");
+        Assert.DoesNotContain("banana", cut.OptionTexts());
+
+        await test.InputAsync(cut, string.Empty);
+
+        Assert.Equal("banana", cut.HighlightedText(cut.Instance.Root!.Store));
+        Assert.Equal(1, test.HighlightRequestIndexes()[^1]);
+    }
+
     [Fact(DisplayName = "returns the highlight to the selected item without the items prop")]
     [Trait("Requirement", "CMB-STA-26")]
     public async Task Returns_the_highlight_to_the_selected_item_without_the_items_prop()

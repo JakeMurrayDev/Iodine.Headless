@@ -214,6 +214,44 @@ describe('useListNavigation', () => {
     expect(slot()).toBeUndefined();
   });
 
+  // Issue 433: a controlled consumer's close reaches the session as its next render's state, without an `openchange`
+  // (the relay is the request it answered), and a kept-mounted list stays attached; the mark is the open's, so the list's
+  // next update while closed clears it, and the next open marks the element its own focus came from.
+  it('port: a close the session applies without an openchange clears the open-focus mark at the list’s next update', async () => {
+    const harness = app({ keepMounted: true });
+    const slot = () => getSession(harness.popup.token)?.dataRef.current['iodine.composite.openFocus'];
+    harness.reference.focus();
+
+    keyDown(harness.reference, 'ArrowDown');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(harness.item(0));
+    });
+    expect(slot()).toEqual({ element: harness.item(0), origin: harness.reference });
+
+    harness.popup.updateSession({ session: { open: false } });
+    expect(harness.popup.changes.at(-1)?.open).toBe(true);
+    harness.update({});
+    expect(slot()).toBeUndefined();
+  });
+
+  // Issue 433: the mark names the mounted list's item, so the floating list's dispose clears it even while the session is
+  // still open.
+  it('port: the floating list’s dispose clears the open-focus mark', async () => {
+    const harness = app();
+    const slot = () => getSession(harness.popup.token)?.dataRef.current['iodine.composite.openFocus'];
+    harness.reference.focus();
+
+    keyDown(harness.reference, 'ArrowDown');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(harness.item(0));
+    });
+    expect(slot()).toEqual({ element: harness.item(0), origin: harness.reference });
+
+    attach(harness.floating!, '{"list":{}}', createFakeTwin().twin).dispose();
+    expect(harness.popup.open).toBe(true);
+    expect(slot()).toBeUndefined();
+  });
+
   it('opens on ArrowUp and focuses last item', async () => {
     const harness = app();
 

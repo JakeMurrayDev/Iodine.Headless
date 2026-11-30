@@ -441,17 +441,19 @@ test.describe('ScrollArea: ADR 01 relaxation rows', () => {
       if (mode === 'server') {
         // Leg floors. The interactive render's acknowledgement reaches C#; each new part's twin imports the module (a round
         // trip) and then attaches (a call): four legs before the module measures. The report reaches C# and its render the
-        // page: two legs. The parts that render rendered from the report attach the same way: four more legs before the
-        // second pass sizes the Corner. A kept-mounted thumb shows from an update: the acknowledgement and the call.
+        // page: two legs. The parts rendered from the report attach without an import, as the circuit already imported the
+        // module (issue 179, ADR 04 Amendments 2026-11-28; amended 2026-11-29): the render's acknowledgement and the attach,
+        // two legs before the second pass sizes the Corner. A kept-mounted thumb shows from an update: the acknowledgement
+        // and the call.
         expect(t.jsMeasured! - t.interactive!).toBeGreaterThanOrEqual(legsFloor(delay, 4));
         for (const name of ['hasOverflowY', 'tabindex', 'corner', ...(keepMounted ? [] : ['scrollbarY', 'scrollbarX', 'thumbVisible'])]) {
           expect(t[name]! - t.jsMeasured!, `${name} trails the first measurement by the report and its render`).toBeGreaterThanOrEqual(legsFloor(delay, 2));
         }
-        expect(t.cornerSized! - t.corner!).toBeGreaterThanOrEqual(legsFloor(delay, 4));
+        expect(t.cornerSized! - t.corner!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
         if (keepMounted) {
           expect(t.thumbVisible! - t.hasOverflowY!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
         } else {
-          expect(t.thumbSized! - t.scrollbarY!).toBeGreaterThanOrEqual(legsFloor(delay, 4));
+          expect(t.thumbSized! - t.scrollbarY!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
         }
       }
     });

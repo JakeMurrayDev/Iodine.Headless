@@ -942,6 +942,32 @@ for (const [variant, name] of [['contained', 'contained triggers'], ['detached',
         await expect(page.getByRole('dialog')).toHaveCount(0);
         expect(await openChanges(fixture)).toEqual(['false:outside-press']);
       });
+
+      // Issue 146 (DP 10-146 (b), chosen by the user 2026-11-30; ADR 04 Amendments 2026-11-30): Blazor's delegation walks
+      // the event's composedPath(), which from the document reaches into an open shadow root, so a composed event (a click)
+      // runs the C# handlers inside one: the library's Close part and a consumer's @onclick. A closed root, or an event that
+      // is not composed (change, submit), reaches none.
+      test('port: a Close part inside an open shadow-root portal runs its C# click handler (issue 146)', { tag: '@coverage' }, async ({ page, mode }) => {
+        const fixture = await goto(page, mode, { defaultOpen: true, container: 'shadow', inside: 'close' });
+        await expect(page.getByRole('dialog')).toBeVisible();
+        await positionerAttached(fixture);
+
+        await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        expect(await openChanges(fixture)).toEqual(['false:close-press']);
+      });
+
+      test('port: a consumer @onclick inside an open shadow-root portal runs (issue 146)', { tag: '@coverage' }, async ({ page, mode }) => {
+        const fixture = await goto(page, mode, { defaultOpen: true, container: 'shadow', inside: 'hide' });
+        await expect(page.getByRole('dialog')).toBeVisible();
+        await positionerAttached(fixture);
+
+        await page.getByTestId('hide-button').click();
+
+        await expect(page.getByTestId('hide-button')).toBeHidden();
+        await expect(page.getByRole('dialog')).toBeVisible();
+      });
     });
 
     test('does not repeat closing completion when `unmount` is called after the automatic unmount', async ({ page, mode }) => {

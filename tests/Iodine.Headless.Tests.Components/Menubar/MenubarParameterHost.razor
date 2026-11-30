@@ -1,9 +1,9 @@
 @namespace Iodine.Headless.Tests.Components
-@* Issue 426 (L2): a bar whose `Disabled` the test changes. File's Root and Trigger sit directly in the bar's child content;
+@* Issue 426 (L2): a bar whose `Disabled`, `Orientation` or `Modal` the test changes. File's Root and Trigger sit directly in the bar's child content;
    Help's sit in a parameterless consumer component, so the bar's render does not reach them. Both menus are closed, and
    each trigger counts its ClassValue calls. *@
 <CascadingValue Value="this" IsFixed="true">
-    <Menubar id="bar" Disabled="Disabled" ClassValue="@(_ => Count("bar"))">
+    <Menubar id="bar" Disabled="Disabled" Orientation="Orientation" Modal="Modal" ClassValue="@(_ => Count("bar"))">
         <MenuRoot TPayload="NoPayload">
             <MenuTrigger TPayload="NoPayload" id="file" ClassValue="@(_ => Count("file"))">File</MenuTrigger>
         </MenuRoot>
@@ -15,6 +15,14 @@
     /// <summary>Gets or sets the bar's <c>Disabled</c>.</summary>
     [Parameter]
     public bool Disabled { get; set; }
+
+    /// <summary>Gets or sets the bar's <c>Orientation</c>.</summary>
+    [Parameter]
+    public Iodine.Headless.Orientation Orientation { get; set; } = Iodine.Headless.Orientation.Horizontal;
+
+    /// <summary>Gets or sets the bar's <c>Modal</c>.</summary>
+    [Parameter]
+    public bool Modal { get; set; } = true;
 
     /// <summary>Gets the ClassValue calls by part, one per render of the part.</summary>
     public Dictionary<string, int> Renders { get; } = [];

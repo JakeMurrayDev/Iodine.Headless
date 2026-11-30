@@ -205,6 +205,35 @@ public sealed class MenubarTests : BunitContext
         Assert.Equal(before["file"] + 1, renders["file"]);
     }
 
+    // Issue 426: the bar's other values reach the triggers the same two ways; none of them is in a trigger's store
+    // selections, so only the bar's own notification asks the triggers to render.
+    [Theory(DisplayName = "port: a change of the bar's orientation or modality renders each bar menu's trigger once")]
+    [InlineData("orientation")]
+    [InlineData("modal")]
+    [Trait("Requirement", "MBR-API-01")]
+    [Trait("Requirement", "MBR-API-03")]
+    public void A_bar_orientation_or_modality_change_renders_each_trigger_once(string parameter)
+    {
+        IRenderedComponent<MenubarParameterHost> cut = Render<MenubarParameterHost>();
+        Dictionary<string, int> before = new(cut.Instance.Renders);
+
+        cut.Render(p =>
+        {
+            if (parameter == "orientation")
+            {
+                p.Add(x => x.Orientation, Iodine.Headless.Orientation.Vertical);
+            }
+            else
+            {
+                p.Add(x => x.Modal, false);
+            }
+        });
+
+        cut.WaitForState(() => cut.Instance.Renders["help"] > before["help"], TimeSpan.FromSeconds(2));
+        Dictionary<string, int> renders = cut.Instance.Renders;
+        Assert.Equal((1, 1, 1), (renders["bar"] - before["bar"], renders["help"] - before["help"], renders["file"] - before["file"]));
+    }
+
     // Issue 239's wrapped shape: a consumer component without parameters stops the bar's render above Edit's menu, so the
     // flag reaches Edit's trigger only through the bar's subscription, which sends its options without a render.
     [Fact(DisplayName = "port: a flag flip sends a trigger the bar's render does not reach its new options and renders it zero times")]

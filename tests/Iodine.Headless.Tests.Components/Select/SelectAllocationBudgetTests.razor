@@ -19,12 +19,17 @@
     // highlight move (two items) are the library's. A value change also counts bUnit's markup of the whole tree, which bUnit
     // regenerates after each render batch, and every store notification renders its own batch, so that figure is a coarse
     // bound. They only tighten.
+    // Re-pinned 2026-11-30 (issue 254's follow-up, M6 lane B): all twelve figures fell after the first pins (about 19.5 KB a
+    // re-render, 240 B a highlight move, 820 KB a scalar value change, 630 KB the record's; the render-path changes of PRs
+    // 418 and 428 among them), which left up to 18 % of slack under the old pins. The figures are deterministic, and the CI runner (x64, this class alone under
+    // `allocation-budgets.mjs`) printed the same twelve as arm64 locally; each pin is that figure plus the +112 bytes
+    // floor shift above.
     private static (long Rerender, long Highlight, long ValueChange) Budgets(string kind) => kind switch
     {
-        "int" => (113160, 1664, 4466416),
-        "string" => (91440, 1616, 4476776),
-        "enum" => (113128, 1664, 4469824),
-        _ => (226112, 2496, 4916376),
+        "int" => (93720, 1536, 3646768),
+        "string" => (72048, 1488, 3653848),
+        "enum" => (93736, 1536, 3646960),
+        _ => (206720, 2368, 4286376),
     };
 
     public enum Fruit

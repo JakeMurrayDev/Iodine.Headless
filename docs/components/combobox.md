@@ -1962,6 +1962,8 @@ Coverage of each of the 38 test files by the requirements above. `describeConfor
 | "sets data-popup-side to the current popup side" (skipIf jsdom) | CMB-DOM-02, CMB-STA-09, CMB-POS-04 |
 | "toggles data-list-empty when the filtered list is empty" | CMB-DOM-02, CMB-STA-12 |
 
+Port note (2026-11-30, M6 lane B, the implemented verification; ADR 13 §3): two titles above run under other names. "should open popup when readOnly" is [L4] `combobox.root-b.spec.ts` "should open the popup from the input and the trigger when readOnly" (the same press and the listbox's `aria-readonly`). "should handle multiple selection with chips when disabled" is [L2] `ComboboxChipsTests` "port: a chip has tabindex -1, and aria-disabled and aria-readonly from the root" and [L4] `combobox.chips.spec.ts` "should prevent deletion when disabled".
+
 ### `item-indicator/ComboboxItemIndicator.test.tsx`
 
 | Test | Requirements |
@@ -2078,6 +2080,8 @@ Coverage of each of the 38 test files by the requirements above. `describeConfor
 | "resets an emptied external result when reopening a grouped selection" | CMB-STA-22 |
 | "resets an initially empty external result when opening a grouped selection" | CMB-STA-22 |
 | "only applies accessors to group items" | CMB-API-67 |
+
+Port note (2026-11-30, M6 lane B, the implemented verification; ADR 13 §3): four titles above run under other names in `ComboboxItemsTests` and `ComboboxCreateItemsIntegrationTests` (L2). The flat "resolves the label of an initially selected value" (`createItems.test.tsx:502`) is "uses the derived value for selection and resolves the label while closed"; the grouped one (`:1938`) is "treats an array-valued items field as a group when its declared type is unknown" (a default value of 1 shows "Alice"). "renders every selected label via Combobox.Value in multiple mode" is "labels multiple selected values from the current external window" ("Alice, Bob"). "does not call the accessors when creating a grouped collection" is "does not call the accessors when creating a flat collection", which builds a grouped collection too and asserts no call.
 
 ### `label/ComboboxLabel.test.tsx`
 
@@ -2292,6 +2296,8 @@ Coverage of each of the 38 test files by the requirements above. `describeConfor
 | "uses placeholder when items have null value without label" | CMB-API-47 |
 | "supports ReactNode as placeholder" | CMB-API-47 |
 | "displays placeholder when multiple mode has empty array" | CMB-API-47 |
+
+Port note (2026-11-30, M6 lane B, the implemented verification; ADR 13 §3): five titles above run under other names (L2). "renders complex ReactNode children" is `ComboboxValueTests` "overrides the value display when children is a static ReactNode"; "displays the label from items array when value is selected" is `ComboboxItemsTests` "renders the selected label via Combobox.Value"; "is not stale after items are updated" is `ComboboxCreateItemsIntegrationTests` "updates a selected label when a stable accessor returns a new result" (the relabel); "displays comma-separated labels from items array" is that class's "labels multiple selected values from the current external window"; "handles string values correctly" is `ComboboxValueTests` "falls back to raw values when items are not provided".
 
 ### `root/ComboboxRoot.test.tsx`
 
@@ -2673,6 +2679,8 @@ Coverage of each of the 38 test files by the requirements above. `describeConfor
 | "does not request form submission when requestSubmit is unavailable" | CMB-FRM-07 |
 | "validates the autocomplete input when focus leaves its popup" | CMB-FOC-08 (Autocomplete mode) |
 | "should navigate between combobox and composite items" | CMB-EDGE-09 |
+
+Port note (2026-11-30, M6 lane B, the implemented verification; ADR 13 §3): "should handle disabled state with chips" and "should handle readOnly state with chips" run under other names: [L2] `ComboboxChipsTests` "port: a chip has tabindex -1, and aria-disabled and aria-readonly from the root", and [L4] `combobox.chips.spec.ts` "should not remove chip when disabled" and "should not remove chip when readOnly".
 
 Test-environment notes: `isJSDOM` gates browser-only assertions (layout, scrolling, animations, real pointer events); the `strict` / `keepMounted` `it.each` variants assert that React Strict Mode double effects and kept-mounted portals do not change behavior; the conformance suites are shared with Select/Menu (`popupListConformanceTests`) and with every popup (`popupConformanceTests`, `positionerConformanceTests`).
 

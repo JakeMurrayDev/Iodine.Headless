@@ -23,9 +23,9 @@ namespace Iodine.Headless;
 //   outside guards (FLT-DOM-14);
 // - attaches after the first render that shows the popup, inside a portal once the portal has moved its node (an
 //   undisplayed popup cannot take focus; PopupPortalContext.WhenMoved, the Toolbar first-attach precedent);
-// - on Server, sends options that change while its attach is in flight at once, by element, to the module's
+// - on Server, sends the options of a close made while its attach is in flight at once, by element, to the module's
 //   `updateByElement`, which follows the attach in the circuit's order (issue 189, design point 10-189a (a), chosen by the
-//   user 2026-11-30); on WebAssembly the in-process attach answers first and they follow it, as before;
+//   user 2026-11-30); other changes, and every change on WebAssembly, follow the attach's answer, as before;
 // - routes the module's focus-out close request to the part and raises Answered for every request, closed or not, so a
 //   canceled close re-arms the module (ADR 04 Amendments 2026-10-27);
 // - classifies the close type when a close commits, from its snapshot and the type the module last recorded (FLT-FOC-10).
@@ -164,8 +164,10 @@ internal sealed class FocusManagerBehavior : IAsyncDisposable
         {
             _ = PushAsync();
         }
-        else if (attachSent && twin is { SendsByElement: true })
+        else if (attachSent && !next.Open && twin is { SendsByElement: true })
         {
+            // Only a close needs it: its removal can overtake the attach's answer. A change while the popup stays open
+            // follows the answer, as before (the Select list's open focus relies on that order).
             _ = PushByElementAsync();
         }
     }
@@ -357,8 +359,8 @@ internal sealed class FocusManagerBehavior : IAsyncDisposable
         await PushAsync();
     }
 
-    // Issue 189 (design point 10-189a (a), chosen by the user 2026-11-30): a change while the attach is in flight (a close's
-    // resolved return target, say) goes to the module at once by element. Waiting for the attach's answer lost it when the
+    // Issue 189 (design point 10-189a (a), chosen by the user 2026-11-30): a close while the attach is in flight (with its
+    // resolved return target) goes to the module at once by element. Waiting for the attach's answer lost it when the
     // popup's removal reached the page first: the module then returned focus by the attach's options.
     private async Task PushByElementAsync()
     {

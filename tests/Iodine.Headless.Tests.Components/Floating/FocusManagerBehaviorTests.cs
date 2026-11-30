@@ -367,12 +367,12 @@ public sealed class FocusManagerBehaviorTests : IDisposable
         Assert.Equal(2, runtime.Attaches);
     }
 
-    // Issue 189 (design point 10-189a (a), chosen by the user 2026-11-30): inputs set while the attach is in flight, such as a
-    // close's resolved return target, cannot wait for its answer, since on Server the popup's removal can reach the page
+    // Issue 189 (design point 10-189a (a), chosen by the user 2026-11-30): a close set while the attach is in flight, with its
+    // resolved return target, cannot wait for its answer, since on Server the popup's removal can reach the page
     // first and the module returns focus by the attach's options. They go at once to the module's updateByElement, which
     // follows the attach in the circuit's order; the attach's answer then sends nothing more.
 #pragma warning disable BL0016 // The calls below go to the test's fake runtime, not to JavaScript.
-    [Fact(DisplayName = "port: inputs set while the attach is in flight reach the module at once by element, and its answer sends nothing more")]
+    [Fact(DisplayName = "port: a close set while the attach is in flight reaches the module at once by element; a change while open waits for the attach's answer")]
     [Trait("Requirement", "FLT-FOC-07")]
     [Trait("Requirement", "FLT-API-05")]
     public async Task Inputs_set_while_the_attach_is_in_flight_reach_the_module_at_once_by_element()
@@ -382,10 +382,14 @@ public sealed class FocusManagerBehaviorTests : IDisposable
         ElementReference popup = new("popup");
         ElementReference target = new("final-target");
 
+        behavior.SetInputs(new FocusManagerInputs { Open = true });
         Task attach = behavior.AfterRenderAsync(popup, null);
         object?[]? late;
+        int whileOpen;
         try
         {
+            behavior.SetInputs(new FocusManagerInputs { Open = true, Modal = true });
+            whileOpen = runtime.Late.Count;
             behavior.SetInputs(new FocusManagerInputs { ReturnFocus = new FocusTargetValue(target) });
             late = runtime.Late.SingleOrDefault();
             Assert.False(attach.IsCompleted);
@@ -397,6 +401,7 @@ public sealed class FocusManagerBehaviorTests : IDisposable
             await attach;
         }
 
+        Assert.Equal(0, whileOpen);
         Assert.NotNull(late);
         Assert.Equal(popup, late[0]);
         Assert.Contains("\"returnFocus\":true,\"returnFocusElement\":0,", (string)late[1]!, StringComparison.Ordinal);

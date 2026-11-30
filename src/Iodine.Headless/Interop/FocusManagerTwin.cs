@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 
 namespace Iodine.Headless.Interop;
@@ -24,6 +26,8 @@ internal sealed class FocusManagerTwin(IJSRuntime jsRuntime)
 
     /// <summary>Represents the restoration literal that restores focus to the popup itself.</summary>
     public const string RestorePopup = "popup";
+
+    private const string UpdateByElementExport = "updateByElement";
 
     /// <summary>Occurs when focus left a non-modal popup and the module asks to close it, once per open.</summary>
     /// <remarks>The argument carries the <c>focusout</c> snapshot, the recorded interaction type and the reason <see cref="EventReason.FocusOut"/>.</remarks>
@@ -56,4 +60,23 @@ internal sealed class FocusManagerTwin(IJSRuntime jsRuntime)
     /// <inheritdoc />
     /// <remarks>The module has no decision point; every point answers <see cref="DecisionPolicy.Run"/>.</remarks>
     protected override DecisionPolicy OnDecide(string point, EventSnapshot snapshot) => DecisionPolicy.Run;
+
+    // Issue 189 (design point 10-189a (a), chosen by the user 2026-11-30): options that change while the attach is in flight
+    // cannot wait for its answer, since on Server the popup's removal can reach the page first. The module export applies
+    // them to the handle attached to the element; sent after the attach, it runs after it in the circuit's order.
+    /// <summary>Sends options to the module's handle for an element whose attach has been sent and not yet answered.</summary>
+    /// <param name="element">The element the attach named, or <see langword="null"/> when it named an id.</param>
+    /// <param name="elementId">The id the attach named when <paramref name="element"/> is <see langword="null"/>.</param>
+    /// <param name="options">The options record to serialize and send.</param>
+    /// <param name="references">The elements and script-held objects the options name by index.</param>
+    /// <returns>A task that completes when the module has applied the options, or at once after the twin was disposed.</returns>
+    internal ValueTask UpdateByElementAsync(ElementReference? element, string? elementId, FocusManagerOptions options, TwinReferences? references)
+    {
+        string json = JsonSerializer.Serialize(options, IodineJsonContext.Default.FocusManagerOptions);
+        object[]? argument = references?.ToArgument();
+        string?[]? captures = TwinReferences.CaptureIds(element?.Id, references);
+        return element is { } reference
+            ? InvokeModuleVoidAsync(UpdateByElementExport, reference, json, argument, captures)
+            : InvokeModuleVoidAsync(UpdateByElementExport, elementId, json, argument, captures);
+    }
 }

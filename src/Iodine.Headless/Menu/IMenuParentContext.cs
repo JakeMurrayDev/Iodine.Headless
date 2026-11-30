@@ -85,6 +85,12 @@ internal interface IMenuParentContext
     /// <value>500 milliseconds for a context menu; 0 for a menubar.</value>
     int OutsidePressGrace { get; }
 
+    // DP 10-426b, chosen by the user 2026-11-30 (issue 426): a menubar notifies its values from its parameters, before its
+    // child content renders its menus' triggers again; a trigger defers a render that arrives meanwhile.
+    /// <summary>Gets a value indicating whether the parent is notifying its subscribers of a change of its values.</summary>
+    /// <value><see langword="true"/> while a menubar's value subscribers, its menus' stores among them, hear a change; <see langword="false"/> otherwise.</value>
+    bool IsNotifying => false;
+
     // MNU-DOM-10, MNU-EDGE-15 (MenuBackdrop.tsx:29, 37-39).
     /// <summary>Records the menu's backdrop, which a context menu checks its own presses against.</summary>
     /// <param name="element">The backdrop's element, or <see langword="null"/> when it went away.</param>

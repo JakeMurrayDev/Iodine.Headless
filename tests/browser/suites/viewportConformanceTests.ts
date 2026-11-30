@@ -1,4 +1,4 @@
-import { type Locator, type Page } from '@playwright/test';
+import { type Locator, type Page, type TestDetails } from '@playwright/test';
 import { delayCircuit, expect, test, type RenderMode } from '../helpers';
 import { gotoPopupFixture, pressInPage, settle, type PopupFixtureOptions } from './popupFixture';
 
@@ -157,13 +157,17 @@ export function viewportConformanceTests(config: ViewportConformanceConfig): voi
     await trigger.focus();
   }
 
-  /** Declares a title; one listed open is skipped with its reason. */
-  function it(title: string, body: (args: { page: Page; mode: RenderMode }) => Promise<void>): void {
+  /** Declares a title, with its tags and annotations when given; one listed open is skipped with its reason. */
+  function it(
+    title: string,
+    body: (args: { page: Page; mode: RenderMode }) => Promise<void>,
+    details: TestDetails = {},
+  ): void {
     if (only && !only.includes(title)) {
       return;
     }
 
-    test(title, async ({ page, mode }) => {
+    test(title, details, async ({ page, mode }) => {
       test.skip(title in listedOpen, listedOpen[title]);
       await body({ page, mode });
     });
@@ -463,12 +467,26 @@ export function viewportConformanceTests(config: ViewportConformanceConfig): voi
             ]
           : [],
       );
+      // Quarantined (ADR 11 §4) until 2026-12-14, issue 441: its second CI sighting was main 114c6d4f's run 46383847086
+      // (Tooltip), after main 5a5a3f18's run 45627807058 (PreviewCard); no record carried the direction `left up`.
+      const quarantinedTitle = 'sets `data-activation-direction` from the previous to the new trigger';
       for (const [title, body] of morphTitles.filter(([name]) => latencyTitles.has(name))) {
-        it(`port: ${title}, under circuit latency on Server`, async ({ page, mode }) => {
-          test.skip(mode !== 'server', 'No circuit to delay on WebAssembly');
-          await delayCircuit(page, 30);
-          await body({ page, mode });
-        });
+        const quarantined = title === quarantinedTitle;
+        it(
+          `port: ${title}, under circuit latency on Server`,
+          async ({ page, mode }) => {
+            test.skip(mode !== 'server', 'No circuit to delay on WebAssembly');
+            test.fixme(quarantined, 'Quarantined on Server until 2026-12-14 (issue 441)');
+            await delayCircuit(page, 30);
+            await body({ page, mode });
+          },
+          quarantined
+            ? {
+                tag: '@quarantine',
+                annotation: { type: 'issue', description: 'https://github.com/JakeMurrayDev/Iodine.Headless/issues/441 (expires 2026-12-14)' },
+              }
+            : {},
+        );
       }
     });
   });

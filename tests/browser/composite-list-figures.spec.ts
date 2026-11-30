@@ -463,6 +463,11 @@ test.describe("ADR 01's list rows", () => {
     const { fixture } = await gotoMeasure(page, mode, { n: 100, reportItems: true }, mode === 'server' ? ONE_WAY_MS : 0);
     await page.getByTestId('trigger').click();
     await expect(fixture).toHaveAttribute('data-order', '100');
+    // The first order report is not the open's end: on Server, once the items attach without importing their module
+    // (ADR 04 Amendments 2026-11-28), it reaches C# two legs before the popup's transition completes. An add pressed in
+    // that tail splits C#'s renders, and the registration rides an earlier batch than the one that creates the item.
+    // The barrier waits for the open's messages (design point 10-179e (c), chosen by the user 2026-11-29).
+    await settle(fixture);
     await page.evaluate(() => {
       const w = window as unknown as { __t: Record<string, number>; DotNet: { DotNetObject: { prototype: Record<string, unknown> } } };
       const prototype = w.DotNet.DotNetObject.prototype;

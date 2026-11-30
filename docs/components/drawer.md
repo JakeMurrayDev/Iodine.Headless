@@ -7,7 +7,7 @@
 | Tests | `packages/react/src/drawer/**/*.test.ts(x)` (11 files) + `root/DrawerRoot.spec.tsx` (type-level only). Drawer runs no popup/dialog shared suite; inherited Dialog behavior is evidenced by the Dialog test files cited in [dialog](dialog.md). |
 | Docs page | `docs/src/app/(docs)/react/components/drawer/page.mdx` |
 | Prefix | `DRW` |
-| Status | approved |
+| Status | implemented |
 | Revised | 2026-11-30 |
 | Builds on | [dialog](dialog.md) |
 | Derived by | none |
@@ -1474,5 +1474,7 @@ Amended 2026-10-20 (ADR 04 Amendments 2026-10-20, ADR 13 §3): the Root's `data-
 Amended 2026-11-18 (ADR 04 Amendments 2026-11-18, the M6 plan's decision 4 (a); ADR 12 Amendments 2026-11-18): the Viewport's `--drawer-keyboard-inset` Writer cell in §3.10 changed from `C#` to `JS`, agreeing with ADR 04 Amendments 2026-10-20, where the `drawer` module follows `visualViewport` and C# holds no field for the value. DRW-DOM-23's statement is unchanged.
 
 Amended 2026-11-21 (M6 track 8b slice 5, [issue 279](https://github.com/JakeMurrayDev/Iodine.Headless/issues/279); ADR 01's amendment of 2026-11-21, conventions §3.4): DRW-PTR-11, PTR-14, PTR-15, PTR-28, PTR-29, PTR-30, STA-03, STA-10, STA-11, STA-12, DOM-04 and DOM-10, which §9's Server relaxations name as relaxed since track 8b, gain the trailing `Server: relaxed, see §9`. DRW-PTR-21 and ALG-02…05 keep theirs although §9 calls them met: ADR 01's table names them (the frame-rate loops' row), which is what the mark records.
+
+- **2026-11-30, `implemented` (chosen by the user 2026-11-30: design point 10-2872 (a), "Withdraw both", "Resolve all 11", then "mark Drawer when all of that is in and green on both modes"; verified and recorded by M6 lane B; ADR 13).** Every `Test:` row of this document is green at its layer, L4 on both render modes, on [PR 459](https://github.com/JakeMurrayDev/Iodine.Headless/pull/459)'s branch with `main` `5246497f` merged: L1 3, L2 252 (the 18 skips are the conformance suite's button-only titles; the two allocation budgets green in Release on their own class), L3 149 and L4 369 passed with none failed (the 14 skips are WebAssembly's: `drawer.relaxations.spec.ts`'s delay variants and DRW-PTR-30's two Server titles). The two intermittent titles of the readiness check are settled: `drawer.spec.ts` "allows a later click-only activation to dismiss after a swipe" waits out issue 332's documented window, and "uses a size-based swipe threshold by default" was a library gap on Server, fixed (DRW-PTR-30's note); with 12 busy processes, ×15 on both modes, they and DRW-PTR-30's titles passed 91 of 91. Every Base UI v1.9.0 drawer title has a port title, a dated note, or the withdrawal on DRW-API-10 and DRW-DOM-30, and every item above carries its resolution.
 
 **Identity rename (2026-11-23, [ADR 17](../decisions/17-product-name-and-package-identity.md)).** Every `Blazix.Primitives` in this document now reads `Iodine.Headless`, the `Blazix: ` message prefix reads `Iodine: `, every other `Blazix`, `blazix` or `BLZX` name reads its `Iodine`, `iodine` or `IOD` form, and links point to `JakeMurrayDev/Iodine.Headless`. No requirement's meaning, level or test changed.

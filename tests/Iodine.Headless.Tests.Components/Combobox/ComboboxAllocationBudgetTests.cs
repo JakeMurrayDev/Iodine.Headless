@@ -18,9 +18,9 @@ public sealed class ComboboxAllocationBudgetTests : IDisposable
     // least of five, plus the CI runner's +112 bytes floor shift (InteractionsAllocationBudgetTests, 2026-10-29). The
     // re-render is the root and its 1,000 items with their text (878432 bytes in each of the five); the keystroke filters
     // 1,000 items and renders the window of 20 (294864 bytes in each of the five). They only tighten.
-    private const long RerenderBudget = 878544;
+    private const long RerenderBudget = 0; // PROBE, never merged
 
-    private const long KeystrokeBudget = 294976;
+    private const long KeystrokeBudget = 0; // PROBE, never merged
 
     private readonly ComboboxTestContext test = new();
 

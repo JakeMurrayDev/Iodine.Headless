@@ -62,13 +62,63 @@ test.describe('non-modal', () => {
 });
 
 // Issue 189 (design point 10-189a (a), chosen by the user 2026-11-30): on Server the popup's focus manager attaches about
-// eight one-way legs after the dialog shows. A close in that window runs FinalFocusResolver in C#, whose element went to
-// the module only once the attach answered; when the exit transition ended first, the popup was removed and the module
-// returned focus by the attach's options, to the trigger. Under a 50 ms one-way delay the Close press lands before the
-// attach (at 441–476 ms against 501–599 ms after the open's press). On WebAssembly the attach is in-process.
+// eight one-way legs after the dialog shows, and its options are built before its import and attach go out. A close in
+// that window ran FinalFocusResolver in C#, whose element went to the module only once the attach answered; when the exit
+// transition ended first, the popup was removed and the module returned focus by the attach's options, to the trigger.
+// The title holds back that one `attach` message until the page reports the close's transition end, so the answer always
+// comes after it (PR 444's red-check found a delay alone left the order to the runner); every other message passes. On
+// WebAssembly the attach is in-process and nothing is held.
+async function holdFocusManagerAttachUntilClosed(page: Page): Promise<void> {
+  const split = (frame: Buffer): Buffer[] => {
+    // The SignalR messages of one binary frame, each with its VarInt length prefix (helpers/circuit.ts's splitter).
+    const messages: Buffer[] = [];
+    let offset = 0;
+    while (offset < frame.length) {
+      let length = 0;
+      let shift = 0;
+      let cursor = offset;
+      let byte: number;
+      do {
+        byte = frame[cursor++]!;
+        length |= (byte & 0x7f) << shift;
+        shift += 7;
+      } while (byte & 0x80 && cursor < frame.length);
+      messages.push(frame.subarray(offset, cursor + length));
+      offset = cursor + length;
+    }
+    return messages;
+  };
+  const textOf = (message: string | Buffer): string => (typeof message === 'string' ? message : message.toString('latin1'));
+  await page.routeWebSocket(/_blazor/, (socket) => {
+    const server = socket.connectToServer();
+    let held: Array<string | Buffer> | null = null;
+    let released = false;
+    socket.onMessage((message) => {
+      server.send(message);
+      const text = textOf(message);
+      if (held !== null && !released && text.includes('OnTransitionComplete') && text.includes('false')) {
+        released = true;
+        for (const attach of held) {
+          socket.send(attach);
+        }
+      }
+    });
+    server.onMessage((frame) => {
+      for (const message of typeof frame === 'string' ? [frame] : split(frame)) {
+        const text = textOf(message);
+        if (held === null && text.includes('attach') && text.includes('restoreFocus')) {
+          held = [message];
+          continue;
+        }
+        socket.send(message);
+      }
+    });
+  });
+}
+
 test("port: a close before the popup's focus manager attaches still returns focus to the element FinalFocusResolver returns", async ({ page, mode }) => {
   if (mode === 'server') {
-    await delayCircuit(page, 50);
+    await holdFocusManagerAttachUntilClosed(page);
   }
   const fixture = await gotoPopupFixture(page, mode, 'dialog-focus-props-nonmodal', { finalFocus: 'fn-element' });
 

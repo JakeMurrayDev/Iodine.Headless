@@ -434,6 +434,7 @@ internal sealed class MenuListBehavior : IDisposable
     private MenuSubscription? subscription;
     private MenuSelection<string?>? activeTriggerId;
     private IReadOnlyDictionary<string, object>? attributes;
+    private RenderFragment? render;
     private string? id;
 
     /// <summary>Initializes a new instance of the <see cref="MenuListBehavior"/> class.</summary>
@@ -477,10 +478,12 @@ internal sealed class MenuListBehavior : IDisposable
     /// <param name="id">The id the list renders.</param>
     /// <param name="renderedId">The id that lands on the list's element: a substitute element's own id, including the empty string, else <paramref name="id"/>.</param>
     /// <param name="attributes">The consumer's attributes, whose own label wins.</param>
-    public void Apply(string? id, string? renderedId, IReadOnlyDictionary<string, object>? attributes)
+    /// <param name="render">The list's <c>Render</c> fragment, whose substitute element's own label also wins, or <see langword="null"/>.</param>
+    public void Apply(string? id, string? renderedId, IReadOnlyDictionary<string, object>? attributes, RenderFragment? render)
     {
         this.id = id;
         this.attributes = attributes;
+        this.render = render;
 
         // MenuList.tsx:23-33 (MNU-EDGE-09): the trigger's aria-controls follows the list's id. In a filterable menu the
         // list is Base UI's MenuFilterList, which publishes no list element, so the triggers control the dialog (MNU-ARIA-13)
@@ -508,7 +511,9 @@ internal sealed class MenuListBehavior : IDisposable
             attributes.Set("aria-orientation", "horizontal");
         }
 
-        if (PopupLabel.Resolve(this.attributes, activeTriggerId!.Value) is { } label)
+        // MNU-ARIA-04, ARIA-19 (resolvePopupLabel.ts:15-21; 2026-11-30, M6 lane A): a label on the `Render` element counts as
+        // the consumer's, as it does for the Popup.
+        if (PopupLabel.Resolve(this.attributes, activeTriggerId!.Value, render) is { } label)
         {
             attributes.Set("aria-labelledby", label);
         }

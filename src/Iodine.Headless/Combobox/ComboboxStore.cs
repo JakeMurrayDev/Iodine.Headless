@@ -343,7 +343,10 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
 
     private ItemSlot<TValue>[]? filteredIndexBuiltFor;
 
-    private string?[] filteredLabels = [];
+    // CMB-API-32 (createItems.ts's lazy normalization; DP 10-467a (a), chosen by the user 2026-11-30): the filtered items'
+    // labels exist only for the trigger's closed typeahead (CMB-KEY-12), so they are built when it first asks, once per
+    // membership, and a combobox without a trigger never calls a collection's getLabel for a value it does not show.
+    private string?[]? filteredLabels;
 
     private CompositeTypeaheadOptions? derivedTypeahead;
 
@@ -473,7 +476,7 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
     public override ListNavigationContext ListNavigation => listNavigation ?? throw new InvalidOperationException($"Iodine: the list navigation of `<{Family}Root>` is created at its first parameter set.");
 
     /// <inheritdoc />
-    public override IReadOnlyList<string?> FilteredLabels => filteredLabels;
+    public override IReadOnlyList<string?> FilteredLabels => Labels();
 
     // ComboboxTrigger.tsx:107-115 (CMB-KEY-12): enabled while single, not read-only and not disabled; the module checks the
     // closed state. With items the labels are the filtered values' (AriaCombobox.tsx:593-600, forceMount), else the mounted
@@ -493,9 +496,10 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
                 return s_renderedTypeahead;
             }
 
-            if (derivedTypeahead is null || !ReferenceEquals(derivedTypeahead.Labels, filteredLabels))
+            string?[] labels = Labels();
+            if (derivedTypeahead is null || !ReferenceEquals(derivedTypeahead.Labels, labels))
             {
-                derivedTypeahead = new CompositeTypeaheadOptions { Labels = filteredLabels };
+                derivedTypeahead = new CompositeTypeaheadOptions { Labels = labels };
             }
 
             return derivedTypeahead;
@@ -2138,6 +2142,24 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
     // STA-19's derived text, which a supplied null InputValue shows: the selected label in single mode, else empty.
     private string DerivedInputText() => Single && singlePresent ? LabelOf(valueState.Value) : string.Empty;
 
+    // The filtered items' labels, built on first use after a membership change (DP 10-467a (a)).
+    private string?[] Labels()
+    {
+        if (filteredLabels is null)
+        {
+            IReadOnlyList<TValue> flat = filtered.Flat;
+            string?[] labels = new string?[flat.Count];
+            for (int i = 0; i < labels.Length; i++)
+            {
+                labels[i] = LabelOf(flat[i]);
+            }
+
+            filteredLabels = labels;
+        }
+
+        return filteredLabels;
+    }
+
     // CMB-API-32, EDGE-12 (AriaCombobox.tsx:216-229): the collection given as the items first, then a collection given as the
     // current filtered items (the external window); nothing from a past window is remembered.
     private bool TryCollectionLabel(TValue value, out string label)
@@ -2215,11 +2237,7 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
 
         filtered = next;
         filteredSlots = Slots(next.Flat);
-        filteredLabels = new string?[next.Flat.Count];
-        for (int i = 0; i < filteredLabels.Length; i++)
-        {
-            filteredLabels[i] = LabelOf(next.Flat[i]);
-        }
+        filteredLabels = null;
 
         Write(State with { FilteredCount = next.Flat.Count, MembershipRevision = State.MembershipRevision + 1 });
         NotifySessionInputsChanged();

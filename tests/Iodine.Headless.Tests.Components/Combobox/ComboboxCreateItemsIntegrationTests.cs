@@ -77,6 +77,154 @@ public sealed class ComboboxCreateItemsIntegrationTests : IDisposable
         Assert.Equal("Grace Hopper", cut.Find("[data-testid=value]").TextContent);
     }
 
+    // createItems.test.tsx (2026-11-30, M6 lane B, the implemented verification, issue 467): the request resolves as a
+    // re-render with the loaded users and the stored assignee; the consumer's onValueChange stores the selection and saves it.
+    [Fact(DisplayName = "supports rich API-loaded items with primitive ID values end to end")]
+    [Trait("Requirement", "CMB-API-12")]
+    [Trait("Requirement", "CMB-EDGE-04")]
+    [Trait("Coverage", "issue-467")]
+    public async Task Supports_rich_API_loaded_items_with_primitive_ids_end_to_end()
+    {
+        List<string?> saved = [];
+        Dictionary<string, object?> Props(ApiUser[]? users, string? assigneeId) => new()
+        {
+            ["Items"] = users is null ? null : ApiUserItems(users),
+            ["Value"] = assigneeId,
+            ["DefaultOpen"] = true,
+        };
+        IRenderedComponent<ComboboxTypedHarness<string>> cut = Render<string>(Props(null, null), p => p
+            .Add(x => x.WithTrigger, true)
+            .Add(x => x.ItemText, id => s_apiUsers.First(user => user.Id == id) is var user ? $"{user.Name} {user.Role} {user.Email}" : id));
+        Assert.Empty(cut.OptionTexts());
+
+        cut.Render(p => p.Add(x => x.RootParameters, Props(s_apiUsers, "user-2")));
+        cut.Instance.OnValue = args =>
+        {
+            saved.Add(args.Value);
+            cut.Render(p => p.Add(x => x.RootParameters, Props(s_apiUsers, args.Value)));
+        };
+
+        AngleSharp.Dom.IElement bob = cut.Option("Bob Product manager bob@example.com");
+        Assert.Equal("Bob", cut.InputText());
+        Assert.Equal("true", bob.GetAttribute("aria-selected"));
+
+        await cut.TypeAsync(test, "car");
+
+        Assert.False(cut.HasOption("Bob Product manager bob@example.com"));
+        Assert.True(cut.HasOption("Carol Designer carol@example.com"));
+
+        await cut.ClickOptionAsync("Carol Designer carol@example.com");
+
+        Assert.Equal(["user-3"], saved);
+        Assert.Equal("Carol", cut.InputText());
+        Assert.False(cut.Instance.Root!.Store.IsOpen);
+
+        await cut.PressTriggerAsync(test);
+
+        Assert.Equal("true", cut.Option("Carol Designer carol@example.com").GetAttribute("aria-selected"));
+    }
+
+    // createItems.test.tsx (2026-11-30, M6 lane B, issue 467): the Value part's template receives the derived value.
+    [Fact(DisplayName = "passes the derived value to the Combobox.Value render prop")]
+    [Trait("Requirement", "CMB-API-46")]
+    [Trait("Requirement", "CMB-API-66")]
+    [Trait("Coverage", "issue-467")]
+    public void Passes_the_derived_value_to_the_Value_template()
+    {
+        List<int> received = [];
+        RenderFragment extra = builder =>
+        {
+            builder.OpenElement(0, "span");
+            builder.AddAttribute(1, "data-testid", "derived-value");
+            builder.OpenComponent<ComboboxValue<int>>(2);
+            builder.AddComponentParameter(3, "ValueContent", (RenderFragment<int>)(value => inner =>
+            {
+                received.Add(value);
+                inner.AddContent(0, value.ToString(CultureInfo.InvariantCulture));
+            }));
+            builder.CloseComponent();
+            builder.CloseElement();
+        };
+
+        IRenderedComponent<ComboboxTypedHarness<int>> cut = Render<int>(new() { ["Items"] = UserItems(s_users), ["DefaultValue"] = 2 }, p => p
+            .Add(x => x.WithList, false)
+            .Add(x => x.Extra, extra));
+
+        Assert.Contains(2, received);
+        Assert.Equal("2", cut.Find("[data-testid=derived-value]").TextContent);
+    }
+
+    // createItems.test.tsx (2026-11-30, M6 lane B, issue 467): items written out in the list take the derived values too.
+    [Fact(DisplayName = "uses explicit item values in the derived value domain")]
+    [Trait("Requirement", "CMB-API-66")]
+    [Trait("Coverage", "issue-467")]
+    public async Task Uses_explicit_item_values_in_the_derived_value_domain()
+    {
+        RenderFragment extra = builder =>
+        {
+            builder.OpenComponent<ComboboxList<int>>(0);
+            builder.AddComponentParameter(1, "ChildContent", (RenderFragment)(list =>
+            {
+                foreach (User user in s_users)
+                {
+                    list.OpenComponent<ComboboxItem<int>>(0);
+                    list.SetKey(user.Id);
+                    list.AddComponentParameter(1, "Value", user.Id);
+                    list.AddComponentParameter(2, "ChildContent", (RenderFragment)(text => text.AddContent(0, user.Name)));
+                    list.CloseComponent();
+                }
+            }));
+            builder.CloseComponent();
+        };
+
+        IRenderedComponent<ComboboxTypedHarness<int>> cut = Render<int>(new() { ["Items"] = UserItems(s_users), ["DefaultOpen"] = true }, p => p
+            .Add(x => x.WithList, false)
+            .Add(x => x.Extra, extra));
+
+        await cut.ClickOptionAsync("Bob");
+
+        Assert.Equal(2, cut.Instance.ValueChanges[^1].Value);
+    }
+
+    // createItems.test.tsx (2026-11-30, M6 lane B, issue 467; DP 10-467a (a), chosen by the user 2026-11-30): only the selected
+    // value's label is resolved; the trigger typeahead's labels are built when a trigger asks for them.
+    [Fact(DisplayName = "resolves labels only for the values that need them")]
+    [Trait("Requirement", "CMB-API-32")]
+    public void Resolves_labels_only_for_the_values_that_need_them()
+    {
+        List<User> labelled = [];
+        ComboboxItemCollection<User, int> items = ComboboxItems.Create<User, int>(s_users, user => user.Id, user =>
+        {
+            labelled.Add(user);
+            return user.Name;
+        });
+
+        IRenderedComponent<ComboboxTypedHarness<int>> cut = Render<int>(new() { ["Items"] = items, ["DefaultValue"] = 3 }, p => p.Add(x => x.WithList, false));
+
+        Assert.Equal("Carol", cut.InputText());
+        Assert.Equal([s_users[2]], labelled.Distinct());
+    }
+
+    // createItems.test.tsx (2026-11-30, M6 lane B, issue 467): an external grouped result of source items is a grouped
+    // collection over them, passed as FilteredItemGroups; pressing its item selects the derived value.
+    [Fact(DisplayName = "projects externally filtered grouped source items into the derived value domain")]
+    [Trait("Requirement", "CMB-API-13")]
+    [Trait("Requirement", "CMB-API-68")]
+    [Trait("Coverage", "issue-467")]
+    public async Task Projects_externally_filtered_grouped_source_items_into_the_derived_value_domain()
+    {
+        ComboboxItemGroupCollection<User, int> teams = ComboboxItems.CreateGrouped<User, int>([new("Engineering", [s_users[0], s_users[1]]), new("Design", [s_users[2]])], user => user.Id, user => user.Name);
+        ComboboxItemGroupCollection<User, int> design = ComboboxItems.CreateGrouped<User, int>([new("Design", [s_users[2]])], user => user.Id, user => user.Name);
+
+        IRenderedComponent<ComboboxTypedHarness<int>> cut = Render<int>(new() { ["ItemGroups"] = teams, ["FilteredItemGroups"] = design, ["DefaultOpen"] = true }, p => p.Add(x => x.ItemText, UserName));
+
+        Assert.Equal(["Carol"], cut.OptionTexts());
+
+        await cut.ClickOptionAsync("Carol");
+
+        Assert.Equal(3, cut.Instance.ValueChanges[^1].Value);
+    }
+
     // The consumer's onValueChange stores the selection and clears the results in one update, as Base UI's App does.
     [Fact(DisplayName = "falls back to the raw selected ID when API results are cleared")]
     [Trait("Requirement", "CMB-EDGE-04")]
@@ -233,6 +381,41 @@ public sealed class ComboboxCreateItemsIntegrationTests : IDisposable
     // (useListNavigation.ts:389-403; the module's L3 titles), and the item shows the module's report, so the visible highlight
     // is read at L4. The port's half, read here, is the root's seed of that index for an inline list open on mount
     // (AriaCombobox.tsx:454-470), and the report of that index resolving to the selected derived value.
+    // createItems.test.tsx (2026-11-30, M6 lane B, issue 467): the popup case of the title below. An input press opens the
+    // list with the selected derived value's index, and the module's report of that index resolves to the value.
+    [Fact(DisplayName = "highlights an initially selected derived value when opened")]
+    [Trait("Requirement", "CMB-STA-28")]
+    [Trait("Coverage", "issue-467")]
+    public async Task Highlights_an_initially_selected_derived_value_when_opened()
+    {
+        IRenderedComponent<ComboboxTypedHarness<int>> cut = Render<int>(new() { ["Items"] = UserItems(s_users), ["DefaultValue"] = 3 }, p => p.Add(x => x.ItemText, UserName));
+
+        await test.PressAsync(cut, "[data-testid=input]", "input-press");
+
+        Assert.True(cut.Instance.Root!.Store.IsOpen);
+        Assert.Contains("\"selectedIndex\":2", LastListNavigationOptions(), StringComparison.Ordinal);
+
+        await cut.HighlightAsync(test, 2, "Carol");
+
+        Assert.Equal(3, cut.Instance.Highlighted[^1]);
+    }
+
+    // createItems.test.tsx (2026-11-30, M6 lane B, issue 467): ArrowDown's highlight of the first item, then Enter, selects
+    // its derived value.
+    [Fact(DisplayName = "selects the derived value with the keyboard")]
+    [Trait("Requirement", "CMB-API-66")]
+    [Trait("Coverage", "issue-467")]
+    public async Task Selects_the_derived_value_with_the_keyboard()
+    {
+        IRenderedComponent<ComboboxTypedHarness<int>> cut = Render<int>(new() { ["Items"] = UserItems(s_users) }, p => p.Add(x => x.InlineList, true).Add(x => x.ItemText, UserName));
+
+        await test.PressAsync(cut, "[data-testid=input]", "input-press");
+        await cut.HighlightAsync(test, 0, "Alice");
+        await cut.EnterAsync(test, "Alice");
+
+        Assert.Equal(1, cut.Instance.ValueChanges[^1].Value);
+    }
+
     [Fact(DisplayName = "highlights an initially selected derived value on mount when inline")]
     [Trait("Requirement", "CMB-STA-28")]
     public async Task Highlights_an_initially_selected_derived_value_on_mount_when_inline()

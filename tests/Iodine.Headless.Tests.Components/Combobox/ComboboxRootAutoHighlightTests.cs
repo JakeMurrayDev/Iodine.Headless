@@ -29,6 +29,21 @@ public sealed class ComboboxRootAutoHighlightTests : IDisposable
         Assert.All(test.HighlightRequestIndexes(), request => Assert.Null(request));
     }
 
+    // ComboboxRoot.test.tsx (2026-11-30, M6 lane B, issue 467): the selected item renders selected on the first open, and the
+    // automatic highlight waits for filtering, so nothing is active (the module writes aria-activedescendant from the index).
+    [Fact(DisplayName = "shows the selected item as selected on initial open (no active highlight)")]
+    [Trait("Requirement", "CMB-API-17")]
+    [Trait("Requirement", "CMB-STA-28")]
+    [Trait("Coverage", "issue-467")]
+    public void Shows_the_selected_item_as_selected_on_initial_open_without_an_active_highlight()
+    {
+        IRenderedComponent<ComboboxHarness> cut = Render(new() { ["Items"] = (IReadOnlyList<string>)s_fruits, ["DefaultValue"] = "banana", ["AutoHighlight"] = true, ["DefaultOpen"] = true });
+
+        Assert.Equal("true", cut.OptionNamed("banana").GetAttribute("aria-selected"));
+        Assert.Null(Store(cut).State.ActiveIndex);
+        Assert.All(test.HighlightRequestIndexes(), request => Assert.Null(request));
+    }
+
     [Fact(DisplayName = "highlights the first matching item after typing (single mode)")]
     [Trait("Requirement", "CMB-API-17")]
     public async Task Highlights_the_first_matching_item_after_typing_single_mode()

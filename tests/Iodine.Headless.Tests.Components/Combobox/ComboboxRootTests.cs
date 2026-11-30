@@ -23,6 +23,58 @@ public sealed class ComboboxRootTests : IDisposable
     /// <inheritdoc />
     public void Dispose() => test.Dispose();
 
+    // ComboboxRoot.test.tsx (2026-11-30, M6 lane B, issue 467): the test holds the value and the input text as Base UI's
+    // AsyncControlledCombobox does with useState; the countries load after the popup opened, with no filter.
+    [Fact(DisplayName = "keeps showing items after selecting in controlled input-inside-popup async load flow")]
+    [Trait("Requirement", "CMB-API-13")]
+    [Trait("Requirement", "CMB-STA-21")]
+    [Trait("Coverage", "issue-467")]
+    public async Task Keeps_showing_items_after_selecting_in_a_controlled_async_load_flow()
+    {
+        Country[] loaded = [new("ca", "Canada"), new("us", "United States")];
+        Country? country = null;
+        string inputValue = string.Empty;
+        IReadOnlyList<Country>? countries = null;
+        IRenderedComponent<ComboboxPopupInputHost<Country>> cut = null!;
+        Dictionary<string, object?> Props() => new()
+        {
+            ["Items"] = countries,
+            ["Filter"] = null,
+            ["Value"] = country,
+            ["InputValue"] = inputValue,
+            ["IsItemEqualToValue"] = (Func<Country, Country, bool>)((item, selected) => item?.Code == selected?.Code),
+            ["ItemToStringLabel"] = (Func<Country, string>)(item => item.Label),
+            ["OnInputValueChange"] = EventCallback.Factory.Create<ValueChangeEventArgs<string>>(this, args =>
+            {
+                inputValue = args.Value ?? string.Empty;
+                cut.Render(p => p.Add(x => x.RootParameters, Props()));
+            }),
+            ["OnValueChange"] = EventCallback.Factory.Create<ValueChangeEventArgs<Country?>>(this, args =>
+            {
+                country = country?.Code == args.Value?.Code ? null : args.Value;
+                cut.Render(p => p.Add(x => x.RootParameters, Props()));
+            }),
+        };
+        cut = test.Context.Render<ComboboxPopupInputHost<Country>>(p => p.Add(x => x.RootParameters, Props()).Add(x => x.ItemText, item => item.Label));
+        ComboboxStore store = cut.Instance.Root!.Store;
+
+        await test.PressAsync(cut, "[data-testid=trigger]", "trigger-press");
+        countries = loaded;
+        cut.Render(p => p.Add(x => x.RootParameters, Props()));
+        Assert.Equal(["Canada", "United States"], cut.OptionTexts());
+
+        await test.ClickOptionNamedAsync(cut, "Canada");
+        Assert.False(store.IsOpen);
+        await test.CompleteCloseAsync(cut, store);
+        Assert.Empty(cut.FindAll("[role=listbox]"));
+
+        await test.PressAsync(cut, "[data-testid=trigger]", "trigger-press");
+
+        Assert.Equal(["Canada", "United States"], cut.OptionTexts());
+    }
+
+    public sealed record Country(string Code, string Label);
+
     [Fact(DisplayName = "sets all aria attributes on the input when closed")]
     [Trait("Requirement", "CMB-STR-01")]
     [Trait("Requirement", "CMB-ARIA-01")]

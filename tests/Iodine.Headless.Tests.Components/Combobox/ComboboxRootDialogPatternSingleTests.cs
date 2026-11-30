@@ -14,6 +14,32 @@ public sealed class ComboboxRootDialogPatternSingleTests : IDisposable
     /// <inheritdoc />
     public void Dispose() => test.Dispose();
 
+    // ComboboxRoot.test.tsx's `dialog pattern > single` (2026-11-30, M6 lane B, issue 467): DialogSingleCombobox closed on
+    // mount; a selection closes the dialog (its onValueChange), and the reopened input starts empty with every item listed.
+    [Fact(DisplayName = "clears the filter input when re-opening after a selection")]
+    [Trait("Requirement", "CMB-STA-21")]
+    [Trait("Coverage", "issue-467")]
+    public async Task Clears_the_filter_input_when_reopening_after_a_selection()
+    {
+        IRenderedComponent<ComboboxDialogHost> cut = test.Context.Render<ComboboxDialogHost>(p => p
+            .Add(x => x.Items, ["Apple", "Apricot", "Banana", "Grape", "Orange"])
+            .Add(x => x.CloseOnValueChange, true));
+        ComboboxStore store = cut.Instance.Root!.Store;
+        await cut.InvokeAsync(() => cut.Instance.SetOpen(true));
+        await test.EchoAsync(cut);
+
+        await test.TypeEachAsync(cut, "ap");
+        await test.ClickOptionNamedAsync(cut, "Apple");
+        await test.CompleteCloseAsync(cut, store);
+        Assert.False(cut.Instance.IsOpen);
+
+        await cut.InvokeAsync(() => cut.Instance.SetOpen(true));
+        await test.EchoAsync(cut);
+
+        Assert.Equal(string.Empty, store.State.InputValue);
+        Assert.Contains("Banana", cut.OptionTexts());
+    }
+
     [Fact(DisplayName = "restores highlight when the input regains focus")]
     [Trait("Requirement", "CMB-API-23")]
     [Trait("Requirement", "CMB-STA-28")]

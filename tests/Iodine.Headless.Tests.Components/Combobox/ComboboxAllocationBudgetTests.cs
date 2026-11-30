@@ -18,9 +18,13 @@ public sealed class ComboboxAllocationBudgetTests : IDisposable
     // least of five, plus the CI runner's +112 bytes floor shift (InteractionsAllocationBudgetTests, 2026-10-29). The
     // re-render is the root and its 1,000 items with their text (878432 bytes in each of the five); the keystroke filters
     // 1,000 items and renders the window of 20 (294864 bytes in each of the five). They only tighten.
-    private const long RerenderBudget = 878544;
+    // Re-pinned 2026-11-30 (M6 lane B, issue 467; DP 10-467a's lazy labels): both figures fell after the first pins, the
+    // re-render to 782400 bytes and the keystroke to 278120 (279032 before the lazy labels). The CI runner (x64, this class
+    // alone under `allocation-budgets.mjs`) printed the same two as arm64 locally; each pin is that figure plus the +112
+    // bytes floor shift above.
+    private const long RerenderBudget = 782512;
 
-    private const long KeystrokeBudget = 294976;
+    private const long KeystrokeBudget = 278232;
 
     private readonly ComboboxTestContext test = new();
 

@@ -14,6 +14,47 @@ public sealed class ComboboxRootOnOpenChangeTests : IDisposable
     /// <inheritdoc />
     public void Dispose() => test.Dispose();
 
+    // ComboboxRoot.test.tsx (2026-11-30, M6 lane B, issue 467): a canceled close after a selection leaves the popup open,
+    // and the input inside it keeps filtering.
+    [Fact(DisplayName = "keeps filtering responsive when the selection close is canceled")]
+    [Trait("Requirement", "CMB-EVT-07")]
+    [Trait("Requirement", "CMB-STA-21")]
+    [Trait("Coverage", "issue-467")]
+    public async Task Keeps_filtering_responsive_when_the_selection_close_is_canceled()
+    {
+        IRenderedComponent<ComboboxPopupInputHost<string>> cut = test.Context.Render<ComboboxPopupInputHost<string>>(p => p
+            .Add(x => x.RootParameters, new Dictionary<string, object?>
+            {
+                ["Items"] = (IReadOnlyList<string>)["Apple", "Apricot", "Banana"],
+                ["OnOpenChange"] = EventCallback.Factory.Create<ValueChangeEventArgs<bool>>(this, args =>
+                {
+                    if (!args.Value)
+                    {
+                        args.Details.Cancel();
+                    }
+                }),
+            })
+            .Add(x => x.TriggerContent, (RenderFragment)(value =>
+            {
+                value.OpenComponent<ComboboxValue<string>>(0);
+                value.AddComponentParameter(1, "Placeholder", (RenderFragment)(text => text.AddContent(0, "Select a fruit")));
+                value.CloseComponent();
+            })));
+        ComboboxStore store = cut.Instance.Root!.Store;
+
+        await test.PressAsync(cut, "[data-testid=trigger]", "trigger-press");
+        await test.TypeEachAsync(cut, "ap");
+        await test.ClickOptionNamedAsync(cut, "Apple");
+
+        Assert.True(store.IsOpen);
+        Assert.Equal("Apple", cut.Find("[data-testid=trigger]").TextContent);
+
+        await test.InputAsync(cut, string.Empty);
+        await test.TypeEachAsync(cut, "ba");
+
+        Assert.Equal(["Banana"], cut.OptionTexts());
+    }
+
     [Fact(DisplayName = "fires when opening and closing")]
     [Trait("Requirement", "CMB-API-07")]
     [Trait("Requirement", "CMB-EVT-01")]

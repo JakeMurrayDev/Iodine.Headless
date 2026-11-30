@@ -8,7 +8,7 @@ namespace Iodine.Headless.Tests.Components;
 // CMB §3.10 at L2 (ComboboxValue.test.tsx's titles whose items carry no labels of their own): the content's order, the
 // placeholder, the labels in both modes, and the templates. Base UI's one `children` prop is the port's ChildContent beside a
 // template per mode (ValueContent, ValuesContent), so the port titles cover the template that does not fit the root's mode.
-// The titles whose items label a value, the null item among them, wait for ComboboxItems.Create (design point 2).
+// The titles whose items label a value, the null item among them, are ComboboxItemsTests' (ComboboxItems.Create, design point 2).
 /// <summary>Combobox's Value part at L2.</summary>
 public sealed class ComboboxValueTests : IDisposable
 {
@@ -209,6 +209,58 @@ public sealed class ComboboxValueTests : IDisposable
         Assert.StartsWith("Iodine: `ComboboxValue` has a value type that differs from its `<ComboboxRoot>`'s.", error.Message, StringComparison.Ordinal);
     }
 
+    // ComboboxValue.test.tsx's object and primitive titles (2026-11-30, M6 lane B, the implemented verification): the value
+    // template receives the root's own value, an object included; with no template the part renders the value's text.
+    [Fact(DisplayName = "renders function child with complex objects")]
+    [Trait("Requirement", "CMB-API-46")]
+    [Trait("Coverage", "issue-467")]
+    public void Renders_function_child_with_complex_objects()
+    {
+        Complex value = new(1, "Test", new Nested("value"));
+        RenderFragment extra = builder =>
+        {
+            builder.OpenElement(0, "span");
+            builder.AddAttribute(1, "data-testid", "complex-value");
+            builder.OpenComponent<ComboboxValue<Complex>>(2);
+            builder.AddComponentParameter(3, "ValueContent", (RenderFragment<Complex?>)(selected => inner => inner.AddContent(0, selected is null ? "No value" : $"{selected.Name} ({selected.Id})")));
+            builder.CloseComponent();
+            builder.CloseElement();
+        };
+
+        IRenderedComponent<ComboboxTypedHarness<Complex>> cut = test.Context.Render<ComboboxTypedHarness<Complex>>(p => p
+            .Add(x => x.RootParameters, new() { ["DefaultValue"] = value, ["Items"] = (IReadOnlyList<Complex>)[value] })
+            .Add(x => x.ItemText, _ => "Test Item")
+            .Add(x => x.Extra, extra));
+
+        Assert.Equal("Test (1)", cut.Find("[data-testid=complex-value]").TextContent);
+    }
+
+    [Fact(DisplayName = "handles number values correctly")]
+    [Trait("Requirement", "CMB-API-46")]
+    [Trait("Coverage", "issue-467")]
+    public void Handles_number_values_correctly()
+    {
+        IRenderedComponent<ComboboxTypedHarness<int>> cut = test.Context.Render<ComboboxTypedHarness<int>>(p => p
+            .Add(x => x.RootParameters, new() { ["DefaultValue"] = 42, ["Items"] = (IReadOnlyList<int>)[42] })
+            .Add(x => x.WithValue, true)
+            .Add(x => x.ItemText, _ => "Forty Two"));
+
+        Assert.Equal("42", cut.Find("[data-testid=value]").TextContent);
+    }
+
+    [Fact(DisplayName = "handles boolean values correctly")]
+    [Trait("Requirement", "CMB-API-46")]
+    [Trait("Coverage", "issue-467")]
+    public void Handles_boolean_values_correctly()
+    {
+        IRenderedComponent<ComboboxTypedHarness<bool>> cut = test.Context.Render<ComboboxTypedHarness<bool>>(p => p
+            .Add(x => x.RootParameters, new() { ["DefaultValue"] = true, ["Items"] = (IReadOnlyList<bool>)[true, false] })
+            .Add(x => x.WithValue, true)
+            .Add(x => x.ItemText, value => value ? "True" : "False"));
+
+        Assert.Equal("true", cut.Find("[data-testid=value]").TextContent);
+    }
+
     private static RenderFragment Text(string text) => builder => builder.AddContent(0, text);
 
     private static string ValueText(IRenderedComponent<ComboboxHarness> cut) => cut.Find("[data-testid=value]").TextContent;
@@ -231,4 +283,8 @@ public sealed class ComboboxValueTests : IDisposable
 
         return test.Context.Render<ComboboxHarness>(p => p.Add(x => x.RootParameters, root).Add(x => x.Extra, (RenderFragment)Extra));
     }
+
+    public sealed record Complex(int Id, string Name, Nested Data);
+
+    public sealed record Nested(string Data);
 }

@@ -85,6 +85,22 @@ public sealed class AutocompletePublicSurfaceTests
                 or "ItemToStringLabel" or "IsItemEqualToValue" or "AutoComplete");
     }
 
+    // AutocompleteRoot.spec.tsx's type-level "Hover can report a MouseEvent without pointer-specific methods": a pointer
+    // highlight's event is `MouseEvent | PointerEvent`, so pointer-only members do not type-check. The port's event is an
+    // EventSnapshot whose kind may be MouseEvent and whose pointer type is then null (2026-11-30, issue 333's audit).
+    [Fact(DisplayName = "port: Hover can report a MouseEvent without pointer-specific methods, so a pointer highlight's event is a snapshot whose PointerType may be null")]
+    [Trait("Requirement", "AUT-API-21")]
+    [Trait("Coverage", "issue-333")]
+    public void A_pointer_highlight_can_carry_a_mouse_event_snapshot()
+    {
+        HighlightEventDetails details = new(EventReason.Pointer, 2, new EventSnapshot { Kind = EventKind.MouseEvent, Type = "mousemove" });
+
+        Assert.Equal(typeof(HighlightEventDetails), typeof(AutocompleteItemHighlightedEventArgs<string>).GetProperty(nameof(AutocompleteItemHighlightedEventArgs<string>.Details))!.PropertyType);
+        Assert.Equal(typeof(EventSnapshot), typeof(HighlightEventDetails).GetProperty(nameof(HighlightEventDetails.Event))!.PropertyType);
+        Assert.Equal(typeof(string), typeof(EventSnapshot).GetProperty(nameof(EventSnapshot.PointerType))!.PropertyType);
+        Assert.Equal((EventReason.Pointer, EventKind.MouseEvent, (string?)null), (details.Reason, details.Event.Kind, details.Event.PointerType));
+    }
+
     [Fact(DisplayName = "port: Autocomplete has no item type parameter for collections, so Items is a plain list of values")]
     [Trait("Requirement", "AUT-API-11")]
     public void Items_is_a_plain_list_of_values()

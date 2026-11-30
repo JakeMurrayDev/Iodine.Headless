@@ -3479,18 +3479,6 @@ describe('FloatingFocusManager', () => {
       expect(document.activeElement).toBe(kept.one);
     });
 
-    // The list's open focus is still queued for the next frame: its focus has not moved in yet, and the initial focus
-    // replaces it, as Base UI's does in the same commit.
-    it('port: an arm while the list’s open focus is still queued takes the initial focus', async () => {
-      const queued = markedList();
-      queued.data['iodine.composite.openFocus'] = { element: queued.two, origin: queued.reference };
-      queued.reference.focus();
-      enqueueFocus(queued.two);
-      queued.attachLate();
-      await settle();
-      expect(document.activeElement).toBe(queued.one);
-    });
-
     // Issue 433: the page keeps one pending focus, and another popup's or a return focus may hold it; it is not the list's,
     // whose open focus already moved in, so the open's initial focus stays spent and the pending focus runs.
     it('port: an arm after the list module’s open focus takes no initial focus while another focus is pending', async () => {

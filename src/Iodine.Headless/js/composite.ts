@@ -2623,7 +2623,8 @@ function reportHighlight(state: ListState, handle: ListHandle, event: Event | un
 }
 
 // F1 of PR 183 (settled by the orchestrator 2026-11-04 as (b)): while open, the item the focus moves to and the element
-// focus came from, for a focus manager whose handle attaches after this focus moved focus in (FLT-FOC-20's dated note).
+// focus came from, for a focus manager whose handle attaches after this focus moved focus in (FLT-FOC-20's dated note);
+// written as the focus lands (issue 433).
 function markOpenFocus(state: ListState, handle: ListHandle, item: HTMLElement): void {
   if (!isOpen(state, handle.session)) {
     return;
@@ -2653,8 +2654,12 @@ function focusItem(state: ListState, handle: ListHandle): void {
   const virtual = handle.list().virtual === true;
   const runFocus = (item: HTMLElement): void => {
     if (!virtual) {
-      markOpenFocus(state, handle, item);
-      state.cancelQueuedFocus = enqueueFocus(item, { sync: state.forceSyncFocus, preventScroll: true });
+      // Issue 433: marked as the focus lands, so a focus that replaced this one (the page keeps one pending) leaves no mark.
+      const shouldFocus = (): boolean => {
+        markOpenFocus(state, handle, item);
+        return true;
+      };
+      state.cancelQueuedFocus = enqueueFocus(item, { sync: state.forceSyncFocus, preventScroll: true, shouldFocus });
     }
   };
   const initialItem = elementsOf(state)[state.index];

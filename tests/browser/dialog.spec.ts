@@ -97,17 +97,21 @@ async function holdFocusManagerAttachUntilClosed(page: Page): Promise<void> {
     socket.onMessage((message) => {
       server.send(message);
       const text = textOf(message);
-      if (held !== null && !released && text.includes('OnTransitionComplete') && text.includes('false')) {
+      // An exit's end (`{"open":false}`) releases. The report names its twin only by its .NET object id, which the page
+      // cannot tie to the popup, but the non-modal fixture renders no backdrop, so the popup is its one transitioning part. The release is sticky: an exit's end
+      // reported before the attach arrived lets that attach pass straight through.
+      if (!released && text.includes('OnTransitionComplete') && /open\\?":false/.test(text)) {
         released = true;
-        for (const attach of held) {
+        for (const attach of held ?? []) {
           socket.send(attach);
         }
+        held = [];
       }
     });
     server.onMessage((frame) => {
       for (const message of typeof frame === 'string' ? [frame] : split(frame)) {
         const text = textOf(message);
-        if (held === null && text.includes('attach') && text.includes('restoreFocus')) {
+        if (!released && held === null && text.includes('attach') && text.includes('restoreFocus')) {
           held = [message];
           continue;
         }

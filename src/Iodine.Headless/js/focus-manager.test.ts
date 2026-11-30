@@ -3464,6 +3464,22 @@ describe('FloatingFocusManager', () => {
       expect(document.activeElement).toBe(plain.one);
     });
 
+    // Issue 433 (the verifier of PR 436): C# sends a kept-mounted list no update on a close unless its options changed, so
+    // the list may never hear a controlled close before the reopen's arm. The focus manager's own close always reaches it
+    // (its `open` input changes), and a mark it saw then is the earlier open's: the reopen's arm takes the initial focus.
+    it('port: a reopen’s arm with an earlier open’s mark takes the initial focus', async () => {
+      const kept = markedList();
+      kept.attachLate();
+      await settle();
+      kept.data['iodine.composite.openFocus'] = { element: kept.one, origin: null };
+      kept.floating.removeAttribute('data-open');
+      await settle();
+      kept.reference.focus();
+      kept.floating.setAttribute('data-open', '');
+      await settle();
+      expect(document.activeElement).toBe(kept.one);
+    });
+
     // Issue 433: the page keeps one pending focus, and another popup's or a return focus may hold it; it is not the list's,
     // whose open focus already moved in, so the open's initial focus stays spent and the pending focus runs.
     it('port: an arm after the list module’s open focus takes no initial focus while another focus is pending', async () => {

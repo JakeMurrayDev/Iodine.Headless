@@ -2641,6 +2641,12 @@ function markOpenFocus(state: ListState, handle: ListHandle, item: HTMLElement):
   data[LIST_OPEN_FOCUS_KEY] = mark;
 }
 
+// Issue 433: the mark belongs to one open of the mounted list. A close a controlled consumer commits reaches the session as
+// its render's state without an `openchange`, so the close's sync is not the only place the mark is cleared.
+function clearOpenFocus(session: InteractionSession): void {
+  delete session.dataRef.current[LIST_OPEN_FOCUS_KEY];
+}
+
 // useListNavigation.ts:330-371 `focusItem`: the queued focus of CMP-ALG-23/ALG-31 and the scroll of CMP-STA-34.
 function focusItem(state: ListState, handle: ListHandle): void {
   state.focusFrame.cancel();
@@ -2836,7 +2842,7 @@ function syncOpenAndMount(state: ListState, handle: ListHandle): void {
   }
   state.previousFocusItemOnOpen = focusItemOnOpen;
   if (!open) {
-    delete handle.session.dataRef.current[LIST_OPEN_FOCUS_KEY];
+    clearOpenFocus(handle.session);
     // A close ends a wait to show (CMP-ALG-24's dated note), so the open it belonged to runs no search later.
     state.stopWaitForShow?.();
   }
@@ -3930,6 +3936,10 @@ function attachList(
       if (disposed) {
         return;
       }
+      // Issue 433: a render of a closed session ends the open the mark belongs to.
+      if (!isOpen(state, session)) {
+        clearOpenFocus(session);
+      }
       const previous = handle.list();
       options = parseOptions<CompositeOptions>(nextOptionsJson);
       if (nextReferences !== undefined) {
@@ -3993,6 +4003,8 @@ function attachList(
         // The unmount's effects (CMP-STA-33's reset, CMP-FOC-08), with the options of the handle that unmounted.
         syncOpenAndMount(state, handle);
         registry.dispose();
+        // Issue 433: the mark names an item of the list that unmounted, even while the session stays open.
+        clearOpenFocus(session);
       }
       releaseListState(state, session);
       releaseSession(session);

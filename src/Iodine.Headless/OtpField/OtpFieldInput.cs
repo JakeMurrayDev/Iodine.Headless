@@ -366,17 +366,29 @@ public sealed class OtpFieldInput : PartBase<OtpFieldInputState>
     {
         OtpFieldRoot root = context!.Root;
         bool fallback = Index == 0 && root.Field.FieldLabelId is null && !HasRootLabelledBy(root);
-        if (Element is not { } element || (labelHandle is null && !fallback))
+        if (Element is not { } element || (labelTwin is null && !fallback))
         {
             return;
         }
 
+        // Issue 424: one twin per slot. A render while its first attach is in flight attaches the same twin again, which
+        // returns once that attach completed and sends this render's options as an update when they differ (design point
+        // 10-132a (b), ADR 04 Amendments 2026-11-28), instead of a second twin that attached again and was never disposed.
         if (labelHandle is null)
         {
-            labelTwin = new FormTwin(JSRuntime);
-            labelTwin.ControlReported += labelReported;
+            if (labelTwin is null)
+            {
+                labelTwin = new FormTwin(JSRuntime);
+                labelTwin.ControlReported += labelReported;
+            }
+
             sentLabelFallback = fallback;
             labelHandle = await labelTwin.AttachAsync(element, LabelOptions(fallback));
+            if (!fallback)
+            {
+                root.SetLabelFallback(null);
+            }
+
             return;
         }
 

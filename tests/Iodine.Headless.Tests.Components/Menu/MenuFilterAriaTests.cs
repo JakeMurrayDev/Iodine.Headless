@@ -156,6 +156,7 @@ public sealed class MenuFilterAriaTests : BunitContext
 
     // MenuFilterRoot.test.tsx `accessible names` (2026-11-30, M6 lane A; menu.md §13's table, not ported before).
     [Fact(DisplayName = "labels the list with the trigger when no label is given")]
+    [Trait("Coverage", "pr-460")]
     [Trait("Requirement", "MNU-ARIA-04")]
     [Trait("Requirement", "MNU-ARIA-19")]
     public void Labels_the_list_with_the_trigger()
@@ -182,6 +183,7 @@ public sealed class MenuFilterAriaTests : BunitContext
     // Base UI's render element is a Server Component's (`react.lazy`), which has no Blazor form: the port's is a `Render`
     // element carrying the id, the element form MNU-EDGE-16 cites this title for.
     [Fact(DisplayName = "points aria-controls at the id of a server-created render element")]
+    [Trait("Coverage", "pr-460")]
     [Trait("Requirement", "MNU-API-62")]
     [Trait("Requirement", "MNU-EDGE-16")]
     public void Points_aria_controls_at_the_render_element_id()
@@ -194,6 +196,7 @@ public sealed class MenuFilterAriaTests : BunitContext
 
     // MNU-EDGE-08 (withdrawn) lists this title, which is about an empty id, not React 17's fallback: MNU-ARIA-19's rendered id.
     [Fact(DisplayName = "omits the list label when the trigger renders with an explicitly empty id")]
+    [Trait("Coverage", "pr-460")]
     [Trait("Requirement", "MNU-ARIA-19")]
     public void Omits_the_list_label_when_the_trigger_renders_with_an_empty_id()
     {

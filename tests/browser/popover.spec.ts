@@ -785,6 +785,14 @@ test.describe('<Popover.Trigger /> hover', () => {
 
 
 // A click on the page itself (Base UI's `document.body`): the viewport's bottom-right corner, which the fixtures leave empty.
+// Outside press arms with the Positioner's floating handle, which comes after the open's render on both modes (ADR 01's row
+// of 2026-11-24, "no outside dismissal before the floating attach"; issue 268). Issue 423: under load on WebAssembly a press
+// 5–10 ms after the reopened popup showed came before the attach (13–31 ms) and dismissed nothing. A title that presses
+// outside waits for the `opens`-th Positioner's attach, counted by the fixture (issue 392's barrier).
+async function positionerAttached(fixture: Locator, opens = 1): Promise<void> {
+  await expect(fixture).toHaveAttribute('data-positioner-attaches', String(opens));
+}
+
 async function clickEmptyPage(page: Page): Promise<void> {
   const { width, height } = page.viewportSize()!;
   const point = [width - 4, height - 4] as const;
@@ -845,16 +853,18 @@ for (const [variant, name] of [['contained', 'contained triggers'], ['detached',
     });
 
     test('rewires dismiss interactions after closing and reopening', async ({ page, mode }) => {
-      await goto(page, mode, { modal: false, inside: 'close' });
+      const fixture = await goto(page, mode, { modal: false, inside: 'close' });
       const trigger = page.getByTestId('trigger');
 
       await trigger.click();
       await expect(page.getByRole('dialog')).toBeVisible();
+      await positionerAttached(fixture, 1);
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
 
       await trigger.click();
       await expect(page.getByRole('dialog')).toBeVisible();
+      await positionerAttached(fixture, 2);
       await clickEmptyPage(page);
       await expect(page.getByRole('dialog')).toHaveCount(0);
     });
@@ -872,6 +882,7 @@ for (const [variant, name] of [['contained', 'contained triggers'], ['detached',
       test('uses intentional outside press with user backdrop (mouse): closes on click, not on mousedown', async ({ page, mode }) => {
         const fixture = await goto(page, mode, { defaultOpen: true, backdrop: true });
         await expect(page.getByRole('dialog')).toBeVisible();
+        await positionerAttached(fixture);
 
         const release = await pressBackdropCorner(page, page.getByTestId('backdrop'));
         await settle(fixture);
@@ -886,6 +897,7 @@ for (const [variant, name] of [['contained', 'contained triggers'], ['detached',
       test('uses intentional outside press with internal backdrop (modal=true): closes on click, not on mousedown', async ({ page, mode }) => {
         const fixture = await goto(page, mode, { defaultOpen: true, modal: true });
         await expect(page.getByTestId('popover-popup')).toBeVisible();
+        await positionerAttached(fixture);
         // Base UI's document.querySelector('[role="presentation"]'): the backdrop, before the positioner (which has the role too).
         const internalBackdrop = page.locator('[role="presentation"]').first();
 
@@ -902,6 +914,7 @@ for (const [variant, name] of [['contained', 'contained triggers'], ['detached',
       test('closing via outside press: works when clicking another element inside the same shadow root', async ({ page, mode }) => {
         const fixture = await goto(page, mode, { defaultOpen: true, container: 'shadow' });
         await expect(page.getByRole('dialog')).toBeVisible();
+        await positionerAttached(fixture);
         // Base UI renders its own outside button into the shadow root; Blazor renders into the document, so the spec adds it.
         // Base UI's fireEvent.click moves no focus, so the button's mousedown keeps focus where it is: a real press that
         // moved focus out of the popup would close it with focus-out first (and, on Server, twice: gap 14 below).
@@ -922,6 +935,7 @@ for (const [variant, name] of [['contained', 'contained triggers'], ['detached',
       test('closing via outside press: works when clicking outside the shadow root', async ({ page, mode }) => {
         const fixture = await goto(page, mode, { defaultOpen: true, container: 'shadow' });
         await expect(page.getByRole('dialog')).toBeVisible();
+        await positionerAttached(fixture);
 
         await clickEmptyPage(page);
 

@@ -70,6 +70,27 @@ function waitFor(assertion: () => void): Promise<void> {
   return vi.waitFor(assertion, { timeout: 1000, interval: 5 });
 }
 
+/** Holds every animation frame until the returned function runs them, the frames they request included. */
+function holdFrames(): () => void {
+  let held: Array<FrameRequestCallback | null> = [];
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => held.push(callback));
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+    held[id - 1] = null;
+  });
+  return () => {
+    while (held.some((callback) => callback !== null)) {
+      const callbacks = held;
+      held = callbacks.map(() => null);
+      callbacks.forEach((callback) => callback?.(performance.now()));
+    }
+  };
+}
+
+/** Resolves after the pending microtasks and timers. */
+function settle(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 function menu(harness: ListHarness): HTMLElement {
   const floating = harness.floating;
   if (!floating) {
@@ -261,19 +282,7 @@ describe('useListNavigation', () => {
   // Issue 433: the mark says the list's open focus moved focus in, so it is written when that focus lands; a focus queued
   // after it replaces it (the page keeps one pending focus) and leaves no mark.
   it('port: the open focus marks the item when its focus lands, and a focus that replaced it leaves no mark', async () => {
-    let held: Array<FrameRequestCallback | null> = [];
-    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => held.push(callback));
-    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
-      held[id - 1] = null;
-    });
-    const runFrames = () => {
-      while (held.some((callback) => callback !== null)) {
-        const callbacks = held;
-        held = callbacks.map(() => null);
-        callbacks.forEach((callback) => callback?.(performance.now()));
-      }
-    };
-    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const runFrames = holdFrames();
 
     const harness = app();
     const slot = () => getSession(harness.popup.token)?.dataRef.current['iodine.composite.openFocus'];
@@ -299,6 +308,22 @@ describe('useListNavigation', () => {
     runFrames();
     expect(document.activeElement).toBe(other);
     expect(replacedSlot()).toBeUndefined();
+  });
+
+  // PR 436's verifier: the mark says the focus moved in, so an item that takes no focus when the frame runs (it lost its
+  // `tabindex`, or left the document) leaves no mark, and a late focus manager still takes the initial focus.
+  it('port: an open focus that does not land leaves no mark', async () => {
+    const runFrames = holdFrames();
+    const harness = app();
+    const slot = () => getSession(harness.popup.token)?.dataRef.current['iodine.composite.openFocus'];
+    harness.reference.focus();
+    keyDown(harness.reference, 'ArrowDown');
+    await settle();
+    expect(harness.floating).not.toBeNull();
+    harness.item(0).removeAttribute('tabindex');
+    runFrames();
+    expect(document.activeElement).toBe(harness.reference);
+    expect(slot()).toBeUndefined();
   });
 
   it('opens on ArrowUp and focuses last item', async () => {

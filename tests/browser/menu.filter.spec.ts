@@ -1834,6 +1834,9 @@ test.describe('§13-cited titles on the root filter', () => {
     await expect(input(page)).not.toHaveAttribute('aria-activedescendant');
     await input(page).focus();
     await page.keyboard.press('Enter');
+    // Keys are handled in order: once the next key's highlight shows, a press from Enter would have landed.
+    await page.keyboard.press('ArrowDown');
+    await expect(item(page, 'Rename')).toHaveAttribute('data-highlighted', '');
     await expect(fixture).toHaveAttribute('data-presses', '');
   });
 

@@ -7,8 +7,8 @@
 | Tests | `packages/react/src/navigation-menu/**/*.test.tsx` + `root/NavigationMenuRootContext.test.ts` + `root/NavigationMenuRoot.webkit.test.tsx` (15 files) + `root/NavigationMenuRoot.spec.tsx`, `link/NavigationMenuLink.spec.tsx` (type-level only) |
 | Docs page | `docs/src/app/(docs)/react/components/navigation-menu/page.mdx` |
 | Prefix | `NAV` |
-| Status | approved |
-| Revised | 2026-11-28 |
+| Status | implemented |
+| Revised | 2026-11-30 |
 | Builds on | none |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [button-behavior](../architecture/button-behavior.md), [composite-and-list-navigation](../architecture/composite-and-list-navigation.md), [floating-and-positioning](../architecture/floating-and-positioning.md), [popup-store-and-handles](../architecture/popup-store-and-handles.md), [transitions-and-mounting](../architecture/transitions-and-mounting.md), [shared-utilities](../architecture/shared-utilities.md) |
@@ -1713,3 +1713,5 @@ Non-normative.
 **Identity rename (2026-11-23, [ADR 17](../decisions/17-product-name-and-package-identity.md)).** Every `Blazix.Primitives` in this document now reads `Iodine.Headless`, the `Blazix: ` message prefix reads `Iodine: `, every other `Blazix`, `blazix` or `BLZX` name reads its `Iodine`, `iodine` or `IOD` form, and links point to `JakeMurrayDev/Iodine.Headless`. No requirement's meaning, level or test changed.
 
 **Citation paths (2026-11-28, [issue 391](https://github.com/JakeMurrayDev/Iodine.Headless/issues/391)).** A fidelity correction against the pinned source: a `Source:` citation named a path the v1.9.0 tree lacks (a file without its folder, a stale folder or a wrong extension), so it did not resolve under conventions §3.1; it now names the file's full path, with the same line numbers: `internals/direction-context/DirectionContext.ts` → `internals/direction-context/DirectionContext.tsx` (NAV-KEY-02). Statements, levels and `Test:` lines are unchanged.
+
+- **2026-11-30, `implemented` (chosen by the user 2026-11-30, "Withdraw, mark both"; verified and recorded by M6 lane A; ADR 13).** Every `Test:` row of this document is green at its layer, L4 on both render modes. Local runs, `CI=1`, Release, on `main` a77d6c4a (the later merges up to d3cd082d change documents only): L1 `*OtpField*` 4 (NavigationMenu has no L1 class); L2 `*NavigationMenu*` 276 and `*OtpField*` 106, none failed (the 24 and 4 skips are the conformance suite's non-native-button variants); L3, the whole vitest suite, 2345; and L4 `navigation-menu*` with `otp-field*`, 531 passed on Server and WebAssembly, none failed (the 20 skips are one-mode declarations with reasons). Every title of `navigation-menu/**` in Base UI v1.9.0 (128) is ported (some under one parameterized title, such as the nested dialog and popover pair) or withdrawn (NAV-EDGE-05's two display-name titles). All 14 §16 questions carry a Resolved or Decided line. No `fixme`, quarantine or open-by-ID clause remains: the two 2026-11-05 "open to session M" notes are closed by later dated notes ([issue 191](https://github.com/JakeMurrayDev/Iodine.Headless/issues/191); [PR 190](https://github.com/JakeMurrayDev/Iodine.Headless/pull/190)). 208 rows, 207 live, none open.

@@ -7,7 +7,7 @@
 | Tests | `packages/react/src/toast/**/*.test.tsx`, `toast/store.test.ts`, `toast/utils/isRenderableNode.test.ts` (16 files) + `createToastManager.spec.tsx`, `useToastManager.spec.tsx` (type-level only) |
 | Docs page | `docs/src/app/(docs)/react/components/toast/page.mdx` |
 | Prefix | `TST` |
-| Status | approved |
+| Status | implemented |
 | Revised | 2026-11-30 |
 | Builds on | none |
 | Derived by | none |
@@ -1660,5 +1660,7 @@ Non-normative.
 8. **`updateToastInternal` ignores `limited` re-derivation on upsert.** TST-STA-04 documents that an upsert keeps `limited` (`store.ts:177,246-255` spread the previous toast and never call `applyLimited`); the test "preserves limited state when upserting a limited toast" asserts it, so this is intended — but it means a limited toast re-added by id stays inert even though the user "re-triggered" it. Replicated (2026-11-19, M6 track 9a, [issue 280](https://github.com/JakeMurrayDev/Iodine.Headless/issues/280); decision 23 (a)): [L1] `ToastManagerStateTests.cs` "preserves limited state when upserting a limited toast".
 9. **Generated Title/Description ids lack the `base-ui-` prefix** (`useId(idProp)` directly, `useToastLabelPart.ts:23`), unlike most parts (RND-DOM-27). Cosmetic; noted for the RND author. Resolved: RND-DOM-27 now lists `Toast.Title`/`Toast.Description` among its unprefixed exceptions (TST-API-15 cites it); the port collapses the exception to the prefixed form per decisions/02-render-pipeline-and-attribute-merging.md "Requirements relaxed or withdrawn for the port".
 10. **Hinted items that do not exist.** The assignment hints at `data-front` and `--toast-swipe-direction`; neither exists (`ToastRootDataAttributes.ts`, `ToastRootCssVars.ts`). The attribute is `data-swipe-direction`; "front" is expressed only by `--toast-index: 0` / Content without `data-behind`. There is no `onOpenChange`, `actionsRef`, `keepMounted` or `reason` on any Toast part (TST-ANI-13, §3.13). Resolved: recorded as hint-vs-source corrections by the orchestrator; no requirement depends on the hinted names.
+
+- **2026-11-30, `implemented` (chosen by the user 2026-11-30, "if clean, mark Toast"; verified and recorded by M6 lane B; ADR 13).** Every `Test:` row of this document is green at its layer, L4 on both render modes, on this branch (main `80ae363f` merged): L1 105, L2 243 (the 16 skips are the conformance suite's button-only titles; the two allocation budgets green in Release on their own class), L3 59 and L4 138 passed with none failed (the 13 skips are WebAssembly's delay variants in `toast.relaxations.spec.ts` and `toast.root.spec.ts`'s Server-only hold). All 192 titles of Base UI v1.9.0's toast tests are in this document and each has a port title under its own name or a dated note; the last pair, "keeps timers paused while still %s after the other interaction ends", was ported at L4 on 2026-11-30 (TST-PTR-02's note). Every item above carries its resolution.
 
 **Identity rename (2026-11-23, [ADR 17](../decisions/17-product-name-and-package-identity.md)).** Every `Blazix.Primitives` in this document now reads `Iodine.Headless`, the `Blazix: ` message prefix reads `Iodine: `, every other `Blazix`, `blazix` or `BLZX` name reads its `Iodine`, `iodine` or `IOD` form, and links point to `JakeMurrayDev/Iodine.Headless`. No requirement's meaning, level or test changed.

@@ -362,6 +362,41 @@ public sealed class ComboboxCreateItemsIntegrationTests : IDisposable
     // (useListNavigation.ts:389-403; the module's L3 titles), and the item shows the module's report, so the visible highlight
     // is read at L4. The port's half, read here, is the root's seed of that index for an inline list open on mount
     // (AriaCombobox.tsx:454-470), and the report of that index resolving to the selected derived value.
+    // createItems.test.tsx (2026-11-30, M6 lane B, issue 467): the popup case of the title below. An input press opens the
+    // list with the selected derived value's index, and the module's report of that index resolves to the value.
+    [Fact(DisplayName = "highlights an initially selected derived value when opened")]
+    [Trait("Requirement", "CMB-STA-28")]
+    [Trait("Coverage", "issue-467")]
+    public async Task Highlights_an_initially_selected_derived_value_when_opened()
+    {
+        IRenderedComponent<ComboboxTypedHarness<int>> cut = Render<int>(new() { ["Items"] = UserItems(s_users), ["DefaultValue"] = 3 }, p => p.Add(x => x.ItemText, UserName));
+
+        await test.PressAsync(cut, "[data-testid=input]", "input-press");
+
+        Assert.True(cut.Instance.Root!.Store.IsOpen);
+        Assert.Contains("\"selectedIndex\":2", LastListNavigationOptions(), StringComparison.Ordinal);
+
+        await cut.HighlightAsync(test, 2, "Carol");
+
+        Assert.Equal(3, cut.Instance.Highlighted[^1]);
+    }
+
+    // createItems.test.tsx (2026-11-30, M6 lane B, issue 467): ArrowDown's highlight of the first item, then Enter, selects
+    // its derived value.
+    [Fact(DisplayName = "selects the derived value with the keyboard")]
+    [Trait("Requirement", "CMB-API-66")]
+    [Trait("Coverage", "issue-467")]
+    public async Task Selects_the_derived_value_with_the_keyboard()
+    {
+        IRenderedComponent<ComboboxTypedHarness<int>> cut = Render<int>(new() { ["Items"] = UserItems(s_users) }, p => p.Add(x => x.InlineList, true).Add(x => x.ItemText, UserName));
+
+        await test.PressAsync(cut, "[data-testid=input]", "input-press");
+        await cut.HighlightAsync(test, 0, "Alice");
+        await cut.EnterAsync(test, "Alice");
+
+        Assert.Equal(1, cut.Instance.ValueChanges[^1].Value);
+    }
+
     [Fact(DisplayName = "highlights an initially selected derived value on mount when inline")]
     [Trait("Requirement", "CMB-STA-28")]
     public async Task Highlights_an_initially_selected_derived_value_on_mount_when_inline()

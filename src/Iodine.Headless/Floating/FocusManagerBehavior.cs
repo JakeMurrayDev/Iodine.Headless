@@ -23,6 +23,8 @@ namespace Iodine.Headless;
 //   outside guards (FLT-DOM-14);
 // - attaches after the first render that shows the popup, inside a portal once the portal has moved its node (an
 //   undisplayed popup cannot take focus; PopupPortalContext.WhenMoved, the Toolbar first-attach precedent);
+// - sends options that change while its attach is in flight at once, by element, to the module's `updateByElement`, which
+//   follows the attach in the circuit's order (issue 189, design point 10-189a (a), chosen by the user 2026-11-30);
 // - routes the module's focus-out close request to the part and raises Answered for every request, closed or not, so a
 //   canceled close re-arms the module (ADR 04 Amendments 2026-10-27);
 // - classifies the close type when a close commits, from its snapshot and the type the module last recorded (FLT-FOC-10).
@@ -45,6 +47,10 @@ internal sealed class FocusManagerBehavior : IAsyncDisposable
     private ElementReference[] sentElements = [];
     private string? closeInteractionType;
     private bool attaching;
+    // Issue 189: the target of an attach sent and not yet answered, to which changed options go by element.
+    private bool attachSent;
+    private ElementReference? attachElement;
+    private string? attachId;
     // Whether an input, the answered count or the close type changed since the options were last built (ADR 16 rule 7,
     // the PopupPortalBehavior precedent): a render that changed nothing builds and sends nothing.
     private bool changed = true;
@@ -157,6 +163,10 @@ internal sealed class FocusManagerBehavior : IAsyncDisposable
         {
             _ = PushAsync();
         }
+        else if (attachSent)
+        {
+            _ = PushByElementAsync();
+        }
     }
 
     /// <summary>Renders the inside guard before the popup while the guards render.</summary>
@@ -226,6 +236,12 @@ internal sealed class FocusManagerBehavior : IAsyncDisposable
         twin ??= CreateTwin();
         changed = false;
         (FocusManagerOptions options, TwinReferences? references, ElementReference[] elements) = Build();
+        // What the module holds from the attach on, so a change while it is in flight is compared with it.
+        sentOptions = options;
+        sentElements = elements;
+        attachElement = element;
+        attachId = id;
+        attachSent = true;
         TwinHandle<FocusManagerOptions> attached;
         try
         {
@@ -238,18 +254,20 @@ internal sealed class FocusManagerBehavior : IAsyncDisposable
             // The popup left the document before the attach arrived (closed while the module loaded): nothing to manage;
             // a later render that shows it attaches again (the CollapsiblePanelBehavior precedent).
             attaching = false;
+            attachSent = false;
+            sentOptions = null;
+            sentElements = [];
             return;
         }
 
         attaching = false;
+        attachSent = false;
         if (disposed)
         {
             return;
         }
 
         handle = attached;
-        sentOptions = options;
-        sentElements = elements;
         attachedSource.TrySetResult();
         await PushAsync();
     }
@@ -336,6 +354,28 @@ internal sealed class FocusManagerBehavior : IAsyncDisposable
         changed = true;
         await requestClose(request.Event);
         await PushAsync();
+    }
+
+    // Issue 189 (design point 10-189a (a), chosen by the user 2026-11-30): a change while the attach is in flight (a close's
+    // resolved return target, say) goes to the module at once by element. Waiting for the attach's answer lost it when the
+    // popup's removal reached the page first: the module then returned focus by the attach's options.
+    private async Task PushByElementAsync()
+    {
+        if (twin is null || disposed || !changed)
+        {
+            return;
+        }
+
+        changed = false;
+        (FocusManagerOptions options, TwinReferences? references, ElementReference[] elements) = Build();
+        if (options.Equals(sentOptions) && SameElements(elements, sentElements))
+        {
+            return;
+        }
+
+        sentOptions = options;
+        sentElements = elements;
+        await twin.UpdateByElementAsync(attachElement, attachId, options, references);
     }
 
     private async Task PushAsync()

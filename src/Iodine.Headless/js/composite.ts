@@ -2624,21 +2624,29 @@ function reportHighlight(state: ListState, handle: ListHandle, event: Event | un
 
 // F1 of PR 183 (settled by the orchestrator 2026-11-04 as (b)): while open, the item the focus moves to and the element
 // focus came from, for a focus manager whose handle attaches after this focus moved focus in (FLT-FOC-20's dated note).
-function markOpenFocus(state: ListState, handle: ListHandle, item: HTMLElement): void {
-  if (!isOpen(state, handle.session)) {
-    return;
-  }
+// Issue 433: the item is focused here, in its frame, and marked only when the focus landed on it, so a focus that
+// replaced this one (the page keeps one pending) or an item that took no focus leaves no mark.
+function focusAndMark(state: ListState, handle: ListHandle, item: HTMLElement): void {
+  const doc = ownerDocument(item);
   const data = handle.session.dataRef.current;
   const previous = data[LIST_OPEN_FOCUS_KEY] as ListOpenFocus | undefined;
   let origin = previous?.origin ?? null;
   if (previous === undefined) {
-    const doc = ownerDocument(item);
     const active = activeElement(doc);
     const floating = state.floating?.element ?? handle.session.floatingElement;
     origin = active === null || active === doc.body || contains(floating, active) ? null : active;
   }
-  const mark: ListOpenFocus = { element: item, origin };
-  data[LIST_OPEN_FOCUS_KEY] = mark;
+  item.focus({ preventScroll: true });
+  if (isOpen(state, handle.session) && activeElement(doc) === item) {
+    const mark: ListOpenFocus = { element: item, origin };
+    data[LIST_OPEN_FOCUS_KEY] = mark;
+  }
+}
+
+// Issue 433: the mark belongs to one open of the mounted list. A close a controlled consumer commits reaches the session as
+// its render's state without an `openchange`, so the close's sync is not the only place the mark is cleared.
+function clearOpenFocus(session: InteractionSession): void {
+  delete session.dataRef.current[LIST_OPEN_FOCUS_KEY];
 }
 
 // useListNavigation.ts:330-371 `focusItem`: the queued focus of CMP-ALG-23/ALG-31 and the scroll of CMP-STA-34.
@@ -2647,8 +2655,13 @@ function focusItem(state: ListState, handle: ListHandle): void {
   const virtual = handle.list().virtual === true;
   const runFocus = (item: HTMLElement): void => {
     if (!virtual) {
-      markOpenFocus(state, handle, item);
-      state.cancelQueuedFocus = enqueueFocus(item, { sync: state.forceSyncFocus, preventScroll: true });
+      // Issue 433: the gate focuses the item itself, so it can mark only a focus that landed; `enqueueFocus` then focuses
+      // nothing more.
+      const shouldFocus = (): boolean => {
+        focusAndMark(state, handle, item);
+        return false;
+      };
+      state.cancelQueuedFocus = enqueueFocus(item, { sync: state.forceSyncFocus, preventScroll: true, shouldFocus });
     }
   };
   const initialItem = elementsOf(state)[state.index];
@@ -2836,7 +2849,7 @@ function syncOpenAndMount(state: ListState, handle: ListHandle): void {
   }
   state.previousFocusItemOnOpen = focusItemOnOpen;
   if (!open) {
-    delete handle.session.dataRef.current[LIST_OPEN_FOCUS_KEY];
+    clearOpenFocus(handle.session);
     // A close ends a wait to show (CMP-ALG-24's dated note), so the open it belonged to runs no search later.
     state.stopWaitForShow?.();
   }
@@ -3930,6 +3943,10 @@ function attachList(
       if (disposed) {
         return;
       }
+      // Issue 433: a render of a closed session ends the open the mark belongs to.
+      if (!isOpen(state, session)) {
+        clearOpenFocus(session);
+      }
       const previous = handle.list();
       options = parseOptions<CompositeOptions>(nextOptionsJson);
       if (nextReferences !== undefined) {
@@ -3993,6 +4010,8 @@ function attachList(
         // The unmount's effects (CMP-STA-33's reset, CMP-FOC-08), with the options of the handle that unmounted.
         syncOpenAndMount(state, handle);
         registry.dispose();
+        // Issue 433: the mark names an item of the list that unmounted, even while the session stays open.
+        clearOpenFocus(session);
       }
       releaseListState(state, session);
       releaseSession(session);

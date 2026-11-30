@@ -72,6 +72,7 @@ internal sealed class MenuTriggerBehavior<TPayload> : IAsyncDisposable, IMenuTri
     private ElementReference? preGuard;
     private ElementReference? focusTarget;
     private bool rendered;
+    private int renders;
     private bool renderedEnabled;
     private ElementReference? renderedElement;
     private string? renderedId;
@@ -114,7 +115,7 @@ internal sealed class MenuTriggerBehavior<TPayload> : IAsyncDisposable, IMenuTri
         this.dispatchException = dispatchException;
         // The registration's owner is the behavior, which the popup reads the guards through (IMenuTriggerPart).
         _ = owner;
-        trigger = new(this, familyName + "Trigger", requestRender, AddSelections);
+        trigger = new(this, familyName + "Trigger", RenderForStore, AddSelections);
         button = new ButtonBehavior(jsRuntime, logger, developmentLog, idGenerator, requestRender, dispatchException, onKeyDown, onKeyUp);
         interactions = new InteractionsTriggerBehavior(jsRuntime, RouteAsync, dispatchException, onClick, onMouseDown);
         reference = new CompositeRootBehavior(jsRuntime, idGenerator, requestRender, dispatchException, onKeyDown);
@@ -317,6 +318,7 @@ internal sealed class MenuTriggerBehavior<TPayload> : IAsyncDisposable, IMenuTri
     /// <param name="id">The trigger's id.</param>
     public void AddAttributes(AttributeList attributes, string? id)
     {
+        renders++;
         button.Disabled = Disabled;
         attributes.Set(PopupMarkerAttributes.ClickTrigger, string.Empty);
         // MNU-ARIA-01 (MenuFilterDropdown.tsx:128, M5 track 12 under the orchestrator's 2026-11-12 grant): a filterable
@@ -506,10 +508,45 @@ internal sealed class MenuTriggerBehavior<TPayload> : IAsyncDisposable, IMenuTri
         }));
     }
 
+    // DP 10-426 (a), chosen by the user 2026-11-30 (issue 426): the bar notifies its values from its OnParametersSet, so a
+    // render requested here would run before the bar's child content reaches the trigger and renders it again. The options
+    // go at once; the render waits for the dispatcher's next turn and is skipped when a render came in between, which the
+    // bar's child content gives every trigger it reaches. A trigger behind a parameterless consumer component renders then.
     private void OnParentChanged()
     {
         SyncInteractions();
+        _ = RenderUnlessRenderedAsync(renders);
+    }
+
+    // DP 10-426b, chosen by the user 2026-11-30 (issue 426): the Root's store hears the bar's values too, and a selection
+    // that combines the bar's (the bar's Disabled) asks for a render inside the bar's notification; it waits as the bar's
+    // own does. Every other store change renders at once.
+    private void RenderForStore()
+    {
+        if (parent?.IsNotifying == true)
+        {
+            _ = RenderUnlessRenderedAsync(renders);
+            return;
+        }
+
         requestRender();
+    }
+
+    // Fire-and-forget from a listener, so a failure goes to the part's renderer as the trigger's other background work does.
+    private async Task RenderUnlessRenderedAsync(int seen)
+    {
+        try
+        {
+            await Task.Yield();
+            if (renders == seen && !disposed)
+            {
+                requestRender();
+            }
+        }
+        catch (Exception exception)
+        {
+            await dispatchException(exception);
+        }
     }
 
     // Issue 239 (chosen by the user 2026-11-28): the bar's flag changes the interactions options only, never the trigger's

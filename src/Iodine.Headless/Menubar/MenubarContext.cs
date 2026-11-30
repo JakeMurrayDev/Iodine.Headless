@@ -68,6 +68,9 @@ internal sealed class MenubarContext : IMenuParentContext, IFloatingNodeContext
     /// <inheritdoc />
     public string? SessionToken { get; init; }
 
+    /// <inheritdoc />
+    public bool IsNotifying { get; private set; }
+
     // MBR-EDGE-01 (menubar/MenubarContext.ts:24-30): the required read throws Base UI's message in the port's form. Menu's
     // parts read the context optionally and never call it.
     /// <summary>Returns the nearest menubar context, or throws when there is none.</summary>
@@ -94,7 +97,7 @@ internal sealed class MenubarContext : IMenuParentContext, IFloatingNodeContext
         Disabled = disabled;
         Orientation = orientation;
         RootId = rootId;
-        Notify(listeners);
+        NotifyValues();
     }
 
     /// <summary>Writes the bar's element, notifying the subscribers when it changed.</summary>
@@ -107,7 +110,7 @@ internal sealed class MenubarContext : IMenuParentContext, IFloatingNodeContext
         }
 
         RelayTarget = element;
-        Notify(listeners);
+        NotifyValues();
     }
 
     /// <inheritdoc />
@@ -192,6 +195,22 @@ internal sealed class MenubarContext : IMenuParentContext, IFloatingNodeContext
         catch (Exception exception)
         {
             await dispatchException(exception);
+        }
+    }
+
+    // DP 10-426b (chosen by the user 2026-11-30, issue 426): the subscribers, the menus' stores among them, hear the change
+    // while the bar reports it is notifying, so a trigger can tell a render its store requests for the bar's change.
+    private void NotifyValues()
+    {
+        bool outer = IsNotifying;
+        IsNotifying = true;
+        try
+        {
+            Notify(listeners);
+        }
+        finally
+        {
+            IsNotifying = outer;
         }
     }
 

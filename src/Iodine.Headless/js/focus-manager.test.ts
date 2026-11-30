@@ -3430,66 +3430,85 @@ describe('FloatingFocusManager', () => {
     // navigation's open focus, before any user move. A handle that attaches after the `composite` module's open focus moved
     // focus in finds the open's initial focus spent, and leaves the focus where it was moved since; an arm with no mark
     // still takes the initial focus.
-    it('port: an arm after the list module’s open focus takes no initial focus; an arm with no mark, with an earlier open’s mark, or with the list’s focus still queued, does', async () => {
+    const markedList = () => {
       const reference = element('button', 'reference', { id: 'reference' });
       document.body.append(reference);
       const options: FocusManagerOptions = { modal: false, domReferenceId: 'reference' };
-      const open = () => {
-        const popup = sessionPopup({ open: true });
-        popup.attachSession();
-        const floating = element('div', undefined, { 'data-open': '' });
-        const one = element('button', 'one');
-        floating.append(one, element('button', 'two'));
-        document.body.append(floating);
-        return { popup, floating, one, data: getSession(popup.token)!.dataRef.current };
-      };
+      const popup = sessionPopup({ open: true });
+      popup.attachSession();
+      const floating = element('div', undefined, { 'data-open': '' });
+      const one = element('button', 'one');
+      const two = element('button', 'two');
+      floating.append(one, two);
+      document.body.append(floating);
+      const attachLate = (extra: FocusManagerOptions = {}) => attachManager(floating, { ...options, sessionToken: popup.token, ...extra });
+      return { reference, floating, one, two, attachLate, data: getSession(popup.token)!.dataRef.current };
+    };
 
+    it('port: an arm after the list module’s open focus takes no initial focus', { tags: ['coverage'] }, async () => {
       // The list's open focus moved focus to its first item, then the focus moved to the trigger before the attach.
-      const listed = open();
-      listed.data['iodine.composite.openFocus'] = { element: listed.one, origin: reference };
+      const listed = markedList();
+      listed.data['iodine.composite.openFocus'] = { element: listed.one, origin: listed.reference };
       listed.one.focus();
-      reference.focus();
-      const late = attachManager(listed.floating, { ...options, sessionToken: listed.popup.token });
+      listed.reference.focus();
+      listed.attachLate();
       await settle();
-      expect(document.activeElement).toBe(reference);
-      late.handle.dispose();
-      listed.floating.remove();
+      expect(document.activeElement).toBe(listed.reference);
+    });
 
-      const plain = open();
-      reference.focus();
-      const armed = attachManager(plain.floating, { ...options, sessionToken: plain.popup.token });
+    it('port: an arm with no open-focus mark takes the initial focus', { tags: ['coverage'] }, async () => {
+      const plain = markedList();
+      plain.reference.focus();
+      plain.attachLate();
       await settle();
       expect(document.activeElement).toBe(plain.one);
-      armed.handle.dispose();
-      plain.floating.remove();
+    });
 
-      // A kept-mounted list can keep its mark past a close: the reopen's arm finds the earlier open's mark and still takes
-      // the initial focus.
-      const kept = open();
-      const keptManager = attachManager(kept.floating, { ...options, sessionToken: kept.popup.token });
+    // Issue 433 (the verifier of PR 436): C# sends a kept-mounted list no update on a close unless its options changed, so
+    // the list may never hear a controlled close before the reopen's arm. The focus manager's own close always reaches it
+    // (its `open` input changes), and a mark it saw then is the earlier open's: the reopen's arm takes the initial focus.
+    it('port: a reopen’s arm with an earlier open’s mark takes the initial focus', { tags: ['coverage'] }, async () => {
+      const kept = markedList();
+      kept.attachLate();
       await settle();
       kept.data['iodine.composite.openFocus'] = { element: kept.one, origin: null };
       kept.floating.removeAttribute('data-open');
       await settle();
-      reference.focus();
+      kept.reference.focus();
       kept.floating.setAttribute('data-open', '');
       await settle();
       expect(document.activeElement).toBe(kept.one);
-      keptManager.handle.dispose();
-      kept.floating.remove();
+    });
 
-      // The list's open focus is still queued for the next frame: its focus has not moved in yet, and the initial focus
-      // replaces it, as Base UI's does in the same commit.
-      const queued = open();
-      const two = queued.floating.lastElementChild as HTMLElement;
-      queued.data['iodine.composite.openFocus'] = { element: two, origin: reference };
-      reference.focus();
-      enqueueFocus(two);
-      const replacing = attachManager(queued.floating, { ...options, sessionToken: queued.popup.token });
+    // DP 10-433 (a), chosen by the user 2026-11-30 (issue 433): Base UI's open gives the focus to whichever `enqueueFocus`
+    // runs last, a custom target when the list is populated at the open's commit and the list's item when it populates
+    // later. The port's late arm keeps the list's item, as Base UI's later case does; no family of v1.9.0 pairs a consumer
+    // target with a list that moves real focus.
+    it('port: a late arm after the list module’s open focus moves no focus to a custom initial target', { tags: ['coverage'] }, async () => {
+      // The focus left the list's item before the arm (with it still inside, the effect's own focus-inside check keeps it).
+      const listed = markedList();
+      listed.two.id = 'custom-target';
+      listed.data['iodine.composite.openFocus'] = { element: listed.one, origin: listed.reference };
+      listed.one.focus();
+      listed.reference.focus();
+      listed.attachLate({ initialFocusId: 'custom-target' });
       await settle();
-      expect(document.activeElement).toBe(queued.one);
-      replacing.handle.dispose();
-      queued.floating.remove();
+      expect(document.activeElement).toBe(listed.reference);
+    });
+
+    // Issue 433: the page keeps one pending focus, and another popup's or a return focus may hold it; it is not the list's,
+    // whose open focus already moved in, so the open's initial focus stays spent and the pending focus runs.
+    it('port: an arm after the list module’s open focus takes no initial focus while another focus is pending', async () => {
+      const listed = markedList();
+      const other = element('button', 'other');
+      document.body.append(other);
+      listed.data['iodine.composite.openFocus'] = { element: listed.one, origin: listed.reference };
+      listed.one.focus();
+      listed.reference.focus();
+      enqueueFocus(other);
+      listed.attachLate();
+      await settle();
+      expect(document.activeElement).toBe(other);
     });
 
     // `fireEvent`'s defaults: the events bubble (but mouseenter and mouseleave), are cancelable and composed.

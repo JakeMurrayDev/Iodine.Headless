@@ -3491,6 +3491,21 @@ describe('FloatingFocusManager', () => {
       expect(document.activeElement).toBe(queued.one);
     });
 
+    // Issue 433: the page keeps one pending focus, and another popup's or a return focus may hold it; it is not the list's,
+    // whose open focus already moved in, so the open's initial focus stays spent and the pending focus runs.
+    it('port: an arm after the list module’s open focus takes no initial focus while another focus is pending', async () => {
+      const listed = markedList();
+      const other = element('button', 'other');
+      document.body.append(other);
+      listed.data['iodine.composite.openFocus'] = { element: listed.one, origin: listed.reference };
+      listed.one.focus();
+      listed.reference.focus();
+      enqueueFocus(other);
+      listed.attachLate();
+      await settle();
+      expect(document.activeElement).toBe(other);
+    });
+
     // `fireEvent`'s defaults: the events bubble (but mouseenter and mouseleave), are cancelable and composed.
     const mouse = (target: EventTarget, type: string, init: MouseEventInit = {}) => {
       const bubbles = type !== 'mouseenter' && type !== 'mouseleave';

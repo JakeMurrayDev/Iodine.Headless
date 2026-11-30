@@ -19,7 +19,7 @@ import {
   type CompositeListTwinHandle,
   type CompositeOptions,
 } from './composite';
-import { resetFocusManagerState } from './focus-manager';
+import { enqueueFocus, resetFocusManagerState } from './focus-manager';
 import { attach as attachInteractions, getSession, resetInteractionsForTest } from './interactions';
 import { resetFrameScheduler } from './transitions';
 import type { DotNetTwin, TwinHandle } from './twin';
@@ -256,6 +256,49 @@ describe('useListNavigation', () => {
     attach(harness.floating!, '{"list":{}}', createFakeTwin().twin).dispose();
     expect(harness.popup.open).toBe(true);
     expect(slot()).toBeUndefined();
+  });
+
+  // Issue 433: the mark says the list's open focus moved focus in, so it is written when that focus lands; a focus queued
+  // after it replaces it (the page keeps one pending focus) and leaves no mark.
+  it('port: the open focus marks the item when its focus lands, and a focus that replaced it leaves no mark', async () => {
+    let held: Array<FrameRequestCallback | null> = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => held.push(callback));
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      held[id - 1] = null;
+    });
+    const runFrames = () => {
+      while (held.some((callback) => callback !== null)) {
+        const callbacks = held;
+        held = callbacks.map(() => null);
+        callbacks.forEach((callback) => callback?.(performance.now()));
+      }
+    };
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    const harness = app();
+    const slot = () => getSession(harness.popup.token)?.dataRef.current['iodine.composite.openFocus'];
+    harness.reference.focus();
+    keyDown(harness.reference, 'ArrowDown');
+    await settle();
+    expect(harness.floating).not.toBeNull();
+    expect(document.activeElement).toBe(harness.reference);
+    expect(slot()).toBeUndefined();
+    runFrames();
+    expect(document.activeElement).toBe(harness.item(0));
+    expect(slot()).toEqual({ element: harness.item(0), origin: harness.reference });
+
+    const replaced = app();
+    const replacedSlot = () => getSession(replaced.popup.token)?.dataRef.current['iodine.composite.openFocus'];
+    const other = document.createElement('button');
+    document.body.append(other);
+    replaced.reference.focus();
+    keyDown(replaced.reference, 'ArrowDown');
+    await settle();
+    expect(replaced.floating).not.toBeNull();
+    enqueueFocus(other);
+    runFrames();
+    expect(document.activeElement).toBe(other);
+    expect(replacedSlot()).toBeUndefined();
   });
 
   it('opens on ArrowUp and focuses last item', async () => {

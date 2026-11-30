@@ -127,6 +127,42 @@ internal abstract class TwinBase<[DynamicallyAccessedMembers(DynamicallyAccessed
         }
     }
 
+    // Issue 189 (design point 10-189a (a), chosen by the user 2026-11-30): the focus manager's late options call carries the
+    // target, the options, the references and their capture ids.
+    /// <summary>Calls one of the module's exported functions with four arguments, as the three-argument overload does.</summary>
+    /// <typeparam name="T1">The type of the first argument.</typeparam>
+    /// <typeparam name="T2">The type of the second argument.</typeparam>
+    /// <typeparam name="T3">The type of the third argument.</typeparam>
+    /// <typeparam name="T4">The type of the fourth argument.</typeparam>
+    /// <param name="identifier">The export's name.</param>
+    /// <param name="first">The first argument.</param>
+    /// <param name="second">The second argument.</param>
+    /// <param name="third">The third argument.</param>
+    /// <param name="fourth">The fourth argument.</param>
+    /// <returns>A task that completes when the call has run, or at once after the twin was disposed or the circuit is gone.</returns>
+    protected async ValueTask InvokeModuleVoidAsync<T1, T2, T3, T4>(string identifier, T1 first, T2 second, T3 third, T4 fourth)
+    {
+        if (disposed)
+        {
+            return;
+        }
+
+        IJSObjectReference? imported = await ImportAsync().ConfigureAwait(false);
+        if (imported is null || disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            await imported.InvokeVoidAsync(identifier, first, second, third, fourth).ConfigureAwait(false);
+        }
+        catch (JSDisconnectedException)
+        {
+            // The circuit is gone; nothing to announce.
+        }
+    }
+
     /// <summary>
     /// Attaches the module to an element. Attaching is idempotent per element: a repeated call for the same element
     /// returns the existing handle once its attach has completed and sends nothing to JavaScript, except that a repeated

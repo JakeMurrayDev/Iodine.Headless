@@ -61,6 +61,83 @@ test.describe('non-modal', () => {
   popupFocusPropsTests({ fixture: 'dialog-focus-props-nonmodal' });
 });
 
+// Issue 189 (design point 10-189a (a), chosen by the user 2026-11-30): on Server the popup's focus manager attaches about
+// eight one-way legs after the dialog shows, and its options are built before its import and attach go out. A close in
+// that window ran FinalFocusResolver in C#, whose element went to the module only once the attach answered; when the exit
+// transition ended first, the popup was removed and the module returned focus by the attach's options, to the trigger.
+// The title holds back that one `attach` message until the page reports the close's transition end, so the answer always
+// comes after it (PR 444's red-check found a delay alone left the order to the runner); every other message passes. The
+// title is Server's: on WebAssembly the attach is in-process, its only window is the import promise's microtasks, and the
+// suite's "focuses the right element when a function returns an element" already covers its final focus.
+async function holdFocusManagerAttachUntilClosed(page: Page): Promise<void> {
+  const split = (frame: Buffer): Buffer[] => {
+    // The SignalR messages of one binary frame, each with its VarInt length prefix (helpers/circuit.ts's splitter).
+    const messages: Buffer[] = [];
+    let offset = 0;
+    while (offset < frame.length) {
+      let length = 0;
+      let shift = 0;
+      let cursor = offset;
+      let byte: number;
+      do {
+        byte = frame[cursor++]!;
+        length |= (byte & 0x7f) << shift;
+        shift += 7;
+      } while (byte & 0x80 && cursor < frame.length);
+      messages.push(frame.subarray(offset, cursor + length));
+      offset = cursor + length;
+    }
+    return messages;
+  };
+  const textOf = (message: string | Buffer): string => (typeof message === 'string' ? message : message.toString('latin1'));
+  await page.routeWebSocket(/_blazor/, (socket) => {
+    const server = socket.connectToServer();
+    let held: Array<string | Buffer> | null = null;
+    let released = false;
+    socket.onMessage((message) => {
+      server.send(message);
+      const text = textOf(message);
+      // An exit's end (`{"open":false}`) releases. The report names its twin only by its .NET object id, which the page
+      // cannot tie to the popup, but the non-modal fixture renders no backdrop, so the popup is its one transitioning part. The release is sticky: an exit's end
+      // reported before the attach arrived lets that attach pass straight through.
+      if (!released && text.includes('OnTransitionComplete') && /open\\?":false/.test(text)) {
+        released = true;
+        for (const attach of held ?? []) {
+          socket.send(attach);
+        }
+        held = [];
+      }
+    });
+    server.onMessage((frame) => {
+      for (const message of typeof frame === 'string' ? [frame] : split(frame)) {
+        const text = textOf(message);
+        if (!released && held === null && text.includes('attach') && text.includes('restoreFocus')) {
+          held = [message];
+          continue;
+        }
+        socket.send(message);
+      }
+    });
+  });
+}
+
+test("port: on Server a close before the popup's focus manager attaches still returns focus to the element FinalFocusResolver returns", async ({ page, mode }) => {
+  test.skip(mode !== 'server', "WebAssembly's in-process attach leaves no window");
+  await holdFocusManagerAttachUntilClosed(page);
+  const fixture = await gotoPopupFixture(page, mode, 'dialog-focus-props-nonmodal', { finalFocus: 'fn-element' });
+
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
+  const close = page.getByText('Close', { exact: true });
+  await expect(close).toHaveCount(1);
+  // Positioners ignore pointer events until they have been positioned (the suite's findClickableClose).
+  await expect.poll(() => close.evaluate((element) => getComputedStyle(element).pointerEvents)).not.toBe('none');
+  await close.click();
+
+  await expect(page.locator('[data-testid="outside-target"]')).toBeFocused();
+  await settle(fixture);
+  expect(await fixture.getAttribute('data-final-focus-calls')).toBe('mouse');
+});
+
 // DialogRoot.test.tsx's `describe.for` over its three TestDialog components, on the `dialog-root` fixture
 // (`triggers=contained|detached|multiple`). Base UI's fireEvent is a dispatched DOM event here; its user-event is a real
 // Playwright action.

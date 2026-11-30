@@ -18,6 +18,7 @@ import {
   noteReferenceFocusOut,
   resetFocusManagerState,
   tabbable,
+  updateByElement,
   type FocusManagerOptions,
   type FocusOutCloseRequest,
   type InteractionTypeChange,
@@ -1343,6 +1344,42 @@ describe('FloatingFocusManager', () => {
 
       manager.update({ returnFocusElement: 0 }, [target]);
       await unmount(manager);
+
+      expect(document.activeElement).toBe(target);
+    });
+
+    // Issue 189 (design point 10-189a (a), chosen by the user 2026-11-30): options C# changes while its attach is in flight
+    // (a close's resolved return target) arrive by element, before the batch that removes the popup.
+    it('port: updateByElement applies late options to the handle attached to the element, so the close returns focus to their target', async () => {
+      const target = element('input', 'focus-target');
+      document.body.append(target);
+      const app = renderApp();
+      app.reference.focus();
+      const manager = app.open({});
+      await settle();
+
+      updateByElement(app.floating, JSON.stringify({ ...manager.options, returnFocusElement: 0 }), [target], [null, null]);
+      app.floating.removeAttribute('data-open');
+      app.floating.remove();
+      manager.handle.dispose();
+      await settle();
+
+      expect(document.activeElement).toBe(target);
+    });
+
+    it('port: updateByElement before the element is attached is kept, and the attach applies it', async () => {
+      const target = element('input', 'focus-target');
+      document.body.append(target);
+      const app = renderApp();
+      app.reference.focus();
+
+      updateByElement(app.floating, JSON.stringify({ treatPopupAsFloatingElement: true, domReferenceId: 'reference', returnFocusElement: 0 }), [target], [null, null]);
+      const manager = app.open({});
+      await settle();
+      app.floating.removeAttribute('data-open');
+      app.floating.remove();
+      manager.handle.dispose();
+      await settle();
 
       expect(document.activeElement).toBe(target);
     });

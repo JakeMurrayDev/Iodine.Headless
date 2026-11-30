@@ -258,3 +258,53 @@ export function parseOptions<T extends TwinOptions>(optionsJson: string): T {
 export function applyConsumerStyle(element: HTMLElement, options: TwinOptions): void {
   element.style.cssText = options.style ?? '';
 }
+
+// Issue 90 (design point 10-90a (a), refined as (a2), chosen by the user 2026-11-30): one `PartIdGenerator` serves one
+// runtime, so a page with a Server island and a WebAssembly island draws `base-ui-<n>` in both, and their ids and the
+// tokens that key the modules' page-wide maps collide. Each runtime reports itself and its `PartIdScope` prefix while
+// development warnings are on (`RuntimePageMarker`); two runtimes with the same prefix, none included, are warned about
+// once. Kept on `globalThis`, as the shadow roots are, so every bundle reads one record.
+const runtimeMarksKey = Symbol.for('iodine.runtimeMarks');
+
+/** The runtimes the page's parts reported, with their `PartIdScope` prefix (`null` for none), and whether it warned. */
+interface RuntimeMarks {
+  prefixes: Map<string, string | null>;
+  warned: boolean;
+}
+
+function runtimeMarks(): RuntimeMarks {
+  const global = globalThis as unknown as Record<symbol, RuntimeMarks | undefined>;
+  return (global[runtimeMarksKey] ??= { prefixes: new Map<string, string | null>(), warned: false });
+}
+
+/**
+ * Records a runtime's report and warns, once per page, when two runtimes draw their ids with the same prefix.
+ * @param runtime The runtime, `server` or `webassembly`.
+ * @param prefix The prefix its `PartIdScope` set, or `null` while none did.
+ */
+export function markRuntime(runtime: string, prefix: string | null): void {
+  const marks = runtimeMarks();
+  marks.prefixes.set(runtime, prefix ?? null);
+  if (marks.warned) {
+    return;
+  }
+  const seen = new Set<string | null>();
+  for (const value of marks.prefixes.values()) {
+    if (seen.has(value)) {
+      marks.warned = true;
+      const form = value === null ? 'base-ui-<n>' : `base-ui-${value}-<n>`;
+      console.warn(
+        `Iodine: this page has parts from a Server and a WebAssembly runtime that both draw their ids as \`${form}\`, so their ids and their popup sessions collide. Wrap every island of one runtime in \`<PartIdScope Prefix="...">\`.`,
+      );
+      return;
+    }
+    seen.add(value);
+  }
+}
+
+/** Forgets the page's runtime reports and its warning (the L3 tests' reset). */
+export function resetRuntimeMarks(): void {
+  const marks = runtimeMarks();
+  marks.prefixes.clear();
+  marks.warned = false;
+}

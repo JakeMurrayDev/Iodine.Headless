@@ -1,0 +1,48 @@
+@namespace Iodine.Headless.Fixtures.Client.ToolbarFixtures
+@using Iodine.Headless
+@inherits ToolbarFixtureBase
+
+@*
+    The `toolbar-switch-span` fixture (tests/browser/toolbar.spec.ts, issue 115): the `toolbar-switch` fixture's first three
+    cases over Base UI's shape, a non-native SwitchRoot (a `span`) substituted into a ToolbarButton. A page of its own, so
+    the declared-mode report its toolbar buttons make (native by default, rendering a span) stays out of the
+    `toolbar-switch` titles' diagnostics.
+    - `renders`: "renders a switch".
+    - `interactions`: "handles interactions", the consumer's onclick and the switch's OnCheckedChange.
+    - `disabled`: "disabled state", the same on a disabled button.
+*@
+<FixtureContainer Name="toolbar-switch-span" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync">
+    <button type="button" data-sync-button @onclick="() => Sync++">Sync</button>
+
+    <ToolbarCaseFrame Name="renders" Case="renders">
+        <ToolbarRoot @ref="Root" data-root>
+            <ToolbarButton @ref="Button" Render="RendersSwitch" data-item="button" />
+        </ToolbarRoot>
+    </ToolbarCaseFrame>
+
+    <ToolbarCaseFrame Name="interactions" Case="interactions">
+        <ToolbarRoot @ref="Root" data-root>
+            <ToolbarButton @ref="Button" Render="InteractionsSwitch" data-item="button" @onclick="() => interactions.Click(ButtonSource)" />
+        </ToolbarRoot>
+    </ToolbarCaseFrame>
+
+    <ToolbarCaseFrame Name="disabled" Case="disabled">
+        <ToolbarRoot @ref="Root" data-root>
+            <ToolbarButton @ref="Button" Disabled="true" Render="DisabledSwitch" data-item="button" @onclick="() => disabled.Click(ButtonSource)" />
+        </ToolbarRoot>
+    </ToolbarCaseFrame>
+</FixtureContainer>
+
+@code {
+    private const string ButtonSource = "button";
+
+    private readonly ToolbarCase renders = new();
+    private readonly ToolbarCase interactions = new();
+    private readonly ToolbarCase disabled = new();
+
+    private RenderFragment RendersSwitch => @<SwitchRoot @ref="Switch" />;
+
+    private RenderFragment InteractionsSwitch => @<SwitchRoot @ref="Switch" DefaultChecked="false" OnCheckedChange="interactions.CheckedChange" />;
+
+    private RenderFragment DisabledSwitch => @<SwitchRoot @ref="Switch" OnCheckedChange="disabled.CheckedChange" />;
+}

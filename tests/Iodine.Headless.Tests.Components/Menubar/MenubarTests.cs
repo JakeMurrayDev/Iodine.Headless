@@ -185,6 +185,66 @@ public sealed class MenubarTests : BunitContext
         Assert.Equal(opened + 1, cut.Instance.Renders["edit"]);
     }
 
+    // Issue 426: a bar parameter change reaches a trigger in the bar's child content through the bar's render, and a trigger
+    // behind a parameterless consumer component only through the bar's subscription; each renders once, and both show the
+    // bar's new value.
+    [Fact(DisplayName = "port: a bar parameter change renders each bar menu's trigger once, the one the bar's render does not reach included")]
+    [Trait("Requirement", "MBR-API-04")]
+    public async Task A_bar_parameter_change_renders_each_trigger_once()
+    {
+        IRenderedComponent<MenubarParameterHost> cut = Render<MenubarParameterHost>();
+        await SettleAsync(cut);
+        Dictionary<string, int> before = new(cut.Instance.Renders);
+
+        cut.Render(p => p.Add(x => x.Disabled, true));
+        await SettleAsync(cut);
+
+        Assert.True(cut.Find("#help").HasAttribute("data-disabled"));
+        Assert.True(cut.Find("#file").HasAttribute("data-disabled"));
+        Dictionary<string, int> renders = cut.Instance.Renders;
+        Assert.Equal((1, 1, 1), (renders["bar"] - before["bar"], renders["help"] - before["help"], renders["file"] - before["file"]));
+    }
+
+    // Issue 426: the bar's other values reach the triggers the same two ways; none of them is in a trigger's store
+    // selections, so only the bar's own notification asks the triggers to render.
+    [Theory(DisplayName = "port: a change of the bar's orientation or modality renders each bar menu's trigger once")]
+    [InlineData("orientation")]
+    [InlineData("modal")]
+    [Trait("Requirement", "MBR-API-01")]
+    [Trait("Requirement", "MBR-API-03")]
+    public async Task A_bar_orientation_or_modality_change_renders_each_trigger_once(string parameter)
+    {
+        IRenderedComponent<MenubarParameterHost> cut = Render<MenubarParameterHost>();
+        await SettleAsync(cut);
+        Dictionary<string, int> before = new(cut.Instance.Renders);
+
+        cut.Render(p =>
+        {
+            if (parameter == "orientation")
+            {
+                p.Add(x => x.Orientation, Iodine.Headless.Orientation.Vertical);
+            }
+            else
+            {
+                p.Add(x => x.Modal, false);
+            }
+        });
+        await SettleAsync(cut);
+
+        Dictionary<string, int> renders = cut.Instance.Renders;
+        Assert.Equal((1, 1, 1), (renders["bar"] - before["bar"], renders["help"] - before["help"], renders["file"] - before["file"]));
+    }
+
+    // A trigger's render deferred to the dispatcher's next turn (DP 10-426): two yields on the renderer run every
+    // continuation the last batch posted, and the renders they request, before the counts are read.
+    private static async Task SettleAsync(IRenderedComponent<MenubarParameterHost> cut)
+    {
+        for (int turn = 0; turn < 2; turn++)
+        {
+            await cut.InvokeAsync(async () => await Task.Yield());
+        }
+    }
+
     // Issue 239's wrapped shape: a consumer component without parameters stops the bar's render above Edit's menu, so the
     // flag reaches Edit's trigger only through the bar's subscription, which sends its options without a render.
     [Fact(DisplayName = "port: a flag flip sends a trigger the bar's render does not reach its new options and renders it zero times")]

@@ -1,0 +1,10 @@
+@namespace Iodine.Headless.Tests.Components
+@* The consumer component of MenubarParameterHost: no parameters, so a render of the bar above it skips it. *@
+<MenuRoot TPayload="NoPayload">
+    <MenuTrigger TPayload="NoPayload" id="help" ClassValue="@(_ => Host!.Count("help"))">Help</MenuTrigger>
+</MenuRoot>
+
+@code {
+    [CascadingParameter]
+    private MenubarParameterHost? Host { get; set; }
+}

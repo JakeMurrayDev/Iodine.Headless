@@ -1,4 +1,4 @@
-import { expect, Fixture, fixtureUrl, pointOf, swipeOnTimeline, test, testWithTouch, touchDrag, type Page, type RenderMode } from './helpers';
+import { delayCircuit, expect, Fixture, fixtureUrl, pointOf, swipeOnTimeline, test, testWithTouch, touchDrag, type Page, type RenderMode } from './helpers';
 import type { Locator, Route } from '@playwright/test';
 import { gotoPopupFixture, pressControl, settle } from './suites/popupFixture';
 
@@ -2886,6 +2886,30 @@ test.describe('<Drawer.SwipeArea /> interruptions, thresholds and quick flicks',
     await areaUp(page, 200, 80, { step: 100, startAt: 5000 });
     await expect(area).toHaveAttribute('data-open', '');
   });
+
+  // DRW-PTR-30 on Blazor Server (design point 10-2872 (a), chosen by the user 2026-11-30): the open the gesture asks for
+  // renders the popup a round trip later, so with a delayed circuit the release lands before the popup has a size. The
+  // release then judges the swipe against the popup's real size once C# answers, never against the 40 px fallback: 70 px
+  // of a 200 px popup stays closed, 120 px opens. WebAssembly renders the popup before the release, so the title is
+  // Server's (its WebAssembly half is the title above).
+  for (const [to, state] of [[130, 'data-closed'], [80, 'data-open']] as const) {
+    test(`port: on Server a release of ${200 - to} px before the popup renders is judged against the popup's size, so the area ends ${state}`, async ({ page, mode }) => {
+      test.skip(mode === 'wasm', 'WebAssembly has no circuit to delay.');
+      await delayCircuit(page, 150);
+      const fixture = await areaCase(page, mode, { parts: true, ph: '200' });
+      const area = page.getByTestId('swipe-area');
+
+      await areaUp(page, 200, to, { step: 100 });
+      await expect(page.getByTestId('popup')).toHaveCount(0);
+      await settle(fixture);
+      await expect(area).toHaveAttribute(state, '');
+      if (state === 'data-closed') {
+        await expect(page.getByTestId('popup')).toHaveCount(0);
+      } else {
+        await expect(page.getByTestId('popup')).toHaveAttribute('data-open', '');
+      }
+    });
+  }
 
   // DRW-PTR-25, DIS-02 (DrawerSwipeArea.test.tsx:1466-1513): the only move arrives with no button held.
   // On Server no outside press dismisses until the popup's floating handle attaches (issues 268 and 332; ADR 01's row of

@@ -217,6 +217,28 @@ describe('drawer module: the swipe area (DrawerSwipeArea.test.tsx)', () => {
     expect(rejected.requests().map((request) => request.open)).toEqual([true]);
   });
 
+  // DRW-PTR-30 on Blazor Server (design point 10-2872 (a), chosen by the user 2026-11-30): a release before C#'s answer
+  // has no popup to halve, so its commit rests on the 40 px fallback; it is judged against the popup the answer hands over
+  // (100 px, so 50 px): 45 px closes the drawer once it opened, 60 px keeps it open.
+  it('port: a release before the popup has a size is judged against the popup the answer renders', () => {
+    const short = swipeArea();
+    pointer('pointerdown', short.area, 200, 0);
+    pointer('pointermove', short.area, 190, 0, 200);
+    pointer('pointermove', short.area, 155, 0, 200);
+    pointer('pointerup', short.area, 155, 0, 400);
+    expect(short.requests().map((request) => request.open)).toEqual([true]);
+    short.opened({ answeredOpen: 1 });
+    expect(short.requests().map((request) => request.open)).toEqual([true, false]);
+
+    const far = swipeArea();
+    pointer('pointerdown', far.area, 200, 0);
+    pointer('pointermove', far.area, 190, 0, 200);
+    pointer('pointermove', far.area, 140, 0, 200);
+    pointer('pointerup', far.area, 140, 0, 400);
+    far.opened({ answeredOpen: 1 });
+    expect(far.requests().map((request) => request.open)).toEqual([true]);
+  });
+
   // DRW-PTR-28, EVT-01 (DrawerSwipeArea.test.tsx:539-575): a controlled owner that keeps the drawer closed sees no movement
   // and no close.
   it('port: applies no movement and requests no close when the open is rejected', () => {

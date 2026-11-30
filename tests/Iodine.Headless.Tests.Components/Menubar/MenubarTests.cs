@@ -190,19 +190,19 @@ public sealed class MenubarTests : BunitContext
     // bar's new value.
     [Fact(DisplayName = "port: a bar parameter change renders each bar menu's trigger once, the one the bar's render does not reach included")]
     [Trait("Requirement", "MBR-API-04")]
-    public void A_bar_parameter_change_renders_each_trigger_once()
+    public async Task A_bar_parameter_change_renders_each_trigger_once()
     {
         IRenderedComponent<MenubarParameterHost> cut = Render<MenubarParameterHost>();
+        await SettleAsync(cut);
         Dictionary<string, int> before = new(cut.Instance.Renders);
 
         cut.Render(p => p.Add(x => x.Disabled, true));
+        await SettleAsync(cut);
 
-        cut.WaitForAssertion(() => Assert.True(cut.Find("#help").HasAttribute("data-disabled")), TimeSpan.FromSeconds(2));
+        Assert.True(cut.Find("#help").HasAttribute("data-disabled"));
         Assert.True(cut.Find("#file").HasAttribute("data-disabled"));
         Dictionary<string, int> renders = cut.Instance.Renders;
-        Assert.Equal(before["bar"] + 1, renders["bar"]);
-        Assert.Equal(before["help"] + 1, renders["help"]);
-        Assert.Equal(before["file"] + 1, renders["file"]);
+        Assert.Equal((1, 1, 1), (renders["bar"] - before["bar"], renders["help"] - before["help"], renders["file"] - before["file"]));
     }
 
     // Issue 426: the bar's other values reach the triggers the same two ways; none of them is in a trigger's store
@@ -212,9 +212,10 @@ public sealed class MenubarTests : BunitContext
     [InlineData("modal")]
     [Trait("Requirement", "MBR-API-01")]
     [Trait("Requirement", "MBR-API-03")]
-    public void A_bar_orientation_or_modality_change_renders_each_trigger_once(string parameter)
+    public async Task A_bar_orientation_or_modality_change_renders_each_trigger_once(string parameter)
     {
         IRenderedComponent<MenubarParameterHost> cut = Render<MenubarParameterHost>();
+        await SettleAsync(cut);
         Dictionary<string, int> before = new(cut.Instance.Renders);
 
         cut.Render(p =>
@@ -228,10 +229,20 @@ public sealed class MenubarTests : BunitContext
                 p.Add(x => x.Modal, false);
             }
         });
+        await SettleAsync(cut);
 
-        cut.WaitForState(() => cut.Instance.Renders["help"] > before["help"], TimeSpan.FromSeconds(2));
         Dictionary<string, int> renders = cut.Instance.Renders;
         Assert.Equal((1, 1, 1), (renders["bar"] - before["bar"], renders["help"] - before["help"], renders["file"] - before["file"]));
+    }
+
+    // A trigger's render deferred to the dispatcher's next turn (DP 10-426): two yields on the renderer run every
+    // continuation the last batch posted, and the renders they request, before the counts are read.
+    private static async Task SettleAsync(IRenderedComponent<MenubarParameterHost> cut)
+    {
+        for (int turn = 0; turn < 2; turn++)
+        {
+            await cut.InvokeAsync(async () => await Task.Yield());
+        }
     }
 
     // Issue 239's wrapped shape: a consumer component without parameters stops the bar's render above Edit's menu, so the

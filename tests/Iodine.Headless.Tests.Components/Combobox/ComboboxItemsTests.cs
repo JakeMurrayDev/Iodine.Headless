@@ -120,6 +120,31 @@ public sealed class ComboboxItemsTests : IDisposable
         Assert.Equal("None", cut.Find("[data-testid=value]").TextContent);
     }
 
+    // ComboboxValue.test.tsx (2026-11-30, M6 lane B, the implemented verification): the same null item labels the Value part
+    // when the input is inside the popup and nothing is selected.
+    [Fact(DisplayName = "renders null item label when input is inside popup and no defaultValue")]
+    [Trait("Requirement", "CMB-API-46")]
+    [Trait("Coverage", "issue-467")]
+    public void Renders_the_null_items_label_with_the_input_inside_the_popup()
+    {
+        IReadOnlyList<string> items = ComboboxItems.Create<Fruit, string>([new(null, "Select country"), new("united-kingdom", "United Kingdom")], fruit => fruit.Id!, fruit => fruit.Name);
+        RenderFragment extra = builder =>
+        {
+            builder.OpenElement(0, "span");
+            builder.AddAttribute(1, "data-testid", "value");
+            builder.OpenComponent<ComboboxValue<string>>(2);
+            builder.CloseComponent();
+            builder.CloseElement();
+        };
+
+        IRenderedComponent<ComboboxHarness> cut = test.Context.Render<ComboboxHarness>(p => p
+            .Add(x => x.RootParameters, new() { ["Items"] = items })
+            .Add(x => x.InputInsidePopup, true)
+            .Add(x => x.Extra, extra));
+
+        Assert.Equal("Select country", cut.Find("[data-testid=value]").TextContent);
+    }
+
     [Fact(DisplayName = "null item label in items takes precedence over placeholder")]
     [Trait("Requirement", "CMB-API-47")]
     public void The_null_items_label_takes_precedence_over_the_placeholder()

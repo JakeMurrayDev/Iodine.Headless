@@ -626,8 +626,11 @@ function attachSwipeArea(
   let releaseGuard: (() => void) | null = null;
   let popupWatch: MutationObserver | null = null;
   // DRW-PTR-30 on Blazor Server: a release that did not commit while the gesture's open was unanswered closes the drawer
-  // once the answer says it opened.
-  let deferredClose: { request: number; event: PointerEvent | TouchEvent } | null = null;
+  // once the answer says it opened. With `displacement`, a release that came before the popup had a size (design point
+  // 10-2872 (a)): it closes only when the displacement falls short of the threshold of the popup the answer rendered.
+  let deferredClose: { request: number; event: PointerEvent | TouchEvent; displacement?: number } | null = null;
+  // The wait for that popup's first box, when the answer comes before it has one.
+  let stopJudging: (() => void) | null = null;
 
   const openDirection = (): SwipeDirection => options.swipeDirection;
   const dismissDirection = (): SwipeDirection => OPPOSITE_DIRECTION[openDirection()];
@@ -791,6 +794,36 @@ function attachSwipeArea(
     popupWatch.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-open'] });
   };
 
+  const cancelJudging = () => {
+    stopJudging?.();
+    stopJudging = null;
+  };
+  // DRW-PTR-30, design point 10-2872 (a): the deferred release is judged against the popup the answer rendered, as soon as
+  // it has a box (C#'s reference to it may arrive an update later, so the popup is found by id too).
+  const judgeRelease = (displacement: number, event: PointerEvent | TouchEvent) => {
+    cancelJudging();
+    const target = popup ?? (options.popupId ? ownerDocument(area).getElementById(options.popupId) : null);
+    if (!target) {
+      return;
+    }
+    const decide = (): boolean => {
+      const size = popupSize(target);
+      if (size === null) {
+        return false;
+      }
+      cancelJudging();
+      if (!disposed && options.open && displacement < size * DEFAULT_SWIPE_OPEN_RATIO) {
+        requestOpen(false, event);
+      }
+      return true;
+    };
+    if (!decide()) {
+      stopJudging = observeResize(target, () => {
+        decide();
+      });
+    }
+  };
+
   const requestOpen = (open: boolean, event: PointerEvent | TouchEvent) => {
     if (open) {
       openedBySwipe = true;
@@ -835,6 +868,7 @@ function attachSwipeArea(
     },
     onSwipeStart: (event: PointerEvent | TouchEvent) => {
       disableDismissForSwipe();
+      cancelJudging();
       startEvent = event;
       openedBySwipe = false;
       setActive(true);
@@ -875,7 +909,14 @@ function attachSwipeArea(
       const commit = details.direction === openDirection() && (displacement >= threshold() || velocity >= VELOCITY_THRESHOLD) && !options.disabled;
       // An open asked for in this gesture and not answered yet is not asked for again.
       const openPending = openedBySwipe && openRequests > (options.answeredOpen ?? 0);
-      if (commit) {
+      // DRW-PTR-30 on Blazor Server (design point 10-2872 (a), chosen by the user 2026-11-30): the popup this gesture's
+      // open renders arrives a round trip later, so a release before it has no size to halve. A commit that rests on the
+      // fallback threshold alone waits for C#'s answer and is judged against the rendered popup then, as Base UI's release
+      // always sees it.
+      const sizeUnknown = !popup || popupSize(popup) === null;
+      if (commit && openPending && sizeUnknown && velocity < VELOCITY_THRESHOLD) {
+        deferredClose = { request: openRequests, event: details.event, displacement };
+      } else if (commit) {
         if (!isOpen() && !openPending) {
           requestOpen(true, details.event);
         }
@@ -954,11 +995,16 @@ function attachSwipeArea(
       }
       tracker.setOptions(trackerOptions());
       if (deferredClose && (options.answeredOpen ?? 0) >= deferredClose.request) {
-        const { event } = deferredClose;
+        const { event, displacement } = deferredClose;
         deferredClose = null;
-        if (options.open) {
+        if (options.open && displacement === undefined) {
           requestOpen(false, event);
+        } else if (options.open && displacement !== undefined) {
+          judgeRelease(displacement, event);
         }
+      }
+      if (!options.open) {
+        cancelJudging();
       }
       // DrawerSwipeArea.tsx:411-428: an area that is no longer enabled ends its gesture before paint.
       if (!enabled()) {
@@ -982,6 +1028,7 @@ function attachSwipeArea(
         return;
       }
       disposed = true;
+      cancelJudging();
       stopWatching();
       area?.removeEventListener('pointerdown', onPointerDown);
       area?.removeEventListener('pointermove', onPointerMove);

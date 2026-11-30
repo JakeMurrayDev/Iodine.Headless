@@ -20,7 +20,7 @@ import {
   type CompositeOptions,
 } from './composite';
 import { enqueueFocus, resetFocusManagerState } from './focus-manager';
-import { attach as attachInteractions, getSession, resetInteractionsForTest } from './interactions';
+import { attach as attachInteractions, COLLAPSED_REOPEN_KEY, type CollapsedReopen, getSession, resetInteractionsForTest } from './interactions';
 import { resetFrameScheduler } from './transitions';
 import type { DotNetTwin, TwinHandle } from './twin';
 import { createFakeTwin, type FakeTwin } from './test-support/fake-twin';
@@ -1899,6 +1899,26 @@ function horizontalMenu(): MenuSpec {
 }
 
 describe('useListNavigation (nested)', () => {
+  // Issue 457 (MBR §16 Q4; fixed red first, chosen by the user 2026-11-30): useListNavigation.ts:570-582 closes on the close
+  // key and focuses the return element in the same keydown, as the Shift+Tab path does (:771-792). A bar trigger's focus
+  // open then reopens the menu in that task, which React batches into no change (issue 372), so the reopen is marked.
+  it('port: the close key\'s list-navigation close is a close request of its task, so the trigger\'s focus reopen is a collapsed one', async () => {
+    const harness = app({ list: { nested: true, parentOrientation: 'horizontal' } });
+    harness.popup.attachTrigger(harness.reference, { trigger: { focus: {} } });
+    harness.reference.focus();
+    keyDown(harness.reference, 'ArrowDown');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(harness.item(0));
+    });
+
+    keyDown(harness.item(0), 'ArrowLeft');
+
+    expect(harness.popup.changes.map((change) => `${change.open}:${change.details.reason}`).slice(-2)).toEqual(['false:list-navigation', 'true:trigger-focus']);
+    const session = getSession(harness.popup.token)!;
+    const mark = session.dataRef.current[COLLAPSED_REOPEN_KEY] as CollapsedReopen | undefined;
+    expect(mark?.reason).toBe('trigger-focus');
+  });
+
   // In JSDOM it will not focus the first item, but will in the browser
   it('focus management in nested lists', async () => {
     const tree = menuTree(nestedMenu());

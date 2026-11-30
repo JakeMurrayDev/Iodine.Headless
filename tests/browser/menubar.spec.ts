@@ -606,6 +606,29 @@ test.describe('<Menubar />', () => {
       await expect(bar).toHaveAttribute('data-has-submenu-open', '');
     });
 
+    // Issue 457 (MBR §16 Q4, MBR-KEY-07; fixed red first, chosen by the user 2026-11-30): the close key closes the menu
+    // and focuses its trigger in one keydown (useListNavigation.ts:570-582), and the trigger's focus open reopens it in that
+    // task; React batches the two into no change, so FloatingFocusManager's initial focus does not run again and the focus
+    // stays on the trigger, as M6 track 11's real-browser probe measured for Shift+Tab's same shape (issue 372).
+    for (const { name, options } of [
+      { name: 'a vertical bar', options: { orientation: 'vertical' } },
+      { name: 'the first trigger of a bar that does not loop', options: { loopFocus: false } },
+    ] as const) {
+      test(`port: after the close key's list-navigation close the reopened bar menu leaves focus on its trigger, in ${name}`, async ({ page, mode }) => {
+        const fixture = await render(page, mode, options);
+        await page.getByTestId('file-trigger').focus();
+        await page.keyboard.press('Enter');
+        await expect(page.getByTestId('file-item-1')).toBeFocused();
+
+        await page.keyboard.press('ArrowLeft');
+
+        await expect(fixture).toHaveAttribute('data-file-changes', 'true:trigger-press false:list-navigation true:trigger-focus');
+        await expect(page.getByTestId('file-menu')).toBeVisible();
+        await settle(fixture);
+        await expect(page.getByTestId('file-trigger')).toBeFocused();
+      });
+    }
+
     test('port: after a list-navigation close that opens no other menu the flag stays, so a hover still opens a menu', async ({ page, mode }) => {
       // MBR-EDGE-03 (with §16 Q4 replicated: the closed menu's trigger keeps the focus and the flag, and File reopens with
       // `trigger-focus`). On Server the reopened menu's backdrop lost its cut-out while the closing menu's focus manager had

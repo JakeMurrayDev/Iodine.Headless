@@ -1,0 +1,31 @@
+@namespace Iodine.Headless.Fixtures.Client.PartIdScopeFixtures
+@using System.Globalization
+@using Iodine.Headless
+
+@*
+    One island of the host's `/mixed-islands` page (issue 90, design point 10-90a, chosen by the user 2026-11-30): a
+    non-modal Popover whose trigger is `trigger-<island>` and whose popup is `popup-<island>`, recording its open changes
+    as `open:reason` entries in `data-open-changes`. The host renders it twice, once on Server and once on WebAssembly,
+    so both runtimes draw their generated ids and session tokens on one page.
+*@
+<FixtureContainer Name="mixed-islands" data-island="@Island" data-open-changes="@string.Join(' ', openChanges)">
+    <PopoverRoot TPayload="NoPayload" OnOpenChange="Record">
+        <PopoverTrigger TPayload="NoPayload" data-testid="@($"trigger-{Island}")">Open @Island</PopoverTrigger>
+        <PopoverPortal>
+            <PopoverPositioner>
+                <PopoverPopup data-testid="@($"popup-{Island}")">Popup @Island</PopoverPopup>
+            </PopoverPositioner>
+        </PopoverPortal>
+    </PopoverRoot>
+</FixtureContainer>
+
+@code {
+    private readonly List<string> openChanges = [];
+
+    /// <summary>Gets or sets the island's name, <c>server</c> or <c>wasm</c>, which the test ids carry.</summary>
+    [Parameter, EditorRequired]
+    public required string Island { get; set; }
+
+    private void Record(ValueChangeEventArgs<bool> args) =>
+        openChanges.Add(string.Create(CultureInfo.InvariantCulture, $"{(args.Value ? "true" : "false")}:{args.Details.Reason.ToLiteral()}"));
+}

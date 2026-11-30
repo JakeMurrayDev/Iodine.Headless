@@ -916,8 +916,12 @@ test.describe('the filterable popup\'s refocus', () => {
   });
 
   // FOC-14 (useMenuFilterPopup.ts:48-95): a mouse moving over the popup, while focus is outside it, returns focus to the input.
+  // Issue 285: the popup opens at the first render, and its initial focus moves to the input once the popup's focus manager
+  // attaches, which `data-attached` does not wait for. On a slow Server circuit that focus landed after the blur below and
+  // kept the input focused; the title waits for it first.
   test('port: a mouse moving over the popup returns focus to the input after focus left the popup', async ({ page, mode }) => {
     await renderWith(page, mode, 'extra=true');
+    await expect(input(page)).toBeFocused();
     await input(page).focus();
     await input(page).blur();
     await expect(input(page)).not.toBeFocused();

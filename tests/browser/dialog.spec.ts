@@ -61,6 +61,29 @@ test.describe('non-modal', () => {
   popupFocusPropsTests({ fixture: 'dialog-focus-props-nonmodal' });
 });
 
+// Issue 189 (design point 10-189a (a), chosen by the user 2026-11-30): on Server the popup's focus manager attaches about
+// eight one-way legs after the dialog shows. A close in that window runs FinalFocusResolver in C#, whose element went to
+// the module only once the attach answered; when the exit transition ended first, the popup was removed and the module
+// returned focus by the attach's options, to the trigger. Under a 50 ms one-way delay the Close press lands before the
+// attach (at 441–476 ms against 501–599 ms after the open's press). On WebAssembly the attach is in-process.
+test("port: a close before the popup's focus manager attaches still returns focus to the element FinalFocusResolver returns", async ({ page, mode }) => {
+  if (mode === 'server') {
+    await delayCircuit(page, 50);
+  }
+  const fixture = await gotoPopupFixture(page, mode, 'dialog-focus-props-nonmodal', { finalFocus: 'fn-element' });
+
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
+  const close = page.getByText('Close', { exact: true });
+  await expect(close).toHaveCount(1);
+  // Positioners ignore pointer events until they have been positioned (the suite's findClickableClose).
+  await expect.poll(() => close.evaluate((element) => getComputedStyle(element).pointerEvents)).not.toBe('none');
+  await close.click();
+
+  await expect(page.locator('[data-testid="outside-target"]')).toBeFocused();
+  await settle(fixture);
+  expect(await fixture.getAttribute('data-final-focus-calls')).toBe('mouse');
+});
+
 // DialogRoot.test.tsx's `describe.for` over its three TestDialog components, on the `dialog-root` fixture
 // (`triggers=contained|detached|multiple`). Base UI's fireEvent is a dispatched DOM event here; its user-event is a real
 // Playwright action.

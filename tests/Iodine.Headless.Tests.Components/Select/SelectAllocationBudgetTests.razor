@@ -49,10 +49,9 @@
             _ => await MeasureAsync([.. Enumerable.Range(0, Count).Select(i => new Option(i, "Option " + i.ToString(System.Globalization.CultureInfo.InvariantCulture)))]),
         };
 
+        // PROBE, never merged (issue 254's follow-up): print the three figures on the CI runner.
         (long rerenderBudget, long highlightBudget, long valueChangeBudget) = Budgets(kind);
-        AllocationSampler.AssertWithinBudget(rerender, rerenderBudget, $"{kind}: a re-render");
-        AllocationSampler.AssertWithinBudget(highlight, highlightBudget, $"{kind}: a highlight move");
-        AllocationSampler.AssertWithinBudget(valueChange, valueChangeBudget, $"{kind}: a value change");
+        Assert.Fail($"PROBE {kind}: rerender={rerender} (pin {rerenderBudget}) highlight={highlight} (pin {highlightBudget}) valueChange={valueChange} (pin {valueChangeBudget}) arch={System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}");
     }
 
     private async Task<(long Rerender, long Highlight, long ValueChange)> MeasureAsync<T>(T[] values)

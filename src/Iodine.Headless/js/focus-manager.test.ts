@@ -3445,7 +3445,7 @@ describe('FloatingFocusManager', () => {
       return { reference, floating, one, two, attachLate, data: getSession(popup.token)!.dataRef.current };
     };
 
-    it('port: an arm after the list module’s open focus takes no initial focus', async () => {
+    it('port: an arm after the list module’s open focus takes no initial focus', { tags: ['coverage'] }, async () => {
       // The list's open focus moved focus to its first item, then the focus moved to the trigger before the attach.
       const listed = markedList();
       listed.data['iodine.composite.openFocus'] = { element: listed.one, origin: listed.reference };
@@ -3456,7 +3456,7 @@ describe('FloatingFocusManager', () => {
       expect(document.activeElement).toBe(listed.reference);
     });
 
-    it('port: an arm with no open-focus mark takes the initial focus', async () => {
+    it('port: an arm with no open-focus mark takes the initial focus', { tags: ['coverage'] }, async () => {
       const plain = markedList();
       plain.reference.focus();
       plain.attachLate();
@@ -3467,7 +3467,7 @@ describe('FloatingFocusManager', () => {
     // Issue 433 (the verifier of PR 436): C# sends a kept-mounted list no update on a close unless its options changed, so
     // the list may never hear a controlled close before the reopen's arm. The focus manager's own close always reaches it
     // (its `open` input changes), and a mark it saw then is the earlier open's: the reopen's arm takes the initial focus.
-    it('port: a reopen’s arm with an earlier open’s mark takes the initial focus', async () => {
+    it('port: a reopen’s arm with an earlier open’s mark takes the initial focus', { tags: ['coverage'] }, async () => {
       const kept = markedList();
       kept.attachLate();
       await settle();
@@ -3484,14 +3484,16 @@ describe('FloatingFocusManager', () => {
     // runs last, a custom target when the list is populated at the open's commit and the list's item when it populates
     // later. The port's late arm keeps the list's item, as Base UI's later case does; no family of v1.9.0 pairs a consumer
     // target with a list that moves real focus.
-    it('port: a late arm after the list module’s open focus keeps it over a custom initial target', { tags: ['coverage'] }, async () => {
+    it('port: a late arm after the list module’s open focus moves no focus to a custom initial target', { tags: ['coverage'] }, async () => {
+      // The focus left the list's item before the arm (with it still inside, the effect's own focus-inside check keeps it).
       const listed = markedList();
       listed.two.id = 'custom-target';
       listed.data['iodine.composite.openFocus'] = { element: listed.one, origin: listed.reference };
       listed.one.focus();
+      listed.reference.focus();
       listed.attachLate({ initialFocusId: 'custom-target' });
       await settle();
-      expect(document.activeElement).toBe(listed.one);
+      expect(document.activeElement).toBe(listed.reference);
     });
 
     // Issue 433: the page keeps one pending focus, and another popup's or a return focus may hold it; it is not the list's,

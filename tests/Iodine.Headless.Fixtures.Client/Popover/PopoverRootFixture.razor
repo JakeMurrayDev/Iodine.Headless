@@ -28,11 +28,16 @@
     - `count=true`: a consumer `onkeydown` on the popup counts its calls in `data-popup-keydowns` (issue 251);
       `keyless=true`: the page has no other C# key handler: the root is controlled, a plain button `open-plain` (a click
       handler only) opens it in place of the trigger, and the controls below carry no key handler.
+    `data-positioner-attaches` counts the mounted Positioners whose handles attached, one per open of a popup that unmounts
+    on close: outside press arms with the Positioner's floating handle, which on WebAssembly can come after the open popup
+    shows (ADR 01's row of 2026-11-24; issue 423, as issue 392's `menu-nesting`). A count rather than a flag, so a reopen
+    cannot read the first open's attach. Each Positioner is tracked from its own reference capture.
     `[data-unmount]` calls the root's Unmount. The sync button and the controls are out of the tab order, so a Tab from the
     popover's last element leaves the page as in Base UI's test.
 *@
 <FixtureContainer Name="popover-root" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync"
-                  data-open-changes="@OpenChanges" data-open-change-completes="@OpenChangeCompletes" data-popup-keydowns="@popupKeyDowns">
+                  data-open-changes="@OpenChanges" data-open-change-completes="@OpenChangeCompletes" data-popup-keydowns="@popupKeyDowns"
+                  data-positioner-attaches="@positionerAttaches">
     <style>
         .fade { transition: opacity 500ms; }
         .fade[data-ending-style] { opacity: 0; }
@@ -110,6 +115,11 @@
     private bool count;
     private bool keyless;
     private int popupKeyDowns;
+    private PopoverPositioner? positioner;
+    private readonly HashSet<PopoverPositioner> trackedPositioners = [];
+    private int positionerAttaches;
+
+    private PopoverPositioner? TrackedPositioner { get => positioner; set => positioner = Track(value); }
 
     protected override IEnumerable<Task> Attachments =>
     [
@@ -118,12 +128,31 @@
         root?.SessionAttached ?? Task.CompletedTask,
     ];
 
+    // Issue 423 (issue 392's precedent): tracked from the reference capture rather than from the fixture's next render, which
+    // the open may not bring.
+    private PopoverPositioner? Track(PopoverPositioner? mounted)
+    {
+        if (mounted is not null && RendererInfo.IsInteractive && trackedPositioners.Add(mounted))
+        {
+            _ = InvokeAsync(() => CountAttachAsync(mounted));
+        }
+
+        return mounted;
+    }
+
+    private async Task CountAttachAsync(PopoverPositioner mounted)
+    {
+        await mounted.TwinAttached;
+        positionerAttaches++;
+        StateHasChanged();
+    }
+
     private RenderFragment Portal => @<PopoverPortal KeepMounted="@keepMounted" Container="@container">
         @if (backdrop)
         {
             <PopoverBackdrop data-testid="backdrop" style="position: fixed; inset: 0" />
         }
-        <PopoverPositioner data-testid="positioner" style="@positionerStyle">
+        <PopoverPositioner @ref="TrackedPositioner" data-testid="positioner" style="@positionerStyle">
             <PopoverPopup data-testid="popover-popup" class="@popupClass" @attributes="PopupAttributes">
                 @if (inside == "input")
                 {

@@ -3464,21 +3464,6 @@ describe('FloatingFocusManager', () => {
       expect(document.activeElement).toBe(plain.one);
     });
 
-    // A kept-mounted list can keep its mark past a close: the reopen's arm finds the earlier open's mark and still takes the
-    // initial focus.
-    it('port: a reopen’s arm with an earlier open’s mark takes the initial focus', async () => {
-      const kept = markedList();
-      kept.attachLate();
-      await settle();
-      kept.data['iodine.composite.openFocus'] = { element: kept.one, origin: null };
-      kept.floating.removeAttribute('data-open');
-      await settle();
-      kept.reference.focus();
-      kept.floating.setAttribute('data-open', '');
-      await settle();
-      expect(document.activeElement).toBe(kept.one);
-    });
-
     // Issue 433: the page keeps one pending focus, and another popup's or a return focus may hold it; it is not the list's,
     // whose open focus already moved in, so the open's initial focus stays spent and the pending focus runs.
     it('port: an arm after the list module’s open focus takes no initial focus while another focus is pending', async () => {

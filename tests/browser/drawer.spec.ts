@@ -2785,13 +2785,19 @@ test.describe('<Drawer.SwipeArea /> outside presses and gesture ends', () => {
   });
 
   // DRW-DIS-02 (DrawerSwipeArea.test.tsx:1126-1155): Enter on a focused outside button is a click-only activation.
-  test('allows a later click-only activation to dismiss after a swipe', async ({ page, mode }) => {
-    await areaCase(page, mode, { parts: true, modal: false, initialFocus: false });
+  // On Server no outside press dismisses until the popup's floating handle attaches (issues 268 and 332; ADR 01's row of
+  // 2026-11-24, drawer.md §9): the barrier waits out that documented window, which an Enter right after the open fell into
+  // under load (2 of 15 Server runs with 12 busy processes; 3 of 3 under a 150 ms one-way circuit delay, M6 lane B).
+  test('allows a later click-only activation to dismiss after a swipe', {
+    annotation: { type: 'issue', description: 'https://github.com/JakeMurrayDev/Iodine.Headless/issues/332' },
+  }, async ({ page, mode }) => {
+    const fixture = await areaCase(page, mode, { parts: true, modal: false, initialFocus: false });
     const outside = page.getByTestId('outside-button');
     await outside.focus();
     await areaUp(page, 120, 40);
     await expect(page.getByTestId('popup')).toHaveAttribute('data-open', '');
     await expect(outside).toBeFocused();
+    await expect(fixture).toHaveAttribute('data-popup-attached', 'true');
 
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('popup')).toHaveCount(0);

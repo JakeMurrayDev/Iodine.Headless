@@ -2,6 +2,8 @@ using Iodine.Headless.Interop;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
 
 namespace Iodine.Headless.Tests.Components;
 
@@ -261,4 +263,111 @@ public sealed class OtpFieldInteractionTests : IDisposable
         Assert.True(focused);
         Assert.False(cut.Find("[role=group]").HasAttribute("data-focused"));
     }
+
+    // Issue 424: slot 0's label handle (OTP-ARIA-04) built a new FormTwin on every render while its first attach was in flight,
+    // so a render in that window attached the `form` module a second time and left the first twin, and its handle, undisposed.
+    // The `form` module's label attach is held; slot 0 re-renders meanwhile; once released, the slot is removed.
+    [Fact(DisplayName = "port: a render while slot 0's label attach is in flight attaches the label once, and removing the slot disposes that handle")]
+    [Trait("Requirement", "OTP-ARIA-04")]
+    public async Task A_render_during_the_label_attach_attaches_the_label_once()
+    {
+        HeldLabelRuntime runtime = new();
+        test.Context.Services.AddSingleton<IJSRuntime>(runtime);
+        IRenderedComponent<OtpFieldRoot> cut = test.RenderSix();
+        IRenderedComponent<OtpFieldInput> first = cut.FindComponents<OtpFieldInput>()[0];
+        Assert.Equal(1, runtime.LabelAttaches);
+
+        first.Render();
+        await cut.InvokeAsync(runtime.Release);
+        await test.Context.DisposeComponentsAsync();
+        for (int wait = 0; wait < 500 && runtime.LabelDisposals == 0; wait++)
+        {
+            await Task.Delay(10, Xunit.TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal((1, 1), (runtime.LabelAttaches, runtime.LabelDisposals));
+    }
+
+    // The modules' imports and attaches, answered at once except the `form` module's label attach (LabelFallback), which waits
+    // for Release. BL0016 asks callers of JS interop to guard the call; this is the runtime itself, which only answers
+    // (NavigationMenuRootTests' RefusingFirstAttachRuntime precedent).
+#pragma warning disable BL0016
+    private sealed class HeldLabelRuntime : IJSRuntime
+    {
+        private readonly List<TaskCompletionSource<IJSObjectReference>> held = [];
+        private int labelAttaches;
+        private int labelDisposals;
+
+        public int LabelAttaches => Volatile.Read(ref labelAttaches);
+
+        public int LabelDisposals => Volatile.Read(ref labelDisposals);
+
+        public void Release()
+        {
+            TaskCompletionSource<IJSObjectReference>[] pending;
+            lock (held)
+            {
+                pending = [.. held];
+                held.Clear();
+            }
+
+            foreach (TaskCompletionSource<IJSObjectReference> attach in pending)
+            {
+                attach.TrySetResult(new Handle(this, label: true));
+            }
+        }
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => new((TValue)(object)new Module(this, (string)args![0]!));
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) => InvokeAsync<TValue>(identifier, args);
+
+        private static async ValueTask<TValue> Later<TValue>(Task<IJSObjectReference> attach) => (TValue)(object)await attach;
+
+        private sealed class Module(HeldLabelRuntime runtime, string path) : IJSObjectReference
+        {
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+            public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
+            {
+                if (identifier != "attach")
+                {
+                    return new(default(TValue)!);
+                }
+
+                if (path == OtpFieldTestContext.FormModulePath && args![1] is string json && json.Contains("\"labelFallback\":true", StringComparison.Ordinal))
+                {
+                    Interlocked.Increment(ref runtime.labelAttaches);
+                    TaskCompletionSource<IJSObjectReference> attach = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                    lock (runtime.held)
+                    {
+                        runtime.held.Add(attach);
+                    }
+
+                    return Later<TValue>(attach.Task);
+                }
+
+                return new((TValue)(object)new Handle(runtime, label: false));
+            }
+
+            public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) => InvokeAsync<TValue>(identifier, args);
+        }
+
+        private sealed class Handle(HeldLabelRuntime runtime, bool label) : IJSObjectReference
+        {
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+            public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
+            {
+                if (label && identifier == "dispose")
+                {
+                    Interlocked.Increment(ref runtime.labelDisposals);
+                }
+
+                return new(default(TValue)!);
+            }
+
+            public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) => InvokeAsync<TValue>(identifier, args);
+        }
+    }
+#pragma warning restore BL0016
 }

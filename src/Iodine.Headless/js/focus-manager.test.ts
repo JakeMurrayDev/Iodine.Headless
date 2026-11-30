@@ -3441,7 +3441,7 @@ describe('FloatingFocusManager', () => {
       const two = element('button', 'two');
       floating.append(one, two);
       document.body.append(floating);
-      const attachLate = () => attachManager(floating, { ...options, sessionToken: popup.token });
+      const attachLate = (extra: FocusManagerOptions = {}) => attachManager(floating, { ...options, sessionToken: popup.token, ...extra });
       return { reference, floating, one, two, attachLate, data: getSession(popup.token)!.dataRef.current };
     };
 
@@ -3478,6 +3478,20 @@ describe('FloatingFocusManager', () => {
       kept.floating.setAttribute('data-open', '');
       await settle();
       expect(document.activeElement).toBe(kept.one);
+    });
+
+    // DP 10-433 (a), chosen by the user 2026-11-30 (issue 433): Base UI's open gives the focus to whichever `enqueueFocus`
+    // runs last, a custom target when the list is populated at the open's commit and the list's item when it populates
+    // later. The port's late arm keeps the list's item, as Base UI's later case does; no family of v1.9.0 pairs a consumer
+    // target with a list that moves real focus.
+    it('port: a late arm after the list module’s open focus keeps it over a custom initial target', { tags: ['coverage'] }, async () => {
+      const listed = markedList();
+      listed.two.id = 'custom-target';
+      listed.data['iodine.composite.openFocus'] = { element: listed.one, origin: listed.reference };
+      listed.one.focus();
+      listed.attachLate({ initialFocusId: 'custom-target' });
+      await settle();
+      expect(document.activeElement).toBe(listed.one);
     });
 
     // Issue 433: the page keeps one pending focus, and another popup's or a return focus may hold it; it is not the list's,

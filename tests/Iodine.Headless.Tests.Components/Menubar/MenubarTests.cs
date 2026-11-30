@@ -185,6 +185,26 @@ public sealed class MenubarTests : BunitContext
         Assert.Equal(opened + 1, cut.Instance.Renders["edit"]);
     }
 
+    // Issue 426: a bar parameter change reaches a trigger in the bar's child content through the bar's render, and a trigger
+    // behind a parameterless consumer component only through the bar's subscription; each renders once, and both show the
+    // bar's new value.
+    [Fact(DisplayName = "port: a bar parameter change renders each bar menu's trigger once, the one the bar's render does not reach included")]
+    [Trait("Requirement", "MBR-API-04")]
+    public void A_bar_parameter_change_renders_each_trigger_once()
+    {
+        IRenderedComponent<MenubarParameterHost> cut = Render<MenubarParameterHost>();
+        Dictionary<string, int> before = new(cut.Instance.Renders);
+
+        cut.Render(p => p.Add(x => x.Disabled, true));
+
+        cut.WaitForAssertion(() => Assert.True(cut.Find("#help").HasAttribute("data-disabled")), TimeSpan.FromSeconds(2));
+        Assert.True(cut.Find("#file").HasAttribute("data-disabled"));
+        Dictionary<string, int> renders = cut.Instance.Renders;
+        Assert.Equal(before["bar"] + 1, renders["bar"]);
+        Assert.Equal(before["help"] + 1, renders["help"]);
+        Assert.Equal(before["file"] + 1, renders["file"]);
+    }
+
     // Issue 239's wrapped shape: a consumer component without parameters stops the bar's render above Edit's menu, so the
     // flag reaches Edit's trigger only through the bar's subscription, which sends its options without a render.
     [Fact(DisplayName = "port: a flag flip sends a trigger the bar's render does not reach its new options and renders it zero times")]

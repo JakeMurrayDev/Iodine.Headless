@@ -58,6 +58,35 @@ public sealed class PartIdGeneratorTests
         Assert.Equal("base-ui-1", second.Next());
     }
 
+    // Issue 90 (design point 10-90a (a), refined as (a2), chosen by the user 2026-11-30): a PartIdScope sets its runtime's
+    // scope, so a page whose Server and WebAssembly islands each draw from 1 keeps their ids apart.
+    [Fact(DisplayName = "port: a runtime scope draws base-ui-<scope>-<n>, continuing the count")]
+    [Trait("Requirement", "RND-DOM-27")]
+    public void A_runtime_scope_draws_prefixed_ids_continuing_the_count()
+    {
+        PartIdGenerator generator = new();
+        string before = generator.Next();
+
+        bool set = generator.TrySetScope("w");
+
+        Assert.True(set);
+        Assert.Equal("base-ui-1", before);
+        Assert.Equal(["base-ui-w-2", "base-ui-w-3"], [generator.Next(), generator.Next()]);
+        Assert.Equal("w", generator.Scope);
+    }
+
+    [Fact(DisplayName = "port: a second, different scope is refused and the first stays; the same scope again is accepted")]
+    [Trait("Requirement", "RND-DOM-27")]
+    public void A_second_different_scope_is_refused_and_the_first_stays()
+    {
+        PartIdGenerator generator = new();
+        generator.TrySetScope("w");
+
+        Assert.False(generator.TrySetScope("cart"));
+        Assert.True(generator.TrySetScope("w"));
+        Assert.Equal("base-ui-w-1", generator.Next());
+    }
+
     [Fact(DisplayName = "AddIodineHeadless registers the generator per scope")]
     [Trait("Requirement", "RND-DOM-29")]
     public void AddIodineHeadless_registers_the_generator_per_scope()

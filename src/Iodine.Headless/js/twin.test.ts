@@ -1,8 +1,8 @@
 // L3 (ADR 06 §1): the twin channel of `twin.ts` against the fake twin in its Server form and its `synchronous: true`
 // (WebAssembly) form. Port titles: Base UI has no counterpart.
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createFakeTwin } from './test-support/fake-twin';
-import { attachTarget, createTwinChannel, decisionPolicies, registerDocument, registerShadowRoot, resolveElement, resolveReference, type DotNetTwin } from './twin';
+import { attachTarget, createTwinChannel, decisionPolicies, markRuntime, registerDocument, registerShadowRoot, resetRuntimeMarks, resolveElement, resolveReference, type DotNetTwin } from './twin';
 
 /** Wraps a fake twin so the test can count the synchronous invocations the channel makes. */
 function counting(twin: DotNetTwin): { twin: DotNetTwin; calls: string[] } {
@@ -141,5 +141,48 @@ describe('elements inside a same-origin iframe', () => {
     expect(() => attachTarget(null, ['11'])).toThrow('Iodine: ');
     expect(() => resolveElement('in-frame')).toThrow('Iodine: ');
     iframe.remove();
+  });
+});
+
+// Issue 90 (design point 10-90a (a), refined as (a2), chosen by the user 2026-11-30): each runtime's parts report their
+// runtime and its PartIdScope prefix to the one `twin` module the page shares; two runtimes with the same prefix (none
+// included) draw the same ids and tokens, which the page is told once.
+describe('runtime marks', () => {
+  afterEach(() => {
+    resetRuntimeMarks();
+    vi.restoreAllMocks();
+  });
+
+  it('port: a Server and a WebAssembly runtime with no PartIdScope are warned about once', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    markRuntime('server', null);
+    markRuntime('webassembly', null);
+    markRuntime('webassembly', null);
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toBe(
+      'Iodine: this page has parts from a Server and a WebAssembly runtime that both draw their ids as `base-ui-<n>`, so their ids and their popup sessions collide. Wrap every island of one runtime in `<PartIdScope Prefix="...">`.',
+    );
+  });
+
+  it('port: runtimes with different prefixes, or one runtime marked twice, are not warned about', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    markRuntime('server', null);
+    markRuntime('server', null);
+    markRuntime('webassembly', 'w');
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("port: a runtime whose PartIdScope arrives after its first mark is judged by its prefix", () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    markRuntime('webassembly', null);
+    markRuntime('webassembly', 'w');
+    markRuntime('server', null);
+
+    expect(warn).not.toHaveBeenCalled();
   });
 });

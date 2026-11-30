@@ -23,8 +23,9 @@ namespace Iodine.Headless;
 //   outside guards (FLT-DOM-14);
 // - attaches after the first render that shows the popup, inside a portal once the portal has moved its node (an
 //   undisplayed popup cannot take focus; PopupPortalContext.WhenMoved, the Toolbar first-attach precedent);
-// - sends options that change while its attach is in flight at once, by element, to the module's `updateByElement`, which
-//   follows the attach in the circuit's order (issue 189, design point 10-189a (a), chosen by the user 2026-11-30);
+// - on Server, sends options that change while its attach is in flight at once, by element, to the module's
+//   `updateByElement`, which follows the attach in the circuit's order (issue 189, design point 10-189a (a), chosen by the
+//   user 2026-11-30); on WebAssembly the in-process attach answers first and they follow it, as before;
 // - routes the module's focus-out close request to the part and raises Answered for every request, closed or not, so a
 //   canceled close re-arms the module (ADR 04 Amendments 2026-10-27);
 // - classifies the close type when a close commits, from its snapshot and the type the module last recorded (FLT-FOC-10).
@@ -163,7 +164,7 @@ internal sealed class FocusManagerBehavior : IAsyncDisposable
         {
             _ = PushAsync();
         }
-        else if (attachSent)
+        else if (attachSent && twin is { SendsByElement: true })
         {
             _ = PushByElementAsync();
         }

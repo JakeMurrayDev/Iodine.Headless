@@ -29,6 +29,10 @@ internal sealed class FocusManagerTwin(IJSRuntime jsRuntime)
 
     private const string UpdateByElementExport = "updateByElement";
 
+    // On WebAssembly the attach is an in-process call, so no removal can overtake it; options changed meanwhile keep going
+    // to the handle once the attach answered, as before issue 189 (the Select list's open focus relies on that order).
+    private readonly bool sendsByElement = jsRuntime is not IJSInProcessRuntime;
+
     /// <summary>Occurs when focus left a non-modal popup and the module asks to close it, once per open.</summary>
     /// <remarks>The argument carries the <c>focusout</c> snapshot, the recorded interaction type and the reason <see cref="EventReason.FocusOut"/>.</remarks>
     public event Action<FocusOutCloseRequest>? FocusOutCloseRequested;
@@ -36,6 +40,10 @@ internal sealed class FocusManagerTwin(IJSRuntime jsRuntime)
     /// <summary>Occurs when the interaction type the module records changed, once per change.</summary>
     /// <remarks>The argument is <c>mouse</c>, <c>touch</c>, <c>pen</c>, <c>keyboard</c> or the empty string after an open reset it.</remarks>
     public event Action<string>? InteractionTypeChanged;
+
+    /// <summary>Gets a value indicating whether options changed while the attach is in flight go to the module by element.</summary>
+    /// <value><see langword="true"/> on Server, where the popup's removal can reach the page before the attach's answer; <see langword="false"/> on WebAssembly.</value>
+    internal bool SendsByElement => sendsByElement;
 
     /// <summary>Receives a focus-out close request.</summary>
     /// <param name="payloadJson">The JSON of a <see cref="FocusOutCloseRequest"/>.</param>

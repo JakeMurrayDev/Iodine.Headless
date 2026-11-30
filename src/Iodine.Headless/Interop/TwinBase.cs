@@ -365,6 +365,13 @@ internal abstract class TwinBase<[DynamicallyAccessedMembers(DynamicallyAccessed
 
     private Task<IJSObjectReference?> ImportAsync()
     {
-        return module ??= TwinModuleCache.ImportAsync(jsRuntime, modulePath);
+        if (module is null)
+        {
+            // Issue 90: the runtime reports itself to the page at its first import (development warnings only).
+            RuntimePageMarker.MarkOnce(jsRuntime);
+            module = TwinModuleCache.ImportAsync(jsRuntime, modulePath);
+        }
+
+        return module;
     }
 }

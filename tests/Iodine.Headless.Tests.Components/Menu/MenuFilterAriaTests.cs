@@ -153,4 +153,57 @@ public sealed class MenuFilterAriaTests : BunitContext
 
         Assert.Equal("menu", cut.Find("button").GetAttribute("aria-haspopup"));
     }
+
+    // MenuFilterRoot.test.tsx `accessible names` (2026-11-30, M6 lane A; menu.md §13's table, not ported before).
+    [Fact(DisplayName = "labels the list with the trigger when no label is given")]
+    [Trait("Coverage", "pr-460")]
+    [Trait("Requirement", "MNU-ARIA-04")]
+    [Trait("Requirement", "MNU-ARIA-19")]
+    public void Labels_the_list_with_the_trigger()
+    {
+        IRenderedComponent<MenuFilterAriaHost> cut = Render<MenuFilterAriaHost>(p => p.Add(x => x.Case, "list-default"));
+
+        string triggerId = cut.Find("button").Id ?? string.Empty;
+        Assert.NotEqual(string.Empty, triggerId);
+        cut.WaitForAssertion(() => Assert.Equal(triggerId, cut.Find("[role=menu]").GetAttribute("aria-labelledby")));
+    }
+
+    [Fact(DisplayName = "keeps a list label supplied through a render element")]
+    [Trait("Requirement", "MNU-ARIA-04")]
+    [Trait("Requirement", "MNU-ARIA-19")]
+    public void Keeps_a_list_label_supplied_through_a_render_element()
+    {
+        IRenderedComponent<MenuFilterAriaHost> cut = Render<MenuFilterAriaHost>(p => p.Add(x => x.Case, "list-render-label"));
+
+        IElement list = cut.Find("[role=menu]");
+        Assert.Equal("Commands", list.GetAttribute("aria-label"));
+        Assert.False(list.HasAttribute("aria-labelledby"));
+    }
+
+    // Base UI's render element is a Server Component's (`react.lazy`), which has no Blazor form: the port's is a `Render`
+    // element carrying the id, the element form MNU-EDGE-16 cites this title for.
+    [Fact(DisplayName = "points aria-controls at the id of a server-created render element")]
+    [Trait("Coverage", "pr-460")]
+    [Trait("Requirement", "MNU-API-62")]
+    [Trait("Requirement", "MNU-EDGE-16")]
+    public void Points_aria_controls_at_the_render_element_id()
+    {
+        IRenderedComponent<MenuFilterAriaHost> cut = Render<MenuFilterAriaHost>(p => p.Add(x => x.Case, "list-render-id"));
+
+        Assert.Equal("filtered-actions", cut.Find("[role=menu]").Id);
+        cut.WaitForAssertion(() => Assert.Equal("filtered-actions", cut.Find("input").GetAttribute("aria-controls")));
+    }
+
+    // MNU-EDGE-08 (withdrawn) lists this title, which is about an empty id, not React 17's fallback: MNU-ARIA-19's rendered id.
+    [Fact(DisplayName = "omits the list label when the trigger renders with an explicitly empty id")]
+    [Trait("Coverage", "pr-460")]
+    [Trait("Requirement", "MNU-ARIA-19")]
+    public void Omits_the_list_label_when_the_trigger_renders_with_an_empty_id()
+    {
+        IRenderedComponent<MenuFilterAriaHost> cut = Render<MenuFilterAriaHost>(p => p.Add(x => x.Case, "trigger-empty-id"));
+
+        Assert.Equal(string.Empty, cut.Find("button").GetAttribute("id"));
+        cut.WaitForAssertion(() => Assert.False(cut.Find("[role=menu]").HasAttribute("aria-labelledby"), cut.Find("[role=menu]").OuterHtml));
+        Assert.False(cut.Find("[role=dialog]").HasAttribute("aria-labelledby"));
+    }
 }

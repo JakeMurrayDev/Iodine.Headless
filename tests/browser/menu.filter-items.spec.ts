@@ -466,3 +466,61 @@ test.describe('server-side rendering', () => {
     await expect(page.getByTestId('empty')).toHaveText('No actions found');
   });
 });
+
+// menu.md §13's table cites these MenuFilterRoot.test.tsx titles, which track 12 did not port (2026-11-30, M6 lane A).
+test.describe('§13-cited titles on the items fixture', () => {
+  // MNU-API-14, FOC-17. Base UI's trigger carries the id `fruit-trigger`, as the fixture's does.
+  test('supports a detached trigger in a filterable menu', { tag: '@coverage' }, async ({ page, mode }) => {
+    await render(page, mode, { case: 'fruit', detached: 'true' });
+    const trigger = page.getByRole('button', { name: 'Fruit' });
+
+    await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+
+    await trigger.click();
+
+    const popup = page.getByRole('dialog', { name: 'Fruit' });
+    await expect(popup).toBeVisible();
+    const list = page.getByTestId('list');
+    const fruitInput = input(page, 'Filter fruit');
+
+    await expect(trigger).toHaveAttribute('aria-controls', (await popup.getAttribute('id')) ?? '');
+    await expect(popup).toHaveAttribute('aria-labelledby', 'fruit-trigger');
+    await expect(list).toHaveAttribute('aria-labelledby', 'fruit-trigger');
+    await expect(page.getByRole('status')).toHaveCount(0);
+
+    await fruitInput.pressSequentially('zz');
+
+    await expect(page.getByRole('status')).toHaveText('No fruit found');
+  });
+
+  // MNU-API-14, API-63. Base UI's menu holds Rename; here the fixture's fruit menu holds Apple and Banana.
+  test('opens from a trigger rendered outside the root', { tag: '@coverage' }, async ({ page, mode }) => {
+    await render(page, mode, { case: 'fruit', detached: 'true' });
+
+    await expect(page.getByRole('menu')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Fruit' }).click();
+
+    await expect(page.getByRole('menu')).toHaveCount(1);
+    await expect(input(page, 'Filter fruit')).toBeFocused();
+    await expect(item(page, 'Apple')).toBeVisible();
+  });
+
+  // MNU-STA-17, KEY-23. Base UI clears its counting filter's calls before the key; here the fixture's count is read
+  // before and after it, each time after the button "sync" renders the page.
+  test('does not repeat matching when navigating past hidden component labels', { tag: '@coverage' }, async ({ page, mode }) => {
+    const fixture = await render(page, mode, { case: 'hidden-labels' });
+    const filterInput = input(page);
+    await expect(page.getByRole('menuitem')).toHaveCount(2);
+    await expect(filterInput).toBeFocused();
+    const sync = page.getByRole('button', { name: 'sync' });
+    await sync.click();
+    const before = await fixture.getAttribute('data-filter-calls');
+
+    await page.keyboard.press('ArrowDown');
+
+    await expect(item(page, 'Match 1')).toHaveAttribute('data-highlighted', '');
+    await sync.click();
+    await expect(fixture).toHaveAttribute('data-filter-calls', before ?? '');
+  });
+});

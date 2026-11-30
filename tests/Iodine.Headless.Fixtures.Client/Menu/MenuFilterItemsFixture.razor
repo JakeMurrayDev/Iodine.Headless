@@ -38,20 +38,28 @@
     - `none`: open; an empty list and Empty (`data-testid="empty"`) reading "No actions found".
     - `independent`: held open; "Parent action", and after the list an independent plain menu, open by default, with a
       trigger "Independent" and an item "Independent action".
+    - `hidden-labels`: open, autoHighlight "always", the query starting at "Match", a filter that counts its calls in
+      `data-filter-calls`; twenty items whose labels render through a `span`, "Match 0", "Match 1", then "Hidden 2" to
+      "Hidden 19"; the button "sync" (inside the popup, its press keeps focus where it is) renders the page.
+    `detached=true` moves the trigger outside the root, onto a handle, with the id `fruit-trigger` (MenuFilterRoot.test.tsx's
+    detached-trigger trees; 2026-11-30, M6 lane A).
     Each highlight report is also recorded as `label:reason` (`-` for no label) in `data-highlight-details`.
     Each query request is recorded as `value:reason` in `data-value-changes`, and each highlight report by item text, or
     "none", in `data-highlights` (`|`-separated).
     Item presses are recorded by name in `data-presses` (`|`-separated). `data-attached` turns "true" once the menu's session
     and, for an open menu, the input's and list's `menu-filter` handles have attached.
 *@
-<FixtureContainer Name="menu-filter-items" data-attached="@(attached ? "true" : "false")" data-presses="@string.Join('|', presses)" data-tick="@tick" data-value-changes="@string.Join('|', changes)" data-highlights="@string.Join('|', highlights)" data-highlight-details="@string.Join('|', highlightDetails)">
+<FixtureContainer Name="menu-filter-items" data-attached="@(attached ? "true" : "false")" data-presses="@string.Join('|', presses)" data-tick="@tick" data-value-changes="@string.Join('|', changes)" data-highlights="@string.Join('|', highlights)" data-highlight-details="@string.Join('|', highlightDetails)" data-filter-calls="@filterCalls">
     @if (Case == "closing")
     {
         <button type="button" @onclick="() => closingOpen = false">Close</button>
     }
     <MenuFilterProvider @attributes="ProviderParameters">
         <MenuRoot TPayload="NoPayload" @attributes="RootParameters" OnItemHighlighted="RecordHighlight" @ref="root">
-            <MenuTrigger TPayload="NoPayload">@(Fruit ? "Fruit" : "Actions")</MenuTrigger>
+            @if (!Detached)
+            {
+                <MenuTrigger TPayload="NoPayload">@(Fruit ? "Fruit" : "Actions")</MenuTrigger>
+            }
             <MenuPortal>
                 <MenuPositioner>
                     <MenuPopup data-testid="popup">
@@ -80,6 +88,10 @@
                         else if (Case is "append" or "reopen")
                         {
                             <button type="button" @onclick="() => appended = true">append</button>
+                        }
+                        else if (Case == "hidden-labels")
+                        {
+                            <button type="button" @onmousedown:preventDefault @onclick="() => { }">sync</button>
                         }
                         else if (Case == "translate")
                         {
@@ -113,6 +125,13 @@
                                     break;
                                 case "closing":
                                     <MenuItem>Apple</MenuItem>
+                                    break;
+                                case "hidden-labels":
+                                    @for (int index = 0; index < 20; index++)
+                                    {
+                                        string label = index < 2 ? $"Match {index}" : $"Hidden {index}";
+                                        <MenuItem @key="index"><span>@label</span></MenuItem>
+                                    }
                                     break;
                                 case "cancel":
                                 case "controlled":
@@ -207,6 +226,10 @@
             </MenuPortal>
         </MenuRoot>
     </MenuFilterProvider>
+    @if (Detached)
+    {
+        <MenuTrigger TPayload="NoPayload" Handle="@handle" id="fruit-trigger">@(Fruit ? "Fruit" : "Actions")</MenuTrigger>
+    }
 </FixtureContainer>
 
 @code {
@@ -229,6 +252,13 @@
     private bool attaching;
     private int tick;
     private string? text;
+    private int filterCalls;
+    // One delegate, as Base UI's `vi.fn` is one function: a new reference is a new filter, which re-filters every item (MNU-STA-15).
+    private Func<string, string, bool>? countedFilter;
+    private readonly MenuHandle<NoPayload> handle = new();
+
+    [SupplyParameterFromQuery(Name = "detached")]
+    public bool Detached { get; set; }
 
     [SupplyParameterFromQuery(Name = "case")]
     public string? Case { get; set; }
@@ -265,12 +295,24 @@
 
     // A held-open root for `kinds`, `cancel`, `controlled` and `custom-id`, this page's open for `closing`, else an
     // uncontrolled one, open unless `fruit` or `reopen`.
-    private Dictionary<string, object> RootParameters => Case switch
+    private Dictionary<string, object> RootParameters
     {
-        "kinds" or "cancel" or "controlled" or "custom-id" or "append" or "inbox" or "highlight" or "independent" or "ids" => new() { ["Open"] = true },
-        "closing" => new() { ["Open"] = closingOpen, ["Modal"] = false },
-        _ => new() { ["DefaultOpen"] = Case is not ("fruit" or "reopen") },
-    };
+        get
+        {
+            Dictionary<string, object> parameters = Case switch
+            {
+                "kinds" or "cancel" or "controlled" or "custom-id" or "append" or "inbox" or "highlight" or "independent" or "ids" => new() { ["Open"] = true },
+                "closing" => new() { ["Open"] = closingOpen, ["Modal"] = false },
+                _ => new() { ["DefaultOpen"] = Case is not ("fruit" or "reopen") },
+            };
+            if (Detached)
+            {
+                parameters["Handle"] = handle;
+            }
+
+            return parameters;
+        }
+    }
 
     private Dictionary<string, object> ProviderParameters
     {
@@ -291,7 +333,13 @@
                 parameters["AutoHighlight"] = (AutoHighlightValue?)true;
             }
 
-            if (Case is "custom-id" or "inbox" or "ids")
+            if (Case == "hidden-labels")
+            {
+                parameters["DefaultValue"] = "Match";
+                parameters["Filter"] = countedFilter ??= CountedFilter;
+            }
+
+            if (Case is "custom-id" or "inbox" or "ids" or "hidden-labels")
             {
                 parameters["AutoHighlight"] = (AutoHighlightValue?)AutoHighlightValue.Always;
             }
@@ -317,6 +365,13 @@
 
     [SupplyParameterFromQuery(Name = "auto")]
     public string? Auto { get; set; }
+
+    // Base UI's `vi.fn((text, query) => text.includes(query))`.
+    private bool CountedFilter(string text, string query)
+    {
+        filterCalls++;
+        return text.Contains(query, StringComparison.Ordinal);
+    }
 
     private void SetLabel() => text = Next ?? (Case == "render" ? "Two" : "Rename");
 

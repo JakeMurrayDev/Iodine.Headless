@@ -1270,3 +1270,124 @@ test.describe('modal focus management with a filterable submenu', () => {
     expect(await page.getByTestId('submenu').evaluate((element) => element.closest('[aria-hidden="true"], [inert]') !== null)).toBe(false);
   });
 });
+
+// menu.md §13's table cites these titles of MenuFilterRoot.test.tsx, MenuFilterRoot.initialHighlight.test.tsx and
+// MenuSubmenuTrigger.screenReaderPress.test.tsx, which track 12 did not port (2026-11-30, M6 lane A). The submenu's input
+// is the fixture's "Filter folders" where Base UI names it otherwise. Base UI's press sequences are dispatched in the page.
+test.describe('§13-cited filterable submenu titles', () => {
+  function fire(locator: Locator, type: string, init: Record<string, unknown>): Promise<void> {
+    return locator.evaluate(
+      (element, { type: name, init: options }) => {
+        const Constructor = name.startsWith('pointer') ? PointerEvent : MouseEvent;
+        element.dispatchEvent(new Constructor(name, { bubbles: true, cancelable: true, composed: true, ...(options as MouseEventInit) }));
+      },
+      { type, init },
+    );
+  }
+
+  // MenuFilterRoot.initialHighlight.test.tsx's pressLikeIOSVoiceOver: a sub-pixel, pressure-free touch press.
+  async function pressLikeIOSVoiceOver(locator: Locator): Promise<void> {
+    const touch = { pointerType: 'touch', width: 0.333, height: 0.333, pressure: 0, isPrimary: true };
+    await fire(locator, 'pointerdown', touch);
+    await fire(locator, 'mousedown', { detail: 1 });
+    await fire(locator, 'pointerup', touch);
+    await fire(locator, 'mouseup', { detail: 1 });
+    await fire(locator, 'click', { detail: 1 });
+  }
+
+  // MenuSubmenuTrigger.screenReaderPress.test.tsx's fireScreenReaderPress: Chrome's synthetic mouse press.
+  async function fireScreenReaderPress(locator: Locator): Promise<void> {
+    await fire(locator, 'pointerdown', { pointerType: 'mouse', width: 1, height: 1, pressure: 0, detail: 0, buttons: 0 });
+    await fire(locator, 'mousedown', { detail: 0 });
+    await fire(locator, 'click', { detail: 0 });
+  }
+
+  // MNU-PTR-16, FOC-15, A11Y-03.
+  test('focuses a submenu input when a screen reader press opens the submenu', { tag: '@coverage' }, async ({ page, mode }) => {
+    await render(page, mode, { ...plain, hover: false, children: 'Documents' });
+
+    await pressLikeIOSVoiceOver(trigger(page));
+
+    await expect(submenuInput(page)).toBeFocused();
+  });
+
+  // MNU-STR-14, STA-19.
+  test('supports persistent always highlighting inside a filterable submenu', { tag: '@coverage' }, async ({ page, mode }) => {
+    await render(page, mode, { ...plain, childOpen: true, auto: 'always', children: 'Documents,Downloads' });
+    const firstItem = item(page, 'Documents');
+    await expect(firstItem).toHaveAttribute('data-highlighted', '');
+    await expect(submenuInput(page)).toHaveAttribute('aria-activedescendant', (await firstItem.getAttribute('id')) ?? '');
+
+    await submenuInput(page).focus();
+    await page.keyboard.press('ArrowUp');
+
+    const lastItem = item(page, 'Downloads');
+    await expect(lastItem).toHaveAttribute('data-highlighted', '');
+    await expect(submenuInput(page)).toHaveAttribute('aria-activedescendant', (await lastItem.getAttribute('id')) ?? '');
+  });
+
+  // MNU-PTR-19, FOC-15.
+  test('focuses a click-opened filterable submenu input so typing filters the submenu', { tag: '@coverage' }, async ({ page, mode }) => {
+    await render(page, mode, { closed: true, before: '', label: 'Share', hover: false, children: 'Email,Link' });
+
+    await page.getByRole('button', { name: 'Actions' }).click();
+    await expect(trigger(page)).toBeVisible();
+    await trigger(page).click();
+
+    await expect(submenuInput(page)).toBeFocused();
+
+    await page.keyboard.type('em');
+
+    await expect(submenuInput(page)).toHaveValue('em');
+    await expect(item(page, 'Link')).toHaveCount(0);
+    await expect(item(page, 'Email')).toBeVisible();
+    // The parent list did not filter: its own items are all still present.
+    await expect(item(page, 'Share')).toBeVisible();
+    await expect(item(page, 'Delete')).toBeVisible();
+  });
+
+  // MNU-KEY-18, KEY-32. Base UI's FilterableSubmenu: a plain parent holding Rename and "Move to folder" (delay 0).
+  test('lets the ordinary parent menu own its main-axis navigation keys', { tag: '@coverage' }, async ({ page, mode }) => {
+    await render(page, mode, { ...plain, label: 'Move to folder', delay: 0, after: '', children: 'Documents,Downloads' });
+    await trigger(page).focus();
+
+    await page.keyboard.press('ArrowUp');
+
+    await expect(item(page, 'Rename')).toBeFocused();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  // MNU-API-36, STA-17.
+  test('keeps a submenu trigger visible when the query matches its label', { tag: '@coverage' }, async ({ page, mode }) => {
+    await render(page, mode, { child: 'plain', label: 'Move to folder', after: '', children: 'Documents' });
+
+    await page.getByRole('searchbox', { name: 'Filter actions' }).pressSequentially('move');
+
+    await expect(item(page, 'Rename')).toHaveCount(0);
+    await expect(item(page, 'Move to folder')).toBeVisible();
+  });
+
+  // MNU-FOC-15, A11Y-03.
+  test('opens a filterable submenu from a filterable parent and focuses its input', { tag: '@coverage' }, async ({ page, mode }) => {
+    await render(page, mode, { before: 'Share', label: 'More', after: '', children: 'Alpha' });
+    await expect(page.getByRole('searchbox', { name: 'Filter actions' })).toBeFocused();
+
+    await fireScreenReaderPress(trigger(page));
+
+    await expect(page.getByTestId('submenu')).toBeVisible();
+    await expect(submenuInput(page)).toBeFocused();
+  });
+
+  // MNU-FOC-15, A11Y-03.
+  test('keeps focus in a kept-mounted filterable submenu opened by a screen reader press', { tag: '@coverage' }, async ({ page, mode }) => {
+    await render(page, mode, { before: 'Share', label: 'More', after: '', children: 'Alpha', keepMounted: true });
+    await expect(page.getByRole('searchbox', { name: 'Filter actions' })).toBeFocused();
+
+    await fireScreenReaderPress(trigger(page));
+
+    await expect(submenuInput(page)).toBeFocused();
+    // The stale return-focus cleanup must not pull focus back to the parent input.
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(submenuInput(page)).toBeFocused();
+  });
+});

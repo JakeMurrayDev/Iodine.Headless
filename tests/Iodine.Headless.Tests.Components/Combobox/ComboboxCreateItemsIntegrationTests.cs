@@ -186,6 +186,25 @@ public sealed class ComboboxCreateItemsIntegrationTests : IDisposable
         Assert.Equal(2, cut.Instance.ValueChanges[^1].Value);
     }
 
+    // createItems.test.tsx (2026-11-30, M6 lane B, issue 467; DP 10-467a (a), chosen by the user 2026-11-30): only the selected
+    // value's label is resolved; the trigger typeahead's labels are built when a trigger asks for them.
+    [Fact(DisplayName = "resolves labels only for the values that need them")]
+    [Trait("Requirement", "CMB-API-32")]
+    public void Resolves_labels_only_for_the_values_that_need_them()
+    {
+        List<User> labelled = [];
+        ComboboxItemCollection<User, int> items = ComboboxItems.Create<User, int>(s_users, user => user.Id, user =>
+        {
+            labelled.Add(user);
+            return user.Name;
+        });
+
+        IRenderedComponent<ComboboxTypedHarness<int>> cut = Render<int>(new() { ["Items"] = items, ["DefaultValue"] = 3 }, p => p.Add(x => x.WithList, false));
+
+        Assert.Equal("Carol", cut.InputText());
+        Assert.Equal([s_users[2]], labelled.Distinct());
+    }
+
     // createItems.test.tsx (2026-11-30, M6 lane B, issue 467): an external grouped result of source items is a grouped
     // collection over them, passed as FilteredItemGroups; pressing its item selects the derived value.
     [Fact(DisplayName = "projects externally filtered grouped source items into the derived value domain")]

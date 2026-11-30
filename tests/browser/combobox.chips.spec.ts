@@ -102,6 +102,21 @@ test.describe('<Combobox.Chip />', () => {
       await expect(page.getByTestId('chip-apple')).toBeVisible();
     });
 
+    // ComboboxInput.test.tsx (2026-11-30, M6 lane B, issue 467): Backspace in the read-only input, not on a chip, removes nothing.
+    test('should handle multiple selection with chips when readOnly', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await open(page, mode, { readOnly: true, input: 'inside' });
+      const field = page.getByTestId('input');
+
+      await expect(field).toHaveAttribute('aria-readonly', 'true');
+
+      await field.click();
+      await page.keyboard.press('Backspace');
+      await settle(fixture);
+
+      expect(await recorded(fixture, 'data-value-changes')).toEqual([]);
+      await expect(page.getByTestId('chip-banana')).toBeVisible();
+    });
+
     test('should prevent navigation when readOnly and also prevent deletion', async ({ page, mode }) => {
       const fixture = await open(page, mode, { readOnly: true });
       const chipApple = page.getByTestId('chip-apple');

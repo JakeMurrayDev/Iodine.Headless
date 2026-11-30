@@ -102,7 +102,7 @@ public sealed class PartIdScopeTests : IDisposable
     /// <summary>Two islands of one runtime whose scopes name different prefixes.</summary>
     private sealed class TwoScopes : ComponentBase
     {
-        private static readonly RenderFragment Drawing = child =>
+        private static readonly RenderFragment s_drawing = child =>
         {
             child.OpenComponent<DrawingChild>(0);
             child.CloseComponent();
@@ -112,11 +112,11 @@ public sealed class PartIdScopeTests : IDisposable
         {
             builder.OpenComponent<PartIdScope>(0);
             builder.AddComponentParameter(1, nameof(PartIdScope.Prefix), "w");
-            builder.AddComponentParameter(2, nameof(PartIdScope.ChildContent), Drawing);
+            builder.AddComponentParameter(2, nameof(PartIdScope.ChildContent), s_drawing);
             builder.CloseComponent();
             builder.OpenComponent<PartIdScope>(3);
             builder.AddComponentParameter(4, nameof(PartIdScope.Prefix), "cart");
-            builder.AddComponentParameter(5, nameof(PartIdScope.ChildContent), Drawing);
+            builder.AddComponentParameter(5, nameof(PartIdScope.ChildContent), s_drawing);
             builder.CloseComponent();
         }
     }

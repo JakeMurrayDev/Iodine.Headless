@@ -814,6 +814,8 @@ export const INTERACTION_TYPE_REPORT = 'OnInteractionTypeChange';
 
 // A symbol on the element, not a module registry: a repeated attach of the same element returns the live handle.
 const attachedHandle = Symbol('iodine.focus-manager.handle');
+// Issue 189: options sent by element before the element's attach ran, applied by that attach.
+const lateOptions = new WeakMap<Element, { optionsJson: string; references?: TwinReferences; captures?: TwinCaptures }>();
 
 interface AttachedElement extends HTMLElement {
   [attachedHandle]?: TwinHandle;
@@ -2048,5 +2050,42 @@ export function attach(
     },
   };
   popup[attachedHandle] = handle;
+  // Issue 189: options sent by element before this attach ran are newer than the attach's own.
+  const late = lateOptions.get(popup);
+  if (late !== undefined) {
+    lateOptions.delete(popup);
+    handle.update(late.optionsJson, late.references, late.captures);
+  }
   return handle;
+}
+
+/**
+ * Issue 189 (design point 10-189a (a), chosen by the user 2026-11-30): applies options to the handle attached to an
+ * element when C# changed them while that attach was in flight, before C# holds the handle. Sent after the attach, the
+ * call runs after it in the circuit's order, so a close's resolved return target reaches the manager before the batch
+ * that removes the popup. Options for an element not attached yet are kept for its attach; an element no longer in the
+ * document ignores them.
+ * @param elementOrId The popup element, or its id, as `attach` received it.
+ * @param optionsJson The `FocusManagerOptions` JSON.
+ * @param references The elements the options name by index, revived by Blazor.
+ * @param captures The capture ids, the element's first, as `attach` receives them.
+ */
+export function updateByElement(
+  elementOrId: Element | string | null,
+  optionsJson: string,
+  references?: TwinReferences,
+  captures?: TwinCaptures,
+): void {
+  let popup: AttachedElement;
+  try {
+    popup = resolveElement(elementOrId, captures?.[0]) as AttachedElement;
+  } catch {
+    return;
+  }
+  const handle = popup[attachedHandle];
+  if (handle) {
+    handle.update(optionsJson, references, captures);
+    return;
+  }
+  lateOptions.set(popup, { optionsJson, references, captures });
 }

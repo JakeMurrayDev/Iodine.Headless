@@ -66,8 +66,9 @@ test.describe('non-modal', () => {
 // that window ran FinalFocusResolver in C#, whose element went to the module only once the attach answered; when the exit
 // transition ended first, the popup was removed and the module returned focus by the attach's options, to the trigger.
 // The title holds back that one `attach` message until the page reports the close's transition end, so the answer always
-// comes after it (PR 444's red-check found a delay alone left the order to the runner); every other message passes. On
-// WebAssembly the attach is in-process and nothing is held.
+// comes after it (PR 444's red-check found a delay alone left the order to the runner); every other message passes. The
+// title is Server's: on WebAssembly the attach is in-process, its only window is the import promise's microtasks, and the
+// suite's "focuses the right element when a function returns an element" already covers its final focus.
 async function holdFocusManagerAttachUntilClosed(page: Page): Promise<void> {
   const split = (frame: Buffer): Buffer[] => {
     // The SignalR messages of one binary frame, each with its VarInt length prefix (helpers/circuit.ts's splitter).
@@ -116,10 +117,9 @@ async function holdFocusManagerAttachUntilClosed(page: Page): Promise<void> {
   });
 }
 
-test("port: a close before the popup's focus manager attaches still returns focus to the element FinalFocusResolver returns", async ({ page, mode }) => {
-  if (mode === 'server') {
-    await holdFocusManagerAttachUntilClosed(page);
-  }
+test("port: on Server a close before the popup's focus manager attaches still returns focus to the element FinalFocusResolver returns", async ({ page, mode }) => {
+  test.skip(mode !== 'server', "WebAssembly's in-process attach leaves no window");
+  await holdFocusManagerAttachUntilClosed(page);
   const fixture = await gotoPopupFixture(page, mode, 'dialog-focus-props-nonmodal', { finalFocus: 'fn-element' });
 
   await page.getByRole('button', { name: 'Open', exact: true }).click();

@@ -23,6 +23,7 @@ import {
 } from './twin';
 
 export { detectPlatform, platform, type NavigatorData, type Platform } from './platform';
+export { markRuntime, resetRuntimeMarks } from './twin';
 
 const noop = (): void => {};
 

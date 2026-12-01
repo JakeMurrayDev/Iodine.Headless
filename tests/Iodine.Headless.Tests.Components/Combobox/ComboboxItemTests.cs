@@ -372,7 +372,7 @@ public sealed class ComboboxItemTests : IDisposable
 
     private CompositeTwin TwinWith(string marker)
     {
-        JSRuntimeInvocation attach = test.Composite.Invocations["attach"].Last(invocation => invocation.Arguments[1] is string json && json.Contains(marker, StringComparison.Ordinal));
+        JSRuntimeInvocation attach = test.Snap(test.Composite, "attach").Last(invocation => invocation.Arguments[1] is string json && json.Contains(marker, StringComparison.Ordinal));
         return ((DotNetObjectReference<CompositeTwin>)attach.Arguments[2]!).Value;
     }
 

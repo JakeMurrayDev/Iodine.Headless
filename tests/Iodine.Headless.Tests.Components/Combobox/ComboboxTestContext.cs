@@ -94,12 +94,26 @@ internal sealed class ComboboxTestContext : IDisposable
 
     public void Dispose() => Context.Dispose();
 
+    /// <summary>
+    /// Reads a copy of every recorded call on the renderer's dispatcher: bUnit appends a record there,
+    /// which may still be dispatching while a title reads, so enumerating the live list raced ("Collection was modified").
+    /// </summary>
+    /// <returns>The recorded calls.</returns>
+    public JSRuntimeInvocation[] AllInvocations() =>
+        Context.Renderer.Dispatcher.InvokeAsync(() => Context.JSInterop.Invocations.ToArray()).GetAwaiter().GetResult();
+
+    /// <summary>Reads a copy of a module's recorded calls of one identifier on the renderer's dispatcher.</summary>
+    /// <param name="module">The recorded module or handle.</param>
+    /// <param name="identifier">The identifier, such as <c>attach</c> or <c>update</c>.</param>
+    public JSRuntimeInvocation[] Snap(BunitJSModuleInterop module, string identifier) =>
+        Context.Renderer.Dispatcher.InvokeAsync(() => module.Invocations[identifier].ToArray()).GetAwaiter().GetResult();
+
     /// <summary>Gets the twin of the latest <c>combobox</c> handle of a part.</summary>
     /// <param name="part">The part literal, such as <c>input</c>.</param>
     public ComboboxTwin TwinOf(string part)
     {
         string marker = "\"part\":\"" + part + "\"";
-        JSRuntimeInvocation attach = Combobox.Invocations["attach"].Last(invocation => invocation.Arguments[1] is string options && options.Contains(marker, StringComparison.Ordinal));
+        JSRuntimeInvocation attach = Snap(Combobox, "attach").Last(invocation => invocation.Arguments[1] is string options && options.Contains(marker, StringComparison.Ordinal));
         return ((DotNetObjectReference<ComboboxTwin>)attach.Arguments[2]!).Value;
     }
 
@@ -109,7 +123,7 @@ internal sealed class ComboboxTestContext : IDisposable
     {
         string marker = "\"part\":\"" + part + "\"";
         string? options = null;
-        foreach (JSRuntimeInvocation attach in Combobox.Invocations["attach"])
+        foreach (JSRuntimeInvocation attach in Snap(Combobox, "attach"))
         {
             if (attach.Arguments[1] is string json && json.Contains(marker, StringComparison.Ordinal))
             {
@@ -117,7 +131,7 @@ internal sealed class ComboboxTestContext : IDisposable
             }
         }
 
-        foreach (JSRuntimeInvocation update in ComboboxHandle.Invocations["update"])
+        foreach (JSRuntimeInvocation update in Snap(ComboboxHandle, "update"))
         {
             if (update.Arguments[0] is string json && json.Contains(marker, StringComparison.Ordinal))
             {
@@ -141,7 +155,7 @@ internal sealed class ComboboxTestContext : IDisposable
     public string LastInputOptions()
     {
         string? options = null;
-        foreach (JSRuntimeInvocation attach in Combobox.Invocations["attach"])
+        foreach (JSRuntimeInvocation attach in Snap(Combobox, "attach"))
         {
             if (attach.Arguments[1] is string json && json.Contains(InputMarker, StringComparison.Ordinal))
             {
@@ -149,7 +163,7 @@ internal sealed class ComboboxTestContext : IDisposable
             }
         }
 
-        foreach (JSRuntimeInvocation update in ComboboxHandle.Invocations["update"])
+        foreach (JSRuntimeInvocation update in Snap(ComboboxHandle, "update"))
         {
             if (update.Arguments[0] is string json && json.Contains(InputMarker, StringComparison.Ordinal))
             {
@@ -172,7 +186,7 @@ internal sealed class ComboboxTestContext : IDisposable
     }
 
     /// <summary>Gets the twin of the session handle (the attach whose target is <see langword="null"/>).</summary>
-    public InteractionsTwin SessionTwin => (DotNetObjectReference<InteractionsTwin>)Interactions.Invocations["attach"].Last(attach => attach.Arguments[0] is null).Arguments[2]! is { } reference ? reference.Value : null!;
+    public InteractionsTwin SessionTwin => (DotNetObjectReference<InteractionsTwin>)Snap(Interactions, "attach").Last(attach => attach.Arguments[0] is null).Arguments[2]! is { } reference ? reference.Value : null!;
 
     /// <summary>Requests an open change through the session, as the module reports Escape or an outside press.</summary>
     public Task SessionRequestAsync(IRenderedComponent<ComboboxHarness> cut, bool open, string reason, string? eventJson = null)

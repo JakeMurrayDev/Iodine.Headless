@@ -79,7 +79,7 @@ public sealed class ComboboxRootTopLevelTests : IDisposable
             .ToList();
         Assert.Equal([input, cut.Find("[data-testid=extra]")], tabbables);
 
-        string options = (string)focusManager.Invocations["attach"].Last().Arguments[1]!;
+        string options = (string)test.Snap(focusManager, "attach").Last().Arguments[1]!;
         Assert.Contains("\"modal\":true", options, StringComparison.Ordinal);
         Assert.Contains("\"initialFocusId\":\"" + input.Id + "\"", options, StringComparison.Ordinal);
         Assert.Contains(input.PreviousElementSibling!.Id!, options, StringComparison.Ordinal);
@@ -243,7 +243,7 @@ public sealed class ComboboxRootTopLevelTests : IDisposable
 
         await cut.AutofillAsync(test, "canada");
         await cut.ReportOrderAsync(test);
-        Assert.Single(test.CompositeHandle.Invocations["labels"]);
+        Assert.Single(test.Snap(test.CompositeHandle, "labels"));
         await cut.InputAsync(test, "u");
         await cut.AnswerRenderedLabelsAsync(labels);
         await cut.Store().AutofillReadSettled;
@@ -264,7 +264,7 @@ public sealed class ComboboxRootTopLevelTests : IDisposable
 
         await cut.AutofillAsync(test, "canada");
         await cut.ReportOrderAsync(test);
-        Assert.Single(test.CompositeHandle.Invocations["labels"]);
+        Assert.Single(test.Snap(test.CompositeHandle, "labels"));
         await cut.PressInputAsync(test);
         await cut.ReportOrderAsync(test);
         await cut.ClickOptionAsync("United States");

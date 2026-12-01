@@ -619,7 +619,7 @@ public sealed class ComboboxRootTests : IDisposable
     private List<string> CompositeOptions()
     {
         List<string> options = [];
-        foreach (JSRuntimeInvocation attach in test.Composite.Invocations["attach"])
+        foreach (JSRuntimeInvocation attach in test.Snap(test.Composite, "attach"))
         {
             if (attach.Arguments[1] is string json)
             {
@@ -627,7 +627,7 @@ public sealed class ComboboxRootTests : IDisposable
             }
         }
 
-        foreach (JSRuntimeInvocation update in test.CompositeHandle.Invocations["update"])
+        foreach (JSRuntimeInvocation update in test.Snap(test.CompositeHandle, "update"))
         {
             if (update.Arguments[0] is string json)
             {

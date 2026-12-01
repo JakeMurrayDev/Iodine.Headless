@@ -43,6 +43,21 @@ public sealed class FormTwinWiringTests : IDisposable
         Assert.Equal("start", cut.Find("input").GetAttribute("value"));
     }
 
+    // ADR 16 rule 6 (the field and form audit's F12): an Input outside a field, a form and an EditContext, with no callback and
+    // no handler the module runs, has nothing to report to; the module listens for its events once something does.
+    [Fact(DisplayName = "port: an input nothing listens to asks for no event reports, and asks once a callback is given")]
+    [Trait("Requirement", "INP-STR-03")]
+    [Trait("Requirement", "ADR16-6")]
+    public void An_input_nothing_listens_to_asks_for_no_event_reports()
+    {
+        IRenderedComponent<Input> cut = Context.Render<Input>();
+        Assert.False(FieldTestContext.Parse(Assert.Single(host.AttachOptions())).Control!.ReportEvents);
+
+        cut.Render(p => p.Add(x => x.OnValueChange, _ => { }));
+
+        Assert.True(FieldTestContext.Parse(host.UpdateOptions()[^1]).Control!.ReportEvents);
+    }
+
     [Fact(DisplayName = "attaches a controlled control with its value and no default value")]
     [Trait("Verifies", "ADR06-3")]
     [Trait("Requirement", "FLD-API-15")]

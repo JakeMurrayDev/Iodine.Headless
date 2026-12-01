@@ -240,3 +240,9 @@ Base UI v1.9.0 run in Chromium through its own vitest browser mode, from a copy 
 - Lane B's run of `docs/_tools/migrate-citations.mjs` (PR 387) left 107 `Source:` citations unresolved against v1.9.0. 42 were the tool's limits: 27 docs pages in `Docs:` clauses, 2 `CHANGELOG.md`, 3 `reference/` paths, 2 port document names and 8 code identifiers such as `Object.is`; the tool now resolves or ignores each per conventions §3.1 (dated note there).
 - 65 were wrong paths in 14 documents (a file without its folder, a folder relative to a section's base such as `composite/`, a stale folder or a wrong extension). Each is corrected to its full path with its line numbers unchanged, and each document carries a dated "Citation paths" note listing the IDs. Line ranges were spot-checked against the pin.
 - After the fix, a run at the pin reports 0 unresolved of 10,245 citations (25 `vendor/` skipped).
+
+## 2026-12-01, the slider audit's fixes (reports/slider.md, F1–F8, F11)
+
+- Port fixes, each with its dated note in slider.md: F1 (SLD-EVT-03, PTR-10; ADR 01 and ADR 04 Amendments 2026-12-01), F2 (SLD-PTR-19), F3 (SLD-PTR-17, EDGE-15), F4 (SLD-STR-02), F5 (SLD-ANI-01), F7 (SLD-PTR-11), F8 (SLD-EVT-09).
+- Coverage correction (F6): thirteen [L4] rows cited Base UI titles that ran only at L2 or L3; the titles now run at L4 on both render modes and the L2 titles that borrowed their names are `port:` titles for what they assert (slider.md §16, the entry of 2026-12-01). SLD-PTR-19's tag corrected.
+- Left as recorded: F9 (render batches per step, ADR 01 Amendments 2026-11-27) and F10 (edge thumbs hidden until the module attaches, ADR 12 Amendments 2026-11-18 item 6). F11 (an unhandled rejection per report after a circuit loss) is `js/twin.ts`'s, for the lost-channel change.

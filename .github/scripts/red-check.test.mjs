@@ -17,6 +17,7 @@ import {
   vitestFailedFiles,
   vitestOutcomes,
 } from './red-check.mjs';
+import * as redCheck from './red-check.mjs';
 
 // ADR 11 section 3: the pure parts of the red-check job. The inputs below have the shapes the real tools print
 // (`dotnet test --list-tests json`, a JUnit report, vitest's and Playwright's JSON reporters).
@@ -473,5 +474,96 @@ describe('coverage tags that are near misses', () => {
       ],
     });
     expect(parsePlaywrightCoverage(list)).toEqual(['tests/browser/menu.spec.ts::marked']);
+  });
+});
+
+// Audit 2026-12-01 (F7; ADR 11 Amendments 2026-12-01): an added L4 title is judged in each project it runs in, not by
+// its best result across them. A title red on Server and passing on WebAssembly used to fail the check, so authors skipped
+// the WebAssembly run (select-nav.spec.ts, navigation-menu.spec.ts, tooltip.spec.ts) and lost its coverage. Now each
+// run is an entry of its own, `file::title [project]`: it must be red, unless the title carries `@coverage-<project>`
+// (or `@coverage`), in which case that project's run is a coverage run and must pass.
+describe('L4 judged per project', () => {
+  const run = (projectName, status) => ({ projectName, results: [{ status }] });
+  const report = (specs) => JSON.stringify({ suites: [{ file: 'select-nav.spec.ts', specs, suites: [] }] });
+  const title = 'tests/browser/select-nav.spec.ts::keeps the placement';
+
+  it('reads each title\'s result per project, from one spec per title or one per project', () => {
+    const outcomes = redCheck.playwrightProjectOutcomes(
+      report([
+        { title: 'keeps the placement', tests: [run('server', 'failed'), run('wasm', 'passed')] },
+        { title: 'split', tests: [run('server', 'timedOut')] },
+        { title: 'split', tests: [run('wasm', 'skipped')] },
+      ]),
+    );
+    expect(Object.fromEntries([...outcomes].map(([name, byProject]) => [name, Object.fromEntries(byProject)]))).toEqual({
+      [title]: { server: 'failed', wasm: 'passed' },
+      'tests/browser/select-nav.spec.ts::split': { server: 'failed', wasm: 'skipped' },
+    });
+  });
+
+  it('reads the per-project coverage tags, with or without their @', () => {
+    const list = JSON.stringify({
+      suites: [
+        {
+          file: 'select-nav.spec.ts',
+          specs: [
+            { title: 'keeps the placement', tags: ['@coverage-wasm'], tests: [] },
+            { title: 'both', tags: ['coverage-server', 'coverage-wasm'], tests: [] },
+            { title: 'whole', tags: ['coverage'], tests: [] },
+            { title: 'near miss', tags: ['@coverage-'], tests: [] },
+          ],
+        },
+      ],
+    });
+    expect(Object.fromEntries([...redCheck.parsePlaywrightProjectCoverage(list)].map(([name, projects]) => [name, [...projects]]))).toEqual({
+      [title]: ['wasm'],
+      'tests/browser/select-nav.spec.ts::both': ['server', 'wasm'],
+    });
+  });
+
+  it('passes a title red on Server and passing on WebAssembly that carries @coverage-wasm', () => {
+    const results = new Map([[title, new Map([['server', 'failed'], ['wasm', 'passed']])]]);
+    const split = redCheck.splitByProject({ added: [title], coverage: [], projectCoverage: new Map([[title, new Set(['wasm'])]]), results });
+    expect(split.added).toEqual([`${title} [server]`]);
+    expect(split.coverage).toEqual([`${title} [wasm]`]);
+    expect(judge(split.added, split.outcomes)).toMatchObject({ red: [`${title} [server]`], ok: true });
+    expect(judgeCoverage(split.coverage, split.outcomes)).toMatchObject({ passed: [`${title} [wasm]`], ok: true });
+  });
+
+  it('fails a title that passes on WebAssembly without the tag, and names that run', () => {
+    const results = new Map([[title, new Map([['server', 'failed'], ['wasm', 'passed']])]]);
+    const split = redCheck.splitByProject({ added: [title], coverage: [], projectCoverage: new Map(), results });
+    const verdict = judge(split.added, split.outcomes);
+    expect(verdict.passed).toEqual([`${title} [wasm]`]);
+    expect(verdict.ok).toBe(false);
+  });
+
+  it('fails a @coverage-wasm title that is red on WebAssembly, so the tag cannot hide a WebAssembly change', () => {
+    const results = new Map([[title, new Map([['server', 'failed'], ['wasm', 'failed']])]]);
+    const split = redCheck.splitByProject({ added: [title], coverage: [], projectCoverage: new Map([[title, new Set(['wasm'])]]), results });
+    expect(judgeCoverage(split.coverage, split.outcomes)).toMatchObject({ red: [`${title} [wasm]`], ok: false });
+  });
+
+  it('judges a @coverage title in every project it runs in: one red run fails it', () => {
+    const results = new Map([[title, new Map([['server', 'failed'], ['wasm', 'passed']])]]);
+    const split = redCheck.splitByProject({ added: [], coverage: [title], projectCoverage: new Map(), results });
+    expect(split.coverage).toEqual([`${title} [server]`, `${title} [wasm]`]);
+    expect(judgeCoverage(split.coverage, split.outcomes)).toMatchObject({ red: [`${title} [server]`], passed: [`${title} [wasm]`], ok: false });
+  });
+
+  it('leaves out a skipped project; a title skipped everywhere is skipped, one with no result did not run', () => {
+    const results = new Map([
+      [title, new Map([['server', 'failed'], ['wasm', 'skipped']])],
+      ['tests/browser/select-nav.spec.ts::parked', new Map([['server', 'skipped'], ['wasm', 'skipped']])],
+    ]);
+    const added = [title, 'tests/browser/select-nav.spec.ts::parked', 'tests/browser/select-nav.spec.ts::filtered out'];
+    const split = redCheck.splitByProject({ added, coverage: [], projectCoverage: new Map(), results });
+    expect(split.added).toEqual([`${title} [server]`, 'tests/browser/select-nav.spec.ts::parked', 'tests/browser/select-nav.spec.ts::filtered out']);
+    expect(judge(split.added, split.outcomes)).toMatchObject({
+      red: [`${title} [server]`],
+      skipped: ['tests/browser/select-nav.spec.ts::parked'],
+      notRun: ['tests/browser/select-nav.spec.ts::filtered out'],
+      ok: false,
+    });
   });
 });

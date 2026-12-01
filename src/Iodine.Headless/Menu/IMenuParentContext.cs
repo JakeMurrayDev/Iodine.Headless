@@ -102,12 +102,13 @@ internal interface IMenuParentContext
     void SetInternalBackdropElement(ElementReference? element);
 
     // Menubar.tsx:120's `menuopenchange` listener as a C# call from the menu's commit path (plan §Settled, sheet C Q7):
-    // the bar's HasSubmenuOpen and its sibling close.
+    // the bar's HasSubmenuOpen and its sibling close. MenuPositioner.tsx:218-227 reports the store's last reason as it is,
+    // none included (the ContextMenu and Menubar audit's F2, 2026-12-01).
     /// <summary>Tells the parent that one of its menus committed an open change.</summary>
     /// <param name="menu">The menu's context.</param>
     /// <param name="open">The committed open state.</param>
-    /// <param name="reason">The change's reason.</param>
-    void OnMenuOpenChange(MenuRootContext menu, bool open, EventReason reason);
+    /// <param name="reason">The menu's last open-change reason, or <see langword="null"/> when it has none, as after a controlled change only.</param>
+    void OnMenuOpenChange(MenuRootContext menu, bool open, EventReason? reason);
 
     /// <summary>Subscribes to changes of the parent's values other than <see cref="HasSubmenuOpen"/>.</summary>
     /// <param name="changed">Called after one of the values changed.</param>
@@ -153,6 +154,15 @@ internal readonly record struct MenuParent(MenuParentKind? Kind, MenuRootContext
         // A plain menu inside a context menu's popup has the context menu's menu above it: it is not its child.
         return Find(parent, MenuParentKind.ContextMenu) is { } contextMenu && enclosingMenu is null ? new MenuParent(MenuParentKind.ContextMenu, null, contextMenu) : None;
     }
+
+    // CTX-STR-07 as corrected on 2026-12-01 (CTX §16 Q15, MBR §16 Q7; the ContextMenu and Menubar audit's F1): Resolve is
+    // MenuRoot.tsx:94-122's `parentFromContext`, which reads the nearest menubar first, and a context menu root keeps it only
+    // for its first render. The layout effect of MenuRoot.tsx:283-294 then sets its store's parent to its own context,
+    // whatever encloses it; only the Portal's owner role reads the resolved one (MenuPortal.tsx:21-32).
+    /// <summary>Gets the parent a context menu's own menu holds in its store, whatever encloses its root.</summary>
+    /// <param name="context">The context menu's root context.</param>
+    /// <returns>A context-menu parent with <paramref name="context"/>.</returns>
+    public static MenuParent OfContextMenuRoot(IMenuParentContext context) => new(MenuParentKind.ContextMenu, null, context);
 
     /// <summary>Finds the nearest context of a kind in a chain of parents.</summary>
     /// <param name="parent">The nearest parent context, or <see langword="null"/>.</param>

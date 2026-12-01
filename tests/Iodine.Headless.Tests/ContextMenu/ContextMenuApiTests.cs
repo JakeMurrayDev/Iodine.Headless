@@ -120,22 +120,28 @@ public sealed class ContextMenuApiTests
         Assert.Equal(0, calls);
     }
 
-    // CTX §16 Q15, replicated as Base UI's MenuRoot.tsx:94-122 behaves: a context menu inside a menubar resolves to the bar.
-    [Fact(DisplayName = "port: a context menu's root resolves to its own context, or to the menubar enclosing it")]
+    // CTX §16 Q15 as corrected on 2026-12-01 (the ContextMenu and Menubar audit's F1): MenuRoot.tsx:94-122 resolves a context
+    // menu inside a menubar to the bar for the first render only; the layout effect of MenuRoot.tsx:283-294 then sets the
+    // store's parent to the context menu's own context. The resolution stays the Root's position, for the Portal's owner role.
+    [Fact(DisplayName = "port: a context menu's root has its own context as its parent, inside a menubar too, whose bar is only its position")]
     [Trait("Requirement", "CTX-STR-07")]
     [Trait("Requirement", "CTX-STR-03")]
-    public void A_context_menus_root_resolves_to_its_context_or_the_enclosing_bar()
+    public void A_context_menus_root_has_its_own_context_as_its_parent()
     {
         ContextMenuRootContext context = new("base-ui-7");
-        MenuParent own = MenuParent.Resolve(isSubmenu: false, enclosingMenu: null, context);
+        MenuParent own = MenuParent.OfContextMenuRoot(context);
         Assert.Equal(MenuParentKind.ContextMenu, own.Kind);
         Assert.Same(context, own.Context);
+        Assert.Equal(own, MenuParent.Resolve(isSubmenu: false, enclosingMenu: null, context));
 
         TestBar bar = new();
         context.Enclosing = bar;
-        MenuParent inBar = MenuParent.Resolve(isSubmenu: false, enclosingMenu: null, context);
-        Assert.Equal(MenuParentKind.Menubar, inBar.Kind);
-        Assert.Same(bar, inBar.Context);
+        MenuParent inBar = MenuParent.OfContextMenuRoot(context);
+        Assert.Equal(MenuParentKind.ContextMenu, inBar.Kind);
+        Assert.Same(context, inBar.Context);
+        MenuParent position = MenuParent.Resolve(isSubmenu: false, enclosingMenu: null, context);
+        Assert.Equal(MenuParentKind.Menubar, position.Kind);
+        Assert.Same(bar, position.Context);
         Assert.Same(context, MenuParent.Find(context, MenuParentKind.ContextMenu));
     }
 
@@ -201,7 +207,7 @@ public sealed class ContextMenuApiTests
         {
         }
 
-        public void OnMenuOpenChange(MenuRootContext menu, bool open, EventReason reason)
+        public void OnMenuOpenChange(MenuRootContext menu, bool open, EventReason? reason)
         {
         }
 

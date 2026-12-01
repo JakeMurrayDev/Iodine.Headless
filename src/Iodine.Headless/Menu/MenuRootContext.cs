@@ -279,7 +279,7 @@ internal sealed class MenuRootContext<TPayload> : MenuRootContext
         {
             if (positionerRegistered)
             {
-                parent.Context?.OnMenuOpenChange(this, store.State.Popup.EffectiveOpen, store.State.OpenChangeReason ?? EventReason.SiblingOpen);
+                parent.Context?.OnMenuOpenChange(this, store.State.Popup.EffectiveOpen, store.State.OpenChangeReason);
             }
         });
     }
@@ -330,7 +330,7 @@ internal sealed class MenuRootContext<TPayload> : MenuRootContext
     public Func<Exception, Task>? DispatchException { get; set; }
 
     /// <inheritdoc />
-    internal override MenuParent PositionParent => store.RootParent;
+    internal override MenuParent PositionParent => store.PositionParent;
 
     /// <inheritdoc />
     private protected override IReadOnlyList<MenuRootContext> Children => children;
@@ -408,7 +408,7 @@ internal sealed class MenuRootContext<TPayload> : MenuRootContext
         positionerRegistered = registered;
         if (registered)
         {
-            store.State.Parent.Context?.OnMenuOpenChange(this, store.State.Popup.EffectiveOpen, store.State.OpenChangeReason ?? EventReason.SiblingOpen);
+            store.State.Parent.Context?.OnMenuOpenChange(this, store.State.Popup.EffectiveOpen, store.State.OpenChangeReason);
         }
     }
 
@@ -505,7 +505,10 @@ internal sealed class MenuRootContext<TPayload> : MenuRootContext
 
     private void OnOpenChanged(bool open)
     {
-        EventReason reason = store.State.OpenChangeReason ?? EventReason.SiblingOpen;
+        // MenuPositioner.tsx:166: the child cascade's `lastOpenChangeReason ?? sibling-open`; a menubar or context menu
+        // parent hears the stored reason as it is (MenuPositioner.tsx:218-227).
+        EventReason? lastReason = store.State.OpenChangeReason;
+        EventReason reason = lastReason ?? EventReason.SiblingOpen;
         MenuParent parent = store.State.Parent;
         if (open)
         {
@@ -528,7 +531,7 @@ internal sealed class MenuRootContext<TPayload> : MenuRootContext
 
         if (positionerRegistered)
         {
-            parent.Context?.OnMenuOpenChange(this, open, reason);
+            parent.Context?.OnMenuOpenChange(this, open, lastReason);
         }
     }
 

@@ -52,6 +52,10 @@ internal sealed record FormSubmitOptions
 /// <summary>The options of an attached control: its value, its validity and the reports it sends.</summary>
 internal sealed record FormControlOptions
 {
+    // ADR 16 rule 7: ValueRevision and Rollback share one int, the revision complemented for a rollback, so the record keeps
+    // the 72 bytes every options record of a form-participation input costs (one more bool would round it to 80).
+    private readonly int valueEcho;
+
     /// <summary>Gets the token of the enclosing form.</summary>
     /// <value>
     /// The token the form's own attach registered its element under, which the module compares the input's form owner
@@ -79,7 +83,11 @@ internal sealed record FormControlOptions
     /// when <see cref="Rollback"/> is set. The default, 0, is not sent.
     /// </value>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public int ValueRevision { get; init; }
+    public int ValueRevision
+    {
+        get => valueEcho < 0 ? ~valueEcho : valueEcho;
+        init => valueEcho = valueEcho < 0 ? ~value : value;
+    }
 
     // FLD-API-15 under the revision rule: the answer to an edit the consumer did not apply.
     /// <summary>Gets a value indicating whether the update reverts an edit the consumer did not apply.</summary>
@@ -88,7 +96,11 @@ internal sealed record FormControlOptions
     /// whatever its revision. The default, <see langword="false"/>, is not sent.
     /// </value>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public bool Rollback { get; init; }
+    public bool Rollback
+    {
+        get => valueEcho < 0;
+        init => valueEcho = value == valueEcho < 0 ? valueEcho : ~valueEcho;
+    }
 
     /// <summary>Gets the default value.</summary>
     /// <value>The element's default value when not <see cref="Controlled"/>; the live value follows it until the user edits.</value>

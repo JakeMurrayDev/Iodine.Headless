@@ -143,6 +143,11 @@ public sealed class NumberFieldReportOrderTests : IDisposable
 
     // Failure scenario B of F5: an async consumer callback suspends the press's sync of the dirty text; the press's first tick
     // must step from the synced value, not run in the middle of the sync.
+    // Since the audit branches were combined (2026-12-01): ADR 05 Amendments 2026-12-01 (the infrastructure audit) reads a
+    // change callback's cancel after its synchronous part and commits without waiting for its rest, as Base UI ignores the
+    // promise of an async onValueChange. The press's sync ends at the callback's first await, the tick steps from the synced
+    // 100 and shows its 101 at once, and the gated rest then writes the value it was handed, 100, as a React consumer's
+    // setState after an await would; no request runs again.
     [Fact(DisplayName = "port: a hold's first tick waits for the press's sync when the consumer's callback is async (F5, NUM-PTR-05)")]
     [Trait("Requirement", "NUM-PTR-05")]
     [Trait("Requirement", "NUM-PTR-02")]
@@ -155,10 +160,15 @@ public sealed class NumberFieldReportOrderTests : IDisposable
         Assert.Equal("100", test.Text);
 
         await test.PressAsync(cut, cut.FindComponent<NumberFieldIncrement>().Instance);
+
+        Assert.Equal([100d, 100d, 101d], cut.Instance.Changes);
+        Assert.False(cut.Instance.Gate.Task.IsCompleted);
+        Assert.Equal("101", test.Text);
+
         await cut.InvokeAsync(cut.Instance.Gate.SetResult);
 
         Assert.Equal([100d, 100d, 101d], cut.Instance.Changes);
-        Assert.Equal("101", test.Text);
+        Assert.Equal("100", test.Text);
     }
 
     private static string Json(object value) => JsonSerializer.Serialize(value);

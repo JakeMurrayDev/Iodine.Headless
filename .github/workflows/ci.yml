@@ -68,6 +68,41 @@ jobs:
           python3 docs/_tools/check_docs.py > docs-lint.actual.txt || true
           mask() { sed -E '1s/^[0-9]+ docs, [0-9]+ requirements, [0-9]+ prefixes;/N docs, N requirements, N prefixes;/' "$1"; }
           diff -u <(mask .github/workflows/docs-lint.baseline.txt) <(mask docs-lint.actual.txt)
+      # ADR 11 Amendments 2026-12-01 (chosen by the user 2026-12-01): the citation check and the documentation tools' own
+      # tests. Each runs after a failure of the step before it, so one run reports every finding.
+      - uses: actions/setup-node@v7
+        if: success() || failure()
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Check that every Source citation resolves at the Base UI pin
+        if: success() || failure()
+        run: |
+          # The pin is docs/conventions.md section 1's Commit row. The tool needs only the tag's commit and trees, so the
+          # clone holds no file contents. With --from and --to both at the pin the diff is empty: exit 1 means a citation
+          # names a path the pinned tree lacks (docs/conventions.md section 3.1), exit 2 that the tool itself failed.
+          pin=$(node docs/_tools/base-ui-pin.mjs)
+          if ! git clone --quiet --depth 1 --filter=blob:none --no-checkout --branch "$pin" https://github.com/mui/base-ui "$RUNNER_TEMP/base-ui"; then
+            echo "::error title=Citation check did not run::Could not clone Base UI at $pin. This is not a citation finding; re-run the job."
+            exit 2
+          fi
+          status=0
+          node docs/_tools/migrate-citations.mjs --from "$pin" --to "$pin" --repo "$RUNNER_TEMP/base-ui" > "$RUNNER_TEMP/citations.txt" || status=$?
+          cat "$RUNNER_TEMP/citations.txt"
+          sed -n '3p' "$RUNNER_TEMP/citations.txt" >> "$GITHUB_STEP_SUMMARY"
+          case "$status" in
+            0) ;;
+            1) echo "::error title=Unresolved citations::A Source citation names a path that is not in Base UI $pin (listed above). Correct the path per docs/conventions.md section 3.1."
+               exit 1 ;;
+            *) echo "::error title=Citation check did not run::migrate-citations.mjs failed with exit $status (its error is above). This is not a citation finding."
+               exit 2 ;;
+          esac
+      - name: Install Node packages
+        if: success() || failure()
+        run: npm ci
+      - name: Test the documentation tools (docs/_tools)
+        if: success() || failure()
+        run: npx vitest run docs/_tools
 
   # Build (the sample application too), L1, L2, L3 and the lints that are tests: the ownership lint (L1, Lints namespace), the module-graph lint
   # (L3, *.lint.test.ts), and the unit tests of the scripts in .github/scripts. The src/ lint is a step.

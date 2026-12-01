@@ -280,6 +280,50 @@ public sealed class AsyncChangeCallbackTests : IDisposable
         Assert.Equal("The checked change's rest failed on purpose.", cut.Instance.Errors[0].Message);
     }
 
+    // The review of the audit's fixes, item 1: a renderer's dispatcher runs work inline on the calling thread when it is idle
+    // (the reviewer's probe), so a handler of circuit A that pokes circuit B (a singleton notifier) runs B's request inside
+    // A's dispatch. B's callback's rest is B's: its failure reaches B's renderer, never A's, and A's click does not wait for it.
+    [Fact(DisplayName = "port: a request another circuit's handler runs inline hands its callback's rest to its own circuit, not the handler's")]
+    [Trait("Requirement", "EVD-ALG-04")]
+    [Trait("Requirement", "ADR16-8")]
+    public async Task A_request_another_circuits_handler_runs_inline_hands_its_callbacks_rest_to_its_own_circuit()
+    {
+        TaskCompletionSource pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        IRenderedComponent<PopupTestHost> circuitB = popovers.Render((builder, host) => PopoverTree.Build(builder, new PopoverSpec
+        {
+            DefaultOpen = true,
+            DefaultTriggerId = "trigger-1",
+            OnOpenChange = EventCallback.Factory.Create<ValueChangeEventArgs<bool>>(host, async (ValueChangeEventArgs<bool> _) =>
+            {
+                await pending.Task;
+                throw new InvalidOperationException("Circuit B's open change failed on purpose.");
+            }),
+        }));
+        PopoverRoot<int> rootB = circuitB.FindComponent<PopoverRoot<int>>().Instance;
+        Task<Exception> unhandledA = toggles.Context.Renderer.UnhandledException;
+        Task<Exception> unhandledB = popovers.Context.Renderer.UnhandledException;
+        IRenderedComponent<Toggle> circuitA = toggles.Context.Render<Toggle>(p => p
+            .Add(x => x.DefaultPressed, false)
+            .AddUnmatched("onclick", EventCallback.Factory.Create<MouseEventArgs>(this, (MouseEventArgs e) =>
+            {
+                // A singleton notifier: circuit A's handler pokes circuit B's dispatcher, which is idle and runs it inline.
+                Task notified = popovers.Context.Renderer.Dispatcher.InvokeAsync(() =>
+                {
+                    Task<bool> request = rootB.Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.ImperativeAction));
+                });
+            })));
+
+        Task click = circuitA.Find("button").ClickAsync(new MouseEventArgs());
+        Assert.Equal("false", circuitB.Find("[data-testid=\"trigger-1\"]").GetAttribute("aria-expanded"));
+        Assert.True(click.IsCompleted);
+
+        pending.SetResult();
+        Exception error = await unhandledB.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+        Assert.Equal("Circuit B's open change failed on purpose.", error.Message);
+        Assert.False(unhandledA.IsCompleted);
+        await click;
+    }
+
     // The review, item 3: a popup open change that a module's report starts returns once it has committed. Its callers'
     // follow-ups (Menu's CloseTreeAsync closing menu after menu, PopupStore clearing the active trigger, Combobox's
     // close-from-inside notice) neither wait for the consumer's rest nor are skipped when the rest fails.

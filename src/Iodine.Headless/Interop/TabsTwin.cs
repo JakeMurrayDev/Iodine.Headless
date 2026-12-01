@@ -28,10 +28,6 @@ internal sealed class TabsTwin(IJSRuntime jsRuntime)
 
     private TabsSelection? pendingSelection;
 
-    /// <summary>Occurs when a gesture activates a tab and no C# chain ran inside the dispatch.</summary>
-    /// <remarks>The argument carries the tab's id, the measured direction and the event.</remarks>
-    public event Action<TabsSelection>? SelectionReported;
-
     /// <summary>Occurs when a click or focus reaches a tab without activating it, if the options ask for it.</summary>
     public event Action<TabsTabEvent>? TabEventReported;
 
@@ -40,6 +36,15 @@ internal sealed class TabsTwin(IJSRuntime jsRuntime)
 
     /// <summary>Occurs when an indicator's measurement changed, once per change.</summary>
     public event Action<TabsIndicatorMeasurement>? MeasurementChanged;
+
+    // The Tabs, ScrollArea and OtpField audit of 2026-12-01, F4: the module keeps an activation it reported as the Tab a later
+    // gesture compares against until the report's answer, the task this handler returns.
+    /// <summary>Gets or sets the handler of an activation that no C# chain ran inside the dispatch.</summary>
+    /// <value>
+    /// A function that receives the tab's id, the measured direction and the event, and returns a task that completes once the
+    /// activation ran (committed, canceled, vetoed or found to change nothing); <see langword="null"/> answers at once.
+    /// </value>
+    public Func<TabsSelection, Task>? SelectionHandler { get; set; }
 
     /// <summary>Gets or sets the C# chain of the selection decision point.</summary>
     /// <value>
@@ -65,12 +70,13 @@ internal sealed class TabsTwin(IJSRuntime jsRuntime)
 
     /// <summary>Receives an activation that was not decided inside the dispatch.</summary>
     /// <param name="payloadJson">The JSON of a <see cref="TabsSelection"/>.</param>
+    /// <returns>A task that completes once the activation ran, which answers the module's report.</returns>
     /// <exception cref="System.Text.Json.JsonException">The payload is not valid.</exception>
     [JSInvokable]
-    public void OnSelect(string payloadJson)
+    public Task OnSelect(string payloadJson)
     {
         TabsSelection selection = Deserialize(payloadJson, IodineJsonContext.Default.TabsSelection);
-        SelectionReported?.Invoke(selection);
+        return SelectionHandler?.Invoke(selection) ?? Task.CompletedTask;
     }
 
     /// <summary>Receives a click or focus on a tab that the module did not activate.</summary>

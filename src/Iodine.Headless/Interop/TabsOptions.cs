@@ -45,4 +45,13 @@ internal sealed record TabsOptions : TwinOptions
     /// <summary>Gets the consumer's <c>hidden</c> on an indicator, which the module never writes over.</summary>
     /// <value>The consumer's value, or <see langword="null"/>, the default, when the module writes <c>hidden</c> itself.</value>
     public bool? Hidden { get; init; }
+
+    // ADR 16 rule 8 (the Tabs, ScrollArea and OtpField audit of 2026-12-01, F6): the measurement is the module's to write; C#
+    // mirrors it only for a state function that reads it.
+    /// <summary>Gets a value indicating whether an indicator reports its measurement.</summary>
+    /// <value>
+    /// <see langword="true"/> while the indicator has a class, style or render function, which reads the mirrored measurement;
+    /// otherwise <see langword="null"/>, the default, which is omitted from the JSON.
+    /// </value>
+    public bool? ReportMeasurements { get; init; }
 }

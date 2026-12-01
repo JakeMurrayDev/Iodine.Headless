@@ -82,6 +82,8 @@ export interface TabsOptions extends TwinOptions {
   reportFocus: boolean;
   /** The consumer's `hidden` on an Indicator, which the module never writes over; `null` when it writes its own. */
   hidden?: boolean | null;
+  /** Whether an Indicator reports its measurement: only while a C# state function reads it (ADR 16 rule 8). */
+  reportMeasurements?: boolean;
 }
 
 /** The offsets of the active Tab from the List's edges, in CSS pixels. */
@@ -437,10 +439,6 @@ function isDisabledTab(tab: HTMLElement): boolean {
   return tab.hasAttribute('data-disabled') || tab.getAttribute('aria-disabled') === 'true';
 }
 
-function isActiveTab(tab: HTMLElement): boolean {
-  return tab.hasAttribute(ACTIVE_ATTRIBUTE);
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // The List's handle
 // ---------------------------------------------------------------------------------------------------------------
@@ -458,30 +456,56 @@ function attachList(element: TabsElement, initialOptions: TabsOptions, twinRefer
   let disposed = false;
   let lastActive: HTMLElement | null = findActiveTab(element);
   let direction: ActivationDirection = 'none';
-  let pending: PendingActivation | null = null;
+  // The activations the module started that no batch has applied yet, oldest first. On Server each stays until C# answers
+  // its report (the Tabs, ScrollArea and OtpField audit of 2026-12-01, F4); on WebAssembly C# answers inside the dispatch,
+  // so only the last one is kept, for the direction of the batch it applies.
+  let pendings: PendingActivation[] = [];
   const presses = new WeakMap<Element, { main: boolean }>();
   const indicators = new Set<IndicatorController>();
   const observed = new Map<Element, () => void>();
 
   const report = (tab: HTMLElement, event: Event) => twin.report('OnTabEvent', { tabId: tab.id, event: eventInfo(event) });
 
+  // The Tab a gesture compares against (TabsTab.tsx:131-151 reads React's committed `active`, already the last activation's):
+  // on Server the Tab of the last activation C# has not answered yet, else the Tab marked active. A second activation inside
+  // the round trip therefore counts the first one's Tab as active, and its direction starts there (audit F4).
+  const effectiveActive = (): HTMLElement | null =>
+    !twin.synchronous && pendings.length > 0 ? pendings[pendings.length - 1]!.to : findActiveTab(element);
+
+  const forget = (record: PendingActivation) => {
+    const index = pendings.indexOf(record);
+    if (index >= 0) {
+      pendings.splice(index, 1);
+    }
+  };
   // TAB-STA-03, TAB-EVT-02: the direction from the active Tab to the one the gesture points at, measured in the dispatch,
   // then `select` (fallback run). On WebAssembly C# runs the consumer's handler and the request inside it; elsewhere the
   // activation is reported and C# runs them a round trip later.
   const activate = (tab: HTMLElement, event: Event) => {
-    const from = findActiveTab(element);
+    const from = effectiveActive();
     const record: PendingActivation = { from, to: tab, direction: computeActivationDirection(from, tab, options.orientation) };
-    pending = record;
     if (twin.synchronous) {
+      pendings = [record];
       twinReference.invokeMethod<void>('OnSelecting', JSON.stringify({ tabId: tab.id, direction: record.direction }));
-      if (decide(twin, SELECT_POINT, event, 'run') !== 'run' && pending === record) {
+      if (decide(twin, SELECT_POINT, event, 'run') !== 'run') {
         // A consumer handler vetoed it: nothing changes (TAB-STA-18).
-        pending = null;
+        forget(record);
       }
       return;
     }
+    pendings.push(record);
     decide(twin, SELECT_POINT, event, 'run');
-    twin.report('OnSelect', { tabId: tab.id, direction: record.direction, event: eventInfo(event) });
+    // C#'s answer resolves once the activation ran: committed (its batch came first and took the direction), canceled, vetoed
+    // or a no-op. A batch that arrived in the same task as the answer is taken first, so it still finds its activation.
+    const settle = () => {
+      if (!disposed && observer.takeRecords().length > 0) {
+        onBatch();
+      }
+      forget(record);
+    };
+    twinReference
+      .invokeMethodAsync<void>('OnSelect', JSON.stringify({ tabId: tab.id, direction: record.direction, event: eventInfo(event) }))
+      .then(settle, settle);
   };
 
   // TAB-PTR-01..04, TAB-PTR-09: an enabled Tab's click activates it unless it is active; a secondary or middle click is
@@ -491,7 +515,7 @@ function attachList(element: TabsElement, initialOptions: TabsOptions, twinRefer
     if (tab === null || event.button !== 0 || isDisabledTab(tab)) {
       return;
     }
-    if (isActiveTab(tab)) {
+    if (tab === effectiveActive()) {
       if (options.reportClicks) {
         report(tab, event);
       }
@@ -508,7 +532,7 @@ function attachList(element: TabsElement, initialOptions: TabsOptions, twinRefer
       return;
     }
     const press = presses.get(tab);
-    if (options.activateOnFocus && !isDisabledTab(tab) && !isActiveTab(tab) && (press === undefined || press.main)) {
+    if (options.activateOnFocus && !isDisabledTab(tab) && tab !== effectiveActive() && (press === undefined || press.main)) {
       activate(tab, event);
       return;
     }
@@ -521,7 +545,7 @@ function attachList(element: TabsElement, initialOptions: TabsOptions, twinRefer
   // pointercancel anywhere in the document.
   const onPointerDown = (event: PointerEvent) => {
     const tab = findOwnTab(element, getTarget(event));
-    if (tab === null || isDisabledTab(tab) || isActiveTab(tab)) {
+    if (tab === null || isDisabledTab(tab) || tab === effectiveActive()) {
       return;
     }
     presses.set(tab, { main: event.button === 0 });
@@ -542,8 +566,12 @@ function attachList(element: TabsElement, initialOptions: TabsOptions, twinRefer
     if (from === null || to === null) {
       return 'none';
     }
-    if (pending !== null && pending.to === to && pending.from === from) {
-      return pending.direction;
+    // The activation this batch applies, and every older one, which the batch overtook.
+    const index = pendings.findIndex((record) => record.to === to && record.from === from);
+    if (index >= 0) {
+      const record = pendings[index]!;
+      pendings.splice(0, index + 1);
+      return record.direction;
     }
     if (!options.controlled || !from.isConnected) {
       return 'none';
@@ -602,7 +630,6 @@ function attachList(element: TabsElement, initialOptions: TabsOptions, twinRefer
     if (active !== lastActive) {
       const next = directionOf(lastActive, active);
       lastActive = active;
-      pending = null;
       if (next !== direction) {
         direction = next;
         twin.report('OnDirectionChange', { direction });
@@ -652,6 +679,7 @@ function attachList(element: TabsElement, initialOptions: TabsOptions, twinRefer
         return;
       }
       disposed = true;
+      pendings = [];
       delete element[listHandle];
       observer.disconnect();
       element.removeEventListener('click', onClick);
@@ -717,7 +745,9 @@ function attachIndicator(element: TabsElement, initialOptions: TabsOptions, twin
     if (element.hasAttribute('hidden') !== hidden) {
       element.toggleAttribute('hidden', hidden);
     }
-    if (!sameMeasurement(measurement, reported)) {
+    // ADR 16 rule 8 (audit F6): the measurement is JS-written; C# mirrors it only for a state function that reads it, so it is
+    // reported only then. `reported` is what C# holds, so the current one is reported once the flag turns on.
+    if (options.reportMeasurements === true && !sameMeasurement(measurement, reported)) {
       reported = measurement;
       twin.report('OnMeasure', measurement === null ? { position: null, size: null } : measurement);
     }

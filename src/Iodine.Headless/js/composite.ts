@@ -795,6 +795,8 @@ export interface CompositeRegistry {
   // CMP-STA-06, CMP-STA-07.
   /** The items' labels, aligned with `elements`, resolved on every rebuild. */
   readonly labels: Array<string | null>;
+  /** The number of rebuilds that rewrote `elements` and `labels`, so a value derived from them can be kept until the next. */
+  readonly revision: number;
   /**
    * Registers an element, replacing its earlier registration.
    * @param element The item's element.
@@ -934,12 +936,14 @@ export function createCompositeRegistry(): CompositeRegistry {
   let previousItems: readonly RegistryItem[] | null = null;
   let latest = new Map<Element, CompositeMetadata>();
   let mutationObserver: MutationObserver | null = null;
+  let revision = 0;
 
   // CMP-STA-05: the elements and labels arrays are rewritten in place. CMP-STA-06/07 (M5 track 1): each label is
   // resolved again on every rebuild, the explicit label first (an explicit `null` never falls back), then the text
   // element's text, then the item element's.
   const syncRefs = (items: readonly RegistryItem[]): Map<Element, CompositeMetadata> => {
     const nextMap = new Map<Element, CompositeMetadata>();
+    revision += 1;
     elements.length = 0;
     labels.length = 0;
     for (const item of items) {
@@ -1038,6 +1042,9 @@ export function createCompositeRegistry(): CompositeRegistry {
   return {
     elements,
     labels,
+    get revision() {
+      return revision;
+    },
     register(element, registration = {}) {
       if (disposed) {
         return;
@@ -1082,6 +1089,7 @@ export function createCompositeRegistry(): CompositeRegistry {
       disposed = true;
       mutationObserver?.disconnect();
       mutationObserver = null;
+      revision += 1;
       elements.length = 0;
       labels.length = 0;
       map.clear();
@@ -1353,7 +1361,10 @@ export interface CompositeOptions extends TwinOptions {
   deriveDisabledIndices?: boolean | undefined;
   /** The reading direction. */
   direction: TextDirection;
-  /** The items, by element id. */
+  /**
+   * The items, by element id. Absent from an `update` whose registrations did not change (the audit of 2026-12-01,
+   * Composite F3): the module keeps the last ones.
+   */
   items: CompositeItemRegistration[];
   /** Whether an item an arrow key focuses is selected by clicking the input that follows it. */
   selectOnNavigation: boolean;
@@ -1453,6 +1464,35 @@ interface FollowState {
   active: boolean;
   index: number;
   disabled: boolean;
+}
+
+// The audit of 2026-12-01 (Composite F3): C# sends the registrations only when they changed, so an `update` without them
+// keeps the last ones. Every `update` resolved them again before, which also picked up an element the DOM replaced or an id
+// that resolved late; the registrations are resolved again on such an update only when that could have happened.
+/**
+ * Reads an `update`'s options, keeping the previous registrations when it carries none.
+ * @returns The options and whether they carry registrations.
+ */
+function parseUpdate(json: string, previous: CompositeOptions): { options: CompositeOptions; itemsSent: boolean } {
+  const options = parseOptions<CompositeOptions>(json);
+  const itemsSent = (options as Partial<CompositeOptions>).items !== undefined;
+  if (!itemsSent) {
+    options.items = previous.items;
+  }
+  return { options, itemsSent };
+}
+
+/** Whether the attached items need resolving again: an id resolved no element, or an element left the document. */
+function itemsNeedResolving(registrations: ReadonlyArray<CompositeItemRegistration>, items: ReadonlyMap<string, AttachedItem>): boolean {
+  if (items.size !== registrations.length) {
+    return true;
+  }
+  for (const attached of items.values()) {
+    if (!attached.element.isConnected) {
+      return true;
+    }
+  }
+  return false;
 }
 
 interface AttachedItem {
@@ -2107,8 +2147,9 @@ function attachGroup(
         return;
       }
       const previousDisabledIndices = disabledIndicesOf(options);
-      options = parseOptions<CompositeOptions>(nextOptionsJson);
-      if (syncItems(options.items)) {
+      const next = parseUpdate(nextOptionsJson, options);
+      options = next.options;
+      if ((next.itemsSent || itemsNeedResolving(options.items, items)) && syncItems(options.items)) {
         registry.flush();
       }
       if (registrationOnly) {
@@ -2422,6 +2463,8 @@ interface ListState {
   heldOpen: boolean;
   /** The initial sync of the open that waits for the list (a frame, or the batch that shows it); `null` while none waits. */
   initialSync: object | null;
+  /** A virtualized list's elements padded to its item count, with the registry rebuild they were built from. */
+  paddedElements: { readonly registry: CompositeRegistry; readonly revision: number; readonly elements: Array<HTMLElement | null> } | null;
   /** The highlight last reported, so a report goes out once per change; `undefined` before any. */
   reportedIndex: number | null | undefined;
   /** The item element of the highlight last reported, as an index can come to point at another element. */
@@ -2503,13 +2546,22 @@ function focusItemOnOpenOf(list: CompositeListOptions): boolean | 'auto' {
 }
 
 function elementsOf(state: ListState): Array<HTMLElement | null> {
-  const elements = state.floating?.registry.elements ?? [];
-  // A virtualized list's unrendered indices are empty slots of its full length (CMP-ALG-08's virtualized gaps).
+  const registry = state.floating?.registry;
+  const elements = registry?.elements ?? [];
+  // A virtualized list's unrendered indices are empty slots of its full length (CMP-ALG-08's virtualized gaps). The audit of
+  // 2026-12-01 (Composite F4): the padded array is built once per registry rebuild and item count, where every call built
+  // one of the list's full length (several per key).
   const itemCount = currentHandle(state)?.list().itemCount;
-  if (itemCount != null && itemCount > elements.length) {
-    return Array.from({ length: itemCount }, (_, index) => elements[index] ?? null);
+  if (registry == null || itemCount == null || itemCount <= elements.length) {
+    return elements;
   }
-  return elements;
+  const padded = state.paddedElements;
+  if (padded !== null && padded.registry === registry && padded.revision === registry.revision && padded.elements.length === itemCount) {
+    return padded.elements;
+  }
+  const next = Array.from({ length: itemCount }, (_, index) => elements[index] ?? null);
+  state.paddedElements = { registry, revision: registry.revision, elements: next };
+  return next;
 }
 
 // CMP-ALG-13 (M5 track 1; floating-ui-react/hooks/gridNavigation.ts:17-47): the popup grid's navigator, uniform 1x1
@@ -2990,6 +3042,7 @@ function createListState(session: InteractionSession, list: CompositeListOptions
     heldKeys: [],
     heldOpen: session.open,
     initialSync: null,
+    paddedElements: null,
     reportedIndex: null,
     reportedElement: null,
     descendantTargets: new Set(),
@@ -4190,7 +4243,8 @@ function attachList(
         clearOpenFocus(session);
       }
       const previous = handle.list();
-      options = parseOptions<CompositeOptions>(nextOptionsJson);
+      const next = parseUpdate(nextOptionsJson, options);
+      options = next.options;
       if (nextReferences !== undefined) {
         references = nextReferences;
         referenceCaptures = nextCaptures;
@@ -4199,7 +4253,7 @@ function attachList(
       if (!sameWarningInputs(previous, list)) {
         warnListOptions(list);
       }
-      if (registry && syncListItems(options.items)) {
+      if (registry && (next.itemsSent || itemsNeedResolving(options.items, items)) && syncListItems(options.items)) {
         registry.flush();
       }
       if (registry) {

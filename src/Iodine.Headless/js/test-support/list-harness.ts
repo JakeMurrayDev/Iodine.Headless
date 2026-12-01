@@ -92,7 +92,7 @@ export interface ListHarness {
   readonly matches: CompositeListMatchReport[];
   /** The item element at an index of the rendered items. */
   item(index: number): HTMLElement;
-  /** Sends every handle an `update` whose list options merge `list` (a re-render of the Root). */
+  /** Sends every handle an `update` whose list options merge `list` (a re-render of the Root), with the registrations when they changed. */
   update(list: Partial<CompositeListOptions>): void;
   /** Commits an open change C# started. */
   setOpen(open: boolean, reason?: string): void;
@@ -167,14 +167,25 @@ export function createListHarness(options: ListHarnessOptions = {}): ListHarness
           ...options.itemRegistration?.(index, labels[index]!),
         }));
 
-  const floatingOptions = (): string =>
-    JSON.stringify({
+  // C# sends the registrations with the attach and then only when they changed; an update that changes none sends the
+  // options alone (the audit of 2026-12-01, Composite F3).
+  let sentRegistrations: string | null = null;
+  const floatingOptions = (attaching = false): string => {
+    const items = registrations();
+    const sent = JSON.stringify(items);
+    const json: Record<string, unknown> = {
       ...commonOptions(),
       floating: {},
-      items: registrations(),
       ...(options.reportItems ? { reportItems: true } : {}),
       ...(orderApplied ? { orderApplied: true } : {}),
-    });
+    };
+    delete json['items'];
+    if (attaching || sent !== sentRegistrations) {
+      json['items'] = items;
+      sentRegistrations = sent;
+    }
+    return JSON.stringify(json);
+  };
 
   const referenceOptions = (): string => JSON.stringify({ ...commonOptions(), reference: {}, ...options.referenceExtra });
 
@@ -273,7 +284,7 @@ export function createListHarness(options: ListHarnessOptions = {}): ListHarness
       renderItems(floating);
       container.appendChild(floating);
       popup.attachFloating(floating);
-      floatingHandle = attach(floating, floatingOptions(), twin);
+      floatingHandle = attach(floating, floatingOptions(true), twin);
     } else if (!shouldMount && mounted) {
       mounted = false;
       floatingHandle?.dispose();

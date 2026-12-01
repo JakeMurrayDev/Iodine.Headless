@@ -62,9 +62,13 @@ internal sealed record CompositeOptions : TwinOptions
     /// <value><c>ltr</c>, the default, or <c>rtl</c>.</value>
     public string Direction { get; init; } = "ltr";
 
+    // The audit of 2026-12-01 (Composite F3): an update sends the registrations only when they changed.
     /// <summary>Gets the items of the group.</summary>
-    /// <value>One registration per item, by element id; empty by default.</value>
-    public IReadOnlyList<CompositeItemRegistration> Items { get; init; } = [];
+    /// <value>
+    /// One registration per item, by element id; empty by default. <see langword="null"/>, which is not sent, on an
+    /// <c>update</c> whose registrations did not change: the module keeps the ones it has.
+    /// </value>
+    public IReadOnlyList<CompositeItemRegistration>? Items { get; init; } = [];
 
     /// <summary>Gets a value indicating whether an item that an arrow key focuses is selected by clicking the input that follows it.</summary>
     /// <value>

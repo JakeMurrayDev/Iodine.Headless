@@ -2,7 +2,7 @@
 // moved from C# to the module (the module measures the viewport, the popup and the root font size), so Base UI's
 // DrawerSnapPoints.test.tsx titles run here against the module's resolvers; the release (DRW-PTR-11, ALG-01), the resting
 // progress (DRW-STA-17, ALG-05), the offset variable (DRW-DOM-11) and the `snap-point` decision point run against a handle.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   attach,
   closestSnapPointIndex,
@@ -169,6 +169,109 @@ describe('drawer module: snap point resolution (DrawerSnapPoints.test.tsx)', () 
   it('applies a negative snap point offset to upward drawers', () => {
     expect(snapOffset(mount({ swipeDirection: 'up', snapPoints: ['100px', '200px'], activeSnapPoint: '100px' }).popup)).toBe('-200px');
     expect(snapOffset(mount().popup)).toBe('0px');
+  });
+});
+
+/** Replaces `ResizeObserver` for the body, keeping each observer's callback and targets so the title notifies them. */
+function withResizeObservers(body: (notify: (target: Element) => void) => void): void {
+  const observers: Array<{ callback: ResizeObserverCallback; targets: Element[] }> = [];
+  const original = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class {
+    private readonly record: { callback: ResizeObserverCallback; targets: Element[] };
+    constructor(callback: ResizeObserverCallback) {
+      this.record = { callback, targets: [] };
+      observers.push(this.record);
+    }
+    observe(target: Element) {
+      this.record.targets.push(target);
+    }
+    unobserve() {}
+    disconnect() {
+      this.record.targets.length = 0;
+    }
+  } as unknown as typeof ResizeObserver;
+  try {
+    body((target) => {
+      for (const { callback, targets } of observers) {
+        if (targets.includes(target)) {
+          callback([{ target } as unknown as ResizeObserverEntry], {} as ResizeObserver);
+        }
+      }
+    });
+  } finally {
+    globalThis.ResizeObserver = original;
+  }
+}
+
+// The audit of 2026-12-01 (F1, F3, F5): the snap state follows the Viewport's ResizeObserver (DRW-STA-08) and the Popup's
+// measured height (DRW-STA-10's root `popupHeight`), and a drag reads it from a cache.
+describe('drawer module: what the snap points are resolved from (DRW-STA-08, STA-10)', () => {
+  // DRW-STA-08 (useDrawerSnapPoints.ts:89-116): a viewport resize re-resolves `0.5` with no update from C#.
+  it('port: re-resolves the snap points when the viewport resizes', () => {
+    withResizeObservers((notify) => {
+      const { viewport, popup } = mount({ snapPoints: [0.5, 1], activeSnapPoint: 0.5 });
+      // 0.5 of 400 px is 200 px of the 300 px popup: offset 100.
+      expect(snapOffset(popup)).toBe('100px');
+
+      // 0.5 of 200 px is 100 px of the popup: offset 200.
+      Object.defineProperty(viewport, 'offsetHeight', { value: 200, configurable: true });
+      notify(viewport);
+      expect(snapOffset(popup)).toBe('200px');
+    });
+  });
+
+  // DRW-STA-10 (a), (b) and STA-06's `ph` (DrawerPopup.tsx:181-213, useDrawerSnapPoints.ts:118-161): a nested drawer
+  // stretches the popup, whose measured height stays the last one, and the snap offset is resolved from that height.
+  it("port: resolves the snap points from the popup's measured height while a nested drawer stretches it", () => {
+    const { popup, update } = mount({ snapPoints: ['100px', 1], activeSnapPoint: '100px', frontmostHeight: 300 });
+    let measured = 300;
+    Object.defineProperty(popup, 'offsetHeight', { get: () => measured, configurable: true });
+    const role = { role: 'popup', open: true, mounted: true, hasNestedDrawer: false, ending: false, frontmostHeight: 300, nestedOpenDrawerCount: 0 };
+    const measurement = attach(popup, JSON.stringify(role), createFakeTwin().twin);
+    handles.push(measurement);
+    expect(snapOffset(popup)).toBe('200px');
+
+    measurement.update(JSON.stringify({ ...role, hasNestedDrawer: true, frontmostHeight: 500, nestedOpenDrawerCount: 1 }));
+    measured = 500;
+    update({ frontmostHeight: 500, nestedOpenDrawerCount: 1 });
+    expect(snapOffset(popup)).toBe('200px');
+  });
+
+  // ADR 16 (JavaScript work per frame): the snap state is resolved before the drag and read from a cache on its moves,
+  // with no style or layout read after the tracker's style writes (DrawerViewport.tsx:398-425 reads memoized values).
+  it('port: a drag on a snap point drawer reads no style or layout on its moves', () => {
+    const { viewport, popup } = mount({ snapPoints: ['100px', '200px'], activeSnapPoint: '100px' });
+    let reads = 0;
+    for (const element of [viewport, popup]) {
+      const value = element.offsetHeight;
+      Object.defineProperty(element, 'offsetHeight', {
+        get: () => {
+          reads += 1;
+          return value;
+        },
+        configurable: true,
+      });
+    }
+    const styles = vi.spyOn(window, 'getComputedStyle');
+    try {
+      pointer('pointerdown', popup, 10);
+      pointer('pointermove', popup, 10, 16);
+      pointer('pointermove', popup, 14, 16);
+      pointer('pointermove', popup, 20, 16);
+      reads = 0;
+      styles.mockClear();
+
+      for (let step = 1; step <= 10; step++) {
+        pointer('pointermove', popup, 20 + step * 4, 16);
+      }
+
+      expect(styles).not.toHaveBeenCalled();
+      expect(reads).toBe(0);
+      expect(Number.parseFloat(popup.style.getPropertyValue('--drawer-swipe-movement-y'))).toBeGreaterThan(0);
+      pointer('pointerup', popup, 60, 16);
+    } finally {
+      styles.mockRestore();
+    }
   });
 });
 

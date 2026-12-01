@@ -23,6 +23,7 @@ public sealed class DrawerCloseWatcherTests : IDisposable
     private readonly List<(bool Open, EventReason Reason)> changes = [];
     private readonly List<bool> canceledAfter = [];
     private bool cancelClose;
+    private bool throwOnChange;
 
     public DrawerCloseWatcherTests()
     {
@@ -111,6 +112,38 @@ public sealed class DrawerCloseWatcherTests : IDisposable
         cut.WaitForAssertion(() => Assert.Contains("\"nestedOpenDialogCount\":0", LastPopupOptions(), StringComparison.Ordinal));
     }
 
+    // The audit of 2026-12-01 (F4): an exception of the consumer's OnOpenChange from a close-watcher request reaches the
+    // part's error boundary, as it does from an outside press; the drawer stays open.
+    [Fact(DisplayName = "port: a close-watcher report whose close throws routes the exception to the drawer")]
+    [Trait("Requirement", "DRW-DIS-01")]
+    public async Task A_close_watcher_report_whose_close_throws_routes_the_exception()
+    {
+        IRenderedComponent<IComponent> cut = test.Context.Render(Drawer());
+        cut.WaitForAssertion(() => Assert.Single(PopupAttaches()));
+        throwOnChange = true;
+
+        await cut.InvokeAsync(() => Twin().OnCloseWatcherRequest($$"""{"request":1,"cancelable":true,"event":{{CancelJson}}}"""));
+
+        Exception fault = await test.Context.Renderer.UnhandledException.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+        Assert.Equal("The consumer's open change failed.", fault.Message);
+        Assert.True(cut.Find("[role=dialog]").HasAttribute("data-open"));
+    }
+
+    [Fact(DisplayName = "port: the close-watcher point routes an exception of the close to the drawer")]
+    [Trait("Requirement", "DRW-DIS-01")]
+    public async Task The_close_watcher_point_routes_an_exception_of_the_close()
+    {
+        IRenderedComponent<IComponent> cut = test.Context.Render(Drawer());
+        cut.WaitForAssertion(() => Assert.Single(PopupAttaches()));
+        throwOnChange = true;
+
+        Assert.Equal("run", await cut.InvokeAsync(() => Twin().Decide(DrawerTwin.CloseWatcherPoint, CancelJson)));
+
+        Exception fault = await test.Context.Renderer.UnhandledException.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+        Assert.Equal("The consumer's open change failed.", fault.Message);
+        Assert.True(cut.Find("[role=dialog]").HasAttribute("data-open"));
+    }
+
     private DrawerTwin Twin() => ((DotNetObjectReference<DrawerTwin>)PopupAttaches()[^1].Arguments[2]!).Value;
 
     private List<JSRuntimeInvocation> PopupAttaches() =>
@@ -132,6 +165,11 @@ public sealed class DrawerCloseWatcherTests : IDisposable
         builder.AddComponentParameter(2, nameof(DrawerRoot<NoPayload>.OnOpenChange), EventCallback.Factory.Create<ValueChangeEventArgs<bool>>(this, args =>
         {
             changes.Add((args.Value, args.Details.Reason));
+            if (throwOnChange)
+            {
+                throw new InvalidOperationException("The consumer's open change failed.");
+            }
+
             if (cancelClose)
             {
                 args.Details.Cancel();

@@ -315,3 +315,7 @@ Base UI v1.9.0 run in Chromium through its own vitest browser mode, from a copy 
 ## 2026-12-01, the NavigationMenu audit (fix phase)
 
 - navigation-menu.md: fidelity correction on NAV-DIS-08. It said an open inline nested Root closes "through hover-out"; Base UI's Trigger ignores every interactions open change while the Root is open without a Positioner (`NavigationMenuTrigger.tsx:128, 438`). NAV-PTR-13's wording that implied the close follows it; both carry dated notes.
+
+## 2026-12-01, Drawer audit fixes (branch `claude/audit-drawer`)
+
+- Fidelity corrections in drawer.md, each with a dated note in its row. DRW-STA-08: the snap points are resolved again on the Viewport's `ResizeObserver`, and a drag reads them from a cache. DRW-STA-10: the snap points are resolved from the height the popup role reports, not the live `offsetHeight`, and rule (b)'s unchanged re-report is no longer sent. DRW-DOM-11: a Popup outside a Viewport declares the offset. DRW-PTR-30: on Server, a release before the popup renders waits for the rendered popup whether or not it commits on the fallback; the popup is held at the release's position meanwhile; a new gesture takes over an open the last one left unanswered. DRW-PTR-14: an exception of a consumer callback the module's request runs reaches the part's error boundary, and the request is still answered.

@@ -239,6 +239,129 @@ describe('drawer module: the swipe area (DrawerSwipeArea.test.tsx)', () => {
     expect(far.requests().map((request) => request.open)).toEqual([true]);
   });
 
+  // DRW-PTR-30 on Blazor Server, the side that does not commit on the fallback (the audit of 2026-12-01, F2): half of a
+  // 60 px popup is 30 px, under the 40 px fallback, so a slow 35 px release before the popup has a size waits for the popup
+  // the answer renders, and the drawer stays open, as Base UI's release against that popup opens it.
+  it('port: a release under the fallback before the popup has a size is judged against the popup the answer renders', () => {
+    const { area, popup, opened, requests } = swipeArea();
+    Object.defineProperty(popup, 'offsetWidth', { value: 60, configurable: true });
+    pointer('pointerdown', area, 200, 0);
+    pointer('pointermove', area, 190, 0, 200);
+    pointer('pointermove', area, 165, 0, 200);
+    pointer('pointerup', area, 165, 0, 400);
+    expect(requests().map((request) => request.open)).toEqual([true]);
+
+    opened({ answeredOpen: 1 });
+    expect(requests().map((request) => request.open)).toEqual([true]);
+  });
+
+  // DRW-PTR-28, PTR-30 on Blazor Server (the audit of 2026-12-01, F10): a gesture that starts while the last one's open is
+  // unanswered takes that open over, so the answer to it asks for no close in the middle of the new gesture; Base UI's
+  // first release closes at once and the second gesture opens the drawer again.
+  it('port: a new gesture before the last open is answered takes that open over and is not closed by its answer', () => {
+    const { area, popup, opened, requests } = swipeArea();
+    pointer('pointerdown', area, 200, 0);
+    pointer('pointermove', area, 190, 0, 200);
+    pointer('pointermove', area, 180, 0, 200);
+    pointer('pointerup', area, 180, 0, 400);
+    expect(requests().map((request) => request.open)).toEqual([true]);
+
+    pointer('pointerdown', area, 200, 0, 16);
+    pointer('pointermove', area, 150, 0, 16);
+    opened({ answeredOpen: 1 });
+    pointer('pointermove', area, 130, 0, 16);
+    expect(movementX(popup)).toBeCloseTo(30);
+    pointer('pointerup', area, 130, 0, 16);
+    expect(requests().map((request) => request.open)).toEqual([true]);
+  });
+
+  // DRW-PTR-29, PTR-30 on Blazor Server (the audit of 2026-12-01, F7): a release that waits for the popup holds it at the
+  // release's position once it renders open, as Base UI's popup follows the finger to the release. The judge then lets it
+  // go to rest (open) or keeps it there until the close it asks for is answered.
+  it('port: a release before the popup renders holds the popup at the release position until it is judged', async () => {
+    const closing = swipeArea();
+    pointer('pointerdown', closing.area, 200, 0);
+    pointer('pointermove', closing.area, 190, 0, 200);
+    pointer('pointermove', closing.area, 155, 0, 200);
+    pointer('pointerup', closing.area, 155, 0, 400);
+    closing.popup.setAttribute('data-open', '');
+    await Promise.resolve();
+    // 45 px of the 100 px popup: 55 px short of open.
+    expect(movementX(closing.popup)).toBeCloseTo(55);
+    expect(closing.popup.hasAttribute('data-swiping')).toBe(true);
+
+    closing.opened({ answeredOpen: 1 });
+    expect(closing.requests().map((request) => request.open)).toEqual([true, false]);
+    expect(movementX(closing.popup)).toBeCloseTo(55);
+    closing.update({ open: false, answeredOpen: 2 });
+    expect(closing.popup.style.getPropertyValue('--drawer-swipe-movement-x')).toBe('');
+
+    const staying = swipeArea();
+    pointer('pointerdown', staying.area, 200, 0);
+    pointer('pointermove', staying.area, 190, 0, 200);
+    pointer('pointermove', staying.area, 140, 0, 200);
+    pointer('pointerup', staying.area, 140, 0, 400);
+    staying.popup.setAttribute('data-open', '');
+    await Promise.resolve();
+    expect(movementX(staying.popup)).toBeCloseTo(40);
+
+    staying.opened({ answeredOpen: 1 });
+    expect(staying.requests().map((request) => request.open)).toEqual([true]);
+    expect(staying.popup.style.getPropertyValue('--drawer-swipe-movement-x')).toBe('');
+    expect(staying.popup.hasAttribute('data-swiping')).toBe(false);
+  });
+
+  // DRW-PTR-30 (DrawerSwipeArea.tsx:180-209), the review of 2026-12-01: Base UI's release judges a popup without a size by
+  // the 40 px fallback. A popup laid out with no width (a layout box, no size along the axis) has none to wait for: 20 px
+  // closes, 45 px stays open, and neither leaves the popup held. A coverage title against main, which closed the 20 px
+  // release unconditionally; red against this branch's F2 change, whose wait for a size never ended.
+  it('port: a release judged against a popup laid out without a size keeps the fallback verdict', { tags: ['coverage'] }, () => {
+    const laidOut = (popup: HTMLElement) => {
+      Object.defineProperty(popup, 'offsetWidth', { value: 0, configurable: true });
+      Object.defineProperty(popup, 'getClientRects', { value: () => [new DOMRect(0, 0, 0, 100)], configurable: true });
+    };
+    const short = swipeArea();
+    laidOut(short.popup);
+    pointer('pointerdown', short.area, 200, 0);
+    pointer('pointermove', short.area, 190, 0, 200);
+    pointer('pointermove', short.area, 180, 0, 200);
+    pointer('pointerup', short.area, 180, 0, 400);
+    short.opened({ answeredOpen: 1 });
+    expect(short.requests().map((request) => request.open)).toEqual([true, false]);
+
+    const far = swipeArea();
+    laidOut(far.popup);
+    pointer('pointerdown', far.area, 200, 0);
+    pointer('pointermove', far.area, 190, 0, 200);
+    pointer('pointermove', far.area, 155, 0, 200);
+    pointer('pointerup', far.area, 155, 0, 400);
+    far.opened({ answeredOpen: 1 });
+    expect(far.requests().map((request) => request.open)).toEqual([true]);
+    // The hold is over: the next update ends the area's interaction as for any open drawer.
+    far.update({ frontmostHeight: 1 });
+    expect(far.popup.hasAttribute('data-swiping')).toBe(false);
+  });
+
+  // The review of 2026-12-01: a judgment waiting for the popup's box exists only once C# answered that the drawer opened,
+  // and an open drawer's area takes no gesture (DRW-PTR-26), so no new gesture can meet it.
+  it("port: no gesture starts on the area while a release waits for the opened popup's box", { tags: ['coverage'] }, () => {
+    const { area, popup, opened, requests } = swipeArea();
+    Object.defineProperty(popup, 'offsetWidth', { value: 0, configurable: true });
+    pointer('pointerdown', area, 200, 0);
+    pointer('pointermove', area, 190, 0, 200);
+    pointer('pointermove', area, 180, 0, 200);
+    pointer('pointerup', area, 180, 0, 400);
+    // Answered open, the popup not handed over yet and without a layout box (jsdom lays nothing out): the judgment waits.
+    opened({ answeredOpen: 1, popup: null, backdrop: null });
+    const asked = requests().length;
+
+    pointer('pointerdown', area, 200, 0, 16);
+    pointer('pointermove', area, 150, 0, 16);
+    expect(area.hasAttribute('data-swiping')).toBe(false);
+    pointer('pointerup', area, 150, 0, 16);
+    expect(requests()).toHaveLength(asked);
+  });
+
   // DRW-PTR-28, EVT-01 (DrawerSwipeArea.test.tsx:539-575): a controlled owner that keeps the drawer closed sees no movement
   // and no close.
   it('port: applies no movement and requests no close when the open is rejected', () => {

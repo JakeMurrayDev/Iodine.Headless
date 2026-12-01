@@ -77,6 +77,15 @@ internal sealed record DrawerOptions : TwinOptions
     /// <summary>Gets a value indicating whether the popup is animating out; read by the popup role.</summary>
     public bool Ending { get; init; }
 
+    // DRW-DOM-11 without a Viewport (the audit of 2026-12-01, F9).
+    /// <summary>
+    /// Gets a value indicating whether no viewport renders the popup, so the popup role declares the snap point offset
+    /// from <see cref="SnapPoints"/>, <see cref="ActiveSnapPoint"/> and <see cref="SwipeDirection"/>; read by the popup role.
+    /// </summary>
+    /// <value>The default is <see langword="false"/>, which is not sent.</value>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OutsideViewport { get; init; }
+
     // Slice 4 (2026-11-21): the swipe-area role.
     /// <summary>Gets a value indicating whether swiping to open is disabled; read by the swipe-area role.</summary>
     public bool Disabled { get; init; }

@@ -351,9 +351,13 @@ public sealed class DrawerViewport : PartBase<DrawerViewportState>
     }
 
     // DRW-PTR-14 on Server: the release a round trip later. The request is answered whatever its outcome, so the module
-    // rolls the dismissal back when the drawer is still open (design point 10 (a)).
+    // rolls the dismissal back when the drawer is still open (design point 10 (a)). An exception of the consumer's callbacks
+    // answers it too, and then reaches the part's error boundary (the audit of 2026-12-01, F4), as one from an outside press
+    // does through the root's session.
     private async Task DismissAsync(DrawerDismissRequest request)
     {
+        Exception? fault = null;
+
         // DRW-ALG-01: the dismissal of a release whose change to no snap point was canceled is dropped, as Base UI settles
         // that release in place; Blazor Server learns of the cancel only after the module started the dismissal.
         if (dropNextDismissal)
@@ -363,11 +367,52 @@ public sealed class DrawerViewport : PartBase<DrawerViewportState>
         else
         {
             OpenChangeEventDetails details = new(EventReason.Swipe, request.Event);
-            await Context!.RequestOpenAsync(false, details);
+            try
+            {
+                await Context!.RequestOpenAsync(false, details);
+            }
+            catch (Exception exception)
+            {
+                fault = exception;
+            }
         }
 
         answeredDismiss = Math.Max(answeredDismiss, request.Request);
-        await SyncTwinAsync();
+
+        // The answer goes first: the error boundary may remove the part.
+        try
+        {
+            await SyncTwinAsync();
+        }
+        finally
+        {
+            if (fault is not null)
+            {
+                await DispatchExceptionAsync(fault);
+            }
+        }
+    }
+
+    // The WebAssembly decision points run the request inside the dispatch and return its verdict; an exception of it,
+    // thrown or still to come, reaches the part's error boundary after the dispatch (the audit of 2026-12-01, F4).
+    private void Observe(Task request)
+    {
+        if (!request.IsCompletedSuccessfully)
+        {
+            _ = InvokeAsync(() => ObserveAsync(request));
+        }
+    }
+
+    private async Task ObserveAsync(Task request)
+    {
+        try
+        {
+            await request;
+        }
+        catch (Exception exception) when (!request.IsCanceled)
+        {
+            await DispatchExceptionAsync(exception);
+        }
     }
 
     // DRW-PTR-14 on WebAssembly: the `dismiss` point, inside the release. Only an accepted request counts, as the module
@@ -380,7 +425,9 @@ public sealed class DrawerViewport : PartBase<DrawerViewportState>
         deciding = true;
         try
         {
-            _ = Context!.RequestOpenAsync(false, details);
+            // A request that faulted did not close the drawer: it is answered as accepted, and the module rolls the
+            // dismissal back on the update that shows the drawer still open.
+            Observe(Context!.RequestOpenAsync(false, details));
         }
         finally
         {
@@ -402,7 +449,17 @@ public sealed class DrawerViewport : PartBase<DrawerViewportState>
     private async Task SnapAsync(DrawerSnapPointRequest request)
     {
         ChangeEventDetails details = new(EventReason.Swipe, request.Event);
-        await Drawer!.RequestSnapPointAsync(SnapPointAt(request.Index), details);
+        Exception? fault = null;
+        try
+        {
+            await Drawer!.RequestSnapPointAsync(SnapPointAt(request.Index), details);
+        }
+        catch (Exception exception)
+        {
+            // The audit of 2026-12-01 (F4): answered, so the module shows C#'s snap point again, then routed.
+            fault = exception;
+        }
+
         dropNextDismissal = request.Index is null && details.IsCanceled;
         if (dropNextDismissal)
         {
@@ -410,7 +467,17 @@ public sealed class DrawerViewport : PartBase<DrawerViewportState>
         }
 
         answeredSnap = Math.Max(answeredSnap, request.Request);
-        await SyncTwinAsync();
+        try
+        {
+            await SyncTwinAsync();
+        }
+        finally
+        {
+            if (fault is not null)
+            {
+                await DispatchExceptionAsync(fault);
+            }
+        }
     }
 
     // DRW-PTR-11 on WebAssembly: the `snap-point:<index>` point, inside the release; the module numbers no request then.
@@ -420,7 +487,7 @@ public sealed class DrawerViewport : PartBase<DrawerViewportState>
         deciding = true;
         try
         {
-            _ = Drawer!.RequestSnapPointAsync(SnapPointAt(index), details);
+            Observe(Drawer!.RequestSnapPointAsync(SnapPointAt(index), details));
         }
         finally
         {

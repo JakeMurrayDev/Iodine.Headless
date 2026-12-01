@@ -208,6 +208,27 @@ public sealed class ComboboxInputTests : IDisposable
         Assert.Equal("Iodine: `<ComboboxPopup>` and `<ComboboxArrow>` must be used within the `<ComboboxPositioner>` component.", error.Message);
     }
 
+    // The Combobox audit's F7 (2026-12-01; CMB-KEY-14): Base UI's composition end only writes the text
+    // (ComboboxInput.tsx:230-238, `setInputValue` with input-change); on Chromium the composition's last `input` arrives while
+    // still composing, so a composition cancelled to empty never runs onChange's clear of the single selection.
+    [Fact(DisplayName = "port: a composition that ends empty writes the text and keeps the single selection")]
+    [Trait("Requirement", "CMB-KEY-14")]
+    public async Task A_composition_that_ends_empty_writes_the_text_and_keeps_the_single_selection()
+    {
+        IRenderedComponent<ComboboxHarness> cut = test.Context.Render<ComboboxHarness>(p => p
+            .Add(x => x.RootParameters, new Dictionary<string, object?> { ["Items"] = (IReadOnlyList<string>)["Apple", "Banana"], ["DefaultValue"] = "Apple" }));
+        ComboboxTwin twin = test.TwinOf(ComboboxTwin.InputPart);
+        string composing = $$"""{"text":"","typed":true,"composing":true,"seq":0,"event":{{ComboboxTestContext.InputEvent}}}""";
+        string end = $$"""{"text":"","typed":true,"composing":false,"compositionEnd":true,"seq":1,"event":{{ComboboxTestContext.InputEvent}}}""";
+
+        await cut.InvokeAsync(() => twin.OnInputChange(composing));
+        await cut.InvokeAsync(() => twin.OnInputChange(end));
+
+        Assert.Empty(cut.Instance.ValueChanges);
+        Assert.Equal("Apple", cut.Instance.Root!.Store.SelectedValue);
+        Assert.Equal(string.Empty, cut.Instance.Root!.Store.State.InputValue);
+    }
+
     [Fact(DisplayName = "port: an inline input keeps its field's state")]
     [Trait("Requirement", "CMB-STA-05")]
     public void An_inline_input_keeps_its_fields_state()

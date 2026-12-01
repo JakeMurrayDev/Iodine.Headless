@@ -141,9 +141,9 @@ describe('the input', () => {
     const { input, handle } = setupInput('');
     typeInto(input, 'a');
     typeInto(input, 'ab');
-    handle.update(options({ value: 'a', valueRevision: 1 }));
+    handle.update(options({ value: 'a', valueRevision: 1, inputAck: 1 }));
     expect(input.value).toBe('ab');
-    handle.update(options({ value: 'ab', valueRevision: 2 }));
+    handle.update(options({ value: 'ab', valueRevision: 2, inputAck: 2 }));
     expect(input.value).toBe('ab');
   });
 
@@ -154,16 +154,63 @@ describe('the input', () => {
     handle.update(options({ value: '', valueRevision: 2 }));
     expect(input.value).toBe('');
     typeInto(input, 'x');
-    handle.update(options({ value: '', valueRevision: 3 }));
+    handle.update(options({ value: '', valueRevision: 3, inputAck: 1 }));
     expect(input.value).toBe('');
   });
 
-  it('port: the value writer consumes the echoes up to the matched one and clears them on a value that is no echo', () => {
-    const pending = ['a', 'ab', 'abc'];
-    expect(resolveCommittedValue(pending, 'ab', 'abc')).toBeNull();
-    expect(pending).toEqual(['abc']);
-    expect(resolveCommittedValue(pending, 'z', 'abc')).toBe('z');
-    expect(pending).toEqual([]);
+  // The Combobox audit's F4 and the Autocomplete audit's F1 (2026-12-01; NumberField's rule, ADR 04 Amendments 2026-11-03
+  // (7)): every typed report is numbered, and C# acknowledges with each committed value the last report it had processed.
+  // A value C# committed before it processed the newest report is stale against that typing (a transformed controlled text,
+  // an inline completion), so it is not written; the answer to the newest report follows.
+  it('port: the value writer writes a committed value only once C# has processed the newest typed report', () => {
+    expect(resolveCommittedValue(3, 2, 'AB', 'abc')).toBeNull();
+    expect(resolveCommittedValue(3, 3, 'ABC', 'abc')).toBe('ABC');
+    expect(resolveCommittedValue(3, 3, 'abc', 'abc')).toBeNull();
+    expect(resolveCommittedValue(0, 5, 'x', '')).toBe('x');
+  });
+
+  it('port: a controlled text that transforms the typing ends on the transform of every keystroke, whatever the answers lag', () => {
+    const { input, fake, handle } = setupInput('');
+    typeInto(input, 'a');
+    typeInto(input, 'ab');
+    typeInto(input, 'abc');
+    expect(fake.reported<ComboboxInputChange>('OnInputChange').map((change) => change.seq)).toEqual([1, 2, 3]);
+    handle.update(options({ value: 'A', valueRevision: 1, inputAck: 1 }));
+    expect(input.value).toBe('abc');
+    handle.update(options({ value: 'AB', valueRevision: 2, inputAck: 2 }));
+    expect(input.value).toBe('abc');
+    typeInto(input, 'abcd');
+    handle.update(options({ value: 'ABC', valueRevision: 3, inputAck: 3 }));
+    expect(input.value).toBe('abcd');
+    handle.update(options({ value: 'ABCD', valueRevision: 4, inputAck: 4 }));
+    expect(input.value).toBe('ABCD');
+  });
+
+  it('port: an inline completion C# computed from an older report does not overwrite newer typing', () => {
+    const { input, handle } = setupInput('');
+    typeInto(input, 'b');
+    typeInto(input, 'bx');
+    handle.update(options({ value: 'b', valueRevision: 1, inputAck: 1 }));
+    handle.update(options({ value: 'banana', valueRevision: 2, inputAck: 1 }));
+    expect(input.value).toBe('bx');
+    handle.update(options({ value: 'bx', valueRevision: 3, inputAck: 2 }));
+    expect(input.value).toBe('bx');
+  });
+
+  // The Autocomplete audit's F5 (2026-12-01; ComboboxInput.tsx:178, `value: composingValue ?? inputValue`): during a
+  // composition the input shows the composing text, whatever C# commits meanwhile; the composition's end reports the text,
+  // which supersedes what came in during it.
+  it('port: a committed value that arrives during a composition is not written, and the composition end supersedes it', () => {
+    const { input, fake, handle } = setupInput('apple');
+    input.dispatchEvent(new CompositionEvent('compositionstart'));
+    typeInto(input, 'appleあ', 'insertCompositionText');
+    handle.update(options({ value: 'a', valueRevision: 1 }));
+    expect(input.value).toBe('appleあ');
+    input.dispatchEvent(new CompositionEvent('compositionend'));
+    expect(input.value).toBe('appleあ');
+    expect(fake.reported<ComboboxInputChange>('OnInputChange').at(-1)).toMatchObject({ text: 'appleあ', composing: false, compositionEnd: true, seq: 1 });
+    handle.update(options({ value: 'appleあ', valueRevision: 2, inputAck: 1 }));
+    expect(input.value).toBe('appleあ');
   });
 
   it('port: moves the caret to the start on Home and to the end on End', () => {

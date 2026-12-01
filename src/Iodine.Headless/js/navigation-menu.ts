@@ -308,6 +308,8 @@ interface MenuState extends Menu {
   lastPopup: HTMLElement | null;
   lastPositioner: HTMLElement | null;
   lastActive: TriggerController | null;
+  /** Whether an open Content has been in the Viewport since the menu last opened (the audit's F9). */
+  contentSeen: boolean;
   observedContent: HTMLElement | null;
   contentObserver: MutationObserver | null;
   targetObserver: MutationObserver | null;
@@ -316,6 +318,8 @@ interface MenuState extends Menu {
   answered: number;
   resizeObserverStop: (() => void) | null;
   rootObserver: MutationObserver | null;
+  /** Removes the menu's one document `focusin` listener, which routes the Viewport's guards before its handle attaches. */
+  stopUnattachedGuards: (() => void) | null;
   references: number;
   pass(): void;
 }
@@ -549,6 +553,7 @@ function getMenu(root: HTMLElement): MenuState {
     lastPopup: null,
     lastPositioner: null,
     lastActive: null,
+    contentSeen: false,
     observedContent: null,
     contentObserver: null,
     targetObserver: null,
@@ -556,6 +561,7 @@ function getMenu(root: HTMLElement): MenuState {
     resizeListening: null,
     resizeObserverStop: null,
     rootObserver: null,
+    stopUnattachedGuards: null,
     references: 1,
     invalidate() {
       if (menu.passQueued) {
@@ -581,6 +587,19 @@ function getMenu(root: HTMLElement): MenuState {
 
   menu.rootObserver = new MutationObserver(() => menu.invalidate());
   menu.rootObserver.observe(root, { attributes: true, attributeFilter: ['data-open'] });
+  // Until the Viewport's handle attaches (a round trip or two after the open's render on Server), the menu routes the
+  // Viewport's guards for the active Trigger, as that handle would: one document listener per menu (the audit's F11,
+  // 2026-12-01), where each Trigger had its own.
+  const doc = root.ownerDocument;
+  const onUnattachedViewportGuard = (event: FocusEvent) => {
+    const active = menu.viewport === null ? findActiveTrigger(menu) : null;
+    if (active !== null) {
+      const viewport = viewportParts(menu, active.element);
+      routeViewportGuard(menu, viewport.guards, viewport.reference, event);
+    }
+  };
+  doc.addEventListener('focusin', onUnattachedViewportGuard);
+  menu.stopUnattachedGuards = () => doc.removeEventListener('focusin', onUnattachedViewportGuard);
   element[menuKey] = menu;
   return menu;
 }
@@ -591,6 +610,7 @@ function releaseMenu(menu: MenuState): void {
     return;
   }
   menu.rootObserver?.disconnect();
+  menu.stopUnattachedGuards?.();
   menu.contentObserver?.disconnect();
   menu.targetObserver?.disconnect();
   menu.resizeListening?.();
@@ -729,12 +749,25 @@ function runPass(menu: MenuState): void {
 
   // NavigationMenuTrigger.tsx:411-430: the post-commit size pass, keyed on open, the elements and the status, unless the
   // activation already ran it (NAV-ANI-04, 06).
+  // The audit's F9 (2026-12-01): Base UI's portal places the open Content at the commit, so that pass measures it. On
+  // Server the Content's portal handle can move it into the Viewport after the Popup has attached and started, so the
+  // pass measured the empty Popup; the first open Content of an open is measured when it arrives, without a transition,
+  // as the pass with the Content in place would end, unless a held activation runs the transition with it.
   const depsChanged = open !== menu.lastOpen || status !== menu.lastStatus || popup !== menu.lastPopup || positioner !== menu.lastPositioner;
   if (active !== null && open && popup !== null && positioner !== null) {
+    const contentArrived = !menu.contentSeen && findActiveContent(menu) !== null;
     if (depsChanged) {
       active.onLayoutPass();
+    } else if (contentArrived) {
+      active.onContentArrived();
+    }
+    if (contentArrived) {
+      menu.contentSeen = true;
     }
     active.runHeldActivation();
+  }
+  if (!open) {
+    menu.contentSeen = false;
   }
 
   syncResizeListener(menu, open ? active : null, open);
@@ -782,6 +815,7 @@ interface TriggerController {
   setActive(active: boolean): void;
   onMenuClosed(): void;
   onLayoutPass(): void;
+  onContentArrived(): void;
   runHeldActivation(): void;
   onWindowResize(): void;
   onContentMutation(): void;
@@ -1050,6 +1084,12 @@ function attachTrigger(element: HTMLElement, initial: NavigationMenuOptions, men
         handleValueChange(width, height);
       }
     },
+    // F9: the first open Content of an open arrived after the pass measured the Popup without it.
+    onContentArrived() {
+      if (held === null) {
+        syncCurrentSize();
+      }
+    },
     // The held activation runs once the batch shows this Trigger active and its Content in the Viewport.
     runHeldActivation() {
       if (held === null || !isActive() || !isOpen(menu) || menu.popup === null || menu.positioner === null || !contentReady()) {
@@ -1199,17 +1239,6 @@ function attachTrigger(element: HTMLElement, initial: NavigationMenuOptions, men
     }
   };
 
-  // Until the Viewport's handle attaches (a round trip or two after the open's render on Server), the active Trigger's
-  // handle routes the Viewport's guards, as that handle would.
-  const onUnattachedViewportGuard = (event: FocusEvent) => {
-    if (menu.viewport !== null || !isActive()) {
-      return;
-    }
-    const viewport = viewportParts(menu, element);
-    routeViewportGuard(menu, viewport.guards, viewport.reference, event);
-  };
-  element.ownerDocument.addEventListener('focusin', onUnattachedViewportGuard);
-
   // NAV-ARIA-05: the guards C# renders after the Trigger while it is active.
   const guardObserver =
     platform.screenReader.voiceOver && platform.engine.webkit && parent !== null
@@ -1272,7 +1301,6 @@ function attachTrigger(element: HTMLElement, initial: NavigationMenuOptions, men
       element.removeEventListener('keydown', onKeyDown);
       element.removeEventListener('focusout', onFocusOut);
       parent?.removeEventListener('focusin', onGuardFocus as EventListener);
-      element.ownerDocument.removeEventListener('focusin', onUnattachedViewportGuard);
       menu.triggers.delete(controller);
       menu.invalidate();
       releaseMenu(menu);

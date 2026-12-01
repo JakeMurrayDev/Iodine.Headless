@@ -15,7 +15,8 @@ import { gotoPopupFixture, openChanges, pressInPage, settle, type PopupFixtureOp
 //   witnessed by mutation records and capture listeners, never by frame polls. The assertions do not depend on the
 //   runner's speed (issue 114's rule; PR 170's WebAssembly run 41703479207 measured 365 ms against a fixed 300 ms bound):
 //   they assert the order of the recorded markers, whether a marker held inside the keydown's own task (before a timer
-//   the keydown's capture listener starts), and, on Server, the floor the added delay puts under each leg.
+//   the keydown's capture listener starts), and, on Server, the floor the added delay puts under each leg and a ceiling
+//   of two legs more (`legsCeiling`).
 
 const ONE_WAY_MS = 75;
 
@@ -24,6 +25,14 @@ const ONE_WAY_MS = 75;
  * route, whose timers (libuv's cached clock) may fire up to a millisecond early, and the figures are rounded.
  */
 const legsFloor = (count: number): number => count * ONE_WAY_MS - 2 * count;
+
+/**
+ * The most time a span of `count` delayed legs may take: less than the floor of two more legs. A span that crosses two
+ * legs more than its chain (a mirror or a cancel that takes four legs instead of two) fails whatever the delay, and the
+ * runner's own work has a leg and a half of headroom (the audit of 2026-12-01, Composite F7: b95aef59 kept the floors and
+ * dropped every upper bound, as issue 114's rule forbids bounds in fixed milliseconds; this one scales with the delay).
+ */
+const legsCeiling = (count: number): number => legsFloor(count + 2);
 
 interface Frame {
   up: boolean;
@@ -390,6 +399,7 @@ test.describe("ADR 01's list rows", () => {
     if (mode === 'server') {
       expect(k.mirrored).toBe(false);
       expect(figure.lag).toBeGreaterThanOrEqual(legsFloor(2));
+      expect(figure.lag).toBeLessThan(legsCeiling(2));
     }
   });
 
@@ -415,7 +425,9 @@ test.describe("ADR 01's list rows", () => {
     if (mode === 'server') {
       // The press's leg up and the request's leg down; then the report's leg up and the render's leg down.
       expect(figure.written).toBeGreaterThanOrEqual(legsFloor(2));
+      expect(figure.written).toBeLessThan(legsCeiling(2));
       expect(figure.mirrored - figure.written).toBeGreaterThanOrEqual(legsFloor(2));
+      expect(figure.mirrored - figure.written).toBeLessThan(legsCeiling(2));
     }
   });
 
@@ -454,6 +466,7 @@ test.describe("ADR 01's list rows", () => {
     if (mode === 'server') {
       // The open request's leg up and the commit's render down.
       expect(figure.expanded).toBeGreaterThanOrEqual(legsFloor(2));
+      expect(figure.expanded).toBeLessThan(legsCeiling(2));
     }
   });
 
@@ -500,7 +513,9 @@ test.describe("ADR 01's list rows", () => {
       expectOrder(t, ['rendered', 'reported']);
       // The render's completion up and the after-render's registration down; then the report up and its render down.
       expect(figure.afterRender).toBeGreaterThanOrEqual(legsFloor(2));
+      expect(figure.afterRender).toBeLessThan(legsCeiling(2));
       expect(figure.csharp - figure.reported).toBeGreaterThanOrEqual(legsFloor(2));
+      expect(figure.csharp - figure.reported).toBeLessThan(legsCeiling(2));
     }
   });
 
@@ -522,6 +537,7 @@ test.describe("ADR 01's list rows", () => {
     if (mode === 'server') {
       // The report's leg up and the render's leg down.
       expect(figure.csharp).toBeGreaterThanOrEqual(legsFloor(2));
+      expect(figure.csharp).toBeLessThan(legsCeiling(2));
     }
   });
 
@@ -558,6 +574,7 @@ test.describe("ADR 01's list rows", () => {
       expect(k.moved).toBe(true);
       expectOrder(t, ['keydown', 'moved', 'vetoed']);
       expect(figure.handler - figure.moved).toBeGreaterThanOrEqual(legsFloor(2));
+      expect(figure.handler - figure.moved).toBeLessThan(legsCeiling(2));
     } else {
       await expect(page.locator('[role="menuitem"][data-highlighted]')).toHaveCount(0);
       const figure = { handler: since(t, 'keydown', 'vetoed'), inKeydown: k };
@@ -595,6 +612,7 @@ test.describe("ADR 01's list rows", () => {
       expect(k.returned).toBe(true);
       expectOrder(t, ['keydown', 'returned', 'canceled']);
       expect(figure.cancelInCSharp - figure.focusReturned).toBeGreaterThanOrEqual(legsFloor(2));
+      expect(figure.cancelInCSharp - figure.focusReturned).toBeLessThan(legsCeiling(2));
     } else {
       await expect(item(page, 1)).toBeFocused();
       const figure = { cancelInCSharp: since(t, 'keydown', 'canceled'), inKeydown: k };

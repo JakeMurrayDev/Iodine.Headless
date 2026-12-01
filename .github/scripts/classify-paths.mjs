@@ -369,12 +369,13 @@ const noGraph = { declaring: new Map(), references: new Map(), dependents: new M
 
 /**
  * @param {{ changed: string[], labels: string[], event: string, families: string[], specFiles: string[],
- *   graph?: { dependents: Map<string, Set<string>> }, specSources?: Map<string, Set<string>> }} input
+ *   graph?: { dependents: Map<string, Set<string>> }, specSources?: Map<string, Set<string>>,
+ *   specImports?: Map<string, Set<string>> }} input
  *   `families` are the stems of docs/components/*.md; `specFiles` are the files of tests/browser at the PR's head;
- *   `graph` is the source graph of src/Iodine.Headless at the head and `specSources` the library files each spec's
- *   fixtures use (`readRepository`).
+ *   `graph` is the source graph of src/Iodine.Headless at the head, `specSources` the library files each spec's
+ *   fixtures use and `specImports` the modules under tests/browser each spec imports (`readRepository`).
  */
-export function classify({ changed, labels, event, families, specFiles, graph = noGraph, specSources = new Map() }) {
+export function classify({ changed, labels, event, families, specFiles, graph = noGraph, specSources = new Map(), specImports = new Map() }) {
   const familyByFolder = new Map(families.map((stem) => [familyFolderName(stem), stem]));
   const familySet = new Set(families);
   /** @param {string} path @returns {string | undefined} the family whose folder holds a library path */
@@ -389,6 +390,7 @@ export function classify({ changed, labels, event, families, specFiles, graph = 
   const shared = [];
   const touchedFamilies = new Set();
   const changedFamilyFiles = [];
+  const changedModules = new Set();
   const harnessSpecs = new Set();
 
   for (const path of changed) {
@@ -411,6 +413,8 @@ export function classify({ changed, labels, event, families, specFiles, graph = 
     } else if (path.startsWith(browserRoot) && !path.slice(browserRoot.length).includes('/')) {
       const fileName = path.slice(browserRoot.length);
       const owner = specOwner(fileName, familySet);
+      // A module beside the specs (`combobox.helpers.ts`) also runs every spec that imports it.
+      if (!fileName.endsWith('.spec.ts')) changedModules.add(path);
       if (owner) {
         touchedFamilies.add(owner);
         continue;
@@ -448,6 +452,7 @@ export function classify({ changed, labels, event, families, specFiles, graph = 
   let specs = [];
   const dependentFamilies = new Set();
   const fixtureSpecs = new Set();
+  const importerSpecs = new Set();
   if (l4 === 'scoped') {
     // The changed library files and every library file that uses them, directly or through others.
     const affected = affectedFiles(graph, changedFamilyFiles);
@@ -463,6 +468,9 @@ export function classify({ changed, labels, event, families, specFiles, graph = 
       else if ([...(specSources.get(file) ?? [])].some((source) => affected.has(source))) {
         inScope.add(file);
         fixtureSpecs.add(file);
+      } else if ([...(specImports.get(file) ?? [])].some((module) => changedModules.has(module))) {
+        inScope.add(file);
+        importerSpecs.add(file);
       }
     }
     specs = [...inScope].filter((file) => specFiles.includes(file)).sort();
@@ -473,6 +481,7 @@ export function classify({ changed, labels, event, families, specFiles, graph = 
     reasons.push(`families: ${sortedFamilies.join(', ') || '(none)'}`);
     if (dependentFamilies.size > 0) reasons.push(`of which built on the changed files: ${[...dependentFamilies].sort().join(', ')}`);
     if (fixtureSpecs.size > 0) reasons.push(`specs whose fixtures use the changed files: ${[...fixtureSpecs].sort().map((file) => basename(file)).join(', ')}`);
+    if (importerSpecs.size > 0) reasons.push(`specs that import the changed modules: ${[...importerSpecs].sort().map((file) => basename(file)).join(', ')}`);
     if (specs.length === 0) reasons.push('no spec exists for them yet: nothing to run');
   }
 
@@ -529,9 +538,9 @@ function filesUnder(directory, suffixes) {
   });
 }
 
-/** The text of a spec and of the modules under tests/browser it imports, directly or not. */
-function specTexts(root, spec) {
-  const texts = [];
+/** The text of a spec and of the modules under tests/browser it imports, directly or not, by repository path. */
+function specModules(root, spec) {
+  const texts = new Map();
   const seen = new Set();
   const queue = [join(root, spec)];
   while (queue.length > 0) {
@@ -539,7 +548,7 @@ function specTexts(root, spec) {
     if (seen.has(file) || !existsSync(file)) continue;
     seen.add(file);
     const text = readFileSync(file, 'utf8');
-    texts.push(text);
+    texts.set(relative(root, file).split('\\').join('/'), text);
     for (const match of text.matchAll(/\bfrom\s+'(\.{1,2}\/[^']+)'/g)) {
       const target = join(dirname(file), match[1] ?? '');
       for (const candidate of [target, `${target}.ts`, join(target, 'index.ts')]) {
@@ -551,8 +560,8 @@ function specTexts(root, spec) {
 }
 
 /**
- * The inputs `classify` reads from a checkout: the families, the spec files, the library's source graph and the
- * library files each spec's fixtures use.
+ * The inputs `classify` reads from a checkout: the families, the spec files, the library's source graph, the library
+ * files each spec's fixtures use and the modules each spec imports.
  * @param {string} root the repository root
  */
 export function readRepository(root) {
@@ -567,6 +576,8 @@ export function readRepository(root) {
   const read = (paths) => paths.map((path) => [relative(root, path).split('\\').join('/'), readFileSync(path, 'utf8')]);
   const graph = sourceGraph(read(filesUnder(join(root, libraryRoot), ['.cs'])));
 
+  const modules = new Map(specFiles.map((spec) => [spec, specModules(root, spec)]));
+  const specImports = new Map([...modules].map(([spec, texts]) => [spec, new Set([...texts.keys()].filter((path) => path !== spec))]));
   const specSources = new Map();
   const catalogPath = join(root, fixtureRoot, 'FixtureCatalog.cs');
   if (existsSync(catalogPath)) {
@@ -594,7 +605,7 @@ export function readRepository(root) {
     const byType = new Map();
     for (const spec of specFiles) {
       const used = new Set();
-      for (const text of specTexts(root, spec)) {
+      for (const text of modules.get(spec)?.values() ?? []) {
         for (const name of quotedFixtures(text, catalog)) {
           const type = catalog.get(name) ?? '';
           if (!byType.has(type)) byType.set(type, libraryFilesOf(type));
@@ -604,7 +615,7 @@ export function readRepository(root) {
       specSources.set(spec, used);
     }
   }
-  return { families, specFiles, graph, specSources };
+  return { families, specFiles, graph, specSources, specImports };
 }
 
 function readOptions(argv) {

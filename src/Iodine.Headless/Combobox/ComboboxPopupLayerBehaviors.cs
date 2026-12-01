@@ -307,14 +307,15 @@ internal sealed class ComboboxPositionerBehavior : IAsyncDisposable
     /// <returns>The content inside both cascades.</returns>
     public RenderFragment Cascade(RenderFragment? content)
     {
-        // Called at each parameter set: the content runs again after it (ComboboxContentBoundary).
+        // The test-forensics audit's F10: the positioner's own renders do not run the consumer's content again. Called at
+        // each parameter set, after which the content runs again (ComboboxContentBoundary); the boundary's fragment is one
+        // delegate, so the cascades are built once, not per content.
         boundary.Invalidate();
-        if (cascade is null || !ReferenceEquals(cascadedContent, content))
+        RenderFragment? inner = boundary.Wrap(content);
+        if (cascade is null || !ReferenceEquals(cascadedContent, inner))
         {
-            cascadedContent = content;
-
-            // The test-forensics audit's F10: the positioner's own renders do not run the consumer's content again.
-            RenderFragment shared = positioner.Context.Cascade(boundary.Wrap(content));
+            cascadedContent = inner;
+            RenderFragment shared = positioner.Context.Cascade(inner);
             ComboboxPositionerContext marker = familyContext ??= new ComboboxPositionerContext(positioner.Context);
             cascade = builder =>
             {

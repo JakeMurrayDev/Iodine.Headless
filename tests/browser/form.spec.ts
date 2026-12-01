@@ -588,7 +588,7 @@ test.describe('Form', () => {
       await expect(checkboxA).toBeFocused();
     });
 
-    test('removes the previous registered field id when another control takes over', { tag: '@coverage' }, async ({ page, mode }) => {
+    test('removes the previous registered field id when another control takes over', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
       const fixture = await gotoForm(page, mode, 'form-switch');
       const scope = fixture.locator('[data-case="takeover"]');
 

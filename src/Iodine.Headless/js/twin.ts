@@ -66,8 +66,9 @@ export interface TwinChannel {
   /**
    * Sends one callback payload to the twin's `[JSInvokable]` method; never awaited by the module. A delivery the runtime
    * rejects because the twin is gone (its circuit no longer available, its reference disposed) marks the channel lost:
-   * later reports send nothing, `decide` returns the fallback, and the `onLost` callbacks run once. Any other rejection (a
-   * failure of the twin's handler) still surfaces as an unhandled rejection.
+   * later reports send nothing, `decide` returns the fallback, and the `onLost` callbacks run once. Only Blazor's own
+   * sentences count. Any other rejection (a failure of the twin's handler) is reported as an uncaught error
+   * (`reportError`) and leaves the channel live.
    */
   report(methodName: string, payload: unknown): void;
   /**
@@ -81,11 +82,27 @@ export interface TwinChannel {
 // circuit is disposed with "The circuit associated with this dispatcher is no longer available." and a call through a
 // disposed reference with "There is no tracked object with id ...". A connection that is only interrupted queues or holds
 // the call instead, so it never marks a channel lost.
-const lostTwinMessage = /no longer available|no tracked object/i;
+// Review item 5: only Blazor's own sentences match, whole. The first is thrown by the page (blazor.web.js's
+// throwIfDispatchingWhenDisposed); the second is Microsoft.JSInterop's ArgumentException, whose text reaches the page with
+// its type and stack on WebAssembly or with DetailedErrors. A consumer's exception that merely mentions either phrase
+// never mutes the channel.
+const circuitGone = 'The circuit associated with this dispatcher is no longer available.';
+const referenceDisposed = /(^|: )There is no tracked object with id '\d+'\. Perhaps the DotNetObjectReference instance was already disposed\./;
 
 function isLostTwin(error: unknown): boolean {
   const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
-  return lostTwinMessage.test(message);
+  return message === circuitGone || referenceDisposed.test(message);
+}
+
+// A failure of the twin's handler is the page's to see, as an uncaught error; the channel stays live.
+function reportFailure(error: unknown): void {
+  if (typeof globalThis.reportError === 'function') {
+    globalThis.reportError(error);
+    return;
+  }
+  queueMicrotask(() => {
+    throw error;
+  });
 }
 
 /**
@@ -142,10 +159,11 @@ export function createTwinChannel(twin: DotNetTwin): TwinChannel {
         return;
       }
       twin.invokeMethodAsync<void>(methodName, JSON.stringify(payload)).catch((error: unknown) => {
-        if (!isLostTwin(error)) {
-          throw error;
+        if (isLostTwin(error)) {
+          markLost();
+        } else {
+          reportFailure(error);
         }
-        markLost();
       });
     },
     onLost(callback) {

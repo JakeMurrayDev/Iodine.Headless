@@ -1565,6 +1565,22 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
         await EmitHighlightAsync(activeIndex, @event);
     }
 
+    // Base UI's `store.set('activeIndex', …)` in the post-commit highlight (AriaCombobox.tsx:1104-1202): the index moves, and
+    // the module is asked for it, with no emission; ResolvePendingHighlightAsync's reconciliation emits when the highlighted
+    // item changed (the Autocomplete audit's F4, 2026-12-01).
+    private async Task MoveActiveIndexAsync(int? activeIndex)
+    {
+        if (State.ActiveIndex != activeIndex)
+        {
+            Write(State with { ActiveIndex = activeIndex });
+        }
+
+        if (requestHighlight is not null && listBehavior?.HighlightedIndex != activeIndex)
+        {
+            await requestHighlight(activeIndex);
+        }
+    }
+
     private async Task EmitHighlightAsync(int? index, EventSnapshot? @event)
     {
         // AriaCombobox.tsx:606-624 (emitHighlight): a clear of a clear highlight is not reported.
@@ -2023,7 +2039,7 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
                 else if (navigable && (candidates.Count > 0 || (!State.HasItems && !HasFilteredItemsInput)))
                 {
                     pendingHighlight = null;
-                    await SetIndicesAsync(0, null, fromModule: false);
+                    await MoveActiveIndexAsync(0);
                 }
             }
             else if (State.InputValue.Trim().Length == 0)
@@ -2054,7 +2070,7 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
                 if ((navigable || !PopupMounted) && inputs.AutoHighlight == ComboboxAutoHighlightMode.Always && !pending.Selection
                     && State.SelectionMode == ComboboxSelectionMode.None)
                 {
-                    await SetIndicesAsync(0, null, fromModule: false);
+                    await MoveActiveIndexAsync(0);
                 }
 
                 if (navigable)
@@ -2065,15 +2081,15 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
                     {
                         int toggled = pending.HasToggledValue ? ItemEquality.FindItemIndex(Slots(candidates), pending.ToggledValue!, inputs.IsItemEqualToValue) : -1;
                         int? next = toggled != -1 ? toggled : FindSelectedIndexIn(candidates);
-                        await SetIndicesAsync(next, null, fromModule: false);
+                        await MoveActiveIndexAsync(next);
                     }
                     else if (pending.Selection)
                     {
-                        await SetIndicesAsync(null, null, fromModule: false);
+                        await MoveActiveIndexAsync(null);
                     }
                     else if (inputs.AutoHighlight == ComboboxAutoHighlightMode.Always)
                     {
-                        await SetIndicesAsync(0, null, fromModule: false);
+                        await MoveActiveIndexAsync(0);
                     }
                 }
             }
@@ -2084,14 +2100,20 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
             return;
         }
 
+        // AriaCombobox.tsx:1192-1227 (the Autocomplete audit's F4, 2026-12-01): the paths above write the index only, as Base
+        // UI's `store.set('activeIndex', …)` does; this reconciliation emits once, when the highlighted item changed.
         if (State.ActiveIndex is not int active)
         {
             if (inputs.AutoHighlight == ComboboxAutoHighlightMode.Always && candidates.Count > 0)
             {
-                await SetIndicesAsync(0, null, fromModule: false);
+                await MoveActiveIndexAsync(0);
+                active = 0;
             }
-
-            return;
+            else
+            {
+                await EmitHighlightAsync(null, null);
+                return;
+            }
         }
 
         if (active >= candidates.Count && (State.HasItems || HasFilteredItemsInput))

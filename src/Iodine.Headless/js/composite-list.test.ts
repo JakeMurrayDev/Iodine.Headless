@@ -2710,7 +2710,10 @@ describe('list navigation rows without a Base UI title (port)', () => {
     harness.reference.focus();
     harness.popup.setOpen(true, 'none');
 
-    const composing = keyDown(harness.reference, 'ArrowDown', { isComposing: true });
+    // A browser sends a composition's keydown with `isComposing` and `which` 229; some send `which` 229 alone.
+    const composing = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true, composed: true, isComposing: true });
+    Object.defineProperty(composing, 'which', { value: 229 });
+    harness.reference.dispatchEvent(composing);
     const candidate = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true, composed: true });
     Object.defineProperty(candidate, 'which', { value: 229 });
     harness.reference.dispatchEvent(candidate);

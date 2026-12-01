@@ -214,7 +214,14 @@ export function submitImplicitly(input: HTMLInputElement): void {
     return;
   }
   const fields = Array.from(form.elements);
-  const button = fields.find(isSubmitButton);
+  // The default button is the first submit button the form owns in tree order; `form.elements` leaves out image inputs.
+  let button: HTMLButtonElement | HTMLInputElement | undefined;
+  for (const candidate of input.ownerDocument.querySelectorAll('button, input')) {
+    if (isSubmitButton(candidate) && candidate.form === form) {
+      button = candidate;
+      break;
+    }
+  }
   if (button) {
     // A disabled default button, its own or its fieldset's, blocks the submission.
     if (!button.matches(':disabled')) {
@@ -412,8 +419,11 @@ function attachInput(element: HTMLInputElement, initial: ComboboxOptions, channe
       // mounts in the open's commit, so its Enter meets the highlight the keys before it made. While the popup list's handle
       // has not attached (Server), the Enter waits with the keys the list holds, prevented so the form does not submit
       // ahead of the selection, and runs after them once the list attaches; a close drops it.
+      // The review of 2026-12-01: only a list the open rendered is waited for; a popup with no List part, or a list not in
+      // the document, has no attach coming, so the Enter closes at once and stays the form's.
       const submits = !event.defaultPrevented;
-      if (!options.inline && holdListKey(element, event, () => replayEnter(event, submits))) {
+      const listRendered = options.listId != null && doc.getElementById(options.listId) !== null;
+      if (!options.inline && listRendered && holdListKey(element, event, () => replayEnter(event, submits))) {
         return;
       }
       enterOnOpenList(event);

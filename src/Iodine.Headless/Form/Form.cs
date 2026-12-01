@@ -220,8 +220,13 @@ public sealed class Form : PartBase<EmptyState>
     {
         // FRM-API-05, FFI-FRM-04 (audit F2): Base UI's validate() reads each control's validity from the DOM, so an untouched
         // control's native constraints count; the controls' state is read once, through the form element, as a submission
-        // reads it.
+        // reads it. On Server the read is also the barrier of a submission's update (audit F4).
         await ReadControlsAsync().ConfigureAwait(true);
+        if (JSRuntime is not IJSInProcessRuntime)
+        {
+            await RefreshPendingControlsAsync().ConfigureAwait(true);
+        }
+
         FieldRegistry registry = scope.Registry;
         if (string.IsNullOrEmpty(fieldName))
         {
@@ -301,6 +306,13 @@ public sealed class Form : PartBase<EmptyState>
         scope.BeginSubmit();
         FieldRegistry registry = scope.Registry;
         ApplyStates(request.Controls);
+        if (JSRuntime is not IJSInProcessRuntime && AnyControlMayBeBehind())
+        {
+            // FFI-FRM-04, FFI-EVT-01 (audit F4): Base UI validates against a DOM that already shows every committed value. On
+            // Server the read above can precede a render batch, or an update, that writes a value C# already holds.
+            await ReadControlsAsync().ConfigureAwait(true);
+            await RefreshPendingControlsAsync().ConfigureAwait(true);
+        }
 
         string[] ids = [.. registry.Ids];
         foreach (string id in ids)
@@ -337,11 +349,12 @@ public sealed class Form : PartBase<EmptyState>
         FieldRegistry registry = scope.Registry;
         foreach (FormControlState state in controls)
         {
-            if (registry.TryGet(state.Id, out FieldRegistryEntry entry) && entry.ApplyState is { } apply)
+            if (registry.TryGet(state.Id, out FieldRegistryEntry entry) && entry.Control is { } control && control.ApplyState(state.Value, state.Validity))
             {
-                apply(state.Value, state.Validity);
+                continue;
             }
-            else if (registry.TryGetInput(state.Id, out FieldValidationInput input))
+
+            if (registry.TryGetInput(state.Id, out FieldValidationInput input))
             {
                 input.Report(state.Validity);
             }
@@ -363,6 +376,44 @@ public sealed class Form : PartBase<EmptyState>
         }
     }
 
+    // Audit F4: whether a submission's read can be behind a value C# holds (Server only), unless every control tells it is not.
+    private bool AnyControlMayBeBehind()
+    {
+        FieldRegistry registry = scope.Registry;
+        foreach (string id in registry.Ids)
+        {
+            if (registry.TryGet(id, out FieldRegistryEntry entry) && entry.Control is { MayBeBehind: true })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Audit F4 (FFI-FRM-04, FFI-EVT-01), Server: the read before this answered after the browser applied every render batch
+    // sent before it; the yield lets the after-render work those batches started run (a control re-registers and starts the
+    // refresh of a value it writes there); then each control whose change still waits for its element's state refreshes,
+    // all at once, so the form validates the state C# holds. One round trip for the read, one more only for such a control.
+    private async Task RefreshPendingControlsAsync()
+    {
+        await Task.Yield();
+        FieldRegistry registry = scope.Registry;
+        List<Task>? refreshes = null;
+        foreach (string id in registry.Ids)
+        {
+            if (registry.TryGet(id, out FieldRegistryEntry entry) && entry.Control is { NeedsRefresh: true } control)
+            {
+                (refreshes ??= []).Add(control.RefreshAsync());
+            }
+        }
+
+        if (refreshes is not null)
+        {
+            await Task.WhenAll(refreshes).ConfigureAwait(true);
+        }
+    }
+
     // FFI-FOC-01/02: every invalid entry blocks; those with a control are listed, in registration order. A group's control
     // is its representative member when the form blocks (M2 track 6, settled by the orchestrator 2026-10-23).
     private List<string> InvalidControlIds(out bool anyInvalid)
@@ -378,7 +429,7 @@ public sealed class Form : PartBase<EmptyState>
             }
 
             anyInvalid = true;
-            if ((entry.ResolveControlId is { } resolve ? resolve() : entry.ControlId) is { } controlId)
+            if ((entry.Control is { } control ? control.ResolveControlId(entry.ControlId) : entry.ControlId) is { } controlId)
             {
                 ids.Add(controlId);
             }

@@ -25,7 +25,7 @@ namespace Iodine.Headless;
 //   inputs instead (checkbox-group §8, FFI-FRM-24); a commit it starts refreshes every member's input.
 // - ADR 05 Amendments 2026-10-22: EditContext participation through the checked expression.
 /// <summary>The field behavior of a control backed by a hidden checkbox input.</summary>
-internal sealed class CheckableFieldBehavior : IDisposable
+internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource
 {
     private const string BlurReport = "blur";
     private const string FocusReport = "focus";
@@ -157,6 +157,11 @@ internal sealed class CheckableFieldBehavior : IDisposable
     /// <summary>Gets the field's state as the control renders it.</summary>
     /// <value>The field's snapshot with the control's effective disabled state.</value>
     public FieldStateSnapshot Snapshot => (fieldScope?.State ?? FieldStateSnapshot.Default) with { Disabled = EffectiveDisabled };
+
+    // FFI-FRM-04 (audit F4): C# renders the hidden input's checked state; the after-render that follows the browser's
+    // acknowledgement of that render observes it, so until then a checked state C# set may not be in the element.
+    /// <inheritdoc />
+    bool? IFieldControlSource.ElementBehind => syncedChecked is bool synced && synced != parameters.Checked;
 
     /// <summary>Gets a value indicating whether the control is inside a field.</summary>
     /// <value><see langword="true"/> when a <see cref="FieldRoot"/> encloses it.</value>

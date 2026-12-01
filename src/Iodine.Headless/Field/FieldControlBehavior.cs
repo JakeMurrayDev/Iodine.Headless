@@ -30,7 +30,7 @@ namespace Iodine.Headless;
 //   blur re-commit after the render (ADR 01 decision 3 amendment).
 // - ADR 05 Amendments 2026-10-22: EditContext participation.
 /// <summary>The behavior of a field control: what <see cref="FieldControl"/> and <see cref="Input"/> share.</summary>
-internal sealed class FieldControlBehavior : IDisposable
+internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
 {
     /// <summary>Represents the event the form module reports a value change for.</summary>
     public const string InputEvent = "oninput";
@@ -138,6 +138,14 @@ internal sealed class FieldControlBehavior : IDisposable
     /// <summary>Gets a task that completes when the form module is attached to the element.</summary>
     /// <value>The attach task, for the fixtures.</value>
     public Task TwinAttached => attachedSource.Task;
+
+    // FFI-FRM-04 (audit F4): an uncontrolled element's value is the user's; the module writes C#'s value only for a consumer's
+    // value that differs from the one the element last reported, or a changed default value, until the module answers.
+    /// <inheritdoc />
+    bool? IFieldControlSource.ElementBehind => syncPending
+        || (controlled.IsControlled
+            ? controlled.Value is { } value && !string.Equals(value, lastValue, StringComparison.Ordinal)
+            : !string.Equals(parameters.DefaultValue, defaultValueSynced, StringComparison.Ordinal));
 
     // FLD-STA-03: the field's state with `disabled = fieldDisabled || disabledProp`; outside a field, the default state.
     /// <summary>Gets the control's state.</summary>

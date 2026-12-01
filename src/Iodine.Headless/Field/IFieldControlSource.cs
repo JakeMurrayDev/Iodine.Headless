@@ -15,4 +15,14 @@ internal interface IFieldControlSource
     /// a <see langword="null"/> value means no value and the field reads the registration's projection.
     /// </value>
     bool RegistersRawValue => false;
+
+    // FFI-FRM-04, FFI-EVT-01 (audit F4): on Server a value C# writes reaches the element a render batch, or an update, after C#
+    // holds it, so a submission's read can find the element behind. A control that can tell says whether it is; one that
+    // cannot (the default) is treated as possibly behind.
+    /// <summary>Gets a value indicating whether C# holds a value the control's element may not show yet.</summary>
+    /// <value>
+    /// <see langword="true"/> while a value C# wrote is on its way to the element; <see langword="false"/> while the element
+    /// shows C#'s value (or the user owns it); <see langword="null"/>, the default, when the control cannot tell.
+    /// </value>
+    bool? ElementBehind => null;
 }

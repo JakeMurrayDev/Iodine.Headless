@@ -59,6 +59,7 @@ internal sealed class FieldValidation : IDisposable
     /// <param name="cancelPending"><see langword="true"/> to only cancel pending work, as unregistration and replacement do.</param>
     public void Change(object? value, bool cancelPending = false)
     {
+        field.SettleValueChange();
         CancelDebounce();
         commitSequence++;
         if (cancelPending)

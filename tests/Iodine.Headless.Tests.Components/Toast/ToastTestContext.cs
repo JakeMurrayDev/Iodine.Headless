@@ -40,10 +40,12 @@ internal sealed class ToastTestContext : IDisposable
     public void Advance<TComponent>(IRenderedComponent<TComponent> cut, int milliseconds)
         where TComponent : IComponent => cut.InvokeAsync(() => Clock.Advance(TimeSpan.FromMilliseconds(milliseconds))).GetAwaiter().GetResult();
 
-    // The styles the roots send to the `toast` module, in document order: after the attach the module writes the element's
-    // style from them, and the rendered style stays the one of the attach (the handover).
+    // The styles the roots show through the `toast` module, in document order: after the attach the module writes the
+    // element's style from them, and the rendered style stays the one of the attach (the handover). Each is the root's
+    // stack variables, which the viewport sends in its update (audit F4; ToastStackBatchTests checks that update), then the
+    // style the root sends as the writer's consumer band.
     public static IReadOnlyList<string?> RootStyles(IRenderedComponent<ToastHost> cut) =>
-        [.. cut.FindComponents<ToastRoot<NoPayload>>().Select(root => root.Instance.SentStyle)];
+        [.. cut.FindComponents<ToastRoot<NoPayload>>().Select(root => root.Instance.SentStyle is { } sent ? $"{root.Instance.StackStyle}; {sent}" : root.Instance.StackStyle)];
 
     public static IReadOnlyList<IElement> Roots<TComponent>(IRenderedComponent<TComponent> cut)
         where TComponent : IComponent => cut.FindAll("[data-testid=root]");

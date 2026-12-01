@@ -286,6 +286,48 @@ public sealed class ToastManagerPortTests
         Assert.Equal(new ToastObject<Draft> { Title = "x" }.GetHashCode(), new ToastObject<Draft> { Title = "x", Description = null }.GetHashCode());
     }
 
+    // Audit F6 (2026-12-01): Base UI's re-add is removeToast(id, skip) then the add, one React commit; here one write with
+    // the same final state, the interaction cleared only when the removal left the list empty.
+    [Theory(DisplayName = "port: re-adding a closing toast is one write with Base UI's final state")]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Requirement", "TST-STA-06")]
+    [Trait("Requirement", "TST-STA-15")]
+    [Trait("Requirement", "TST-ANI-07")]
+    public void Re_adding_a_closing_toast_is_one_write_with_Base_UIs_final_state(bool alone)
+    {
+        using ToastHarness<NoPayload> harness = new();
+        int removed = 0;
+        if (!alone)
+        {
+            harness.Manager.Add(new ToastObject { Id = "older", Timeout = 0 });
+        }
+
+        harness.Manager.Add(new ToastObject { Id = "same", Timeout = 0, OnRemove = () => removed++ });
+        if (!alone)
+        {
+            harness.Manager.Add(new ToastObject { Id = "newer", Timeout = 0 });
+        }
+
+        harness.Manager.Close("same");
+        harness.Store.SetHovering(true);
+        harness.Store.SetFocused(true);
+        int writes = 0;
+        IReadOnlyList<ToastObject<NoPayload>> start = harness.Toasts;
+        using IDisposable observation = harness.Store.Subscribe(_ => writes++);
+
+        harness.Manager.Add(new ToastObject { Id = "same", Title = "again", Timeout = 0 });
+
+        Assert.Equal(1, writes);
+        Assert.NotSame(start, harness.Toasts);
+        Assert.Equal(alone ? ["same"] : ["same", "newer", "older"], harness.Toasts.Select(toast => toast.Id));
+        Assert.Equal(TransitionStatus.Starting, harness.Find("same")?.TransitionStatus);
+        Assert.Equal("again", harness.Find("same")?.Title);
+        Assert.Equal(0, removed);
+        Assert.Equal(!alone, harness.Store.State.Hovering);
+        Assert.Equal(!alone, harness.Store.State.Focused);
+    }
+
     // A dedicated thread standing in for the renderer's synchronization context: work posted from another thread runs
     // there in order, and work invoked on it runs inline, as Blazor's dispatcher does.
     private sealed class RendererThread : IDisposable

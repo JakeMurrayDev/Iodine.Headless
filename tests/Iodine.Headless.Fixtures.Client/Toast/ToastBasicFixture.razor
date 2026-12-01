@@ -11,7 +11,7 @@
     width in px), `title`, `priority=high`, `anchored=1` (positioner settings whose anchor is set to none, so the toast
     cannot be swiped), `touch=1` (`touch-action: none` on the roots, so a touch drag is not a pan), `recreate=1` (each root given a fresh copy of its toast), `portaled=1` (a button inside each root, portaled to the body). `show` also lengthens the titles
     (ToastRoot.test.tsx's "registers an active toast after its root remounts"); `add-one`, `add-two` and `close-one` add
-    and close the toasts `one` and `two`. The controls record nothing themselves: `data-closed` and `data-removed` list the ids, `data-reports` the
+    and close the toasts `one` and `two`; `remount-viewport` creates the viewport again under the same provider. The controls record nothing themselves: `data-closed` and `data-removed` list the ids, `data-reports` the
     module's reports C# applied.
 *@
 <FixtureContainer Name="toast-basic" data-attached="@(Attached ? "true" : "false")" data-closed="@Closed" data-removed="@Removed"
@@ -33,7 +33,7 @@
         <button type="button" data-testid="add" @onclick="Add">add</button>
     }
     <ToastProvider TData="NoPayload" @ref="Provider" Timeout="@timeout" Limit="@(limit ?? 3)">
-        <ToastViewport @ref="Viewport" data-testid="viewport" style="position: fixed; right: 16px; bottom: 16px; width: 300px">
+        <ToastViewport @key="viewportGeneration" @ref="Viewport" data-testid="viewport" data-generation="@viewportGeneration" style="position: fixed; right: 16px; bottom: 16px; width: 300px">
             <ToastsContent Context="toasts">
                 @if (shown)
                 {
@@ -75,6 +75,7 @@
     <button type="button" data-testid="add-one" @onclick="@(() => Manager.Add(Recorded("one") with { Title = "One", Timeout = 0 }))">add-1</button>
     <button type="button" data-testid="add-two" @onclick="@(() => Manager.Add(Recorded("two") with { Title = "Two", Timeout = 0 }))">add-2</button>
     <button type="button" data-testid="close-one" @onclick="@(() => Manager.Close("one"))">close-1</button>
+    <button type="button" data-testid="remount-viewport" @onclick="() => viewportGeneration++">remount viewport</button>
 </FixtureContainer>
 
 @code {
@@ -93,6 +94,7 @@
     private bool recreate;
     private string? fixedId;
     private string? rootStyle;
+    private int viewportGeneration;
 
     /// <inheritdoc />
     protected override void OnInitialized()

@@ -1,19 +1,20 @@
 namespace Iodine.Headless;
 
 // TST §3.2 (createToastManager.ts:12-104, useToastManager.ts:9-24); TST-API-05..10, TST-EVT-06, TST-EVT-11; ADR 05
-// Amendments 2026-10-18 item 3 (a class with createToastManager's methods and a subscription event, not a store) and
-// 2026-11-18 item 3 (chosen by the user 2026-11-18): registered scoped, the Provider's cascaded instance is the
-// useToastManager equivalent, a call off the renderer's context is marshalled through each subscribed Provider, the id
-// returned at once, and a public Changed event. The Provider's subscription (Base UI's ' subscribe', TST-API-10) is
-// internal. Events reach every Provider subscribed at the moment of the call, synchronously when the call is made on that
-// Provider's context; a manager with no Provider discards them (TST-API-08).
+// Amendments 2026-10-18 item 3 (a class with createToastManager's methods and a subscription event, not a store),
+// 2026-11-18 item 3 (chosen by the user 2026-11-18: registered scoped, a call off the renderer's context marshalled through
+// each subscribed Provider, the id returned at once, a public Changed event) and 2026-12-01 (audit F1: the useToastManager
+// equivalent is a manager each Provider creates for itself and alone subscribes to, so it acts on the nearest store only).
+// The Provider's subscription (Base UI's ' subscribe', TST-API-10) is internal. Events reach every Provider subscribed at
+// the moment of the call, synchronously when the call is made on that Provider's context; a manager with no Provider
+// discards them (TST-API-08).
 /// <summary>Shows, updates and closes toasts, and tracks the toasts shown.</summary>
 /// <typeparam name="TData">The type of the custom data the toasts carry.</typeparam>
 /// <remarks>
 /// <para>
-/// A toast provider acts on the calls of the manager it is given, of the manager registered for the application, or of
-/// a manager of its own, and cascades that manager to its content. Several providers may share one manager: each shows
-/// every toast added through it.
+/// A toast provider cascades a manager of its own to its content, which acts on that provider's toasts only. A provider
+/// also acts on the calls of the manager it is given, or of the manager registered for the application, which can be
+/// injected anywhere: several providers may share one such manager, and each shows every toast added through it.
 /// </para>
 /// <para>
 /// The methods can be called from any thread. A call made away from a provider's renderer is applied on that renderer;
@@ -29,13 +30,17 @@ public class ToastManager<TData>
     private IToastManagerListener<TData>[] listeners = [];
 
     /// <summary>Occurs after the toasts of a provider subscribed to this manager change.</summary>
-    /// <remarks>The event is raised on that provider's renderer.</remarks>
+    /// <remarks>
+    /// The event is raised on that provider's renderer. For the manager a provider cascades, it is raised after each change
+    /// of that provider's toasts.
+    /// </remarks>
     public event EventHandler? Changed;
 
     /// <summary>Gets the toasts shown, newest first.</summary>
     /// <value>
-    /// The toasts of the first provider subscribed to this manager, or an empty list while none is. The list is replaced,
-    /// never changed, on every change; <see cref="Changed"/> is raised after each.
+    /// The toasts of the first provider subscribed to this manager, or an empty list while none is; for the manager a
+    /// provider cascades, that provider's toasts. The list is replaced, never changed, on every change;
+    /// <see cref="Changed"/> is raised after each.
     /// </value>
     public IReadOnlyList<ToastObject<TData>> Toasts
     {
@@ -191,7 +196,8 @@ public class ToastManager<TData>
 /// <remarks>
 /// <para>
 /// <c>AddIodineHeadless</c> registers one instance per scope: per circuit on the server, per application in the
-/// browser. Inject it anywhere to show toasts; a toast provider without a manager of its own uses it.
+/// browser. Inject it anywhere, outside a toast provider included, to show toasts: every toast provider whose
+/// <c>Manager</c> is not set acts on its calls.
 /// </para>
 /// </remarks>
 public sealed class ToastManager : ToastManager<NoPayload>;

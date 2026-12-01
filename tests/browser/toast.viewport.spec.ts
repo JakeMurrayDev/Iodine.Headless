@@ -1,4 +1,4 @@
-import { test, expect, advanceTime, testWithTouch, touchDrag, type Page } from './helpers';
+import { test, expect, advanceTime, delayCircuit, testWithTouch, touchDrag, type Page } from './helpers';
 import type { Locator } from '@playwright/test';
 import { addToast, centreOf, openToast, recorded } from './toast.helpers';
 
@@ -24,15 +24,6 @@ async function hover(page: Page, locator: Locator): Promise<void> {
 
 async function leave(page: Page): Promise<void> {
   await page.mouse.move(2, 2, { steps: 2 });
-}
-
-/**
- * Waits for the three focus guards after F6 (issue 318). Base UI renders them in F6's own state update; here C# renders
- * them once the `f6` report has made its round trip (TST-DOM-04), so a Shift+Tab or Tab before then leaves the viewport in
- * the document's tab order instead of meeting a guard that returns focus to the element focused before F6.
- */
-async function guardsRendered(page: Page): Promise<void> {
-  await expect(page.locator('[data-base-ui-focus-guard]')).toHaveCount(3);
 }
 
 test.describe('Toast.Viewport', () => {
@@ -68,7 +59,6 @@ test.describe('Toast.Viewport', () => {
     await addToast(page);
 
     await page.keyboard.press('F6');
-    await guardsRendered(page);
     await page.keyboard.press('Tab');
     await expect(page.getByTestId('root')).toBeFocused();
     await page.keyboard.press('Shift+Tab');
@@ -82,7 +72,6 @@ test.describe('Toast.Viewport', () => {
     await addToast(page);
 
     await page.keyboard.press('F6');
-    await guardsRendered(page);
     await page.keyboard.press('Tab'); // first toast
     await expect(page.locator('[data-toast-id="t2"]')).toBeFocused();
     await page.keyboard.press('Tab'); // first toast close button
@@ -94,6 +83,44 @@ test.describe('Toast.Viewport', () => {
     await page.keyboard.press('Tab');
 
     await expect(page.getByTestId('add')).toBeFocused();
+  });
+
+  // Audit F2 (2026-12-01): Base UI renders the guards in F6's own state update; the port's module makes them tabbable in
+  // its F6 handler, so a Tab and a Shift+Tab pressed before the server has answered the `f6` report meet them. Before, C#
+  // rendered the guards a round trip after F6 and the issue 318 fix waited for them; under 150 ms of one-way delay the
+  // Shift+Tab left the first toast for the element before the viewport.
+  test('port: Tab and Shift+Tab right after F6 meet the focus guards, with no wait for the server', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    if (mode === 'server') {
+      await delayCircuit(page, 150);
+    }
+    await openToast(page, mode);
+    await addToast(page);
+
+    await page.keyboard.press('F6');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+
+    await expect(page.getByTestId('add')).toBeFocused();
+  });
+
+  // Audit F8 (2026-12-01): the previous focus is the viewport module's, so a viewport created again under the same provider
+  // has none; its guards stay out of the tab order until its own F6, and a Tab from the page never stops on a hidden guard.
+  test('port: a viewport created again after F6 keeps its focus guards out of the tab order', async ({ page, mode }) => {
+    const fixture = await openToast(page, mode);
+    await addToast(page);
+    await page.keyboard.press('F6');
+    await expect(page.getByTestId('viewport')).toBeFocused();
+    await expect.poll(async () => recorded(fixture, 'data-reports')).toContain('f6');
+
+    // The viewport created again is rendered (its generation), with its guards.
+    await page.getByTestId('remount-viewport').click();
+    await expect(page.getByTestId('viewport')).toHaveAttribute('data-generation', '1');
+    await expect(page.locator('[data-base-ui-focus-guard]')).toHaveCount(3);
+    await page.locator('[data-sync-button]').focus();
+    await page.keyboard.press('Tab');
+
+    await expect(page.getByTestId('root')).toBeFocused();
+    expect(await page.evaluate(() => document.activeElement?.hasAttribute('data-base-ui-focus-guard'))).toBe(false);
   });
 
   test('port: a real hover expands the stack and pauses the timers, and leaving collapses and resumes them', async ({ page, mode }) => {
@@ -406,7 +433,6 @@ test.describe('Toast.Viewport', () => {
     await expect(page.getByTestId('viewport')).toBeFocused();
     await page.keyboard.press('Shift+Tab');
     await expect(button).toBeFocused();
-    await expect(page.locator('[data-base-ui-focus-guard]')).toHaveCount(3);
 
     await page.keyboard.press('Tab');
     await expect(button).toBeFocused();
@@ -459,9 +485,8 @@ test.describe('Toast.Viewport', () => {
       // Close the newest toast: it enters `ending` and stays mounted for its 10 s exit.
       await page.getByTestId('close-newest').click();
       await expect(newest).toHaveAttribute('data-ending-style', '');
-      // F6 focuses the viewport and renders the focus guards; Tab lands on the first inner guard from the viewport.
+      // F6 focuses the viewport and makes the focus guards tabbable; Tab lands on the first inner guard from the viewport.
       await page.keyboard.press('F6');
-      await expect(page.locator('[data-base-ui-focus-guard]')).toHaveCount(3);
       await page.keyboard.press('Tab');
 
       await expect(survivor).toBeFocused();
@@ -475,7 +500,6 @@ test.describe('Toast.Viewport', () => {
 
       await page.keyboard.press('F6');
       await expect(page.getByTestId('viewport')).toBeFocused();
-      await expect(page.locator('[data-base-ui-focus-guard]')).toHaveCount(3);
       await page.keyboard.press('Tab');
 
       await expect(button).toBeFocused();

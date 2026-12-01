@@ -1,8 +1,8 @@
 // The `toast` component module (ADR 04 §1; its scope in ADR 04 Amendments 2026-11-18, the `toast` cell; the 9b design
 // points of 2026-11-19, chosen by the user): Toast's own swipe gesture and its movement styles, the Root's measurement and
 // the Content observers, the Viewport's hover, focus, F6, window and touch listeners, the routing of the focus guards C#
-// renders, and the focus hand-off C# computes at close. One `ToastTwin` per part, three part literals (DP1 (a)); the
-// contract is docs/components/toast.md (§5.2, §6, §9). Transcribed from Base UI v1.9.0: toast/root/ToastRoot.tsx,
+// renders (tabbable from F6 on, audit F2), and the focus hand-off C# computes at close. One `ToastTwin` per part, three
+// part literals (DP1 (a)); the contract is docs/components/toast.md (§5.2, §6, §9). Transcribed from Base UI v1.9.0: toast/root/ToastRoot.tsx,
 // toast/viewport/ToastViewport.tsx, toast/content/ToastContent.tsx and the focus half of toast/store.ts.
 //
 // The store, its timers and every derived flag are C#'s (ADR 01 decision 4; the M6 plan's decision 19 (a)): the module
@@ -70,6 +70,9 @@ const SWIPE_DIRECTION_ATTRIBUTE = 'data-swipe-direction';
 const ENDING_STYLE_ATTRIBUTE = 'data-ending-style';
 const MOVEMENT_X = '--toast-swipe-movement-x';
 const MOVEMENT_Y = '--toast-swipe-movement-y';
+const STACK_INDEX = '--toast-index';
+const STACK_OFFSET_Y = '--toast-offset-y';
+const STACK_HEIGHT = '--toast-height';
 
 // ADR 04 Amendments 2026-11-18, the bands paragraph (decision 5 as revised, chosen by the user): Base UI passes the drag
 // styles through the Root's merged `style` prop, where the consumer's wins (ToastRoot.tsx:445-459,476-482), and writes the
@@ -82,6 +85,21 @@ const NOOP = () => {};
 // ---------------------------------------------------------------------------------------------------------------
 // Options and reports
 // ---------------------------------------------------------------------------------------------------------------
+
+// Audit F4 (2026-12-01; ADR 16): the stack variables of a viewport's roots travel in its one update (TST-DOM-10..12).
+/** One root's stack variables; mirrors `ToastStackOptions` in C#. */
+export interface ToastStackEntry {
+  /** The index, among the viewport's references, of the root's element; absent in a root's own options. */
+  rootRef?: number | null;
+  /** `--toast-index`. */
+  index: number;
+  /** `--toast-offset-y`, in pixels. */
+  offsetY: number;
+  /** `--toast-height`, in pixels; absent when it is not set. */
+  height?: number | null;
+  /** The root's number of these values, increasing with each change: the newest wins, whatever order they arrive in. */
+  revision: number;
+}
 
 /** The part a handle serves; mirrors the part literals of `ToastTwin` in C#. */
 export type ToastPart = 'viewport' | 'root' | 'content';
@@ -125,6 +143,10 @@ export interface ToastOptions extends TwinOptions {
   lifecycle?: number;
   /** Content: the index, among the references, of its Root's element. */
   rootRef?: number | null;
+  /** Root inside a viewport: its stack variables at the attach; later ones arrive in the viewport's `stacks`. */
+  stack?: ToastStackEntry | null;
+  /** Viewport: the stack variables of every root inside it. */
+  stacks?: ToastStackEntry[] | null;
 }
 
 /** What a Viewport reports; C# applies each to the store. */
@@ -250,6 +272,50 @@ function takeOver(element: HTMLElement, style: string | null | undefined): void 
   styleWriter(element).setConsumer(style ?? null);
 }
 
+// Audit F4: a root's newest stack variables, kept on its element so that the viewport's update and the root's own attach
+// meet whatever order they arrive in, and written in the band under the consumer's style once the root's handle has taken
+// the style over (Base UI merges them into the Root's `style` ahead of the consumer's, ToastRoot.tsx:476-482).
+const rootStack = Symbol('iodine.toast.stack');
+
+interface StackedRoot extends HTMLElement {
+  [rootStack]?: ToastStackEntry;
+}
+
+function writeStack(root: HTMLElement, entry: ToastStackEntry): void {
+  const band = styleWriter(root).layer(DRAG_BAND);
+  band.set(STACK_INDEX, String(entry.index));
+  band.set(STACK_OFFSET_Y, `${entry.offsetY}px`);
+  if (entry.height === null || entry.height === undefined) {
+    band.remove(STACK_HEIGHT);
+  } else {
+    band.set(STACK_HEIGHT, `${entry.height}px`);
+  }
+}
+
+function applyStack(root: HTMLElement, entry: ToastStackEntry): void {
+  const held = root as StackedRoot;
+  const current = held[rootStack];
+  if (current && current.revision > entry.revision) {
+    return;
+  }
+  held[rootStack] = entry;
+  if ((root as unknown as Record<symbol, boolean>)[takenOver]) {
+    writeStack(root, entry);
+  }
+}
+
+function applyStacks(entries: ToastStackEntry[] | null | undefined, references: TwinReferences, captures: TwinCaptures): void {
+  if (!entries) {
+    return;
+  }
+  for (const entry of entries) {
+    const root = resolveReference<HTMLElement>(references, entry.rootRef, captures);
+    if (root) {
+      applyStack(root, entry);
+    }
+  }
+}
+
 // PR 385's verifier nit: `isHTMLElement` also recognises a guard of a same-origin iframe's realm (issue 316).
 function isGuard(element: unknown): element is HTMLElement {
   return isHTMLElement(element) && element.hasAttribute(FOCUS_GUARD_ATTRIBUTE);
@@ -341,6 +407,21 @@ function attachViewport(
   // TST-FOC-04 (store.ts:398-400).
   function restoreFocusToPrevElement(): void {
     previousFocus?.focus({ preventScroll: true });
+  }
+
+  // TST-DOM-04, TST-FOC-13 (audit F2, F8): C# renders the three guards while the list is non-empty; they are in the tab
+  // order while this module holds the previous focus, which F6 records (Base UI renders them in F6's own state update) and
+  // nothing clears. A module attached to a viewport created again has none, so its guards stay out of the tab order.
+  function syncGuards(): void {
+    if (options.empty) {
+      return;
+    }
+    const tabIndex = previousFocus ? '0' : '-1';
+    for (const guard of [viewport.previousElementSibling, viewport.firstElementChild, viewport.lastElementChild]) {
+      if (isGuard(guard) && guard.getAttribute('tabindex') !== tabIndex) {
+        guard.setAttribute('tabindex', tabIndex);
+      }
+    }
   }
 
   // TST-PTR-02..04 (flushMouseLeave, ToastViewport.tsx:136-151).
@@ -447,6 +528,7 @@ function attachViewport(
     }
     event.preventDefault();
     previousFocus = activeElement(doc) as HTMLElement | null;
+    syncGuards();
     // The viewport's own focus event finds the stack focused already, so the F6 is one report.
     view.focused = true;
     viewport.focus({ preventScroll: true });
@@ -564,6 +646,8 @@ function attachViewport(
   viewport.addEventListener('pointerup', onPointerEnd);
   viewport.addEventListener('pointercancel', onPointerEnd);
   syncGlobalListeners();
+  syncGuards();
+  applyStacks(options.stacks, references, captures);
 
   return {
     update(optionsJson, nextReferences, nextCaptures) {
@@ -575,12 +659,14 @@ function attachViewport(
       options = next;
       references = nextReferences;
       captures = nextCaptures;
+      applyStacks(next.stacks, references, captures);
       // The store's flags replace the optimistic view only once C# has applied every report sent.
       if ((next.revision ?? 0) >= revision) {
         view.hovering = next.hovering ?? false;
         view.focused = next.focused ?? false;
       }
       syncGlobalListeners();
+      syncGuards();
       // TST-PTR-03: the effect on `hasTransitioningToasts` (ToastViewport.tsx:151).
       if (endingChanged) {
         flushMouseLeave();
@@ -647,6 +733,14 @@ function attachRoot(root: HTMLElement, initial: ToastOptions, channel: TwinChann
   takeOver(root, options.style);
   const dragBand: StyleLayer = styleWriter(root).layer(DRAG_BAND);
   const measurementBand: StyleLayer = styleWriter(root).layer(MEASUREMENT_BAND);
+  // Audit F4: the stack variables of the attach, or newer ones the viewport sent before it.
+  if (options.stack) {
+    applyStack(root, options.stack);
+  }
+  const heldStack = (root as StackedRoot)[rootStack];
+  if (heldStack) {
+    writeStack(root, heldStack);
+  }
 
   function report(kind: ToastRootReportKind, extra?: Partial<ToastReport>): void {
     revision++;
@@ -956,6 +1050,7 @@ function attachRoot(root: HTMLElement, initial: ToastOptions, channel: TwinChann
       }
       dragBand.clear();
       measurementBand.clear();
+      delete (root as StackedRoot)[rootStack];
     },
   };
 }

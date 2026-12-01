@@ -37,6 +37,7 @@ public sealed class MenuFilterRenderCountTests : BunitContext
     // observable in bUnit through a render function, as MenuFilterRoot.test.tsx observes them.
     [Fact(DisplayName = "renders the trigger as often as a plain menu on mount")]
     [Trait("Requirement", "MNU-EDGE-11")]
+    [Trait("Coverage", "audit-2026-12-01-menu-F8")]
     public void Renders_the_trigger_as_often_as_a_plain_menu_on_mount()
     {
         IRenderedComponent<MenuTriggerPassesHost> cut = Render<MenuTriggerPassesHost>();

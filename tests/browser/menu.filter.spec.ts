@@ -273,7 +273,7 @@ test.describe('filterable menu initial highlight', () => {
 
   // The test-forensics audit's F4 (2026-12-01): the keys typed right after the keyboard open reaches the input, while the
   // input's handle attaches and C#'s echoes of the earlier letters are still on the slow circuit, all land in order.
-  test('port: keys typed as soon as the input has focus all land, in order, under circuit latency', async ({ page, mode }) => {
+  test('port: keys typed as soon as the input has focus all land, in order, under circuit latency', { tag: '@coverage' }, async ({ page, mode }) => {
     await delayCircuit(page, 40);
     await open(page, mode);
     await trigger(page).focus();

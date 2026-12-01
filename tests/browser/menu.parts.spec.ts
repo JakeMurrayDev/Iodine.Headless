@@ -325,9 +325,9 @@ test.describe('<Menu.Trigger />', () => {
   // (useMenuItemCommonProps.ts:103) and the closed Positioner is inert (MenuPositioner.tsx:261), so a double click or a
   // second Enter never activates an item twice. Under `delayCircuit` the second click or key reaches the still-mounted,
   // still-focused item a round trip before C#'s close lands; on WebAssembly the delay is a no-op and the close is applied
-  // inside the first dispatch.
+  // inside the first dispatch, so the WebAssembly runs are coverage (`@coverage-wasm`).
   test.describe('item activation under circuit latency', () => {
-    test('port: a double click on an item runs it once and closes the menu once', async ({ page, mode }) => {
+    test('port: a double click on an item runs it once and closes the menu once', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
       await delayCircuit(page, 150);
       const fixture = await render(page, mode, { content: 'items', items: 'Delete' });
       await trigger(page).click();
@@ -345,7 +345,7 @@ test.describe('<Menu.Trigger />', () => {
       expect(await openChanges(fixture)).toEqual(['true:trigger-press', 'false:item-press']);
     });
 
-    test('port: two quick Enter presses on an item run it once', async ({ page, mode }) => {
+    test('port: two quick Enter presses on an item run it once', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
       await delayCircuit(page, 150);
       const fixture = await render(page, mode, { content: 'items', items: 'Delete' });
       await trigger(page).focus();

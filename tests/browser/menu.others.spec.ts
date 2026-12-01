@@ -35,7 +35,7 @@ test.describe('perf', () => {
 
   // MenuFilterRoot.test.tsx; MNU-EDGE-11, restored on 2026-12-01 (the Menu audit's F8, the test-forensics audit's F10): the
   // render counts this title asserts are observable in the port as the plain-menu title's are.
-  test('does not rerender unaffected items when the highlight moves', async ({ page, mode }) => {
+  test('does not rerender unaffected items when the highlight moves', { tag: '@coverage' }, async ({ page, mode }) => {
     const fixture = await gotoPopupFixture(page, mode, 'menu-perf', { filter: true });
     await expect(fixture).toHaveAttribute('data-popup-attached', 'true');
     const input = page.getByRole('searchbox', { name: 'Filter actions' });

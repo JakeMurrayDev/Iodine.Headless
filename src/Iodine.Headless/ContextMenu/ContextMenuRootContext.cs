@@ -95,7 +95,7 @@ internal sealed class ContextMenuRootContext : IMenuParentContext
 
     /// <inheritdoc />
     /// <remarks>A context menu has nothing to do when its menu's open state changes: it has no sibling menus.</remarks>
-    public void OnMenuOpenChange(MenuRootContext menu, bool open, EventReason? reason)
+    public void OnMenuOpenChange(MenuRootContext menu, bool open, EventReason reason)
     {
         _ = menu;
         _ = open;

@@ -279,7 +279,7 @@ internal sealed class MenuRootContext<TPayload> : MenuRootContext
         {
             if (positionerRegistered)
             {
-                parent.Context?.OnMenuOpenChange(this, store.State.Popup.EffectiveOpen, store.State.OpenChangeReason);
+                parent.Context?.OnMenuOpenChange(this, store.State.Popup.EffectiveOpen, store.State.OpenChangeReason ?? EventReason.None);
             }
         });
     }
@@ -408,7 +408,7 @@ internal sealed class MenuRootContext<TPayload> : MenuRootContext
         positionerRegistered = registered;
         if (registered)
         {
-            store.State.Parent.Context?.OnMenuOpenChange(this, store.State.Popup.EffectiveOpen, store.State.OpenChangeReason);
+            store.State.Parent.Context?.OnMenuOpenChange(this, store.State.Popup.EffectiveOpen, store.State.OpenChangeReason ?? EventReason.None);
         }
     }
 
@@ -506,7 +506,7 @@ internal sealed class MenuRootContext<TPayload> : MenuRootContext
     private void OnOpenChanged(bool open)
     {
         // MenuPositioner.tsx:166: the child cascade's `lastOpenChangeReason ?? sibling-open`; a menubar or context menu
-        // parent hears the stored reason as it is (MenuPositioner.tsx:218-227).
+        // parent hears the stored reason as it is (MenuPositioner.tsx:218-227), an absent one as `none`.
         EventReason? lastReason = store.State.OpenChangeReason;
         EventReason reason = lastReason ?? EventReason.SiblingOpen;
         MenuParent parent = store.State.Parent;
@@ -531,7 +531,7 @@ internal sealed class MenuRootContext<TPayload> : MenuRootContext
 
         if (positionerRegistered)
         {
-            parent.Context?.OnMenuOpenChange(this, open, lastReason);
+            parent.Context?.OnMenuOpenChange(this, open, lastReason ?? EventReason.None);
         }
     }
 

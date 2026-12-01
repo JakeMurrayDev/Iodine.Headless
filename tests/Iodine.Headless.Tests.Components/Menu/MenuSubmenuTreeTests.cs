@@ -47,6 +47,7 @@ public sealed class MenuSubmenuTreeTests : BunitContext
     [Trait("Requirement", "MNU-STA-08")]
     [Trait("Requirement", "MNU-STR-11")]
     [Trait("Requirement", "MNU-EDGE-11")]
+    [Trait("Coverage", "audit-2026-12-01-menu-F8")]
     public void Releases_the_subscriptions_a_submenu_adds_to_its_parent_store()
     {
         IRenderedComponent<MenuSubmenuCloseHost> cut = Render<MenuSubmenuCloseHost>(p => p.Add(x => x.Mounted, false));
@@ -72,6 +73,7 @@ public sealed class MenuSubmenuTreeTests : BunitContext
     [Fact(DisplayName = "port: notifies submenu subscribers when shared parent state changes")]
     [Trait("Requirement", "MNU-STA-08")]
     [Trait("Requirement", "MNU-EDGE-11")]
+    [Trait("Coverage", "audit-2026-12-01-menu-F8")]
     public async Task Notifies_submenu_subscribers_when_shared_parent_state_changes()
     {
         IRenderedComponent<MenuSubmenuCloseHost> cut = Render<MenuSubmenuCloseHost>();

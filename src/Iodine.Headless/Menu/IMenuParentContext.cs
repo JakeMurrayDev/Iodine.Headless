@@ -103,12 +103,13 @@ internal interface IMenuParentContext
 
     // Menubar.tsx:120's `menuopenchange` listener as a C# call from the menu's commit path (plan §Settled, sheet C Q7):
     // the bar's HasSubmenuOpen and its sibling close. MenuPositioner.tsx:218-227 reports the store's last reason as it is,
-    // none included (the ContextMenu and Menubar audit's F2, 2026-12-01).
+    // an absent one included (the ContextMenu and Menubar audit's F2, 2026-12-01); an absent reason arrives here as `none`,
+    // which Menubar.tsx:112-117 treats as it treats an absent one.
     /// <summary>Tells the parent that one of its menus committed an open change.</summary>
     /// <param name="menu">The menu's context.</param>
     /// <param name="open">The committed open state.</param>
-    /// <param name="reason">The menu's last open-change reason, or <see langword="null"/> when it has none, as after a controlled change only.</param>
-    void OnMenuOpenChange(MenuRootContext menu, bool open, EventReason? reason);
+    /// <param name="reason">The menu's last open-change reason, <see cref="EventReason.None"/> when it has none, as after a controlled change only.</param>
+    void OnMenuOpenChange(MenuRootContext menu, bool open, EventReason reason);
 
     /// <summary>Subscribes to changes of the parent's values other than <see cref="HasSubmenuOpen"/>.</summary>
     /// <param name="changed">Called after one of the values changed.</param>

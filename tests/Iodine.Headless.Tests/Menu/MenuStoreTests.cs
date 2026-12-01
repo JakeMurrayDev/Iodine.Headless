@@ -366,7 +366,7 @@ public sealed class MenuStoreTests
         {
         }
 
-        public void OnMenuOpenChange(MenuRootContext menu, bool open, EventReason? reason)
+        public void OnMenuOpenChange(MenuRootContext menu, bool open, EventReason reason)
         {
         }
 

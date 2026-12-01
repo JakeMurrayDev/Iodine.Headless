@@ -1926,6 +1926,14 @@ test.describe('<Drawer.Viewport /> snap point releases', () => {
 // before a drag, so each title waits for it first.
 const stackCase = (page: Page, mode: RenderMode, name: string, options: Record<string, string | boolean> = {}) =>
   gotoPopupFixture(page, mode, 'drawer-stack', { case: name, ...options });
+/** One recorded state of a parent popup and its nested drawer's popup ("keeps a fixed height applied while a nested drawer closes"). */
+interface HeightRecord {
+  hasNested: boolean;
+  drawerHeight: string;
+  childEnding: boolean;
+  childShown: boolean;
+}
+
 const styleOf = (target: Locator, property: string) =>
   target.evaluate((element, name) => (element as HTMLElement).style.getPropertyValue(name), property);
 const clickInPage = (target: Locator) => target.evaluate((element) => (element as HTMLElement).click());
@@ -2181,24 +2189,39 @@ test.describe('<Drawer.Popup /> measurement', () => {
     await page.getByRole('button', { name: 'Open nested drawer' }).click();
     await expect(parentPopup).toHaveAttribute('data-nested-drawer-open', '');
     await expect.poll(() => styleOf(parentPopup, '--drawer-height')).not.toBe('');
+    // The recorder is in place before the close and reads each batch's state in a microtask queued from its callback, after
+    // every observer of the batch has run (tests/browser/CONTEXT.md). Base UI's `waitFor` polls the 100 ms exit window
+    // between the steps; a Playwright poll after the attribute check can come after it ends (the audit of 2026-12-01: 2 of
+    // 12 on main under load), so each step is read from the record instead.
     await parentPopup.evaluate((element) => {
-      const log: Array<{ hasNested: boolean; drawerHeight: string }> = [];
-      (window as unknown as { heightLog: typeof log }).heightLog = log;
-      new MutationObserver(() => {
+      const log: HeightRecord[] = [];
+      (window as unknown as { heightLog: HeightRecord[] }).heightLog = log;
+      const record = () => {
+        const child = document.querySelector<HTMLElement>('[data-testid=child-popup]');
         log.push({
           hasNested: element.hasAttribute('data-nested-drawer-open'),
           drawerHeight: (element as HTMLElement).style.getPropertyValue('--drawer-height'),
+          childEnding: child?.hasAttribute('data-ending-style') ?? false,
+          childShown: child !== null && !child.hidden,
         });
-      }).observe(element, { attributeFilter: ['data-nested-drawer-open', 'style'], attributes: true });
+      };
+      new MutationObserver(() => queueMicrotask(record)).observe(document.body, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['data-nested-drawer-open', 'style', 'data-ending-style', 'hidden'],
+      });
     });
 
     await page.getByRole('button', { name: 'Close nested drawer' }).click();
-    await expect(parentPopup).not.toHaveAttribute('data-nested-drawer-open');
-    await expect.poll(() => styleOf(parentPopup, '--drawer-height')).not.toBe('');
-    await expect
-      .poll(() => page.evaluate(() => (window as unknown as { heightLog: Array<{ hasNested: boolean; drawerHeight: string }> }).heightLog.some((entry) => !entry.hasNested && entry.drawerHeight !== '')))
-      .toBe(true);
     await expect(page.getByTestId('child-popup')).toHaveCount(0);
+
+    const log = await page.evaluate(() => (window as unknown as { heightLog: HeightRecord[] }).heightLog);
+    // The nested drawer animates out, `data-nested-drawer-open` is gone meanwhile, and the parent keeps its height then.
+    expect(log.some((entry) => entry.childEnding && !entry.hasNested && entry.drawerHeight !== '')).toBe(true);
+    // Through the close: no state shows the exiting nested drawer over a parent without its height.
+    expect(log.filter((entry) => entry.childEnding && entry.childShown && entry.drawerHeight === '')).toEqual([]);
+    await expect(parentPopup).not.toHaveAttribute('data-nested-drawer-open');
   });
 
   // DRW-DOM-09 (DrawerPopup.test.tsx:851-928): on reopening, the first mutation that shows `data-nested-drawer-open` already

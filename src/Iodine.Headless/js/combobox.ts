@@ -7,9 +7,12 @@
 //   virtualized), Home/End's caret and `scrollLeft` with Gecko's RTL swap (KEY-06), Enter's synthetic click on the
 //   highlighted item, prevented and stopped, the keydown recorded (KEY-04, API-60, FRM-07), the closed Escape's `clear`
 //   (KEY-05, EVT-09; fallback "stop when there is something to clear and the root is not inline"), Backspace into an empty
-//   input toward the chips (KEY-08), the start dismiss button's press, and the `value` writer: a committed value from
-//   `update` is written when it is not the echo of a change this handle reported, so a lagging commit never overwrites
-//   newer typing and a controlled value the consumer did not apply is re-asserted.
+//   input toward the chips (KEY-08), the start dismiss button's press, and the `value` writer: every change this handle
+//   reports is numbered, C# acknowledges with each committed value the last report it had processed, and a committed value
+//   is written only once that acknowledgement is current and it differs from the live text, so a commit C# made before it
+//   saw newer typing never overwrites it and a controlled value the consumer transformed or kept is re-asserted (the
+//   Combobox audit's F4, the Autocomplete audit's F1, 2026-12-01; NumberField's rule, ADR 04 Amendments 2026-11-03 (7)).
+//   A committed value is not written during a composition (ComboboxInput.tsx:178, `composingValue ?? inputValue`).
 // - The popup's handle: the focus redirect to the input (ComboboxPopup.tsx:90-98) and the end dismiss button's press.
 // - The list's handle: the items' pointerdown and mousedown defaults and the drag-select release (PTR-03..05).
 // - The trigger's handle: the press's focus move and its one-shot mouseup (`cancel-open`, PTR-02, 03). The input group's
@@ -78,6 +81,7 @@ export interface ComboboxOptions extends TwinOptions {
   popupId?: string | null;
   value?: string | null;
   valueRevision?: number;
+  inputAck?: number;
   open?: boolean;
   mounted?: boolean;
   rtl?: boolean;
@@ -98,6 +102,10 @@ export interface ComboboxInputChange {
   text: string;
   typed: boolean;
   composing: boolean;
+  /** The report's number; a composing report carries the last committed report's. */
+  seq: number;
+  /** Whether the report is a composition's end, which only writes the text (ComboboxInput.tsx:230-238). */
+  compositionEnd?: boolean;
   event: unknown;
 }
 
@@ -156,20 +164,19 @@ export function caretFor(key: 'Home' | 'End', length: number, rtl: boolean, geck
 }
 
 /**
- * The value writer's decision for a committed value: `null` when it echoes a change the handle reported (those are
- * consumed), else the value to write when it differs from the live text.
- * @param pending The texts the handle reported and C# has not answered yet, oldest first; mutated.
+ * The value writer's decision for a committed value: `null` while C# has not processed the newest report (its value is
+ * stale against that typing, and the answer to that report follows), else the value to write when it differs from the live
+ * text.
+ * @param latest The number of the newest change the handle reported.
+ * @param ack The number of the last report C# had processed when it committed the value.
  * @param committed The committed value from `update`.
  * @param live The input's live text.
  * @returns The text to write, or `null` for none.
  */
-export function resolveCommittedValue(pending: string[], committed: string, live: string): string | null {
-  const echo = pending.indexOf(committed);
-  if (echo !== -1) {
-    pending.splice(0, echo + 1);
+export function resolveCommittedValue(latest: number, ack: number, committed: string, live: string): string | null {
+  if (ack < latest) {
     return null;
   }
-  pending.length = 0;
   return committed === live ? null : committed;
 }
 
@@ -196,14 +203,17 @@ function attachInput(element: HTMLInputElement, initial: ComboboxOptions, channe
   let compositionText: string | null = null;
   let lastRevision = initial.valueRevision ?? 0;
   let lastSubmit = initial.submitRevision ?? 0;
-  const pending: string[] = [];
+  let seq = 0;
   const doc = element.ownerDocument;
 
-  const report = (text: string, typed: boolean, isComposing: boolean, event: Event): void => {
+  const report = (text: string, typed: boolean, isComposing: boolean, event: Event, compositionEnd = false): void => {
     if (!isComposing) {
-      pending.push(text);
+      seq += 1;
     }
-    const payload: ComboboxInputChange = { text, typed, composing: isComposing, event: eventInfo(event) };
+    const payload: ComboboxInputChange = { text, typed, composing: isComposing, seq, event: eventInfo(event) };
+    if (compositionEnd) {
+      payload.compositionEnd = true;
+    }
     channel.report('OnInputChange', payload);
   };
 
@@ -245,7 +255,8 @@ function attachInput(element: HTMLInputElement, initial: ComboboxOptions, channe
     composing = false;
     compositionText = element.value;
     resetListScroll();
-    report(element.value, true, false, event);
+    // ComboboxInput.tsx:230-238: the composition's end only writes the text (the Combobox audit's F7, 2026-12-01).
+    report(element.value, true, false, event, true);
   };
 
   const onInput = (event: Event): void => {
@@ -443,7 +454,8 @@ function attachInput(element: HTMLInputElement, initial: ComboboxOptions, channe
       const revision = options.valueRevision ?? 0;
       if (revision !== lastRevision && options.value != null) {
         lastRevision = revision;
-        const next = resolveCommittedValue(pending, options.value, element.value);
+        // During a composition the input keeps the composing text; its end reports the text, which supersedes this value.
+        const next = composing ? null : resolveCommittedValue(seq, options.inputAck ?? 0, options.value, element.value);
         if (next !== null) {
           element.value = next;
         }

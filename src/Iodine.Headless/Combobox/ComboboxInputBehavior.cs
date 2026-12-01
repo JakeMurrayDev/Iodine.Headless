@@ -186,7 +186,7 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
         subscription.Select(static state => state.SelectionMode == ComboboxSelectionMode.None ? state.SelectionRevision : 0);
         store.SetInputInsidePopup(insidePopup);
         twin = new ComboboxTwin(services.JSRuntime);
-        twin.InputChanged += change => _ = Observe(services.InvokeAsync(() => Store.HandleInputChangeAsync(change.Text, change.Typed, change.Composing, change.Event)));
+        twin.InputChanged += change => _ = Observe(services.InvokeAsync(() => Store.HandleInputChangeAsync(change.Text, change.Typed, change.Composing, change.Event, change.Seq, change.CompositionEnd)));
         twin.ClearRequested += request => _ = Observe(services.InvokeAsync(() => Store.ClearAsync(EventReason.EscapeKey, request.Event)));
         twin.RemoveRequested += request => _ = Observe(services.InvokeAsync(() => Store.RemoveLastAsync(request.Index, request.Event)));
         twin.SelectionEventReported += snapshot => Store.SetSelectionEvent(snapshot);
@@ -470,6 +470,7 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
             PopupId = state.ElementIds.Popup,
             Value = state.InputValue,
             ValueRevision = state.InputRevision,
+            InputAck = state.InputAck,
             Open = state.Lifecycle.EffectiveOpen,
             Mounted = state.Lifecycle.Mounted,
             Rtl = Rtl,

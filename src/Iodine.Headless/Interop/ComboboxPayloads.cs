@@ -10,7 +10,12 @@ namespace Iodine.Headless.Interop;
 /// </param>
 /// <param name="Composing">Whether a composition is in progress, so the text is shown but not committed.</param>
 /// <param name="Event">The snapshot of the <c>input</c> or <c>compositionend</c>.</param>
-internal sealed record ComboboxInputChange(string Text, bool Typed, bool Composing, EventSnapshot Event);
+/// <param name="Seq">
+/// The report's number, raised by every report that is not composing; C# acknowledges it with the committed text (the
+/// Combobox audit's F4, 2026-12-01).
+/// </param>
+/// <param name="CompositionEnd">Whether the report is a composition's end, which only writes the text (ComboboxInput.tsx:230-238).</param>
+internal sealed record ComboboxInputChange(string Text, bool Typed, bool Composing, EventSnapshot Event, int Seq = 0, bool CompositionEnd = false);
 
 // CMB-KEY-05, KEY-10, PTR-10, EVT-09: on Server the point's fallback ran in the dispatch, and C# runs the request now.
 /// <summary>The payload of a clear or a removal the module started.</summary>

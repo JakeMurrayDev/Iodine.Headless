@@ -51,6 +51,12 @@ internal sealed record ComboboxOptions : TwinOptions
     /// <summary>Gets the revision of <see cref="Value"/>, raised by every committed write.</summary>
     public int ValueRevision { get; init; }
 
+    /// <summary>
+    /// Gets the number of the last input report C# had processed when it committed <see cref="Value"/>; the writer writes the
+    /// value only when no newer report is out (the Combobox audit's F4, 2026-12-01).
+    /// </summary>
+    public int InputAck { get; init; }
+
     /// <summary>Gets a value indicating whether the popup is open, for Enter's activation.</summary>
     public bool Open { get; init; }
 

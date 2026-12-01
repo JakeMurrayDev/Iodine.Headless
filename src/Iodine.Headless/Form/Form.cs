@@ -54,6 +54,8 @@ public sealed class Form : PartBase<EmptyState>
     private bool focusPending;
     private int focusRevision;
     private IReadOnlyList<string>? focusIds;
+    private bool proceeded;
+    private int proceededVersion;
 
     /// <summary>Initializes a new instance of the <see cref="Form"/> class.</summary>
     public Form()
@@ -319,9 +321,15 @@ public sealed class Form : PartBase<EmptyState>
     // not in-process the user can type while the request travels, so a request that passed answers `proceed` after step
     // (3), with no callback run; the module sends the commit, which runs steps (4)-(6) once, only when no control changed
     // since its read, and asks again otherwise.
+    // The security review of the two phases: on Server the browser can invoke the commit itself, and the server's validation
+    // is the trust boundary. A commit runs steps (4)-(6) only as the single use of the last request that answered
+    // `proceed`, while no field's value changed and no field registered or left since its validation; any submission
+    // call consumes that request, and any other commit runs the request's steps (with no controls read) instead.
     private async Task<FormSubmitAnswer> HandleSubmitAsync(FormSubmitRequest request, bool commit)
     {
         FieldRegistry registry = scope.Registry;
+        commit = commit && proceeded && proceededVersion == registry.Version;
+        proceeded = false;
         if (!commit)
         {
             scope.BeginSubmit();
@@ -352,6 +360,8 @@ public sealed class Form : PartBase<EmptyState>
 
             if (!inProcess)
             {
+                proceeded = true;
+                proceededVersion = registry.Version;
                 return new FormSubmitAnswer { Verdict = FormSubmitAnswer.ProceedVerdict };
             }
         }

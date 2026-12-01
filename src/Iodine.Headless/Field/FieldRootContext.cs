@@ -542,6 +542,7 @@ internal sealed class FieldRootContext : IDisposable, IFieldEntryControl
     /// <returns>Whether the field was invalid when the change cleared its form error (audit F10).</returns>
     internal bool SettleValueChange()
     {
+        form.Registry.NoteValueChange();
         bool invalid = invalidBeforeChange;
         invalidBeforeChange = false;
         valueChangePending = false;

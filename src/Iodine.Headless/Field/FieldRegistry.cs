@@ -20,6 +20,12 @@ internal sealed class FieldRegistry
     /// <value>The keys.</value>
     public IReadOnlyList<string> Ids => order;
 
+    // FRM-EVT-01, FRM-EVT-02 (the security review of the two phases of a Server submission): Form stamps the request whose
+    // validation passed with it, and a commit runs the callbacks only while it is unchanged.
+    /// <summary>Gets a number that changes whenever a field's value changes, or a field registers or leaves.</summary>
+    /// <value>The version of the values the registry's fields hold.</value>
+    public int Version { get; private set; }
+
     /// <summary>Determines whether an entry has the given control id.</summary>
     /// <param name="id">The control id.</param>
     /// <returns><see langword="true"/> if the id is registered; otherwise, <see langword="false"/>.</returns>
@@ -39,6 +45,7 @@ internal sealed class FieldRegistry
         if (!entries.ContainsKey(id))
         {
             order.Add(id);
+            Version++;
         }
 
         entries[id] = entry;
@@ -66,8 +73,12 @@ internal sealed class FieldRegistry
         }
 
         order.Remove(id);
+        Version++;
         return true;
     }
+
+    /// <summary>Records that a registered field's value changed.</summary>
+    public void NoteValueChange() => Version++;
 
     // FFI-FRM-04, FFI-FRM-24 (M2 track 6, settled by the orchestrator 2026-10-23 (F2/DP6, ADR 16 rule 6)): the hidden inputs of checkbox and radio controls are
     // validation inputs whose element is not the field's entry (a box's entry is keyed by its root, a group's has no

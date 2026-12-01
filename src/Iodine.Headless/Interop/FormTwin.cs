@@ -53,7 +53,8 @@ internal sealed class FormTwin(IJSRuntime jsRuntime)
     public Task<string> OnSubmitRequest(string payloadJson) => SubmitAsync(payloadJson, commit: false);
 
     // FRM-EVT-01, FRM-EVT-02 (the review of the field and form audit, item 1): the second phase on Server, sent by the module
-    // when no enrolled control changed since the read of the request C# answered `proceed`.
+    // when no enrolled control changed since the read of the request C# answered `proceed`. The browser can send it at any
+    // time, so the handler trusts it only as the single use of such a request (Form's pending commit).
     /// <summary>Receives the commit of a submission whose request passed validation.</summary>
     /// <param name="payloadJson">The JSON of a <see cref="FormSubmitRequest"/> with the submission's event and no controls.</param>
     /// <returns>The JSON of the <see cref="FormSubmitAnswer"/>.</returns>

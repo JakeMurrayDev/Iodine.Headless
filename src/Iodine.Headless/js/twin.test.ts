@@ -59,6 +59,52 @@ describe('createTwinChannel', () => {
   });
 });
 
+// The infrastructure audit (2026-12-01; the popup mechanisms' F2/F6 and Slider's F11): a module never awaits a report, so
+// after the circuit is gone (Blazor rejects with "The circuit associated with this dispatcher is no longer available.") or
+// the twin's reference was disposed, every report was an unhandled rejection, one per positioning pass or drag step.
+describe('report after the twin is lost', () => {
+  function losingTwin(message: string): { twin: DotNetTwin; calls: () => number } {
+    let calls = 0;
+    return {
+      calls: () => calls,
+      twin: {
+        invokeMethod<T>(): T {
+          throw new Error('synchronous calls are refused');
+        },
+        invokeMethodAsync<T>(): Promise<T> {
+          calls += 1;
+          return Promise.reject(new Error(message));
+        },
+      },
+    };
+  }
+
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it.each([
+    { name: 'a circuit that is gone', message: 'The circuit associated with this dispatcher is no longer available.' },
+    { name: 'a disposed twin reference', message: "There is no tracked object with id '7'. Perhaps the DotNetObjectReference instance was already disposed." },
+  ])('port: a report rejected by $name is handled, and the channel goes quiet and tells its handle once', async ({ message }) => {
+    const { twin, calls } = losingTwin(message);
+    const channel = createTwinChannel(twin);
+    const lost = vi.fn();
+    channel.onLost(lost);
+
+    channel.report('OnPlacement', { side: 'top' });
+    await settle();
+    channel.report('OnPlacement', { side: 'bottom' });
+    await settle();
+
+    expect(calls()).toBe(1);
+    expect(lost).toHaveBeenCalledTimes(1);
+    expect(channel.decide('escape', undefined, 'prevent-and-stop')).toBe('prevent-and-stop');
+
+    const late = vi.fn();
+    channel.onLost(late);
+    expect(late).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('decisionPolicies', () => {
   it('port: lists the literals of every C# DecisionPolicy member, prevent included', () => {
     expect(decisionPolicies).toEqual(['run', 'stop', 'start', 'prevent-and-stop', 'prevent']);

@@ -2703,6 +2703,23 @@ describe('list navigation rows without a Base UI title (port)', () => {
     expect([afterKeys <= 1, padded() - afterKeys <= 1]).toEqual([true, true]);
   });
 
+  // The review of 2026-12-01: a keydown an input method owns (`isComposing`, or `which` 229 while composing) navigates its
+  // candidates; the list neither holds nor prevents it, as commonOnKeyDown leaves it (CMP-KEY-25).
+  it('port: a key that belongs to a composition is never held on an unattached list', async () => {
+    const harness = app({ reference: 'input', floatingRole: 'listbox', items: ['a', 'b', 'c'], list: { virtual: true, focusItemOnOpen: false } });
+    harness.reference.focus();
+    harness.popup.setOpen(true, 'none');
+
+    const composing = keyDown(harness.reference, 'ArrowDown', { isComposing: true });
+    const candidate = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true, composed: true });
+    Object.defineProperty(candidate, 'which', { value: 229 });
+    harness.reference.dispatchEvent(candidate);
+    harness.setOpen(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect([composing.defaultPrevented, candidate.defaultPrevented, harness.highlights]).toEqual([false, false, []]);
+  });
+
   it('port: in grid mode a typeable combobox input with no highlight keeps ArrowLeft and ArrowRight for its caret (CMB-KEY-13)', () => {
     const harness = app({
       reference: 'input',

@@ -2,7 +2,7 @@
 // `synchronous: true` (WebAssembly) form where the paths differ. The platform is injected through `createAttach`, so the
 // Gecko and Android titles of `ComboboxInput.gecko.test.tsx` and `ComboboxInput.android.test.tsx` run here (the brief's
 // re-tag to L3 with `detectPlatform` injected). Positive titles only: each asserts the behaviour first.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CHIP_PART,
   CLEAR_POINT,
@@ -13,6 +13,7 @@ import {
   createAttach,
   isTypedInput,
   resolveCommittedValue,
+  submitImplicitly,
   type ComboboxInputChange,
   type ComboboxOptions,
 } from './combobox';
@@ -1079,7 +1080,8 @@ describe('an Enter before the popup list attaches (port)', () => {
     });
     const harness = createListHarness({ reference: 'input', floatingRole: 'listbox', items: ['one', 'two'], list: { virtual: true, focusItemOnOpen: false }, container: form });
     const fake = createFakeTwin();
-    handles.push(createAttach(desktop)(harness.reference, options({ open: true, listId: null }), fake.twin));
+    // The input names its list, as C# renders the List part's id; the open's render shows it before its handle attaches.
+    handles.push(createAttach(desktop)(harness.reference, options({ open: true, listId: `${harness.popup.token}-floating` }), fake.twin));
     cleanups.push(() => harness.dispose());
     const clicks: string[] = [];
     const recordClick = (event: MouseEvent): void => {
@@ -1099,8 +1101,9 @@ describe('an Enter before the popup list attaches (port)', () => {
   it('port: an Enter on the open input before the list attaches waits for the held arrow and clicks the item it highlights, so the form does not submit', () => {
     const { harness, fake, clicks, submits } = setupList();
     harness.reference.focus();
-    // C# commits the open; its render, which mounts the list, comes later.
+    // C# commits the open and renders the list; the list's handle attaches a round trip later.
     harness.popup.setOpen(true, 'none');
+    harness.showList();
     keyDown(harness.reference, 'ArrowDown');
     const enter = keyDown(harness.reference, 'Enter');
     expect([enter.defaultPrevented, fake.reported('OnEnterClose').length, clicks]).toEqual([true, 0, []]);
@@ -1114,11 +1117,72 @@ describe('an Enter before the popup list attaches (port)', () => {
     const { harness, fake, clicks, submits } = setupList();
     harness.reference.focus();
     harness.popup.setOpen(true, 'none');
+    harness.showList();
     const enter = keyDown(harness.reference, 'Enter');
     expect([enter.defaultPrevented, fake.reported('OnEnterClose').length, submits()]).toEqual([true, 0, 0]);
 
     harness.setOpen(true);
 
     expect([fake.reported('OnEnterClose').length, submits(), clicks.filter((id) => id.includes('item'))]).toEqual([1, 1, []]);
+  });
+
+  // The review of 2026-12-01: only a list the open rendered is waited for. A popup that renders no List part, or a list not
+  // in the document, has no attach coming, so the Enter closes at once and the keydown stays the form's. A coverage title:
+  // f4c9e647 held nothing, so it passes there; it is red against this branch's first hold, which waited for any list.
+  it('port: an Enter on an open input whose popup renders no list closes at once and leaves the keydown to the form', { tags: ['coverage'] }, () => {
+    const { harness, fake } = setupList();
+    harness.reference.focus();
+    harness.popup.setOpen(true, 'none');
+
+    const enter = keyDown(harness.reference, 'Enter');
+
+    expect([enter.defaultPrevented, fake.reported('OnEnterClose').length]).toEqual([false, 1]);
+  });
+
+  // The review of 2026-12-01: an attach that never comes (a lost one) does not hold the Enter for ever. After the bound the
+  // held keys run as they would have on the unattached list: the Enter closes and submits the form.
+  it('port: a held Enter whose list never attaches closes and submits the form once the bound of five seconds has passed', () => {
+    vi.useFakeTimers();
+    try {
+      const { harness, fake, submits } = setupList();
+      harness.reference.focus();
+      harness.popup.setOpen(true, 'none');
+      harness.showList();
+      const enter = keyDown(harness.reference, 'Enter');
+      vi.advanceTimersByTime(4_999);
+      expect([enter.defaultPrevented, fake.reported('OnEnterClose').length, submits()]).toEqual([true, 0, 0]);
+
+      vi.advanceTimersByTime(1);
+
+      expect([fake.reported('OnEnterClose').length, submits()]).toEqual([1, 1]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // The review of 2026-12-01: the default button is the first submit button the form owns in tree order, an image input
+  // included, which `form.elements` leaves out.
+  it('port: implicit submission clicks the form\'s default button when it is an image input', () => {
+    const form = document.createElement('form');
+    const input = document.createElement('input');
+    const image = document.createElement('input');
+    image.type = 'image';
+    const button = document.createElement('button');
+    button.type = 'submit';
+    form.append(input, image, button);
+    document.body.append(form);
+    const clicked: string[] = [];
+    image.addEventListener('click', (event) => {
+      event.preventDefault();
+      clicked.push('image');
+    });
+    button.addEventListener('click', (event) => {
+      event.preventDefault();
+      clicked.push('button');
+    });
+
+    submitImplicitly(input);
+
+    expect(clicked).toEqual(['image']);
   });
 });

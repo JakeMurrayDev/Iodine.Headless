@@ -100,6 +100,11 @@ export interface ListHarness {
   forceMount(): void;
   /** Tells the floating handle that the family applied its first order report, as C# does for a list that mounts while closed. */
   applyOrder(): void;
+  /**
+   * Renders the popup's list element as the open's render does, without attaching its handle: on Server the attach follows
+   * a round trip later; `setOpen(true)` then attaches the handle to this element.
+   */
+  showList(): HTMLElement;
   /** Re-renders the items with new labels, sending the floating handle's registrations. */
   setItems(items: string[]): void;
   /** Disposes the handles and removes the elements. */
@@ -272,17 +277,25 @@ export function createListHarness(options: ListHarnessOptions = {}): ListHarness
     }
   };
 
+  // The list element of an open render whose handle has not attached yet (showList).
+  let shown: HTMLElement | null = null;
+  const createList = (): HTMLElement => {
+    const element = document.createElement('div');
+    element.id = `${popup.token}-floating`;
+    element.setAttribute('role', options.floatingRole ?? 'menu');
+    element.setAttribute('tabindex', '-1');
+    renderItems(element);
+    container.appendChild(element);
+    return element;
+  };
+
   // C#'s render after a commit: the popup mounts with the open, unmounts with the close (unless kept mounted).
   const render = (): void => {
     const shouldMount = popup.open || options.keepMounted === true || forceMounted;
     if (shouldMount && !mounted) {
       mounted = true;
-      floating = document.createElement('div');
-      floating.id = `${popup.token}-floating`;
-      floating.setAttribute('role', options.floatingRole ?? 'menu');
-      floating.setAttribute('tabindex', '-1');
-      renderItems(floating);
-      container.appendChild(floating);
+      floating = shown ?? createList();
+      shown = null;
       popup.attachFloating(floating);
       floatingHandle = attach(floating, floatingOptions(true), twin);
     } else if (!shouldMount && mounted) {
@@ -345,6 +358,10 @@ export function createListHarness(options: ListHarnessOptions = {}): ListHarness
       orderApplied = true;
       floatingHandle?.update(floatingOptions());
     },
+    showList() {
+      shown ??= createList();
+      return shown;
+    },
     setItems(items) {
       labels = items;
       if (floating) {
@@ -353,6 +370,7 @@ export function createListHarness(options: ListHarnessOptions = {}): ListHarness
       }
     },
     dispose() {
+      shown?.remove();
       floatingHandle?.dispose();
       referenceHandle.dispose();
       popup.dispose();

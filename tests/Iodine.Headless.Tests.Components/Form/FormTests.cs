@@ -181,4 +181,24 @@ public sealed class FormTests : IDisposable
         Assert.False(cut.Find("[data-testid=email]").HasAttribute("aria-invalid"));
         Assert.Equal("true", cut.Find("[data-testid=name]").GetAttribute("aria-invalid"));
     }
+
+    // FFI-FRM-05, FFI-FRM-26 (FieldControl.tsx:133-141, useFieldValidation.ts:244-257; the field and form audit's F10): the
+    // change's revalidate pass reads the field's state from before the change cleared its form error, as Base UI's commit
+    // reads the render-time state, so a field invalid only through Errors is published valid by the first change outside
+    // change validation (onSubmit before any submission here).
+    [Fact(DisplayName = "port: a change publishes valid on a field that was invalid only through a form error")]
+    [Trait("Requirement", "FFI-FRM-05")]
+    [Trait("Requirement", "FFI-FRM-26")]
+    public void A_change_publishes_valid_on_a_field_that_was_invalid_only_through_a_form_error()
+    {
+        IRenderedComponent<FormScenarios> cut = Context.Render<FormScenarios>(p => p
+            .Add(x => x.Scenario, Scenario.Errors)
+            .Add(x => x.Errors, new FormErrors { ["email"] = "Email is taken" }));
+        Assert.True(cut.Find("[data-testid=email-root]").HasAttribute("data-invalid"));
+
+        host.Module.Controls[0].Input(cut, "new@example.com");
+
+        Assert.False(cut.Find("[data-testid=email-root]").HasAttribute("data-invalid"));
+        Assert.True(cut.Find("[data-testid=email-root]").HasAttribute("data-valid"));
+    }
 }

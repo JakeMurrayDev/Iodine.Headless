@@ -486,7 +486,7 @@ internal sealed class MenuTriggerBehavior<TPayload> : IAsyncDisposable, IMenuTri
     }
 
     // A press or a hover of this trigger reaches its store; a press's interaction type is the open method (PSH-PTR-01/02).
-    private Task RouteAsync(OpenChangeRequest request)
+    private Task<bool> RouteAsync(OpenChangeRequest request)
     {
         MenuStore<TPayload> store = trigger.Store;
         if (request.InteractionType is { } type)

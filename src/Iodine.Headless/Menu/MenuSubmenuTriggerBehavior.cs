@@ -354,7 +354,7 @@ internal sealed class MenuSubmenuTriggerBehavior : IAsyncDisposable
     }
 
     // A press or a hover of this trigger reaches the submenu's store; a press's interaction type is its open method.
-    private Task RouteAsync(OpenChangeRequest request)
+    private Task<bool> RouteAsync(OpenChangeRequest request)
     {
         MenuStore<NoPayload> store = submenu!.Store;
         if (request.InteractionType is { } type)

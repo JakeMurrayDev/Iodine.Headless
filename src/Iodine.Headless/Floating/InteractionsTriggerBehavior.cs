@@ -32,7 +32,7 @@ namespace Iodine.Headless;
 internal sealed class InteractionsTriggerBehavior : IAsyncDisposable
 {
     private readonly IJSRuntime jsRuntime;
-    private readonly Func<OpenChangeRequest, Task> requestOpenChange;
+    private readonly Func<OpenChangeRequest, Task<bool>> requestOpenChange;
     private readonly Func<Exception, Task> dispatchException;
     private readonly EventCallback onClick;
     private readonly EventCallback onMouseDown;
@@ -44,7 +44,11 @@ internal sealed class InteractionsTriggerBehavior : IAsyncDisposable
 
     /// <summary>Initializes a new instance of the <see cref="InteractionsTriggerBehavior"/> class.</summary>
     /// <param name="jsRuntime">The runtime the twin imports its module through.</param>
-    /// <param name="requestOpenChange">Runs the popup store's open-change sequence for a request.</param>
+    /// <param name="requestOpenChange">
+    /// Runs the popup store's open-change sequence for a request and returns whether the store applied it (its
+    /// <c>RequestOpenAsync</c> result); <see langword="false"/> for a request canceled, dropped by a family guard, or that
+    /// changed nothing.
+    /// </param>
     /// <param name="dispatchException">Routes an exception of a consumer handler that ran in a decision to the part.</param>
     /// <param name="onClick">The part's own <c>onclick</c> handler, which calls <see cref="HandleClickAsync"/>.</param>
     /// <param name="onMouseDown">
@@ -53,7 +57,7 @@ internal sealed class InteractionsTriggerBehavior : IAsyncDisposable
     /// </param>
     public InteractionsTriggerBehavior(
         IJSRuntime jsRuntime,
-        Func<OpenChangeRequest, Task> requestOpenChange,
+        Func<OpenChangeRequest, Task<bool>> requestOpenChange,
         Func<Exception, Task> dispatchException,
         EventCallback onClick,
         EventCallback onMouseDown = default)
@@ -262,7 +266,7 @@ internal sealed class InteractionsTriggerBehavior : IAsyncDisposable
 
         if (RunConsumerHandler(snapshot, press.Deferred))
         {
-            _ = Observe(AnswerDeclinedAsync(press.Request, press: true));
+            _ = Observe(AnswerDeclinedAsync(press.Request, moveAnswered: true));
             return DecisionPolicy.Stop;
         }
 
@@ -274,37 +278,36 @@ internal sealed class InteractionsTriggerBehavior : IAsyncDisposable
     {
         if (RunConsumerHandler(press.Event, press.Deferred))
         {
-            _ = Observe(AnswerDeclinedAsync(press.Request, press: true));
+            _ = Observe(AnswerDeclinedAsync(press.Request, moveAnswered: true));
             return;
         }
 
         _ = Observe(RequestAsync(InteractionsRequests.FromPress(press.Open, press.Reason, press.TriggerId, press.InteractionType, press.Event), press.Request, press: true));
     }
 
-    // ADR 04 Amendments 2026-11-11: a press's request, answered through the session when the consumer canceled it; an
-    // accepted one is answered by its commit's relay. ADR 04 Amendments 2026-12-01: every request of the trigger's handle
-    // is, by the number the module gave it, so the module ends its effective open state (a hover or focus open the
-    // consumer canceled no longer counts as open); a request whose sequence threw is answered too, as nothing says it
-    // committed.
+    // ADR 04 Amendments 2026-11-11: a press's request, answered through the session's counter when the consumer canceled
+    // it; an accepted one is answered by its commit's relay. ADR 04 Amendments 2026-12-01: every request of the trigger's
+    // handle that its store did not apply (canceled, dropped by a family guard such as Menu's touch guard, a change of
+    // nothing, or a sequence that threw) is named by the number the module gave it, so the module ends its effective open
+    // state; the counter keeps its 2026-11-11 rule.
     private async Task RequestAsync(OpenChangeRequest request, int number, bool press)
     {
-        bool declined = true;
+        bool applied = false;
         try
         {
-            await requestOpenChange(request);
-            declined = request.Details.IsCanceled;
+            applied = await requestOpenChange(request);
         }
         finally
         {
-            if (declined)
+            if (!applied)
             {
-                await AnswerDeclinedAsync(number, press);
+                await AnswerDeclinedAsync(number, press && request.Details.IsCanceled);
             }
         }
     }
 
-    private Task AnswerDeclinedAsync(int number, bool press) =>
-        InteractionsSessionBehavior.AnswerDeclinedAsync(jsRuntime, attachedToken ?? SessionToken, number, press);
+    private Task AnswerDeclinedAsync(int number, bool moveAnswered) =>
+        InteractionsSessionBehavior.AnswerDeclinedAsync(jsRuntime, attachedToken ?? SessionToken, number, moveAnswered);
 
     private void OnRequest(InteractionsRequest request)
     {

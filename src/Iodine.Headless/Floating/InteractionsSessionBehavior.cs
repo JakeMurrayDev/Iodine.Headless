@@ -158,18 +158,18 @@ internal sealed class InteractionsSessionBehavior : IAsyncDisposable
     // optimistic open event (gap 16). An accepted press that changes nothing (a click on an open NavigationMenu item) is
     // not answered: its click upgrade stands, as Base UI's dispatchOpenChange keeps it.
     // ADR 04 Amendments 2026-12-01 (the effective open state): the module counts a trigger's request in flight until its
-    // commit's relay or until the session names it declined, so every request the store declined is named by the number
-    // the module gave it; a press also moves the answered counter, as above.
+    // commit's relay or until the session names it declined, so every request the store did not apply is named by the
+    // number the module gave it; a press the consumer declined also moves the answered counter, as above.
     /// <summary>
-    /// Answers a trigger's request that its session did not commit: the session names it in <c>Declined</c>, a press also
-    /// moves the answered counter, and the session sends its options.
+    /// Answers a trigger's request that its store did not apply: the session names it in <c>Declined</c>, moves the answered
+    /// counter when asked, and sends its options.
     /// </summary>
     /// <param name="jsRuntime">The trigger's runtime.</param>
     /// <param name="token">The session token the trigger's handle joins, or <see langword="null"/> without one.</param>
     /// <param name="request">The number the module gave the request, or 0 for none.</param>
-    /// <param name="press"><see langword="true"/> for a press, which moves the answered counter too.</param>
-    /// <returns>A task that completes once the session sent its answer, at once without a session.</returns>
-    internal static Task AnswerDeclinedAsync(IJSRuntime jsRuntime, string? token, int request, bool press)
+    /// <param name="moveAnswered"><see langword="true"/> for a press the consumer canceled or vetoed, which moves the answered counter.</param>
+    /// <returns>A task that completes once the session sent its answer, at once without a session or anything to send.</returns>
+    internal static Task AnswerDeclinedAsync(IJSRuntime jsRuntime, string? token, int request, bool moveAnswered)
     {
         InteractionsSessionBehavior? session = null;
         if (token is not null && s_sessions.TryGetValue(jsRuntime, out Dictionary<string, InteractionsSessionBehavior>? sessions))
@@ -180,12 +180,12 @@ internal sealed class InteractionsSessionBehavior : IAsyncDisposable
             }
         }
 
-        if (session is null || session.disposed || (!press && request == 0))
+        if (session is null || session.disposed || (!moveAnswered && request == 0))
         {
             return Task.CompletedTask;
         }
 
-        if (press)
+        if (moveAnswered)
         {
             session.answered++;
         }

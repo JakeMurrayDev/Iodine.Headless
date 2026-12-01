@@ -235,7 +235,9 @@ test.describe('<Autocomplete.Root />', () => {
   // The Autocomplete audit's F3 (2026-12-01; AUT-KEY-06, CMB-DIS-02): Base UI's typed change opens the popup in the same
   // handler, so an Escape right after the keys meets an open popup: it closes it, the text stays, and the key goes no further.
   // On Server the open is a round trip away; an Escape pressed inside it was the closed Escape, which cleared the text.
-  test('port: an Escape pressed right after typing closes the popup and keeps the typed text', async ({ page, mode }) => {
+  // WebAssembly runs C# inside the keystroke's dispatch, so the window is Server's: its run is a coverage run (ADR 11
+  // Amendments 2026-12-01).
+  test('port: an Escape pressed right after typing closes the popup and keeps the typed text', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
     if (mode === 'server') {
       await delayCircuit(page, 150);
     }

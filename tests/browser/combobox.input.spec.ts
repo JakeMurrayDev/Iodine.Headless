@@ -519,7 +519,9 @@ test.describe('<Combobox.Input />', () => {
 
     // The Combobox audit's F4 (2026-12-01; CMB-API-09): a controlled text the consumer transforms ends on the transform of
     // every keystroke, as React's synchronous controlled input does, however far the answers trail the keys on Server.
-    test('port: a controlled input that uppercases its text keeps every key typed fast', async ({ page, mode }) => {
+    // WebAssembly runs C# inside the keystroke's dispatch, so the race is Server's: its run is a coverage run (ADR 11
+    // Amendments 2026-12-01).
+    test('port: a controlled input that uppercases its text keeps every key typed fast', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
       if (mode === 'server') {
         await delayCircuit(page, 75);
       }

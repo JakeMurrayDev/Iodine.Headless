@@ -34,6 +34,8 @@ internal sealed class InteractionsSessionBehavior : IAsyncDisposable
     private readonly InteractionsAttachment attachment;
     private int answered;
     private int ran;
+    private int running;
+    private OpenChangeRelay? relay;
     private bool disposed;
 
     /// <summary>Initializes a new instance of the <see cref="InteractionsSessionBehavior"/> class with a token it draws.</summary>
@@ -111,8 +113,23 @@ internal sealed class InteractionsSessionBehavior : IAsyncDisposable
     public InteractionsDismissOptions? Dismiss { get; set; }
 
     /// <summary>Gets or sets the last open change the popup committed.</summary>
-    /// <value>The popup store's relay, or <see langword="null"/> before the popup has committed a change.</value>
-    public OpenChangeRelay? Relay { get; set; }
+    /// <value>
+    /// The popup store's relay, or <see langword="null"/> before the popup has committed a change. A new revision set while a
+    /// trigger's request runs answers that request (<c>Ran</c>), so the commit's own update carries the answer.
+    /// </value>
+    public OpenChangeRelay? Relay
+    {
+        get => relay;
+        set
+        {
+            if (running > ran && value is not null && value.Revision != relay?.Revision)
+            {
+                ran = running;
+            }
+
+            relay = value;
+        }
+    }
 
     /// <summary>Gets the number of option records sent to the module since the attach, the attach's included.</summary>
     /// <value>The count, which an unchanged render does not move.</value>
@@ -160,15 +177,14 @@ internal sealed class InteractionsSessionBehavior : IAsyncDisposable
     // ADR 04 Amendments 2026-12-01 (the effective open state): the module counts a trigger's request in flight until the
     // session answers that it ran, committed or not: a store that changes nothing (a NavigationMenu value it already holds) or
     // a controlled root whose page ignores the value commits no relay and declines nothing. The answer is the highest number
-    // run so far, sent after the store's sequence, so it travels with the relay a commit set in the commit path. A press the
-    // consumer declined also moves the answered counter, as above.
-    /// <summary>Answers a trigger's request once its store ran it: the session's <c>Ran</c> number moves, and the answered counter when asked.</summary>
+    // run so far. A commit's relay, set in the commit path while the request runs, carries it, so a committed request costs no
+    // update of its own; any other is answered after the store's sequence. A press the consumer declined also moves the
+    // answered counter, as above.
+    /// <summary>Finds the session a trigger's handle joins.</summary>
     /// <param name="jsRuntime">The trigger's runtime.</param>
     /// <param name="token">The session token the trigger's handle joins, or <see langword="null"/> without one.</param>
-    /// <param name="request">The number the module gave the request, or 0 for none.</param>
-    /// <param name="moveAnswered"><see langword="true"/> for a press the consumer canceled or vetoed, which moves the answered counter.</param>
-    /// <returns>A task that completes once the session sent its answer, at once without a session or anything to send.</returns>
-    internal static Task AnswerRunAsync(IJSRuntime jsRuntime, string? token, int request, bool moveAnswered)
+    /// <returns>The live session, or <see langword="null"/>.</returns>
+    internal static InteractionsSessionBehavior? Find(IJSRuntime jsRuntime, string? token)
     {
         InteractionsSessionBehavior? session = null;
         if (token is not null && s_sessions.TryGetValue(jsRuntime, out Dictionary<string, InteractionsSessionBehavior>? sessions))
@@ -179,18 +195,42 @@ internal sealed class InteractionsSessionBehavior : IAsyncDisposable
             }
         }
 
-        if (session is null || session.disposed || (!moveAnswered && request <= session.ran))
+        return session is null || session.disposed ? null : session;
+    }
+
+    /// <summary>Notes that a trigger's request runs, so a relay its commit sets answers it.</summary>
+    /// <param name="request">The number the module gave the request, or 0 for none.</param>
+    internal void BeginRun(int request)
+    {
+        if (request > running)
+        {
+            running = request;
+        }
+    }
+
+    /// <summary>Answers a trigger's request once its store ran it: the session's <c>Ran</c> number moves, and the answered counter when asked.</summary>
+    /// <param name="request">The number the module gave the request, or 0 for none.</param>
+    /// <param name="moveAnswered"><see langword="true"/> for a press the consumer canceled or vetoed, which moves the answered counter.</param>
+    /// <returns>A task that completes once the session sent its answer, at once with nothing to send.</returns>
+    internal Task AnswerRunAsync(int request, bool moveAnswered)
+    {
+        if (running == request)
+        {
+            running = 0;
+        }
+
+        if (disposed || (!moveAnswered && request <= ran))
         {
             return Task.CompletedTask;
         }
 
         if (moveAnswered)
         {
-            session.answered++;
+            answered++;
         }
 
-        session.ran = Math.Max(session.ran, request);
-        return session.attachment.SyncAsync(new InteractionsTarget(null, null, session.Token), session.Unchanged, session.BuildOptions);
+        ran = Math.Max(ran, request);
+        return attachment.SyncAsync(new InteractionsTarget(null, null, Token), Unchanged, BuildOptions);
     }
 
     private static DecisionPolicy Verdict(OpenChangeEventDetails details)

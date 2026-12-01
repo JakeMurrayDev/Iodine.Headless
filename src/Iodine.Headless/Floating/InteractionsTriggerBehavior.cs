@@ -287,18 +287,23 @@ internal sealed class InteractionsTriggerBehavior : IAsyncDisposable
     // dropped by a family guard, a change of nothing, or a sequence that threw. The counter keeps its 2026-11-11 rule.
     private async Task RequestAsync(OpenChangeRequest request, int number, bool press)
     {
+        InteractionsSessionBehavior? session = InteractionsSessionBehavior.Find(jsRuntime, attachedToken ?? SessionToken);
+        session?.BeginRun(number);
         try
         {
             await requestOpenChange(request);
         }
         finally
         {
-            await AnswerRunAsync(number, press && request.Details.IsCanceled);
+            if (session is not null)
+            {
+                await session.AnswerRunAsync(number, press && request.Details.IsCanceled);
+            }
         }
     }
 
     private Task AnswerRunAsync(int number, bool moveAnswered) =>
-        InteractionsSessionBehavior.AnswerRunAsync(jsRuntime, attachedToken ?? SessionToken, number, moveAnswered);
+        InteractionsSessionBehavior.Find(jsRuntime, attachedToken ?? SessionToken)?.AnswerRunAsync(number, moveAnswered) ?? Task.CompletedTask;
 
     private void OnRequest(InteractionsRequest request)
     {

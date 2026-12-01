@@ -6,14 +6,17 @@
 //   resize close while aligned (SEL-DIS-06), and the items' press-and-release gates and click classification, delegated
 //   from the Positioner (SEL-PTR-05..09, 12, 22), each activation asking `activate` (fallback run).
 // - The List's: its style, which the Positioner's handle writes the aligned layout over (SEL-DOM-32).
-// - Each scroll arrow's: the 40 ms auto-scroll while hovered (SEL-PTR-15..17) and its `data-visible` (SEL-DOM-44).
+// - Each scroll arrow's: the 40 ms auto-scroll while hovered (SEL-PTR-15..17), which clears the highlight through the popup's
+//   `composite` list handle, and its `data-visible` (SEL-DOM-44).
 // - The Trigger's: the release check of the opening press (SEL-PTR-04, a 0 ms macrotask, one document `mouseup`, the 5 px
 //   slip) and its blur's related target (SEL-FOC-10).
 // Transcribed from Base UI v1.9.0: select/popup/SelectPopup.tsx:85-176, 195-419, 535-592; select/item/SelectItem.tsx:
 // 153-236; select/scroll-arrow/SelectScrollArrow.tsx:86-235; select/trigger/SelectTrigger.tsx:104-207; select/root/
 // SelectRoot.tsx:342-350. It composes `dom` (the aligned band, the scroll offsets, the pseudo-element bounds), `positioning`
-// (setAligned, readPlacement), `interactions` (isVirtualClick), `button` (isElementDisabled) and `platform`.
+// (setAligned, readPlacement), `interactions` (isVirtualClick), `button` (isElementDisabled), `composite`
+// (clearListHighlight, the scroll arrows' clear of the popup list's highlight) and `platform`.
 import { isElementDisabled } from './button';
+import { clearListHighlight } from './composite';
 import {
   contains,
   getCssDimensions,
@@ -720,15 +723,17 @@ function attachPositioner(element: SelectElement, initial: SelectOptions, twinRe
   };
 
   // SEL-PTR-08, SEL-PTR-11, SEL-PTR-12: `activate` on WebAssembly runs the item's consumer onclick and the commit inside
-  // the click; on Server the activation is reported.
-  const activate = (item: HTMLElement, event: MouseEvent) => {
+  // the click; on Server the activation is reported. A click the item ignores (`ignored`) runs the consumer's onclick
+  // alone, as Base UI's mergeProps runs it ahead of the item's own handler (SelectItem.tsx:170-193; the Select audit's F8).
+  const activate = (item: HTMLElement, event: MouseEvent, ignored: boolean) => {
+    const activation = ignored ? { itemId: item.id, ignored: true } : { itemId: item.id };
     if (twin.synchronous) {
-      twinReference.invokeMethod<void>('OnActivating', JSON.stringify({ itemId: item.id }));
+      twinReference.invokeMethod<void>('OnActivating', JSON.stringify(activation));
       decide(twin, ACTIVATE_POINT, event, 'run');
       return;
     }
     decide(twin, ACTIVATE_POINT, event, 'run');
-    twin.report('OnActivate', { itemId: item.id, event: eventInfo(event) });
+    twin.report('OnActivate', { ...activation, event: eventInfo(event) });
   };
 
   const onPointerOver = (event: PointerEvent) => {
@@ -800,10 +805,11 @@ function attachPositioner(element: SelectElement, initial: SelectOptions, twinRe
     const isVirtualMouseClick = isMouseClick && isVirtualClick(event) && (clickPointerType !== undefined || wasHighlighted);
     const isInvalidMouseClick = isMouseClick && !isVirtualMouseClick && !pressedItems.has(item);
     pressedItems.delete(item);
-    if (isElementDisabled(item) || isInvalidMouseClick) {
+    // A disabled item's click is prevented with its handlers (UBT-PTR-01, SEL-PTR-10): its consumer's onclick never runs.
+    if (isElementDisabled(item)) {
       return;
     }
-    activate(item, event);
+    activate(item, event, isInvalidMouseClick);
   };
 
   element.addEventListener('pointerover', onPointerOver);
@@ -966,8 +972,7 @@ function attachList(element: SelectElement, initial: SelectOptions): TwinHandle 
 // A scroll arrow's handle (SEL-PTR-15..17)
 // ---------------------------------------------------------------------------------------------------------------
 
-function attachScrollArrow(element: SelectElement, initial: SelectOptions, twinReference: DotNetTwin, references: TwinReferences, captures: TwinCaptures): TwinHandle {
-  const twin = createTwinChannel(twinReference);
+function attachScrollArrow(element: SelectElement, initial: SelectOptions, references: TwinReferences, captures: TwinCaptures): TwinHandle {
   const positionerElement = resolveReference<SelectElement>(references, initial.positioner, captures);
   const arrow: ArrowState = { element, direction: initial.direction === 'down' ? 'down' : 'up' };
   const isUp = arrow.direction === 'up';
@@ -998,6 +1003,13 @@ function attachScrollArrow(element: SelectElement, initial: SelectOptions, twinR
     }
   };
 
+  // SEL-PTR-15/16, SEL-STA-07 (SelectScrollArrow.tsx:91, 99): `store.set('activeIndex', null)` is the popup list's own clear,
+  // in the browser (the Select audit's F1, 2026-12-01): the `composite` module writes it and reports it to C#'s mirror once,
+  // and a step that finds no highlight sends nothing.
+  const clearHighlight = (current: PositionerState | null, event: Event | undefined) => {
+    clearListHighlight(current?.popup(), event);
+  };
+
   // SEL-PTR-16.
   const scrollNextItem = () => {
     timer = null;
@@ -1006,7 +1018,7 @@ function attachScrollArrow(element: SelectElement, initial: SelectOptions, twinR
     if (disposed || !current || !scroller) {
       return;
     }
-    twin.report('OnClearHighlight', {});
+    clearHighlight(current, undefined);
     current.updateArrowVisibility();
     const maxScrollTop = getMaxScrollOffset(scroller.scrollHeight, scroller.clientHeight);
     const scrollTop = normalizeScrollOffset(scroller.scrollTop, maxScrollTop);
@@ -1029,7 +1041,7 @@ function attachScrollArrow(element: SelectElement, initial: SelectOptions, twinR
     if ((event.movementX === 0 && event.movementY === 0) || timer !== null) {
       return;
     }
-    twin.report('OnClearHighlight', {});
+    clearHighlight(resolvePositioner(), event);
     timer = setTimeout(scrollNextItem, SCROLL_STEP_DELAY);
   };
 
@@ -1188,7 +1200,7 @@ export function attach(
     case LIST_PART:
       return element[listHandle] ?? attachList(element, options);
     case SCROLL_ARROW_PART:
-      return element[arrowHandle] ?? attachScrollArrow(element, options, twinReference, references, captures);
+      return element[arrowHandle] ?? attachScrollArrow(element, options, references, captures);
     case TRIGGER_PART:
       return element[triggerHandle] ?? attachTrigger(element, options, twinReference, references, captures);
     default:

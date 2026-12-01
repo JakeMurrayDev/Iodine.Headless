@@ -1405,12 +1405,18 @@ const listEdgeHighlight = Symbol('iodine.composite.list-edge');
 const listItemHighlight = Symbol('iodine.composite.list-item');
 const listMoveFrom = Symbol('iodine.composite.list-move-from');
 
+// The Select audit's F1 (2026-12-01; ADR 04 Amendments 2026-12-01): a list handle publishes, on its element, the clear of
+// its highlight that leaves the navigation cursor where it is, Base UI's `store.set('activeIndex', null)` (the `select`
+// module's scroll arrows, SelectScrollArrow.tsx:91, 99).
+const listHighlightClear = Symbol('iodine.composite.list-clear');
+
 interface AttachedElement extends HTMLElement {
   [attachedHandle]?: TwinHandle;
   [keyboardRelay]?: (event: KeyboardEvent) => boolean;
   [listEdgeHighlight]?: (edge: 'first' | 'last' | null, event: Event | undefined) => boolean;
   [listItemHighlight]?: (item: Element, event: Event | undefined) => boolean;
   [listMoveFrom]?: (item: Element, event: KeyboardEvent) => boolean;
+  [listHighlightClear]?: (event: Event | undefined) => boolean;
 }
 
 /**
@@ -2219,6 +2225,19 @@ export function highlightListItem(element: Element | null | undefined, item: Ele
 export function moveListHighlightFrom(element: Element | null | undefined, item: Element, event: KeyboardEvent): boolean {
   const move = (element as AttachedElement | null | undefined)?.[listMoveFrom];
   return move ? move(item, event) : false;
+}
+
+/**
+ * Clears the highlight of the list whose handle is attached to the element, as the consumer setting the active index to
+ * `null` does: the highlight is written and reported, and the navigation cursor follows only the effect's own reset (the
+ * cursor stays while an item is selected). Nothing is reported when no item is highlighted.
+ * @param element An element with an attached list handle, such as the list's floating element.
+ * @param event The event that asked: one is a user's act; none is a programmatic clear.
+ * @returns `true` when a highlight was cleared.
+ */
+export function clearListHighlight(element: Element | null | undefined, event: Event | undefined): boolean {
+  const clear = (element as AttachedElement | null | undefined)?.[listHighlightClear];
+  return clear ? clear(event) : false;
 }
 
 // CMP-ALG-20 (useListNavigation.ts:59-100), exported for Menu's filter keydown (fact sheet A contradiction 8).
@@ -4000,6 +4019,7 @@ function attachList(
       delete element[listEdgeHighlight];
       delete element[listItemHighlight];
       delete element[listMoveFrom];
+      delete element[listHighlightClear];
       for (const [type, listener, capture] of listeners) {
         element.removeEventListener(type, listener, capture);
       }
@@ -4055,6 +4075,13 @@ function attachList(
     }
     state.index = index;
     commonKeyDown(state, handle, { event, vetoed: false, stopped: false }, element);
+    return true;
+  };
+  element[listHighlightClear] = (event) => {
+    if (state.activeIndex === null) {
+      return false;
+    }
+    commitHighlight(state, handle, null, event);
     return true;
   };
   element[attachedHandle] = twinHandle;

@@ -230,21 +230,20 @@ internal abstract class SelectStore : PopupLifecycleStore<SelectStoreState>, IFl
         return Task.CompletedTask;
     }
 
-    // SEL-PTR-15/16: a pointer movement over a scroll arrow clears the highlight.
-    /// <summary>Clears the highlight, as a pointer movement over a scroll arrow does.</summary>
-    /// <returns>A task that completes when list navigation has the request.</returns>
-    public Task ClearHighlightAsync() => List?.RequestHighlightAsync(null) ?? Task.CompletedTask;
-
     /// <summary>Takes the items' order the list's floating handle reported.</summary>
     /// <param name="ids">The items' ids, in rendered order.</param>
     /// <returns>A task that completes when a reconciliation request it started has run.</returns>
     public abstract Task PublishOrderAsync(IReadOnlyList<string> ids);
 
-    /// <summary>Activates the item with an id, as a click or a key on it does: its consumer <c>onclick</c>, then the commit.</summary>
+    /// <summary>
+    /// Activates the item with an id, as a click or a key on it does: its consumer <c>onclick</c>, then the commit; nothing
+    /// while the popup is closed.
+    /// </summary>
     /// <param name="itemId">The item's id.</param>
     /// <param name="snapshot">The activation's event.</param>
+    /// <param name="ignored"><see langword="true"/> for a click the item ignores: only its consumer <c>onclick</c> runs.</param>
     /// <returns>A task whose result is whether the consumer vetoed the activation.</returns>
-    public abstract Task<bool> ActivateItemAsync(string itemId, EventSnapshot snapshot);
+    public abstract Task<bool> ActivateItemAsync(string itemId, EventSnapshot snapshot, bool ignored = false);
 
     /// <summary>Selects the item a typeahead on the closed trigger matched.</summary>
     /// <param name="index">The matched item's index.</param>

@@ -101,7 +101,9 @@ internal sealed class SelectHiddenInputs<TValue> : ComponentBase, IDisposable
         builder.AddElementReferenceCapture(14, element => input = element);
         builder.CloseElement();
 
-        // SEL-DOM-53: one per selected value, in value order, keyed by the value's text.
+        // SEL-DOM-53: one per selected value, in value order. Base UI keys them by the value's text, where a duplicate only
+        // warns; Blazor's diff throws on duplicate sibling keys, so they are diffed by position (the Select audit's F7,
+        // 2026-12-01): they hold no state, and two values that serialize alike still render one input each.
         if (multiple && name is not null)
         {
             IReadOnlyList<TValue> values = store.Values;
@@ -109,7 +111,6 @@ internal sealed class SelectHiddenInputs<TValue> : ComponentBase, IDisposable
             {
                 string text = ValueLabels.StringifyAsValue(values[i], store.ItemToStringValue);
                 builder.OpenElement(15, "input");
-                builder.SetKey(text);
                 builder.AddAttribute(16, "type", "hidden");
                 builder.AddAttribute(17, "name", name);
                 builder.AddAttribute(18, "value", text);

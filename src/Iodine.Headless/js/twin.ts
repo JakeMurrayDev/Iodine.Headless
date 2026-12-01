@@ -63,8 +63,29 @@ export interface TwinChannel {
   readonly synchronous: boolean;
   /** Whether `decide` ran the C# chain on the last call (`true`) or returned the fallback (`false`). */
   readonly lastDecisionWasSynchronous: boolean;
-  /** Sends one callback payload to the twin's `[JSInvokable]` method; never awaited by the module. */
+  /**
+   * Sends one callback payload to the twin's `[JSInvokable]` method; never awaited by the module. A delivery the runtime
+   * rejects because the twin is gone (its circuit no longer available, its reference disposed) marks the channel lost:
+   * later reports send nothing, `decide` returns the fallback, and the `onLost` callbacks run once. Any other rejection (a
+   * failure of the twin's handler) still surfaces as an unhandled rejection.
+   */
   report(methodName: string, payload: unknown): void;
+  /**
+   * Registers a callback that runs once when the channel learns its twin is gone, so the module can dispose the orphaned
+   * handle; it runs at once when the channel is already lost.
+   */
+  onLost(callback: () => void): void;
+}
+
+// The infrastructure audit (2026-12-01; the popup mechanisms' F2/F6, Slider's F11): Blazor rejects a call to a twin whose
+// circuit is disposed with "The circuit associated with this dispatcher is no longer available." and a call through a
+// disposed reference with "There is no tracked object with id ...". A connection that is only interrupted queues or holds
+// the call instead, so it never marks a channel lost.
+const lostTwinMessage = /no longer available|no tracked object/i;
+
+function isLostTwin(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  return lostTwinMessage.test(message);
 }
 
 /**
@@ -75,6 +96,20 @@ export interface TwinChannel {
 export function createTwinChannel(twin: DotNetTwin): TwinChannel {
   let synchronous: boolean | undefined;
   let lastSynchronous = false;
+  let lost = false;
+  let lostCallbacks: (() => void)[] | null = null;
+
+  function markLost(): void {
+    if (lost) {
+      return;
+    }
+    lost = true;
+    const callbacks = lostCallbacks;
+    lostCallbacks = null;
+    for (const callback of callbacks ?? []) {
+      callback();
+    }
+  }
 
   function supportsSynchronousInvoke(): boolean {
     if (synchronous === undefined) {
@@ -89,7 +124,7 @@ export function createTwinChannel(twin: DotNetTwin): TwinChannel {
 
   return {
     decide(point, event, fallback) {
-      if (!supportsSynchronousInvoke()) {
+      if (lost || !supportsSynchronousInvoke()) {
         lastSynchronous = false;
         return fallback;
       }
@@ -103,7 +138,22 @@ export function createTwinChannel(twin: DotNetTwin): TwinChannel {
       return lastSynchronous;
     },
     report(methodName, payload) {
-      void twin.invokeMethodAsync<void>(methodName, JSON.stringify(payload));
+      if (lost) {
+        return;
+      }
+      twin.invokeMethodAsync<void>(methodName, JSON.stringify(payload)).catch((error: unknown) => {
+        if (!isLostTwin(error)) {
+          throw error;
+        }
+        markLost();
+      });
+    },
+    onLost(callback) {
+      if (lost) {
+        callback();
+        return;
+      }
+      (lostCallbacks ??= []).push(callback);
     },
   };
 }

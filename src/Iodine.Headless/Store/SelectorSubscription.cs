@@ -39,6 +39,10 @@ public sealed class SelectorSubscription<TState> : IDisposable
         store.AddSubscription(this);
     }
 
+    // The infrastructure audit's F13: the subscription's slot in its store's list, so the store removes it in O(1).
+    /// <summary>Gets or sets the index of this subscription in its store's list, or -1 when it is not in it.</summary>
+    internal int StoreIndex { get; set; } = -1;
+
     /// <inheritdoc />
     /// <remarks>Unsubscribes from the store; the selections keep their last values. Calling it again does nothing.</remarks>
     public void Dispose()

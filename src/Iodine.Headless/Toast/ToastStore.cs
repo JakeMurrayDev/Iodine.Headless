@@ -177,6 +177,8 @@ internal sealed class ToastStore<TData> : ComponentStore<ToastStoreState<TData>>
     {
         ArgumentNullException.ThrowIfNull(toast);
         string id = toast.Id.Length > 0 ? toast.Id : ToastIds.Next();
+        ToastObject<TData>[] items = State.Toasts.Items;
+        int replaced = -1;
         if (toast.Id.Length > 0)
         {
             ToastObject<TData>? existing = State.Toasts.Find(id);
@@ -184,7 +186,10 @@ internal sealed class ToastStore<TData> : ComponentStore<ToastStoreState<TData>>
             {
                 if (existing.TransitionStatus == TransitionStatus.Ending)
                 {
-                    RemoveToast(id, skipOnRemove: true);
+                    // TST-STA-06, TST-ANI-07 (audit F6): Base UI's removeToast(id, skip) and the add land in one React
+                    // commit; here they are one write, so no render between them disposes the toast's keyed Root. The
+                    // removal's own write cleared the interaction when it left the list empty; that is kept.
+                    replaced = State.Toasts.DomIndex(id);
                 }
                 else
                 {
@@ -195,11 +200,20 @@ internal sealed class ToastStore<TData> : ComponentStore<ToastStoreState<TData>>
         }
 
         ToastObject<TData> added = toast.Stored(id, 0, TransitionStatus.Starting);
-        ToastObject<TData>[] items = State.Toasts.Items;
-        ToastObject<TData>[] next = new ToastObject<TData>[items.Length + 1];
+        int kept = replaced >= 0 ? items.Length - 1 : items.Length;
+        ToastObject<TData>[] next = new ToastObject<TData>[kept + 1];
         next[0] = added;
-        Array.Copy(items, 0, next, 1, items.Length);
-        SetToasts(ApplyLimited(next, State.Limit));
+        if (replaced >= 0)
+        {
+            Array.Copy(items, 0, next, 1, replaced);
+            Array.Copy(items, replaced + 1, next, replaced + 1, items.Length - replaced - 1);
+        }
+        else
+        {
+            Array.Copy(items, 0, next, 1, items.Length);
+        }
+
+        SetToasts(ApplyLimited(next, State.Limit), clearInteraction: replaced >= 0 && kept == 0);
 
         double duration = Duration(added, State.Timeout);
         if (added.Type != "loading" && duration > 0)

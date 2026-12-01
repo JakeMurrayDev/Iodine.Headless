@@ -8,7 +8,8 @@
     `values=` (range DefaultValues, comma-separated; one number is a one-element array); `thumbs=` (default one per value);
     `mode=` (onBlur | onChange | onSubmit, default none); `validate=` (none | gt1: "error" above 1 | record: valid | error:
     always "error"; every call's value recorded as `data-validations`, space-separated); `name=` (the FieldRoot's Name);
-    `format=usd` (Format "C"); `form=1` (inside a Form with a `submit` button); `label=1` (a SliderLabel "Volume" before the
+    `format=usd` (Format "C"); `form=1` (inside a Form with a `submit` button), `errors=` (with `form=1` and `name=`: the
+    Form's external error for that name, this text); `label=1` (a SliderLabel "Volume" before the
     Control); `unrelated=1` (an unlabelled-by-the-slider `<input type="range" aria-label="Unrelated range">` first in the
     Control); `help=1` (a Help button last in the Control). Range thumbs carry `Index` and `aria-label` "Thumb i" (none
     with `label=1`); every thumb is keyed by its index, so unmounting the first keeps the others' elements (as React's
@@ -22,7 +23,7 @@
     <button type="button" data-toggle="first-mounted" @onclick="() => firstMounted = !firstMounted">First mounted</button>
     @if (inForm)
     {
-        <Form @ref="FormPart" data-testid="form">
+        <Form @ref="FormPart" Errors="@formErrors" data-testid="form">
             @Body
             <button type="submit">submit</button>
         </Form>
@@ -44,6 +45,7 @@
     private string? name;
     private string? format;
     private bool inForm;
+    private FormErrors? formErrors;
     private bool label;
     private bool unrelated;
     private bool help;
@@ -141,6 +143,7 @@
         name = Query("name", "") is { Length: > 0 } text ? text : null;
         format = Query("format", "") == "usd" ? "C" : null;
         inForm = Query("form", "") == "1";
+        formErrors = Query("errors", "") is { Length: > 0 } message && name is not null ? new FormErrors { [name] = message } : null;
         label = Query("label", "") == "1";
         unrelated = Query("unrelated", "") == "1";
         help = Query("help", "") == "1";

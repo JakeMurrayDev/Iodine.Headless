@@ -91,6 +91,7 @@ namespace Iodine.Headless.Interop;
 [JsonSerializable(typeof(SliderGestureReport))]
 [JsonSerializable(typeof(SliderFocusReport))]
 [JsonSerializable(typeof(SliderKeyReport))]
+[JsonSerializable(typeof(SliderPressHandover))]
 [JsonSerializable(typeof(ScrollLockOptions))]
 [JsonSerializable(typeof(PortalOptions))]
 [JsonSerializable(typeof(TabsIndicatorMeasurement))]

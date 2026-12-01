@@ -319,3 +319,9 @@ Base UI v1.9.0 run in Chromium through its own vitest browser mode, from a copy 
 ## 2026-12-01, Drawer audit fixes (branch `claude/audit-drawer`)
 
 - Fidelity corrections in drawer.md, each with a dated note in its row. DRW-STA-08: the snap points are resolved again on the Viewport's `ResizeObserver`, and a drag reads them from a cache. DRW-STA-10: the snap points are resolved from the height the popup role reports, not the live `offsetHeight`, and rule (b)'s unchanged re-report is no longer sent. DRW-DOM-11: a Popup outside a Viewport declares the offset. DRW-PTR-30: on Server, a release before the popup renders waits for the rendered popup whether or not it commits on the fallback; the popup is held at the release's position meanwhile; a new gesture takes over an open the last one left unanswered. DRW-PTR-14: an exception of a consumer callback the module's request runs reaches the part's error boundary, and the request is still answered.
+
+## 2026-12-01, the slider audit's fixes (reports/slider.md, F1–F8, F11)
+
+- Port fixes, each with its dated note in slider.md: F1 (SLD-EVT-03, PTR-10; ADR 01 and ADR 04 Amendments 2026-12-01), F2 (SLD-PTR-19), F3 (SLD-PTR-17, EDGE-15), F4 (SLD-STR-02), F5 (SLD-ANI-01), F7 (SLD-PTR-11), F8 (SLD-EVT-09).
+- Coverage correction (F6): thirteen [L4] rows cited Base UI titles that ran only at L2 or L3; the titles now run at L4 on both render modes and the L2 titles that borrowed their names are `port:` titles for what they assert (slider.md §16, the entry of 2026-12-01). SLD-PTR-19's tag corrected.
+- Left as recorded: F9 (render batches per step, ADR 01 Amendments 2026-11-27) and F10 (edge thumbs hidden until the module attaches, ADR 12 Amendments 2026-11-18 item 6). F11 (an unhandled rejection per report after a circuit loss) is `js/twin.ts`'s, for the lost-channel change.

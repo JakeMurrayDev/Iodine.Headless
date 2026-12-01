@@ -228,7 +228,7 @@ export function attach(
 
   const channel = createTwinChannel(twinReference);
   const options = parseOptions<PopupOptions>(optionsJson);
-  observeBackdropInsertions(ownerDocument(element));
+  const releaseBackdropObserver = observeBackdropInsertions(ownerDocument(element));
   const role: RoleHandle = options.viewport
     ? attachViewport(element, options, channel)
     : options.positioner
@@ -252,6 +252,7 @@ export function attach(
       disposed = true;
       delete element[attachedHandle];
       role.dispose();
+      releaseBackdropObserver();
     },
   };
   element[attachedHandle] = handle;

@@ -1850,21 +1850,24 @@ describe('backdrop insertions', () => {
     const release = observeBackdropInsertions(document);
     release();
     const search = vi.spyOn(Element.prototype, 'querySelector');
+    const searchAll = vi.spyOn(Element.prototype, 'querySelectorAll');
 
     insertNestedChain(1000);
     await Promise.resolve();
 
     expect(search).not.toHaveBeenCalled();
+    expect(searchAll).not.toHaveBeenCalled();
   });
 
   it('port: a subtree inserted one element at a time is searched once, at its root', async () => {
     const release = observeBackdropInsertions(document);
     const search = vi.spyOn(Element.prototype, 'querySelector');
+    const searchAll = vi.spyOn(Element.prototype, 'querySelectorAll');
 
     insertNestedChain(1000);
     await Promise.resolve();
 
-    expect(search.mock.calls.length).toBeLessThanOrEqual(1);
+    expect(search.mock.calls.length + searchAll.mock.calls.length).toBeLessThanOrEqual(1);
     release();
   });
 

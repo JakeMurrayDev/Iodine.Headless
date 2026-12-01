@@ -42,6 +42,7 @@ public class Store<TState>
     private int notifyDepth;
     private int listenerTombstones;
     private int subscriptionTombstones;
+    private long bookkeepingSlots;
 
     // UTL-STA-14
     /// <summary>
@@ -61,6 +62,15 @@ public class Store<TState>
     /// </summary>
     /// <value>The record written last. It is replaced on every write and is never mutated; write through the store instead.</value>
     public TState State => state;
+
+    // The infrastructure audit's F13: a deterministic measure of the subscription bookkeeping, which StoreScalingTests reads
+    // instead of a wall time.
+    /// <summary>Gets the number of list slots the subscription bookkeeping has touched since the store was created.</summary>
+    /// <value>
+    /// One per selector subscription added or removed and per listener looked up through the index, plus every slot a scan
+    /// for a listener, a compaction or a re-index passes over; the notification passes are not counted.
+    /// </value>
+    internal long BookkeepingSlots => bookkeepingSlots;
 
     // UTL-STA-13
     /// <summary>
@@ -261,6 +271,7 @@ public class Store<TState>
     /// <param name="subscription">The subscription.</param>
     internal void AddSubscription(SelectorSubscription<TState> subscription)
     {
+        bookkeepingSlots++;
         subscription.StoreIndex = subscriptions.Count;
         subscriptions.Add(subscription);
     }
@@ -269,6 +280,7 @@ public class Store<TState>
     /// <param name="subscription">The subscription.</param>
     internal void RemoveSubscription(SelectorSubscription<TState> subscription)
     {
+        bookkeepingSlots++;
         int index = subscription.StoreIndex;
         if (index < 0 || index >= subscriptions.Count || !ReferenceEquals(subscriptions[index], subscription))
         {
@@ -310,6 +322,7 @@ public class Store<TState>
     {
         if (listenerIndex is not null)
         {
+            bookkeepingSlots++;
             return listenerIndex.TryGetValue(listener, out int indexed) ? indexed : -1;
         }
 
@@ -317,10 +330,12 @@ public class Store<TState>
         {
             if (ReferenceEquals(listeners[i], listener))
             {
+                bookkeepingSlots += i + 1;
                 return i;
             }
         }
 
+        bookkeepingSlots += listeners.Count;
         return -1;
     }
 
@@ -348,6 +363,7 @@ public class Store<TState>
 
         if (listenerTombstones > 0 && listenerTombstones * 2 >= listeners.Count)
         {
+            bookkeepingSlots += listeners.Count;
             listeners.RemoveAll(static listener => listener is null);
             listenerTombstones = 0;
             if (listenerIndex is not null)
@@ -358,8 +374,10 @@ public class Store<TState>
 
         if (subscriptionTombstones > 0 && subscriptionTombstones * 2 >= subscriptions.Count)
         {
+            bookkeepingSlots += subscriptions.Count;
             subscriptions.RemoveAll(static subscription => subscription is null);
             subscriptionTombstones = 0;
+            bookkeepingSlots += subscriptions.Count;
             for (int i = 0; i < subscriptions.Count; i++)
             {
                 subscriptions[i]!.StoreIndex = i;
@@ -378,6 +396,7 @@ public class Store<TState>
             listenerIndex.Clear();
         }
 
+        bookkeepingSlots += listeners.Count;
         for (int i = 0; i < listeners.Count; i++)
         {
             if (listeners[i] is { } listener)

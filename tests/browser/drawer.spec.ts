@@ -36,7 +36,8 @@ test.describe('<Drawer.Popup />', () => {
   // DLG-KEY-09's port note of 2026-12-01 (the Dialog audit's F1): the popup marks the composite keys for the composite
   // handlers around it instead of ending the native event, so Blazor's dispatcher at the document still runs the handlers
   // inside it; the escape this title guards is the one into a composite's navigation, here the vertical toolbar around
-  // the wrapper, whose focus would move to "After" on the field's ArrowDown. The ordinary key still reaches the wrapper.
+  // the wrapper, whose focus would move to "After" on the field's ArrowDown. The ordinary key still reaches the wrapper,
+  // and so does the marked ArrowDown (the deviation DLG-KEY-09's note records); the control proves the toolbar live.
   test('stops composite navigation keys from escaping the popup', async ({ page, mode }) => {
     await popupCase(page, mode, 'composite');
     const wrapper = page.getByTestId('wrapper');
@@ -50,10 +51,18 @@ test.describe('<Drawer.Popup />', () => {
     await page.keyboard.press('ArrowDown');
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
     await expect(field).toBeFocused();
-    await expect(page.getByRole('button', { name: 'After' })).not.toBeFocused();
+    const after = page.getByRole('button', { name: 'After' });
+    await expect(after).not.toBeFocused();
     await page.keyboard.press('a');
 
-    expect(await page.evaluate(() => (window as unknown as { drawerKeys: string[] }).drawerKeys)).toContain('a');
+    const drawerKeys = () => page.evaluate(() => (window as unknown as { drawerKeys: string[] }).drawerKeys);
+    expect(await drawerKeys()).toEqual(['ArrowDown', 'a']);
+
+    // The control: the toolbar is live, so the same key from its own item, outside the popup and the wrapper, moves it.
+    await page.getByRole('button', { name: 'Before' }).focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(after).toBeFocused();
+    expect(await drawerKeys()).toEqual(['ArrowDown', 'a']);
   });
 });
 

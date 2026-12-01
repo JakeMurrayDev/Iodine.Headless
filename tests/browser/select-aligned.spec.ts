@@ -157,6 +157,10 @@ test.describe('Select.Popup', () => {
 
     await expect(option(page, 'a')).toBeFocused();
     await expect(page.getByTestId('next')).not.toBeFocused();
+
+    // The control: the toolbar is live, so the same key dispatched on its own element, outside the popup, moves it.
+    await page.getByTestId('toolbar').evaluate((element) => element.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'ArrowRight' })));
+    await expect(page.getByTestId('next')).toBeFocused();
   });
 
   // SEL-KEY-03, SEL-KEY-06 (SelectPopup.test.tsx:90-124).

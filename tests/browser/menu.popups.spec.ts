@@ -739,11 +739,13 @@ test.describe('<Menu.Popup /> inside a toolbar', () => {
     await expect(first).toBeFocused();
 
     await popup.evaluate((element) => element.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'F1' })));
-    expect(await parentKeys()).toContain('F1');
+    // The parent's plain listener hears both keys: the marked ArrowRight is the deviation DLG-KEY-09's note records.
+    expect(await parentKeys()).toEqual(['ArrowRight', 'F1']);
 
     // The toolbar is live: the same key from the parent, outside the popup, moves its focus.
     await page.getByTestId('parent').evaluate((element) => element.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'ArrowRight' })));
     await expect(last).toBeFocused();
+    expect(await parentKeys()).toEqual(['ArrowRight', 'F1', 'ArrowRight']);
   });
 
   // Issue 381 (design point 10m-1 (a), chosen by the user 2026-11-27; the ADR rule on two handles' attach order): with

@@ -65,6 +65,10 @@ public sealed class AutocompletePopup : PartBase<AutocompletePopupState>
     private static readonly StateAttributesMapping<AutocompletePopupState> s_mapping = PopupStateMapping.CreatePopup<AutocompletePopupState>();
 
     private readonly Action positionerChanged;
+
+    // The test-forensics audit's F10 (2026-12-01; ComboboxContentBoundary): the popup's own renders do not run the consumer's
+    // content again.
+    private readonly ComboboxContentBoundary.Wrapper boundary = new();
     private ComboboxPopupBehavior? behavior;
     private AutocompletePopupState? state;
 
@@ -145,6 +149,14 @@ public sealed class AutocompletePopup : PartBase<AutocompletePopupState>
     internal Task TwinAttached => behavior?.TwinAttached ?? Task.CompletedTask;
 
     /// <inheritdoc />
+    public override Task SetParametersAsync(ParameterView parameters)
+    {
+        // The part replaces ChildContent with its boundary, so a parameter set without content must not keep it.
+        ChildContent = null;
+        return base.SetParametersAsync(parameters);
+    }
+
+    /// <inheritdoc />
     protected override void OnInitialized()
     {
         behavior = new ComboboxPopupBehavior(new ComboboxPartServices("Autocomplete", JSRuntime, Logger, IdGenerator, StateHasChanged, InvokeAsync, DispatchExceptionAsync));
@@ -155,6 +167,8 @@ public sealed class AutocompletePopup : PartBase<AutocompletePopupState>
     protected override void OnParametersSet()
     {
         behavior!.Apply(InitialFocus, InitialFocusResolver, FinalFocus, FinalFocusResolver, Render, AdditionalAttributes);
+        boundary.Invalidate();
+        ChildContent = boundary.Wrap(ChildContent);
     }
 
     /// <inheritdoc />

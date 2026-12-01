@@ -5,7 +5,8 @@
 @*
     The `number-field-input` fixture (tests/browser/number-field.input.spec.ts): a root with only its input, the input
     role's test consumer. `?case=` picks the root's props: `basic` (defaultValue 0), `bounds` (min -10, max 10), `empty`
-    (no defaultValue), `de` (de-DE), `wheel` (defaultValue 5, allowWheelScrub). The `b2-` cases (number-field.input-b2.spec.ts):
+    (no defaultValue), `de` (de-DE), `wheel` (defaultValue 5, allowWheelScrub), `default-culture` (defaultValue 1234.5 and no
+    Culture, so the browser's locale; the audit's NUM F3). The `b2-` cases (number-field.input-b2.spec.ts):
     `b2-five`, `b2-twelve`, `b2-hundred`, `b2-123` (that defaultValue); `b2-wheel-zero`, `b2-wheel-ten` (defaultValue 0 or 10,
     allowWheelScrub); `b2-wheel-max` (defaultValue 5, max 5, allowWheelScrub); the locked cases `b2-wheel-disabled`,
     `b2-wheel-readonly` (defaultValue 5, allowWheelScrub, disabled or readOnly), `b2-wheel-off` (defaultValue 5, allowWheelScrub
@@ -102,6 +103,7 @@
         "b2-twelve" => 12,
         "b2-hundred" => 100,
         "b2-123" => 123,
+        "default-culture" => 1234.5,
         _ => null,
     };
 
@@ -119,7 +121,7 @@
 
     private bool Locked(string lockCase) => Case == lockCase && !unlocked;
 
-    private CultureInfo Culture => CultureInfo.GetCultureInfo(Case switch
+    private CultureInfo? Culture => Case == "default-culture" ? null : CultureInfo.GetCultureInfo(Case switch
     {
         "de" or "b1-eur" => "de-DE",
         "b1-brl" => "pt-BR",

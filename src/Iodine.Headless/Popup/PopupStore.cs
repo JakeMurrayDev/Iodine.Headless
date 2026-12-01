@@ -51,7 +51,7 @@ internal class PopupStore<TState, TPayload> : PopupLifecycleStore<TState>, IPopu
     public PopupStore(TState state, string componentName, string? sessionToken, bool inert = false, ILogger? logger = null)
         : base(state, componentName, sessionToken, inert, logger)
     {
-        triggerId = new Controlled<string?>(componentName, "triggerId", logger);
+        triggerId = new Controlled<string?>(componentName, "triggerId", logger, this);
     }
 
     /// <inheritdoc />

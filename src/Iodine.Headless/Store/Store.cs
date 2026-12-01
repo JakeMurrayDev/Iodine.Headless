@@ -23,17 +23,25 @@ namespace Iodine.Headless.Store;
 public class Store<TState>
     where TState : class, IStoreState<TState>
 {
-    // Insertion-ordered and iterated live (UTL §8.2): a listener removed during a pass becomes a null tombstone so the
-    // pass skips it, and one added during a pass is appended and reached. Tombstones are compacted when no pass runs.
+    // The infrastructure audit's F13 (2026-12-01): a store with this many listeners finds one through a dictionary instead
+    // of a scan, so subscribing and unsubscribing stay O(1) as Base UI's Set does; a smaller store allocates nothing more.
+    private const int IndexThreshold = 16;
+
+    // Insertion-ordered and iterated live (UTL §8.2): a removed listener becomes a null tombstone, so a pass skips it, and
+    // one added during a pass is appended and reached. Tombstones are compacted when no pass runs and they are at least
+    // half the list, so a removal costs O(1) amortized (audit F13).
     private readonly List<Action<TState>?> listeners = [];
 
     // Issue 417 (design point 10-142b (c), chosen by the user 2026-11-28; ADR 05 Amendments 2026-11-28): the selector
-    // subscriptions, refreshed for a new record before any listener runs; tombstoned and compacted as the listeners are.
+    // subscriptions, refreshed for a new record before any listener runs; tombstoned and compacted as the listeners are,
+    // each knowing its own index (SelectorSubscription.StoreIndex).
     private readonly List<SelectorSubscription<TState>?> subscriptions = [];
+    private Dictionary<Action<TState>, int>? listenerIndex;
     private TState state;
     private int updateTick;
     private int notifyDepth;
-    private bool hasTombstones;
+    private int listenerTombstones;
+    private int subscriptionTombstones;
 
     // UTL-STA-14
     /// <summary>
@@ -67,7 +75,12 @@ public class Store<TState>
         ArgumentNullException.ThrowIfNull(listener);
         if (IndexOf(listener) < 0)
         {
+            listenerIndex?.Add(listener, listeners.Count);
             listeners.Add(listener);
+            if (listenerIndex is null && listeners.Count - listenerTombstones >= IndexThreshold)
+            {
+                IndexListeners();
+            }
         }
 
         return new Subscription(this, listener);
@@ -119,12 +132,8 @@ public class Store<TState>
         }
         finally
         {
-            if (--notifyDepth == 0 && hasTombstones)
-            {
-                listeners.RemoveAll(static listener => listener is null);
-                subscriptions.RemoveAll(static subscription => subscription is null);
-                hasTombstones = false;
-            }
+            notifyDepth--;
+            CompactIfSparse();
         }
     }
 
@@ -250,27 +259,43 @@ public class Store<TState>
 
     /// <summary>Adds a selector subscription to the ones refreshed before the listeners of each write.</summary>
     /// <param name="subscription">The subscription.</param>
-    internal void AddSubscription(SelectorSubscription<TState> subscription) => subscriptions.Add(subscription);
+    internal void AddSubscription(SelectorSubscription<TState> subscription)
+    {
+        subscription.StoreIndex = subscriptions.Count;
+        subscriptions.Add(subscription);
+    }
 
     /// <summary>Removes a selector subscription from the ones refreshed before the listeners, even during a pass.</summary>
     /// <param name="subscription">The subscription.</param>
     internal void RemoveSubscription(SelectorSubscription<TState> subscription)
     {
-        int index = subscriptions.IndexOf(subscription);
-        if (index < 0)
+        int index = subscription.StoreIndex;
+        if (index < 0 || index >= subscriptions.Count || !ReferenceEquals(subscriptions[index], subscription))
         {
             return;
         }
 
-        if (notifyDepth > 0)
+        subscriptions[index] = null;
+        subscription.StoreIndex = -1;
+        subscriptionTombstones++;
+        CompactIfSparse();
+    }
+
+    // Review item 2 (ADR 05 Amendments 2026-12-01): a store a component that is not a part created (a popup root) routes the
+    // failures of its consumer callbacks' rests through the earliest part that reads it and is still mounted.
+    /// <summary>Finds the earliest live selector subscription whose owner is a part.</summary>
+    /// <returns>That part, or <see langword="null"/> when no part reads the store.</returns>
+    internal IConsumerTaskOwner? FindSubscriberOwner()
+    {
+        for (int i = 0; i < subscriptions.Count; i++)
         {
-            subscriptions[index] = null;
-            hasTombstones = true;
+            if (subscriptions[i]?.Owner is { } owner)
+            {
+                return owner;
+            }
         }
-        else
-        {
-            subscriptions.RemoveAt(index);
-        }
+
+        return null;
     }
 
     private void Write(TState next)
@@ -283,6 +308,11 @@ public class Store<TState>
 
     private int IndexOf(Action<TState> listener)
     {
+        if (listenerIndex is not null)
+        {
+            return listenerIndex.TryGetValue(listener, out int indexed) ? indexed : -1;
+        }
+
         for (int i = 0; i < listeners.Count; i++)
         {
             if (ReferenceEquals(listeners[i], listener))
@@ -302,14 +332,58 @@ public class Store<TState>
             return;
         }
 
+        listeners[index] = null;
+        listenerIndex?.Remove(listener);
+        listenerTombstones++;
+        CompactIfSparse();
+    }
+
+    // Base UI's Set keeps the order of the listeners that remain, and so does this compaction.
+    private void CompactIfSparse()
+    {
         if (notifyDepth > 0)
         {
-            listeners[index] = null;
-            hasTombstones = true;
+            return;
+        }
+
+        if (listenerTombstones > 0 && listenerTombstones * 2 >= listeners.Count)
+        {
+            listeners.RemoveAll(static listener => listener is null);
+            listenerTombstones = 0;
+            if (listenerIndex is not null)
+            {
+                IndexListeners();
+            }
+        }
+
+        if (subscriptionTombstones > 0 && subscriptionTombstones * 2 >= subscriptions.Count)
+        {
+            subscriptions.RemoveAll(static subscription => subscription is null);
+            subscriptionTombstones = 0;
+            for (int i = 0; i < subscriptions.Count; i++)
+            {
+                subscriptions[i]!.StoreIndex = i;
+            }
+        }
+    }
+
+    private void IndexListeners()
+    {
+        if (listenerIndex is null)
+        {
+            listenerIndex = new Dictionary<Action<TState>, int>(listeners.Count * 2, ReferenceEqualityComparer.Instance);
         }
         else
         {
-            listeners.RemoveAt(index);
+            listenerIndex.Clear();
+        }
+
+        for (int i = 0; i < listeners.Count; i++)
+        {
+            if (listeners[i] is { } listener)
+            {
+                listenerIndex[listener] = i;
+            }
         }
     }
 

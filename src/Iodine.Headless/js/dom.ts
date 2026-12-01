@@ -1335,7 +1335,15 @@ export function cutoutPolygon(rect: { left: number; top: number; right: number; 
 // `data-iodine-cutout`, and one document-level MutationObserver cuts it in the microtask after the batch inserted it,
 // before any hit test and before its positioner's handle attaches; the positioner's own cut then follows each pass.
 const CUTOUT_ATTRIBUTE = 'data-iodine-cutout';
-const cutoutObservers = new WeakMap<Document, MutationObserver>();
+
+// The infrastructure audit's F8 (2026-12-01, ADR 16): the observer exists only while a user holds it (a `popup` handle, a
+// menu trigger's `interactions` handle), so a page with no popup left pays nothing for its insertions.
+interface BackdropObserver {
+  readonly observer: MutationObserver;
+  users: number;
+}
+
+const cutoutObservers = new WeakMap<Document, BackdropObserver>();
 
 function cutAtInsertion(backdrop: HTMLElement): void {
   const id = backdrop.getAttribute(CUTOUT_ATTRIBUTE);
@@ -1349,8 +1357,8 @@ function cutAtInsertion(backdrop: HTMLElement): void {
   }
 }
 
-// ADR 16 (the observer sees every insertion on the page): an added element is the backdrop itself, or holds at most one
-// (a portal's subtree), so a leaf is checked by its attribute alone and a subtree by its first match.
+// ADR 16 (the observer sees every insertion on the page): an added element is the backdrop itself, or the root of an
+// added subtree (a portal's, or a batch's whole forest), which is searched once for every backdrop under it.
 function cutInserted(node: Node): void {
   if (!(node instanceof HTMLElement)) {
     return;
@@ -1362,9 +1370,34 @@ function cutInserted(node: Node): void {
   if (node.firstElementChild === null) {
     return;
   }
-  const backdrop = node.querySelector<HTMLElement>(`[${CUTOUT_ATTRIBUTE}]`);
-  if (backdrop !== null) {
+  for (const backdrop of node.querySelectorAll<HTMLElement>(`[${CUTOUT_ATTRIBUTE}]`)) {
     cutAtInsertion(backdrop);
+  }
+}
+
+// Audit F8: the callback runs after the whole batch is in the document, so searching the roots of the added forest covers
+// every node below them. Blazor inserts an element before its children, so each element of a rendered subtree is its own
+// added node: the ones whose parent was added too are checked by their attribute alone, and a batch costs its size rather
+// than its size times its depth. A subtree a script moved arrives as its root alone, which is searched.
+function cutAddedNodes(records: MutationRecord[]): void {
+  const added = new Set<Node>();
+  for (const record of records) {
+    for (const node of record.addedNodes) {
+      added.add(node);
+    }
+  }
+  for (const node of added) {
+    if (!(node instanceof HTMLElement)) {
+      continue;
+    }
+    const parent = node.parentNode;
+    if (parent !== null && added.has(parent)) {
+      if (node.hasAttribute(CUTOUT_ATTRIBUTE)) {
+        cutAtInsertion(node);
+      }
+      continue;
+    }
+    cutInserted(node);
   }
 }
 
@@ -1372,21 +1405,32 @@ function cutInserted(node: Node): void {
 // trip after the first popup's render on Server, so a menu trigger's handle installs it as well; the first menu of a page
 // is then cut at insertion too.
 /**
- * Installs the document's backdrop observer once, and cuts the backdrops already in it.
+ * Holds the document's backdrop observer for one user: installs it at the first user, cutting the backdrops already in
+ * the document, and disconnects it when the last user releases it.
  * @param doc The document.
+ * @returns The release, which the user calls when it is disposed; a second call does nothing.
  */
-export function observeBackdropInsertions(doc: Document): void {
-  if (cutoutObservers.has(doc)) {
-    return;
+export function observeBackdropInsertions(doc: Document): () => void {
+  let entry = cutoutObservers.get(doc);
+  if (entry === undefined) {
+    const observer = new MutationObserver(cutAddedNodes);
+    observer.observe(doc.documentElement, { childList: true, subtree: true });
+    entry = { observer, users: 0 };
+    cutoutObservers.set(doc, entry);
+    cutInserted(doc.documentElement);
   }
-  const observer = new MutationObserver((records) => {
-    for (const record of records) {
-      for (const node of record.addedNodes) {
-        cutInserted(node);
-      }
+  entry.users += 1;
+  const held = entry;
+  let released = false;
+  return () => {
+    if (released) {
+      return;
     }
-  });
-  observer.observe(doc.documentElement, { childList: true, subtree: true });
-  cutoutObservers.set(doc, observer);
-  cutInserted(doc.documentElement);
+    released = true;
+    held.users -= 1;
+    if (held.users === 0 && cutoutObservers.get(doc) === held) {
+      held.observer.disconnect();
+      cutoutObservers.delete(doc);
+    }
+  };
 }

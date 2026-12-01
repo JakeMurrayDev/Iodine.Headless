@@ -75,7 +75,7 @@ internal sealed class TransitionsTwin(IJSRuntime jsRuntime)
     public async Task<bool> OnRevealRequest(string payloadJson)
     {
         RevealRequest request = Deserialize(payloadJson, IodineJsonContext.Default.RevealRequest);
-        return RevealRequestHandler is { } handler && await handler(request.Event).ConfigureAwait(false);
+        return RevealRequestHandler is { } handler && await handler(request.Event);
     }
 
     // Issue 147 ((B1) with issue 148, chosen by the user 2026-10-29, ADR 04 Amendments 2026-10-29): a popup part announces a

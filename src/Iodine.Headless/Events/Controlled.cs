@@ -19,7 +19,8 @@ namespace Iodine.Headless;
 /// A request runs <c>OnValueChange(args)</c>, stops if the details were canceled, then runs <c>ValueChanged(value)</c> and
 /// commits when uncontrolled; the caller runs the follow-up effects when <see cref="RequestAsync"/> returns
 /// <see langword="true"/>. <see cref="NotifyAsync"/> and <see cref="CommitAsync"/> are the two halves for a request that
-/// continues into a parent.
+/// continues into a parent. Neither callback is waited for beyond its synchronous part (ADR 04 §3, ADR 05 Amendments
+/// 2026-12-01): a cancel after the callback's first <see langword="await"/> is too late, as in Base UI.
 /// </para>
 /// <para>
 /// Development warnings go to the logger only while the <c>Iodine.Headless.DevelopmentWarnings</c> switch is on; each
@@ -31,6 +32,10 @@ public sealed class Controlled<T>
     private readonly string name;
     private readonly string state;
     private readonly ILogger? logger;
+
+    // ADR 05 Amendments 2026-12-01 (review item 2): the part that created this value while its parameters were set, which
+    // takes the failure of a callback's rest when the request runs outside any part's dispatch.
+    private readonly IConsumerTaskOwner? owner;
     private bool initialized;
     private bool isControlled;
     private bool controlledSupplied;
@@ -49,12 +54,27 @@ public sealed class Controlled<T>
     /// <param name="logger">The logger that receives development warnings, or <see langword="null"/> to write none.</param>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> or <paramref name="state"/> is <see langword="null"/>.</exception>
     public Controlled(string name, string state = "value", ILogger? logger = null)
+        : this(name, state, logger, ConsumerTasks.CurrentOwner)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="Controlled{T}"/> class whose requests route the failures of their
+    /// callbacks' rests to <paramref name="owner"/>.
+    /// </summary>
+    /// <param name="name">The component name used in development warnings.</param>
+    /// <param name="state">The name of the value used in development warnings.</param>
+    /// <param name="logger">The logger that receives development warnings, or <see langword="null"/>.</param>
+    /// <param name="owner">The owner of the value's requests, or <see langword="null"/> for none.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="name"/> or <paramref name="state"/> is <see langword="null"/>.</exception>
+    internal Controlled(string name, string state, ILogger? logger, IConsumerTaskOwner? owner)
     {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(state);
         this.name = name;
         this.state = state;
         this.logger = logger;
+        this.owner = owner;
     }
 
     /// <summary>
@@ -149,23 +169,46 @@ public sealed class Controlled<T>
         }
     }
 
-    // EVD-ALG-03 step 2
+    // EVD-ALG-03 step 2; ADR 04 §3 applied to change callbacks (ADR 05 Amendments 2026-12-01)
     /// <summary>
     /// Runs the first half of a request: invokes <paramref name="onValueChange"/> with the requested value and its details.
     /// </summary>
     /// <param name="value">The requested value.</param>
     /// <param name="details">The request's details.</param>
     /// <param name="onValueChange">The consumer's change callback.</param>
-    /// <returns>A task whose result is <see langword="true"/> unless <paramref name="details"/> is canceled after the callback.</returns>
+    /// <returns>
+    /// A task whose result is <see langword="true"/> unless <paramref name="details"/> was canceled in the synchronous part
+    /// of the callback; it completes as soon as that part returns.
+    /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="details"/> is <see langword="null"/>.</exception>
     /// <remarks>
+    /// <para>
     /// A part whose request continues into a parent (a toggle into its group) calls this, then the parent's request with the
     /// same details, then <see cref="CommitAsync"/> only if neither was canceled.
+    /// </para>
+    /// <para>
+    /// As with Base UI's synchronous <c>onValueChange</c>, only the synchronous part of the callback can cancel: the cancel
+    /// is read when the call returns, and a <c>Cancel()</c> after the callback's first <see langword="await"/> changes
+    /// nothing. The rest of an asynchronous callback runs on, observed by the part's event dispatch that started the request
+    /// or, for a request a module's decision or report started, by the part that created this value, so its failure still
+    /// reaches that part's error boundary or the renderer. A callback that throws, or whose task has already failed when the
+    /// call returns, fails the request.
+    /// </para>
     /// </remarks>
     public async Task<bool> NotifyAsync(T value, ChangeEventDetails details, EventCallback<ValueChangeEventArgs<T>> onValueChange)
     {
         ArgumentNullException.ThrowIfNull(details);
-        await onValueChange.InvokeAsync(new ValueChangeEventArgs<T>(value, details));
+        Task callback = onValueChange.InvokeAsync(new ValueChangeEventArgs<T>(value, details));
+        if (callback.IsCompleted)
+        {
+            // A failure of the synchronous part stops the request.
+            await callback;
+        }
+        else
+        {
+            ConsumerTasks.Defer(callback, owner);
+        }
+
         return !details.IsCanceled;
     }
 
@@ -174,10 +217,24 @@ public sealed class Controlled<T>
     /// </summary>
     /// <param name="value">The value to commit.</param>
     /// <param name="valueChanged">The binding callback of <c>@bind-Value</c>.</param>
-    /// <returns>A task that completes when the callback has run and the value is stored.</returns>
+    /// <returns>A task that completes when the synchronous part of the callback has run and the value is stored.</returns>
+    /// <remarks>
+    /// The value is stored as soon as the synchronous part of the callback returns, so an asynchronous
+    /// <c>@bind-Value:after</c> does not hold it; the rest of the callback is observed by the dispatch that started the
+    /// request, as with <see cref="NotifyAsync"/>.
+    /// </remarks>
     public async Task CommitAsync(T value, EventCallback<T> valueChanged)
     {
-        await valueChanged.InvokeAsync(value);
+        Task callback = valueChanged.InvokeAsync(value);
+        if (callback.IsCompleted)
+        {
+            await callback;
+        }
+        else
+        {
+            ConsumerTasks.Defer(callback, owner);
+        }
+
         SetValueIfUncontrolled(value);
     }
 

@@ -56,7 +56,7 @@ public sealed class PopoverRoot<TPayload> : ComponentBase, IAsyncDisposable
     /// <summary>Initializes a new instance of the <see cref="PopoverRoot{TPayload}"/> class.</summary>
     public PopoverRoot()
     {
-        behavior = new((popupId, token, logger) => new PopoverStore<TPayload>(popupId, token, logger: logger), StateHasChanged);
+        behavior = new((popupId, token, logger) => new PopoverStore<TPayload>(popupId, token, logger: logger), StateHasChanged, DispatchExceptionAsync);
         content = behavior.BuildRenderTree;
     }
 

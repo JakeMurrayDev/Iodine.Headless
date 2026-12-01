@@ -73,7 +73,7 @@ internal static class TwinModuleCache
     {
         try
         {
-            return await jsRuntime.InvokeAsync<IJSObjectReference>("import", modulePath).ConfigureAwait(false);
+            return await jsRuntime.InvokeAsync<IJSObjectReference>("import", modulePath);
         }
         catch (JSDisconnectedException)
         {
@@ -87,7 +87,7 @@ internal static class TwinModuleCache
         Exception? failure = null;
         try
         {
-            reference = await jsRuntime.InvokeAsync<IJSObjectReference>("import", modulePath).ConfigureAwait(false);
+            reference = await jsRuntime.InvokeAsync<IJSObjectReference>("import", modulePath);
         }
         catch (JSDisconnectedException)
         {

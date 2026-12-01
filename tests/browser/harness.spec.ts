@@ -129,6 +129,35 @@ test.describe('store', () => {
       await expect(probe.locator(`[data-scenario="${scenario}"]`)).not.toHaveText('0');
     }
   });
+
+  // The infrastructure audit's F12 (2026-12-01): the library's Equality.Is<T> compares the BCL value types a part selects
+  // (the primitives, decimal, Guid, the date and time types and their nullable forms) with their own operators, so a
+  // selection of one allocates nothing per store write on the interpreter; enums never boxed. A user-defined struct (a
+  // record struct, a tuple) still goes through EqualityComparer<T>.Default, which the interpreter boxes: it is pinned
+  // non-zero so a runtime that stops boxing is noticed.
+  test('port: Equality.Is allocates nothing for the BCL value types on the WebAssembly interpreter', async ({ page, mode }) => {
+    test.skip(mode !== 'wasm', 'the item is about the WebAssembly runtime; Server runs CoreCLR');
+    const probe = await gotoFixture(page, mode, 'allocation');
+
+    await probe.locator('[data-measure]').click();
+
+    await expect(probe).toHaveAttribute('data-iterations', /^[1-9]\d*$/);
+    for (const scenario of [
+      'library-int',
+      'library-decimal',
+      'library-guid',
+      'library-datetime',
+      'library-datetimeoffset',
+      'library-timespan',
+      'library-dateonly',
+      'library-timeonly',
+      'library-nullable-guid',
+      'library-enum',
+    ]) {
+      await expect(probe.locator(`[data-scenario="${scenario}"]`)).toHaveText('0');
+    }
+    await expect(probe.locator('[data-scenario="library-record-struct"]')).not.toHaveText('0');
+  });
 });
 
 test.describe('clock', () => {

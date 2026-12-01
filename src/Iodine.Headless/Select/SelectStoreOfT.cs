@@ -54,8 +54,8 @@ internal sealed class SelectStore<TValue> : SelectStore
     public SelectStore(string floatingId, string sessionToken, ILogger? logger)
         : base(floatingId, sessionToken, logger)
     {
-        ValueState = new Controlled<TValue>("Select", "value", logger);
-        ValuesState = new Controlled<IReadOnlyList<TValue>>("Select", "value", logger);
+        ValueState = new Controlled<TValue>("Select", "value", logger, this);
+        ValuesState = new Controlled<IReadOnlyList<TValue>>("Select", "value", logger, this);
     }
 
     /// <summary>Gets the single-mode value's controlled-or-uncontrolled state.</summary>

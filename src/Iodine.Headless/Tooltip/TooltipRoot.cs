@@ -53,7 +53,7 @@ public sealed class TooltipRoot<TPayload> : ComponentBase, IAsyncDisposable
     /// <summary>Initializes a new instance of the <see cref="TooltipRoot{TPayload}"/> class.</summary>
     public TooltipRoot()
     {
-        behavior = new((popupId, token, logger) => new TooltipStore<TPayload>(popupId, token, logger: logger), StateHasChanged);
+        behavior = new((popupId, token, logger) => new TooltipStore<TPayload>(popupId, token, logger: logger), StateHasChanged, DispatchExceptionAsync);
         storeContent = behavior.BuildRenderTree;
     }
 

@@ -4896,7 +4896,7 @@ function createMenuTriggerController(context: HandleContext): Controller {
 
   // Issue 363: the backdrop of this trigger's menu is cut at insertion from its first open (the `popup` module's own install
   // waits for its first attach).
-  observeBackdropInsertions(ownerDocument(element));
+  const releaseBackdropObserver = observeBackdropInsertions(ownerDocument(element));
 
   // The guard is observed on the positioner, as the trigger's focus event can report a shadow host as `relatedTarget`.
   const onGuardFocusOut = (event: FocusEvent) => {
@@ -4972,6 +4972,7 @@ function createMenuTriggerController(context: HandleContext): Controller {
       releaseArmTimeout.clear();
       // Issue 367: the window this trigger started ends with it.
       endUnarmedBarOpen(record, element);
+      releaseBackdropObserver();
     },
   };
 }

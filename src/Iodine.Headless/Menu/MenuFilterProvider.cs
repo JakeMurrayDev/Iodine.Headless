@@ -16,7 +16,7 @@ namespace Iodine.Headless;
 /// Add a <see cref="MenuInput"/> to the popup and place the items in a <see cref="MenuList"/>. A plain submenu inside a
 /// filterable menu stays plain; wrap each searchable submenu in its own provider.
 /// </remarks>
-public sealed class MenuFilterProvider : ComponentBase
+public sealed class MenuFilterProvider : ComponentBase, IConsumerTaskOwner
 {
     private MenuFilterProviderContext? context;
     private bool filterSupplied;
@@ -87,6 +87,9 @@ public sealed class MenuFilterProvider : ComponentBase
     public RenderFragment? ChildContent { get; set; }
 
     /// <inheritdoc />
+    ILogger? IConsumerTaskOwner.ConsumerFailureLogger => Logger;
+
+    /// <inheritdoc />
     public override Task SetParametersAsync(ParameterView parameters)
     {
         // Track 10's DP3 (d): a supplied null turns matching off, an omitted Filter is the collator's contains.
@@ -98,7 +101,7 @@ public sealed class MenuFilterProvider : ComponentBase
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
-        context ??= new MenuFilterProviderContext(Logger);
+        context ??= new MenuFilterProviderContext(Logger, this);
         context.Apply(Filter, filterSupplied, AutoHighlight ?? false, Culture, valueSupplied, Value ?? "", DefaultValue, ValueChanged, OnValueChange);
     }
 
@@ -111,6 +114,11 @@ public sealed class MenuFilterProvider : ComponentBase
         builder.AddComponentParameter(3, nameof(CascadingValue<MenuFilterProviderContext>.ChildContent), ChildContent);
         builder.CloseComponent();
     }
+
+    // ADR 05 Amendments 2026-12-01 (re-review item 1): this component owns its value state's requests.
+    /// <inheritdoc />
+    Task IConsumerTaskOwner.DispatchConsumerFailureAsync(Exception exception) => DispatchExceptionAsync(exception);
+
 }
 
 // MNU-STR-14 (MenuRoot.tsx:768-783, MenuSubmenuRoot.tsx:22-32): what the provider cascades, IsFixed. The MenuRoot or
@@ -125,7 +133,8 @@ internal sealed class MenuFilterProviderContext
 
     /// <summary>Initializes a new instance of the <see cref="MenuFilterProviderContext"/> class.</summary>
     /// <param name="logger">The logger of the query's development warnings, or <see langword="null"/>.</param>
-    public MenuFilterProviderContext(ILogger? logger) => query = new Controlled<string>("MenuFilterProvider", "value", logger);
+    /// <param name="owner">The provider, which takes the failures of the query callback's rests; or <see langword="null"/>.</param>
+    public MenuFilterProviderContext(ILogger? logger, IConsumerTaskOwner? owner = null) => query = new Controlled<string>("MenuFilterProvider", "value", logger, owner);
 
     private MenuFilterProviderContext()
     {

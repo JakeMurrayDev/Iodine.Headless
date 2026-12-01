@@ -44,7 +44,7 @@ public enum AutocompleteMode
 /// with <see cref="OnValueChange"/>. Items are suggestions; choosing one fills the text with its label.
 /// </remarks>
 [CascadingTypeParameter(nameof(TValue))]
-public sealed class AutocompleteRoot<TValue> : ComponentBase, IAsyncDisposable
+public sealed class AutocompleteRoot<TValue> : ComponentBase, IAsyncDisposable, IConsumerTaskOwner
 {
     // AUT-STR-03, STA-09 (design point 1 (i) of M5 track 11, settled by the orchestrator 2026-11-12): the root owns its text and
     // gives the engine the displayed text as InputText at every set, so the engine reads no input parameter names.
@@ -288,6 +288,9 @@ public sealed class AutocompleteRoot<TValue> : ComponentBase, IAsyncDisposable
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
 
+    /// <inheritdoc />
+    ILogger? IConsumerTaskOwner.ConsumerFailureLogger => Logger;
+
     // For the fixtures: completes once the session handle is attached.
     internal Task SessionAttached => behavior?.SessionAttached ?? Task.CompletedTask;
 
@@ -302,7 +305,7 @@ public sealed class AutocompleteRoot<TValue> : ComponentBase, IAsyncDisposable
 
         // AUT-API-01, EDGE-01, EDGE-02: controlled iff Value is supplied at the first set, a controlled null read as "", and a
         // later switch warned.
-        text ??= new Controlled<string>("Autocomplete", "value", Logger);
+        text ??= new Controlled<string>("Autocomplete", "value", Logger, this);
         bool valueSupplied = parameters.TryGetValue(nameof(Value), out string? value);
         parameters.TryGetValue(nameof(DefaultValue), out string? defaultValue);
         text.Update(valueSupplied, value ?? string.Empty, true, defaultValue ?? string.Empty);
@@ -340,6 +343,10 @@ public sealed class AutocompleteRoot<TValue> : ComponentBase, IAsyncDisposable
 
     /// <inheritdoc />
     public ValueTask DisposeAsync() => behavior?.DisposeAsync() ?? ValueTask.CompletedTask;
+
+    // ADR 05 Amendments 2026-12-01 (re-review item 1): this component owns its value state's requests.
+    /// <inheritdoc />
+    Task IConsumerTaskOwner.DispatchConsumerFailureAsync(Exception exception) => DispatchExceptionAsync(exception);
 
     // AUT-API-05: actionsRef.close().
     /// <summary>Closes the popup, with the reason <see cref="EventReason.ImperativeAction"/>.</summary>

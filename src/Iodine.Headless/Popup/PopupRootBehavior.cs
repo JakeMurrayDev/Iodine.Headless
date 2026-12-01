@@ -41,9 +41,10 @@ internal sealed class PopupRootBehavior<TStore, TState, TPayload> : IDisposable
     /// <summary>Initializes a new instance of the <see cref="PopupRootBehavior{TStore, TState, TPayload}"/> class.</summary>
     /// <param name="createStore">Creates the family's store from the popup id, the session token and the root's logger.</param>
     /// <param name="requestRender">Asks the root to render, its <c>StateHasChanged</c>.</param>
-    public PopupRootBehavior(Func<string, string, ILogger?, TStore> createStore, Action requestRender)
+    /// <param name="dispatchException">The root's <c>DispatchExceptionAsync</c>, which takes its callbacks' unobserved failures.</param>
+    public PopupRootBehavior(Func<string, string, ILogger?, TStore> createStore, Action requestRender, Func<Exception, Task>? dispatchException = null)
     {
-        root = new PopupLifecycleRootBehavior<TStore, TState>(createStore, requestRender) { ChildContent = RenderContent };
+        root = new PopupLifecycleRootBehavior<TStore, TState>(createStore, requestRender, dispatchException) { ChildContent = RenderContent };
         this.requestRender = requestRender;
     }
 

@@ -21,7 +21,7 @@ namespace Iodine.Headless;
 //   boundary (ADR 01 decision 3's amendment; ADR 16 Amendments 2026-10-27, design point 8) as PopupStore had them.
 /// <summary>Holds the open lifecycle of one popup and runs its open-change sequence, its transitions and its unmount.</summary>
 /// <typeparam name="TState">The type of the store record.</typeparam>
-internal class PopupLifecycleStore<TState> : ComponentStore<TState>
+internal class PopupLifecycleStore<TState> : ComponentStore<TState>, IConsumerTaskOwner
     where TState : class, IStoreState<TState>, IPopupLifecycleState<TState>
 {
     private readonly Controlled<bool> openState;
@@ -52,7 +52,9 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>
         SessionToken = sessionToken;
         IsInert = inert;
         Logger = logger;
-        openState = new Controlled<bool>(componentName, "open", logger);
+        // Review item 2 (ADR 05 Amendments 2026-12-01): a popup root is not a part, so the store owns its open state's
+        // requests and routes a callback rest's failure through the earliest part that reads it.
+        openState = new Controlled<bool>(componentName, "open", logger, this);
         announceUnmountPrevention = () => RaiseUnmountPreventionChanging(true);
     }
 
@@ -94,6 +96,13 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>
 
     /// <summary>Gets the revision of the last committed open change.</summary>
     public int OpenChangeRevision => openChangeRevision;
+
+    /// <inheritdoc />
+    ILogger? IConsumerTaskOwner.ConsumerFailureLogger => Logger;
+
+    // Re-review item 4 (ADR 05 Amendments 2026-12-01): set by the root's behavior when it creates the store.
+    /// <summary>Gets or sets the root's <c>DispatchExceptionAsync</c>, which takes the failures of its callbacks' rests.</summary>
+    internal Func<Exception, Task>? RootDispatch { get; set; }
 
     // EVD-ALG-05's open half (createPopupOpenState, popupStoreUtils.ts:189-226): the committed open state of a request.
     /// <summary>Derives the open lifecycle a committed open change writes.</summary>
@@ -172,6 +181,10 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>
             details.UnmountPreventionCalled = announceUnmountPrevention;
         }
 
+        // ADR 05 Amendments 2026-12-01 (ADR 04 §3 applied to change callbacks; review item 3): the consumer step returns as
+        // soon as the callback's synchronous part has, so a cancel after its first await is too late, and the request
+        // returns at its commit. The callback's rest is observed by the part's dispatch that started the request, or by the
+        // owner of the open state, never by this request's task: a caller's follow-ups do not wait for it.
         bool applied;
         try
         {
@@ -343,6 +356,22 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>
         }
 
         return RunPendingUnmountAsync();
+    }
+
+    // Review item 2 (ADR 05 Amendments 2026-12-01): a popup root is a component, not a part, so the failure of an open
+    // callback's rest that no part's dispatch observes goes to the earliest part reading this store (its trigger, say),
+    // whose error boundary or the renderer then receives it.
+    /// <inheritdoc />
+    Task IConsumerTaskOwner.DispatchConsumerFailureAsync(Exception exception)
+    {
+        // Re-review item 4: the root that created the store dispatches; the earliest part reading the store is the fallback
+        // for a store no root owns (a handle's), and with neither the failure is logged (re-review item 3).
+        if (RootDispatch is { } dispatch)
+        {
+            return dispatch(exception);
+        }
+
+        return FindSubscriberOwner() is { } owner ? owner.DispatchConsumerFailureAsync(exception) : Task.FromException(exception);
     }
 
     /// <summary>Runs the consumer step of a request: the consumer's callback, its cancel, then <see cref="OpenChanged"/>.</summary>

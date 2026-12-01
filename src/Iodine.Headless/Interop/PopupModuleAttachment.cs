@@ -14,6 +14,8 @@ internal sealed class PopupModuleAttachment : IAsyncDisposable
 {
     private readonly TaskCompletionSource attached = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private TwinHandle<PopupOptions>? handle;
+    private string? attachedId;
+    private string? targetId;
     private PopupOptions? sent;
     private Task? attaching;
     private bool disposed;
@@ -46,24 +48,54 @@ internal sealed class PopupModuleAttachment : IAsyncDisposable
         await Twin.DisposeAsync();
     }
 
-    /// <summary>Attaches the handle to <paramref name="element"/>, or sends <paramref name="options"/> when they changed.</summary>
+    // The infrastructure audit's F11 (2026-12-01): Base UI's popup effects take the element as a dependency, so a part whose
+    // element is re-created (a Render substitute that switches tag, a keyed re-creation) re-attaches to the new one; and a
+    // failed attach is reported to the render that started it, the next render attaching again (issue 375's pattern).
+    /// <summary>
+    /// Attaches the handle to <paramref name="element"/>, re-attaching when the element was replaced, or sends
+    /// <paramref name="options"/> when they changed.
+    /// </summary>
     /// <param name="element">The part's element.</param>
     /// <param name="options">The options of this render.</param>
-    /// <returns>A task that completes when the attach or the update was sent.</returns>
+    /// <returns>A task that completes when the attach or the update was sent; it fails when this render's attach failed.</returns>
     public async Task SyncAsync(ElementReference element, PopupOptions options)
     {
-        if (disposed)
+        targetId = element.Id;
+        while (!disposed && (handle is null || !string.Equals(attachedId, element.Id, StringComparison.Ordinal)))
         {
-            return;
+            if (!string.Equals(targetId, element.Id, StringComparison.Ordinal))
+            {
+                // A later render brought another element; its call owns the attachment now.
+                return;
+            }
+
+            if (handle is { } previous)
+            {
+                // The old handle drives a detached element: it goes, and the module attaches to the new one.
+                handle = null;
+                attachedId = null;
+                sent = null;
+                await previous.DisposeAsync();
+                continue;
+            }
+
+            // One attach however many renders come before it completes; it is cleared once it completed, a failed one
+            // included, so the next render attaches again (an attach that completes inside the call is cleared here too).
+            Task pending = attaching ??= AttachAsync(element, options);
+            try
+            {
+                await pending;
+            }
+            finally
+            {
+                if (ReferenceEquals(attaching, pending))
+                {
+                    attaching = null;
+                }
+            }
         }
 
-        if (handle is null)
-        {
-            attaching ??= AttachAsync(element, options);
-            await attaching;
-        }
-
-        if (handle is not null && options != sent)
+        if (!disposed && handle is not null && string.Equals(attachedId, element.Id, StringComparison.Ordinal) && options != sent)
         {
             sent = options;
             Updates++;
@@ -75,9 +107,10 @@ internal sealed class PopupModuleAttachment : IAsyncDisposable
     // 2026-10-29, gap 17 of M4 track 5).
     private async Task AttachAsync(ElementReference element, PopupOptions options)
     {
+        TwinHandle<PopupOptions> attachedHandle = await Twin.AttachAsync(element, options);
         sent = options;
-        handle = await Twin.AttachAsync(element, options);
-        attaching = null;
+        handle = attachedHandle;
+        attachedId = element.Id;
         attached.TrySetResult();
     }
 }

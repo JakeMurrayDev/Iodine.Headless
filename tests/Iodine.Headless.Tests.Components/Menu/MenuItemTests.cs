@@ -160,6 +160,7 @@ public sealed class MenuItemTests : BunitContext
     // as it does in Base UI, where nothing awaits the first handler.
     [Fact(DisplayName = "port: an awaiting consumer handler of one item does not hold another item's activation")]
     [Trait("Requirement", "MNU-PTR-15")]
+    [Trait("Coverage", "review-2026-12-01-menu-activation")]
     public async Task An_awaiting_consumer_handler_does_not_hold_another_item()
     {
         TaskCompletionSource never = new(TaskCreationOptions.RunContinuationsAsynchronously);

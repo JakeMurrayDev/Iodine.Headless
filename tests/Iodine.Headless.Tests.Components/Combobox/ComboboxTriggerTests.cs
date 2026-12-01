@@ -369,6 +369,33 @@ public sealed class ComboboxTriggerTests : IDisposable
         Assert.Empty(cut.Instance.OpenChanges);
     }
 
+    // Issue 470: AriaCombobox.tsx derives the labels on every render, so a new itemToStringLabel relabels the filtered items
+    // even when the filter keeps the same items in the same order (CMB-API-32, CMB-KEY-12; DP 10-467a (a) keeps them lazy).
+    [Fact(DisplayName = "port: the trigger's typeahead follows a changed itemToStringLabel while the filtered items stay the same")]
+    [Trait("Requirement", "CMB-API-32")]
+    [Trait("Requirement", "CMB-KEY-12")]
+    public async Task The_triggers_typeahead_follows_a_changed_itemToStringLabel()
+    {
+        IReadOnlyList<string> items = ["apple", "banana", "cherry"];
+        IRenderedComponent<ComboboxHarness> cut = Render(new() { ["Items"] = items, ["ItemToStringLabel"] = (Func<string, string>)(item => item) }, Layout.InputInside);
+        Assert.Contains("\"labels\":[\"apple\",\"banana\",\"cherry\"]", TypeaheadOptions(), StringComparison.Ordinal);
+
+        cut.Render(p => p.Add(x => x.RootParameters, new Dictionary<string, object?>
+        {
+            ["Items"] = items,
+            ["ItemToStringLabel"] = (Func<string, string>)(item => item.ToUpperInvariant()),
+        }));
+
+        Assert.Equal(["APPLE", "BANANA", "CHERRY"], cut.Instance.Root!.Store.FilteredLabels);
+        Assert.Contains("\"labels\":[\"APPLE\",\"BANANA\",\"CHERRY\"]", TypeaheadOptions(), StringComparison.Ordinal);
+
+        await cut.InvokeAsync(() => TypeaheadTwin().OnListMatch($$"""{"index":2,"event":{{ComboboxTestContext.Key("c")}}}"""));
+
+        (string? value, EventReason reason) = Assert.Single(cut.Instance.ValueChanges);
+        Assert.Equal("cherry", value);
+        Assert.Equal(EventReason.None, reason);
+    }
+
     [Theory(DisplayName = "port: the trigger's typeahead is off while multiple, read-only or disabled")]
     [InlineData("Multiple")]
     [InlineData("ReadOnly")]

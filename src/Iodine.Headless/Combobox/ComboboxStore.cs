@@ -2217,6 +2217,13 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
             return;
         }
 
+        // Issue 470 (AriaCombobox.tsx derives the labels on every render): a new label source drops the cached labels even
+        // when the membership stays, and they are rebuilt on the typeahead's next ask (still lazy, DP 10-467a (a)).
+        if (derivedKey is not { } last || !last.SameLabelSources(key))
+        {
+            filteredLabels = null;
+        }
+
         derivedKey = key;
         ComboboxItemPredicate<TValue> predicate = inputs.FilterSupplied
             ? inputs.Filter is { } custom ? ComboboxItemPredicate<TValue>.Custom(custom, FilterItemToString) : ComboboxItemPredicate<TValue>.Off
@@ -2317,6 +2324,14 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
             && ReferenceEquals(Filter, other.Filter)
             && ReferenceEquals(ItemToStringLabel, other.ItemToStringLabel)
             && Collator == other.Collator;
+
+        // What LabelOf reads: the converter, and the collections given as the items or as the filtered items.
+        public bool SameLabelSources(in DerivationKey other) =>
+            ReferenceEquals(ItemToStringLabel, other.ItemToStringLabel)
+            && ReferenceEquals(Items, other.Items)
+            && ReferenceEquals(ItemGroups, other.ItemGroups)
+            && ReferenceEquals(FilteredItems, other.FilteredItems)
+            && ReferenceEquals(FilteredItemGroups, other.FilteredItemGroups);
     }
 
     private readonly record struct HighlightDependencies(

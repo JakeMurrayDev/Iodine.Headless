@@ -15,7 +15,8 @@ type FixtureName =
   | 'form-external-errors'
   | 'form-errors'
   | 'form-registration'
-  | 'form-actions';
+  | 'form-actions'
+  | 'form-reset';
 
 interface RecordedSubmit {
   prevented: boolean;
@@ -143,6 +144,27 @@ test.describe('Form', () => {
     expect(page.url()).toBe(url);
     await expect(page.locator(Fixture.interactive('form-prerender'))).toHaveCount(0);
     expect(held.length).toBeGreaterThan(0);
+  });
+
+  // FFI-FRM-30 (the field and form audit's F7): React keeps a controlled input's `value` attribute equal to its value, so
+  // a native reset changes nothing Base UI owns. Blazor sets only the `value` property, so a reset reverted the inputs
+  // whose value C# owns (a Select's hidden input, a bound Input) to their first or empty attribute while C# kept its own.
+  test('port: a native reset keeps the values C# owns', async ({ page, mode }) => {
+    const fixture = await gotoForm(page, mode, 'form-reset');
+    const hidden = fixture.locator('input[name="country"]');
+    const input = fixture.getByTestId('input');
+    await expect(hidden).toHaveValue('fr');
+    await expect(input).toHaveValue('first');
+
+    await input.fill('second');
+    await expect(fixture).toHaveAttribute('data-value', 'second');
+    await settle(fixture);
+    await fixture.getByText('Reset', { exact: true }).click();
+    await settle(fixture);
+
+    await expect(hidden).toHaveValue('fr');
+    await expect(input).toHaveValue('second');
+    await expect(fixture).toHaveAttribute('data-value', 'second');
   });
 
   test('does not re-issue the submission when OnSubmit calls PreventNativeSubmit', async ({ page, mode }) => {

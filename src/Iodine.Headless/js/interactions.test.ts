@@ -1663,23 +1663,25 @@ describe('useDismiss', () => {
       expect(popup.open).toBe(false);
     });
 
-    // The review of 2026-12-01: FLT-PTR-27's one-second window runs from the `touchstart`, not from its replay. A press held
-    // past it does not dismiss through its compatibility `mousedown`, recorded or live.
-    it('port: a touch held past the one-second window before the floating element attaches does not close the popup once it attaches', async () => {
+    // The review of 2026-12-01: FLT-PTR-27's one-second window runs from the `touchstart`, not from its replay. A drag past
+    // 5 px that ends after the window does not dismiss at its `touchend`, recorded or live. Coverage against the base, which
+    // dropped the gesture; red against this branch's first replay, which restarted the window at the replay.
+    it('port: a touch drag that ends after the one-second window, before the floating element attaches, does not close the popup once it attaches', { tags: ['coverage'] }, async () => {
       const popup = harness({ open: true });
       popup.attachSession({ session: { dismiss: {} } });
       const now = performance.now();
-      const at = <E extends Event>(event: E, timeStamp: number): E => Object.defineProperty(event, 'timeStamp', { value: timeStamp });
-      const point = { identifier: 1, target: document.body, clientX: 10, clientY: 10 };
+      const start = { identifier: 1, target: document.body, clientX: 10, clientY: 10 };
+      const moved = { ...start, clientX: 17 };
       const touchEvent = (type: string, touches: unknown[], changed: unknown[], timeStamp: number) => {
         const event = new TouchEvent(type, { bubbles: true, cancelable: true, composed: true });
         Object.defineProperty(event, 'touches', { value: touches });
         Object.defineProperty(event, 'changedTouches', { value: changed });
-        document.body.dispatchEvent(at(event, timeStamp));
+        Object.defineProperty(event, 'timeStamp', { value: timeStamp });
+        document.body.dispatchEvent(event);
       };
-      touchEvent('touchstart', [point], [point], now - 1300);
-      touchEvent('touchend', [], [point], now - 100);
-      document.body.dispatchEvent(at(new MouseEvent('mousedown', { bubbles: true, cancelable: true, composed: true, button: 0, detail: 1 }), now - 90));
+      touchEvent('touchstart', [start], [start], now - 1300);
+      touchEvent('touchmove', [moved], [moved], now - 1250);
+      touchEvent('touchend', [], [moved], now - 100);
 
       popup.attachFloating(element('div'));
       await Promise.resolve();
@@ -7067,7 +7069,8 @@ describe('a bar trigger\'s blur before its menu\'s initial focus (issue 367)', (
 
   // The review of 2026-12-01 (F1): the press is recorded by the session before the floating attach and by the bar window;
   // it is judged once, so a page that declines the close sees one `outside-press` request, as Base UI's one press makes.
-  it('port: a bar press both the session and the bar window recorded is judged once, so a declined close is requested once', async () => {
+  // Coverage against the base, whose bar window was the only recorder; red against this branch's first replay (twice).
+  it('port: a bar press both the session and the bar window recorded is judged once, so a declined close is requested once', { tags: ['coverage'] }, async () => {
     const { file, backdrop } = bar({ floating: false, declineCloses: true });
     pointerDown(backdrop);
     file.button.blur();

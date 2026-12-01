@@ -1687,6 +1687,8 @@ interface DismissState {
   /** Whether a close was requested and the relay has not brought the next open since. */
   disarmed: boolean;
   cancelDismissOnEndTimeout: Timer;
+  /** The end of the touch window `cancelDismissOnEndTimeout` runs, on the events' clock (`timeStamp`); `null` without one. */
+  touchCancelAt: number | null;
   clearInsideReactTreeTimeout: Timer;
   /** Outlives the listeners' re-installs, so a pending reset cannot leave `isComposing` stuck. */
   compositionTimeout: Timer;
@@ -1702,6 +1704,8 @@ interface DismissState {
   replayPress: ((event: Event) => void) | null;
   /** The press events recorded while the session was open with no floating element, in order; a close drops them. */
   pendingPresses: RecordedPress[];
+  /** The dispatched press events the outside-press listeners have run, live or replayed, so none is judged twice. */
+  judgedPresses: WeakSet<Event>;
 }
 
 /** A press event recorded before the outside-press listeners were installed (`withComposedPath`'s view of it). */
@@ -1720,7 +1724,11 @@ function replayOutsidePress(record: SessionRecord, event: PointerEvent): void {
   const state = dismissState(record);
   if (state.replayPress !== null) {
     state.replayPress(event);
-  } else {
+    return;
+  }
+  // The review of 2026-12-01 (F1): the session's own recorder may already hold the same press.
+  const dispatched = dispatchedEvent(event);
+  if (!state.pendingPresses.some((press) => dispatchedEvent(press.event) === dispatched)) {
     recordPress(state, { event, doc: null });
   }
 }
@@ -1749,10 +1757,37 @@ function mayBeInsideClosedRoot(event: Event, element: Element | null): boolean {
 }
 
 function recordPress(state: DismissState, press: RecordedPress): void {
-  if (state.pendingPresses.length >= MAX_RECORDED_PRESSES) {
-    state.pendingPresses.shift();
+  const queue = state.pendingPresses;
+  // The review of 2026-12-01: a touch drag is many `touchmove`s, and only its farthest one from the `touchstart` decides
+  // (FLT-PTR-27's 5 and 10 px), so a gesture keeps one, and the cap cannot evict its `touchstart`.
+  if (press.event.type === 'touchmove') {
+    const last = queue.at(-1);
+    if (last !== undefined && last.event.type === 'touchmove') {
+      let start: RecordedPress | undefined;
+      for (let index = queue.length - 1; index >= 0 && start === undefined; index--) {
+        if (queue[index]!.event.type === 'touchstart') {
+          start = queue[index];
+        }
+      }
+      if (start !== undefined && touchDistance(start.event, press.event) <= touchDistance(start.event, last.event)) {
+        return;
+      }
+      queue.pop();
+    }
   }
-  state.pendingPresses.push(press);
+  if (queue.length >= MAX_RECORDED_PRESSES) {
+    queue.shift();
+  }
+  queue.push(press);
+}
+
+function touchDistance(from: Event, to: Event): number {
+  const start = (from as TouchEvent).touches?.[0];
+  const end = (to as TouchEvent).touches?.[0];
+  if (start === undefined || end === undefined) {
+    return 0;
+  }
+  return Math.hypot(end.clientX - start.clientX, end.clientY - start.clientY);
 }
 
 /** Re-arms a session that requested a close: C# answered a request (canceled ones included). */
@@ -1807,6 +1842,8 @@ function dismissState(record: SessionRecord): DismissState {
     resync: null,
     replayPress: null,
     pendingPresses: [],
+    judgedPresses: new WeakSet(),
+    touchCancelAt: null,
     cancelDismissOnEndTimeout: createTimer(),
     clearInsideReactTreeTimeout: createTimer(),
     compositionTimeout: createTimer(),
@@ -2219,6 +2256,8 @@ function createSessionDismissController(context: HandleContext): Controller {
     // after the target's own handlers and the floating element's capture handlers (FLT-DIS-02).
     let replayTarget: (() => void) | null = null;
     let replaying = false;
+    // While a recorded press is judged: its time is the event's, and its target may have left the document since.
+    let judgingRecorded = false;
     function onTarget<E extends Event>(event: E, listener: (event: E) => void) {
       if (replaying) {
         replayTarget = () => listener(event);
@@ -2290,8 +2329,12 @@ function createSessionDismissController(context: HandleContext): Controller {
         targetRootAncestor = nextParent;
       }
 
-      // FLT-DIS-06: a press on a third-party element injected after the floating element rendered.
+      // FLT-DIS-06: a press on a third-party element injected after the floating element rendered. The review of 2026-12-01
+      // (F3): a recorded press whose target a handler has removed since is judged by the path of its dispatch, which a
+      // removed element no longer shows; its place in the document then was an ordinary one.
+      const removedSinceRecorded = judgingRecorded && isElement(target) && !target.isConnected && event.composedPath().some((node) => node !== target && isElement(node) && node.isConnected);
       if (
+        !removedSinceRecorded &&
         markers.length &&
         isElement(target) &&
         !isRootElement(target) &&
@@ -2379,14 +2422,17 @@ function createSessionDismissController(context: HandleContext): Controller {
       }
       const touch = event.touches[0];
       if (touch) {
+        // The review of 2026-12-01: a recorded `touchstart` starts its window at its own time, not at its replay.
+        const elapsed = judgingRecorded ? Math.max(0, performance.now() - event.timeStamp) : 0;
         state.touchState = {
-          startTime: Date.now(),
+          startTime: Date.now() - elapsed,
           startX: touch.clientX,
           startY: touch.clientY,
           dismissOnTouchEnd: false,
           dismissOnMouseDown: true,
         };
-        state.cancelDismissOnEndTimeout.start(1000, () => {
+        state.touchCancelAt = event.timeStamp + 1000;
+        state.cancelDismissOnEndTimeout.start(Math.max(0, 1000 - elapsed), () => {
           if (state.touchState) {
             state.touchState.dismissOnTouchEnd = false;
             state.touchState.dismissOnMouseDown = false;
@@ -2534,26 +2580,45 @@ function createSessionDismissController(context: HandleContext): Controller {
       // In a closed shadow root only the floating element's own handlers tell an inside press (FLT-DIS-04's marker), and
       // they were not attached when it happened: a press the document saw on a host that holds the popup in a closed root
       // may have been inside it, so it is not judged.
-      if (capture === undefined || mayBeInsideClosedRoot(event, record.floatingElement)) {
+      const dispatched = dispatchedEvent(event);
+      if (capture === undefined || state.judgedPresses.has(dispatched) || mayBeInsideClosedRoot(event, record.floatingElement)) {
         return;
       }
-      replaying = true;
-      replayTarget = null;
+      state.judgedPresses.add(dispatched);
+      // FLT-PTR-27's one-second window, on the events' clock: a recorded event later than its end finds it ended.
+      if (state.touchState !== null && state.touchCancelAt !== null && event.timeStamp >= state.touchCancelAt && state.cancelDismissOnEndTimeout.isStarted()) {
+        state.cancelDismissOnEndTimeout.clear();
+        state.touchState.dismissOnTouchEnd = false;
+        state.touchState.dismissOnMouseDown = false;
+      }
+      judgingRecorded = true;
       try {
-        capture(event);
+        replaying = true;
+        replayTarget = null;
+        try {
+          capture(event);
+        } finally {
+          replaying = false;
+        }
+        const target = replayTarget as (() => void) | null;
+        replayTarget = null;
+        const pressStart = (event.type === 'pointerdown' || event.type === 'mousedown') && isEventTargetWithin(event, record.floatingElement);
+        if (pressStart) {
+          markPressStartedInsideReactTree(record, event as MouseEvent);
+        }
+        target?.();
+        if (pressStart) {
+          markInsidePressStartPrevented(record, event as MouseEvent);
+        }
       } finally {
-        replaying = false;
+        judgingRecorded = false;
       }
-      const target = replayTarget as (() => void) | null;
-      replayTarget = null;
-      const pressStart = (event.type === 'pointerdown' || event.type === 'mousedown') && isEventTargetWithin(event, record.floatingElement);
-      if (pressStart) {
-        markPressStartedInsideReactTree(record, event as MouseEvent);
-      }
-      target?.();
-      if (pressStart) {
-        markInsidePressStartPrevented(record, event as MouseEvent);
-      }
+    };
+
+    // A live press is judged here too, so a recorded view of it (issue 367's bar window) is not judged again.
+    const live = (listener: (event: never) => void) => (event: Event) => {
+      state.judgedPresses.add(event);
+      (listener as (event: Event) => void)(event);
     };
 
     // FLT-DIS-01, FLT-DIS-16.
@@ -2566,30 +2631,35 @@ function createSessionDismissController(context: HandleContext): Controller {
         ),
       outsidePressArmed &&
         mergeCleanups(
-          listen(doc, 'click', closeOnPressOutsideCapture, true),
-          listen(doc, 'pointerdown', closeOnPressOutsideCapture, true),
-          listen(doc, 'pointerup', handlePressEndCapture, true),
-          listen(doc, 'pointercancel', handlePressEndCapture, true),
-          listen(doc, 'mousedown', closeOnPressOutsideCapture, true),
-          listen(doc, 'mouseup', handlePressEndCapture, true),
-          listen(doc, 'touchstart', handleTouchStartCapture, { capture: true, passive: true }),
-          listen(doc, 'touchmove', handleTouchMoveCapture, { capture: true, passive: true }),
-          listen(doc, 'touchend', handleTouchEndCapture, { capture: true, passive: true }),
+          listen(doc, 'click', live(closeOnPressOutsideCapture), true),
+          listen(doc, 'pointerdown', live(closeOnPressOutsideCapture), true),
+          listen(doc, 'pointerup', live(handlePressEndCapture), true),
+          listen(doc, 'pointercancel', live(handlePressEndCapture), true),
+          listen(doc, 'mousedown', live(closeOnPressOutsideCapture), true),
+          listen(doc, 'mouseup', live(handlePressEndCapture), true),
+          listen(doc, 'touchstart', live(handleTouchStartCapture), { capture: true, passive: true }),
+          listen(doc, 'touchmove', live(handleTouchMoveCapture), { capture: true, passive: true }),
+          listen(doc, 'touchend', live(handleTouchEndCapture), { capture: true, passive: true }),
         ),
       recordsPresses && recordPresses(doc),
     );
 
     if (outsidePressArmed) {
       state.replayPress = replayPress;
-      const pending = state.pendingPresses;
-      if (pending.length > 0) {
-        state.pendingPresses = [];
-        // After the install that runs inside a session change, so the close request does not re-enter it. A press the
-        // recorder heard on another document than the floating element's is not one Base UI's listeners would hear.
+      if (state.pendingPresses.length > 0) {
+        // After the install that runs inside a session change, so the close request does not re-enter it. The presses stay
+        // in the state until then (the review of 2026-12-01, F2): an install that a re-key replaced in between leaves them
+        // to the one that replaced it. A press the recorder heard on another document than the floating element's is not
+        // one Base UI's listeners would hear.
         queueMicrotask(() => {
+          if (state.replayPress !== replayPress) {
+            return;
+          }
+          const pending = state.pendingPresses;
+          state.pendingPresses = [];
           for (const press of pending) {
-            if (press.doc === null || press.doc === doc) {
-              state.replayPress?.(press.event);
+            if (state.replayPress === replayPress && (press.doc === null || press.doc === doc)) {
+              replayPress(press.event);
             }
           }
         });
@@ -2644,6 +2714,8 @@ function createSessionDismissController(context: HandleContext): Controller {
       clearInsideReactTree(record);
       state.cancelDismissOnEndTimeout.clear();
       state.compositionTimeout.clear();
+      // The review of 2026-12-01: the dismissal's presses go with it.
+      state.pendingPresses = [];
       if (state.owner === context) {
         state.options = null;
         state.owner = null;
@@ -3704,7 +3776,7 @@ const unarmedBarOpens = new WeakMap<SessionRecord, UnarmedBarOpen>();
 
 /** A view of a dispatched event whose `composedPath()` is the one of its dispatch, which a finished event no longer has. */
 function withComposedPath<T extends Event>(event: T, path: EventTarget[]): T {
-  return new Proxy(event, {
+  const view = new Proxy(event, {
     get(target, property) {
       if (property === 'composedPath') {
         return () => path;
@@ -3713,6 +3785,16 @@ function withComposedPath<T extends Event>(event: T, path: EventTarget[]): T {
       return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
     },
   });
+  composedViews.set(view, dispatchedEvent(event));
+  return view;
+}
+
+// The dispatched event behind each `withComposedPath` view (the review of 2026-12-01, F1: two paths may record one press).
+const composedViews = new WeakMap<Event, Event>();
+
+/** The dispatched event a recorded view stands for, or the event itself. */
+function dispatchedEvent(event: Event): Event {
+  return composedViews.get(event) ?? event;
 }
 
 /** Whether the session's menu belongs to a menubar: its parent is the bar's session. */

@@ -18,8 +18,22 @@ internal sealed class PopupTriggerRegistry
     // A removed entry, while the index is kept, is a hole: its key is null.
     private readonly List<KeyValuePair<string, PopupTriggerElement>> entries = [];
     private readonly Dictionary<PopupTriggerElement, string> idsByElement = [];
+    private readonly IEqualityComparer<string> idComparer;
     private Dictionary<string, int>? indexById;
     private int holes;
+
+    /// <summary>Initializes a new instance of the <see cref="PopupTriggerRegistry"/> class, comparing ids ordinally.</summary>
+    public PopupTriggerRegistry()
+        : this(StringComparer.Ordinal)
+    {
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="PopupTriggerRegistry"/> class with the comparer of its ids.</summary>
+    /// <param name="idComparer">The ordinal comparer of trigger ids, or a test's counting probe of one.</param>
+    internal PopupTriggerRegistry(IEqualityComparer<string> idComparer)
+    {
+        this.idComparer = idComparer;
+    }
 
     /// <summary>Gets the number of registered triggers.</summary>
     public int Count => entries.Count - holes;
@@ -163,7 +177,7 @@ internal sealed class PopupTriggerRegistry
 
         for (int i = 0; i < entries.Count; i++)
         {
-            if (string.Equals(entries[i].Key, id, StringComparison.Ordinal))
+            if (entries[i].Key is { } key && idComparer.Equals(key, id))
             {
                 return i;
             }
@@ -174,7 +188,7 @@ internal sealed class PopupTriggerRegistry
 
     private void BuildIndex()
     {
-        indexById = new Dictionary<string, int>(entries.Count * 2, StringComparer.Ordinal);
+        indexById = new Dictionary<string, int>(entries.Count * 2, idComparer);
         for (int i = 0; i < entries.Count; i++)
         {
             indexById[entries[i].Key] = i;

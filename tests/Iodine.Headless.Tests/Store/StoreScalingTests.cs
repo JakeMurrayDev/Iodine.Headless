@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Iodine.Headless.Store;
 
 namespace Iodine.Headless.Tests.Store;
@@ -6,24 +5,30 @@ namespace Iodine.Headless.Tests.Store;
 /// <summary>
 /// The cost of subscribing and unsubscribing (the infrastructure audit's F13, 2026-12-01; ADR 16, no O(n²) over items).
 /// Base UI's <c>Store</c> keeps its listeners in a <c>Set</c> (<c>store/Store.ts:46-51</c>), so mounting or unmounting n
-/// parts costs O(n). The test compares two sizes eight times apart, so the machine's speed cancels out: linear work grows
-/// about eight times, quadratic work about sixty-four times.
+/// parts costs O(n). The cost is the store's own count of the list slots its bookkeeping touches, not a wall time, so the
+/// result does not depend on the machine (a timed ratio flaked once in three full L1 runs, 2026-12-01).
 /// </summary>
 public sealed class StoreScalingTests
 {
     private const int Small = 2_000;
     private const int Large = Small * 8;
 
+    // A part holds three entries (its selector subscription, that subscription's own listener and the part's listener),
+    // each touching one slot as it is added, one as it is removed, and at most three of the compactions and re-indexing
+    // its tombstone takes part in: 15 per part. The bound leaves room for a small store's scans before its index exists;
+    // a scan per removal, as the lists had before the audit's F13, touches thousands of slots per part here.
+    private const int SlotsPerPart = 20;
+
     [Fact(DisplayName = "port: mounting and unmounting n parts on one store grows linearly with n")]
     [Trait("Requirement", "UTL-STA-13")]
     public void Mounting_and_unmounting_n_parts_on_one_store_grows_linearly_with_n()
     {
-        MountAndUnmount(Small);
-        double small = Fastest(Small);
-        double large = Fastest(Large);
+        long small = MountAndUnmount(Small, lastFirst: true) + MountAndUnmount(Small, lastFirst: false);
+        long large = MountAndUnmount(Large, lastFirst: true) + MountAndUnmount(Large, lastFirst: false);
 
-        double ratio = large / small;
-        Assert.True(ratio < 24, $"{Large} parts took {ratio:F1} times as long as {Small} (linear is about 8, quadratic about 64).");
+        Assert.True(small <= 2L * SlotsPerPart * Small, $"{Small} parts touched {small} slots in the two orders, over {SlotsPerPart} per part and order.");
+        Assert.True(large <= 2L * SlotsPerPart * Large, $"{Large} parts touched {large} slots in the two orders, over {SlotsPerPart} per part and order.");
+        Assert.True(large < small * 9, $"{Large} parts touched {large} slots, {large / (double)small:F1} times the {small} of {Small} (linear is about 8, quadratic about 64).");
     }
 
     // A guard of the Set order the base already kept, through the new tombstones and compaction (ADR 11 Amendments
@@ -67,34 +72,34 @@ public sealed class StoreScalingTests
         Assert.Equal(expected.Count - 1, order.Count);
     }
 
-    private static double Fastest(int parts)
-    {
-        double best = double.MaxValue;
-        for (int run = 0; run < 3; run++)
-        {
-            best = Math.Min(best, MountAndUnmount(parts));
-        }
-
-        return best;
-    }
-
-    // A part subscribes one selector subscription at mount and disposes it at unmount; the last mounted unmounts first,
-    // as Blazor disposes a list's children.
-    private static double MountAndUnmount(int parts)
+    // A part subscribes one selector subscription and one listener at mount and disposes both at unmount; the last mounted
+    // unmounts first, as Blazor disposes a list's children, or the first, as a list that drops its leading items does.
+    private static long MountAndUnmount(int parts, bool lastFirst)
     {
         Store<TestState> store = new(new TestState(0, "a"));
         SelectorSubscription<TestState>[] mounted = new SelectorSubscription<TestState>[parts];
-        Stopwatch watch = Stopwatch.StartNew();
+        IDisposable[] listening = new IDisposable[parts];
         for (int i = 0; i < parts; i++)
         {
             mounted[i] = new SelectorSubscription<TestState>(store, static () => { });
+            listening[i] = store.Subscribe(new Listener().OnChange);
         }
 
-        for (int i = parts - 1; i >= 0; i--)
+        for (int step = 0; step < parts; step++)
         {
+            int i = lastFirst ? parts - 1 - step : step;
+            listening[i].Dispose();
             mounted[i].Dispose();
         }
 
-        return watch.Elapsed.TotalMilliseconds;
+        return store.BookkeepingSlots;
+    }
+
+    // One delegate instance per part, as each part's own method is.
+    private sealed class Listener
+    {
+        public void OnChange(TestState state)
+        {
+        }
     }
 }

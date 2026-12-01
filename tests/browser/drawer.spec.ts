@@ -2950,6 +2950,60 @@ test.describe('<Drawer.SwipeArea /> interruptions, thresholds and quick flicks',
     });
   }
 
+  // DRW-PTR-30 on Blazor Server, the side that does not commit on the fallback (the audit of 2026-12-01, F2): half of a
+  // 60 px popup is 30 px, under the 40 px fallback, so a slow 35 px release before the popup renders is judged against the
+  // popup's size once C# answers, and the drawer stays open, as Base UI's release against that popup opens it.
+  test('port: on Server a release of 35 px before a 60 px popup renders is judged against the popup\'s size, so the area ends data-open', async ({ page, mode }) => {
+    test.skip(mode === 'wasm', 'WebAssembly has no circuit to delay.');
+    await delayCircuit(page, 150);
+    const fixture = await areaCase(page, mode, { parts: true, ph: '60' });
+
+    await areaUp(page, 200, 165, { step: 100 });
+    await expect(page.getByTestId('popup')).toHaveCount(0);
+    // A close the judge asked for would follow the popup's first box, before its floating handle attaches.
+    await expect(page.getByTestId('popup')).toHaveAttribute('data-open', '');
+    await expect(fixture).toHaveAttribute('data-popup-attached', 'true');
+    await settle(fixture);
+    await expect(page.getByTestId('swipe-area')).toHaveAttribute('data-open', '');
+    await expect(fixture).toHaveAttribute('data-open-changes', 'true:swipe');
+  });
+
+  // DRW-PTR-29, PTR-30 on Blazor Server (the audit of 2026-12-01, F7): a release before the popup renders waits for C#'s
+  // answer, and the popup, once it renders open, stays at the release's position until it closes: 70 px of a 200 px popup
+  // is 130 px short of open. Base UI's popup follows the finger to the release and closes from there. The page's recorder
+  // reads each change in a microtask after every observer of the batch has run, the module's included.
+  test('port: on Server a release before the popup renders holds the popup at the release position until the judge closes it', async ({ page, mode }) => {
+    test.skip(mode === 'wasm', 'WebAssembly has no circuit to delay.');
+    await delayCircuit(page, 150);
+    const fixture = await areaCase(page, mode, { parts: true, ph: '200' });
+    await page.evaluate(() => {
+      const record = { open: [] as string[], done: false };
+      (window as unknown as { holdRecord: typeof record }).holdRecord = record;
+      const check = () => {
+        const popup = document.querySelector<HTMLElement>('[data-testid=popup]');
+        if (popup?.hasAttribute('data-open') && popup.offsetHeight > 0) {
+          record.open.push(popup.style.getPropertyValue('--drawer-swipe-movement-y'));
+        } else if (record.open.length > 0) {
+          record.done = true;
+          observer.disconnect();
+        }
+      };
+      const observer = new MutationObserver(() => queueMicrotask(check));
+      observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-open', 'data-closed', 'style'] });
+    });
+
+    await areaUp(page, 200, 130, { step: 100 });
+    await expect(page.getByTestId('popup')).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { holdRecord: { done: boolean } }).holdRecord.done)).toBe(true);
+
+    const seen = await page.evaluate(() => (window as unknown as { holdRecord: { open: string[] } }).holdRecord.open);
+    expect(seen.length).toBeGreaterThan(0);
+    expect([...new Set(seen)]).toEqual(['130px']);
+    await settle(fixture);
+    await expect(page.getByTestId('swipe-area')).toHaveAttribute('data-closed', '');
+    await expect(fixture).toHaveAttribute('data-open-changes', 'true:swipe false:swipe');
+  });
+
   // DRW-PTR-25, DIS-02 (DrawerSwipeArea.test.tsx:1466-1513): the only move arrives with no button held.
   // On Server no outside press dismisses until the popup's floating handle attaches (issues 268 and 332; ADR 01's row of
   // 2026-11-24, drawer.md §9): the barrier below waits out that documented window.

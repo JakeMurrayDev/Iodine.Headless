@@ -780,4 +780,30 @@ describe('context-menu: inside an open menu', () => {
     menuItem.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, composed: true, button: 0, clientX: 30, clientY: 30 }));
     expect(menuClicks).toEqual([0]);
   });
+
+  // The review of 2026-12-01 (item 6): a Trigger marks the session its token names, the context menu's own menu's, and no
+  // other; a submenu of the context menu (its session naming the context menu's as parent) still shares its slot
+  // (MenuStore.ts:173-181), as before the mark.
+  it("port: a context menu Trigger marks only the context menu's session, so its submenu shares the context menu's slot", { tags: ['coverage'] }, () => {
+    const contextMenuSession = createPopupHarness({ open: true });
+    cleanups.push(() => contextMenuSession.dispose());
+    contextMenuSession.attachSession();
+    const positioner = element('context-positioner');
+    contextMenuSession.attachFloating(positioner, { floating: { hover: null, menu: { itemHover: true, release: true } } });
+    const area = element('context-trigger-only');
+    const triggerHandle = attach(area, JSON.stringify({ part: TRIGGER_PART, token: contextMenuSession.token, rootId: ROOT_ID, disabled: false, handlers: [] }), createFakeTwin().twin);
+    cleanups.push(() => triggerHandle.dispose());
+
+    const submenu = createPopupHarness({ open: true });
+    cleanups.push(() => submenu.dispose());
+    submenu.attachSession({ session: { parentToken: contextMenuSession.token } });
+    submenu.attachFloating(element('submenu-positioner'), { floating: { hover: null, menu: { itemHover: true, release: true } } });
+
+    armMenuRelease(submenu.token, true, { button: 2, skipButton: null, slop: 1, initialPoint: null });
+
+    const contextSlot = getSession(contextMenuSession.token)?.dataRef.current[RELEASE_KEY] as ReleaseSlot | undefined;
+    expect(contextSlot?.armed).toBe(true);
+    expect(contextSlot?.rules?.button).toBe(2);
+    expect(getSession(submenu.token)?.dataRef.current[RELEASE_KEY]).toBeUndefined();
+  });
 });

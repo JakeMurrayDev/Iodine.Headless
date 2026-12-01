@@ -911,6 +911,13 @@ internal sealed class MenuFilterItemSlot : IDisposable
     /// <param name="children">The part's <c>ChildContent</c>, else its <c>Render</c> fragment, or <see langword="null"/>.</param>
     public void ApplyChildren(RenderFragment? children)
     {
+        // useFilterDropdownItem.ts:151-160 re-reads only when the children changed identity (an effect's dependency); the same
+        // fragment again is no change.
+        if (ReferenceEquals(children, this.children))
+        {
+            return;
+        }
+
         this.children = children;
         if (hiddenChildrenText is not { } previous)
         {

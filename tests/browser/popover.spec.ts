@@ -2348,10 +2348,13 @@ for (const [variant, name] of [['contained', 'contained triggers'], ['detached',
 // (useClick.ts:94-122), so a double click inside the round trip toggles twice.
 // ---------------------------------------------------------------------------------------------------------------------
 
+// On WebAssembly each press is decided inside its click, so the base toggles twice as well: those runs are coverage
+// (ADR 11 Amendments 2026-12-01, `@coverage-wasm`).
 test.describe('<Popover.Trigger /> presses inside the round trip', () => {
-  test('port: a double click on the trigger of a closed popover opens and closes it, under circuit latency on Server', async ({ page, mode }) => {
-    test.skip(mode !== 'server', 'the press is in flight for a circuit round trip on Server only');
-    await delayCircuit(page, 150);
+  test('port: a double click on the trigger of a closed popover opens and closes it, under circuit latency on Server', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    if (mode === 'server') {
+      await delayCircuit(page, 150);
+    }
     const fixture = await gotoPopupFixture(page, mode, 'popover-root', {});
     const trigger = page.getByTestId('trigger');
 
@@ -2362,9 +2365,10 @@ test.describe('<Popover.Trigger /> presses inside the round trip', () => {
     expect(await openChanges(fixture)).toEqual(['true:trigger-press', 'false:trigger-press']);
   });
 
-  test('port: a double click on the trigger of an open popover closes and reopens it, under circuit latency on Server', async ({ page, mode }) => {
-    test.skip(mode !== 'server', 'the press is in flight for a circuit round trip on Server only');
-    await delayCircuit(page, 150);
+  test('port: a double click on the trigger of an open popover closes and reopens it, under circuit latency on Server', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    if (mode === 'server') {
+      await delayCircuit(page, 150);
+    }
     const fixture = await gotoPopupFixture(page, mode, 'popover-root', {});
     const trigger = page.getByTestId('trigger');
     await trigger.click();

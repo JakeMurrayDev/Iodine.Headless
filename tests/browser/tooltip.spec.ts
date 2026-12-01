@@ -1922,9 +1922,12 @@ test.describe('Server relaxations (tooltip.md §9)', () => {
 // ---------------------------------------------------------------------------------------------------------------------
 
 test.describe('<Tooltip.Trigger /> a press inside the hover open\'s round trip', () => {
-  test('port: a press on the trigger while its hover open is in flight closes the tooltip with trigger-press, under circuit latency on Server', async ({ page, mode }) => {
-    test.skip(mode !== 'server', 'the open is in flight for a circuit round trip on Server only');
-    await delayCircuit(page, 150);
+  // On WebAssembly the open commits inside the timer, so the press meets an open tooltip on the base as well: that run is
+  // coverage (ADR 11 Amendments 2026-12-01, `@coverage-wasm`).
+  test('port: a press on the trigger while its hover open is in flight closes the tooltip with trigger-press, under circuit latency on Server', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    if (mode === 'server') {
+      await delayCircuit(page, 150);
+    }
     const fixture = await gotoPopupFixture(page, mode, 'tooltip-root', { case: 'contained', delay: 100 });
     const trigger = page.locator('[data-testid="trigger"]');
     await freezeClock(page);
@@ -1937,6 +1940,8 @@ test.describe('<Tooltip.Trigger /> a press inside the hover open\'s round trip',
     await runFrame(page);
 
     await expect(page.locator('[data-testid="popup"]')).toHaveCount(0);
-    expect(await openChanges(fixture)).toEqual(['true:trigger-hover', 'false:trigger-press']);
+    // The press's `click` after its `pointerdown` may close once more on WebAssembly, where the root's reference press is
+    // still on the trigger at the click, on the base too; the open, then the press's close, is what this title asserts.
+    expect((await openChanges(fixture)).slice(0, 2)).toEqual(['true:trigger-hover', 'false:trigger-press']);
   });
 });

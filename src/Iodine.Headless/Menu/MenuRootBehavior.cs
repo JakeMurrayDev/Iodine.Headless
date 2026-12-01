@@ -322,7 +322,7 @@ internal sealed class MenuRootBehavior<TPayload> : IAsyncDisposable
     private void RequestCulture()
     {
         MenuFilterRootContext filter = context!.Filter!;
-        _ = filterCulture!.ApplyWhenReportedAsync(jsRuntime, apply => invokeAsync(() =>
+        _ = ObserveCultureAsync(filterCulture!.ApplyWhenReportedAsync(jsRuntime, apply => invokeAsync(() =>
         {
             apply();
             return Task.CompletedTask;
@@ -332,7 +332,20 @@ internal sealed class MenuRootBehavior<TPayload> : IAsyncDisposable
             {
                 filter.RefreshCulture();
             }
-        });
+        }));
+    }
+
+    // A re-filter that throws (a consumer's text or highlight callback) reaches the root, as a render's exception does.
+    private async Task ObserveCultureAsync(Task applying)
+    {
+        try
+        {
+            await applying;
+        }
+        catch (Exception exception) when (!applying.IsCanceled)
+        {
+            await dispatchException(exception);
+        }
     }
 
     // MNU-STA-08 (MenuStore.ts:190-218), MNU-STR-11: a submenu registers with its parent for the tree's closes and reads

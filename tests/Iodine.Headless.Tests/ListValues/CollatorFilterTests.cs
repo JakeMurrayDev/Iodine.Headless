@@ -127,15 +127,16 @@ public sealed class CollatorFilterTests
         Assert.Equal(CollatorFilter.DefaultOptions | CompareOptions.IgnoreSymbols, CollatorFilter.DegradedOptions);
     }
 
-    // The invariant-globalization run (ADR 01 decision 2's note of 2026-12-01): skipped unless the process runs without ICU,
-    // as `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 dotnet test --project tests/Iodine.Headless.Tests --filter-method
-    // "*Under_invariant_globalization*"` does. There only the invariant culture exists; the filter degrades without throwing,
-    // folds case only, and compares accents and punctuation exactly.
+    // The invariant-globalization run (ADR 01 decision 2's note of 2026-12-01): skipped in the main run, run by build-and-test's
+    // step "Test (.NET, invariant globalization)", `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 dotnet test --project
+    // tests/Iodine.Headless.Tests --filter-method "*Under_invariant_globalization*"` (InvariantGlobalizationRun). There only
+    // the invariant culture exists; the filter degrades without throwing, folds case only, and compares accents and
+    // punctuation exactly.
     [Fact(DisplayName = "port: under invariant globalization the default filter degrades without throwing and folds case only")]
     [Trait("Requirement", "UTL-I18N-08")]
     public void Under_invariant_globalization_the_default_filter_degrades_and_folds_case_only()
     {
-        Assert.SkipUnless(CultureInfo.GetCultures(CultureTypes.AllCultures).Length == 1, "the process has ICU; run it with DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1");
+        InvariantGlobalizationRun.Require();
 
         CollatorFilter filter = CollatorFilter.Create();
 
@@ -145,6 +146,27 @@ public sealed class CollatorFilterTests
         Assert.True(filter.Contains("RESUME", "resume"));
         Assert.False(filter.Contains("Résumé", "resume"));
         Assert.False(filter.Contains("Jean-Luc", "jean luc"));
+    }
+
+    // The review of 2026-12-01 (hardening): the process-wide comparer cache is bounded; a culture past its capacity is resolved
+    // on each use and still compares under its search collation.
+    [Fact(DisplayName = "port: the comparer cache keeps at most its capacity, and a culture past it is resolved on each use")]
+    [Trait("Requirement", "UTL-I18N-08")]
+    public void The_comparer_cache_keeps_at_most_its_capacity()
+    {
+        System.Collections.Concurrent.ConcurrentDictionary<string, CollatorFilter.SearchComparer> cache = new(StringComparer.Ordinal);
+        CultureInfo czech = new("cs-CZ");
+
+        CollatorFilter.SearchComparer first = CollatorFilter.ComparerOf(czech, cache, capacity: 2);
+        CollatorFilter.ComparerOf(new CultureInfo("pl-PL"), cache, capacity: 2);
+        CollatorFilter.SearchComparer past = CollatorFilter.ComparerOf(new CultureInfo("hu-HU"), cache, capacity: 2);
+
+        Assert.Equal(2, cache.Count);
+        Assert.False(cache.ContainsKey("hu-HU"));
+        Assert.Equal("hu-HU_search", past.CompareInfo.Name);
+        Assert.False(past.Degraded);
+        Assert.Same(first, CollatorFilter.ComparerOf(czech, cache, capacity: 2));
+        Assert.Equal(256, CollatorFilter.MaxCachedComparers);
     }
 
     public static TheoryData<string, string, string, string, bool, bool, bool> Rows()

@@ -212,6 +212,8 @@ public sealed class AutocompleteRoot<TValue> : ComponentBase, IAsyncDisposable
     /// per circuit or WebAssembly application after the first interactive render. Until then, and where the runtime has no
     /// data for that locale, the filter uses <see cref="CultureInfo.CurrentCulture"/>, which on Blazor Server is the
     /// circuit's culture; the list is filtered again when the browser's culture arrives, and the typed text is kept.
+    /// On Blazor Server, an app that chooses its language itself (a culture cookie or a language picker) sets it, for
+    /// example to <see cref="CultureInfo.CurrentUICulture"/>, to keep filtering in the app's UI culture.
     /// </value>
     [Parameter]
     public CultureInfo? Culture { get; set; }
@@ -352,13 +354,13 @@ public sealed class AutocompleteRoot<TValue> : ComponentBase, IAsyncDisposable
         // runs; the default filter filters again under it, and the text stays.
         if (firstRender)
         {
-            _ = BrowserCulture.ApplyWhenReportedAsync(JSRuntime, InvokeAsync, culture =>
+            _ = ObserveAsync(BrowserCulture.ApplyWhenReportedAsync(JSRuntime, InvokeAsync, culture =>
             {
                 if (!disposed)
                 {
                     Behavior.Store.SetDefaultCulture(culture);
                 }
-            });
+            }));
         }
 
         await Behavior.OnAfterRenderAsync();

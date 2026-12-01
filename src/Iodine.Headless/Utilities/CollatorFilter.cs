@@ -27,6 +27,11 @@ internal readonly record struct CollatorFilter
     /// <summary>Specifies the default comparison of a degraded filter, whose comparer ignores no punctuation of its own: symbols are ignored too.</summary>
     public const CompareOptions DegradedOptions = DefaultOptions | CompareOptions.IgnoreSymbols;
 
+    // The review of 2026-12-01 (hardening): past this many cultures a comparer is resolved on each use instead of cached, so
+    // a process that meets ever new culture names cannot grow the cache without bound.
+    /// <summary>Specifies how many cultures' comparers the process keeps.</summary>
+    internal const int MaxCachedComparers = 256;
+
     // One search comparer per culture name, for the process: a CompareInfo is immutable and thread-safe, and a culture's
     // comparer is what the runtime's data makes it. Keyed by the culture's CompareInfo name, which tells an alternate sort
     // (de-DE_phoneb) from its culture's, so a degraded entry keeps the culture's own comparer.
@@ -175,12 +180,34 @@ internal readonly record struct CollatorFilter
         return (end == 0 ? "und" : name[..end]) + "-u-co-search-ka-shifted";
     }
 
-    private static SearchComparer ComparerOf(CultureInfo culture) =>
-        s_comparers.GetOrAdd(culture.CompareInfo.Name, static (_, culture) =>
+    /// <summary>Gets a culture's comparer from a cache, resolving and keeping it while the cache holds fewer than its capacity.</summary>
+    /// <param name="culture">The culture.</param>
+    /// <param name="cache">The cache, keyed by the culture's CompareInfo name.</param>
+    /// <param name="capacity">How many comparers the cache keeps; a culture past it is resolved on each use.</param>
+    /// <returns>The comparer.</returns>
+    internal static SearchComparer ComparerOf(CultureInfo culture, ConcurrentDictionary<string, SearchComparer> cache, int capacity)
+    {
+        string key = culture.CompareInfo.Name;
+        if (cache.TryGetValue(key, out SearchComparer? cached))
         {
-            (CompareInfo compareInfo, bool degraded) = Resolve(culture, CompareInfo.GetCompareInfo);
-            return new SearchComparer(compareInfo, degraded);
-        }, culture);
+            return cached;
+        }
 
-    private sealed record SearchComparer(CompareInfo CompareInfo, bool Degraded);
+        (CompareInfo compareInfo, bool degraded) = Resolve(culture, CompareInfo.GetCompareInfo);
+        SearchComparer resolved = new(compareInfo, degraded);
+        if (cache.Count < capacity)
+        {
+            // A concurrent resolution of the same culture keeps the first; both are equal.
+            return cache.GetOrAdd(key, resolved);
+        }
+
+        return resolved;
+    }
+
+    private static SearchComparer ComparerOf(CultureInfo culture) => ComparerOf(culture, s_comparers, MaxCachedComparers);
+
+    /// <summary>Represents a culture's comparer and whether it degraded to the culture's own.</summary>
+    /// <param name="CompareInfo">The comparer.</param>
+    /// <param name="Degraded">Whether the runtime could not give the culture's search collation.</param>
+    internal sealed record SearchComparer(CompareInfo CompareInfo, bool Degraded);
 }

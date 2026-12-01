@@ -137,7 +137,7 @@ public sealed class BrowserCultureTests
     [Trait("Requirement", "UTL-I18N-08")]
     public void Under_invariant_globalization_the_degraded_filter_message_is_written_once()
     {
-        Assert.SkipUnless(CultureInfo.GetCultures(CultureTypes.AllCultures).Length == 1, "the process has ICU; run it with DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1");
+        InvariantGlobalizationRun.Require();
         BrowserCulture culture = new();
         CapturingLogger logger = new();
 

@@ -55,6 +55,8 @@ public sealed class MenuFilterProvider : ComponentBase
     /// has no data for that locale, the filter uses <see cref="CultureInfo.CurrentCulture"/>, which on Blazor Server is the
     /// circuit's culture; the items are filtered again when the browser's culture arrives, and the query is kept. A custom
     /// <see cref="Filter"/> ignores it.
+    /// On Blazor Server, an app that chooses its language itself (a culture cookie or a language picker) sets it, for
+    /// example to <see cref="CultureInfo.CurrentUICulture"/>, to keep filtering in the app's UI culture.
     /// </value>
     [Parameter]
     public CultureInfo? Culture { get; set; }

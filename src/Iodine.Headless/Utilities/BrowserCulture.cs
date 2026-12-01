@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Globalization;
 using Iodine.Headless.Utilities;
 using Microsoft.Extensions.Logging;
@@ -18,6 +19,9 @@ namespace Iodine.Headless;
 // Also the once-per-session development warning of a default filter that cannot use the search collation (invariant
 // globalization), the ToggleDevelopmentLog precedent. Wired: ComboboxRoot and AutocompleteRoot (ComboboxStore.SetDefaultCulture)
 // and a filterable menu's root (MenuRootBehavior.ApplyFilter, MenuFilterRootContext.RefreshCulture).
+// Hardened 2026-12-01 (the review of the audit branch): the tag is the client's, so only a tag of at most 35 characters that
+// names one of the runtime's own cultures maps (a hostile circuit cannot grow the process's culture caches), and a read
+// that times out, is canceled or fails in the module is not kept, so the next part's first after-render reads again.
 /// <summary>Holds the culture of the browser's default locale, read once per circuit or runtime, for the parts whose <c>Culture</c> is not set.</summary>
 internal sealed class BrowserCulture
 {
@@ -27,9 +31,17 @@ internal sealed class BrowserCulture
         + "collation data for it (invariant globalization). It matches ignoring case only, and compares accents and "
         + "punctuation exactly, unlike the browser's Intl.Collator. Turn off InvariantGlobalization, or pass a Filter.";
 
+    // A BCP 47 tag the browser's Intl default locale has is short (language, script, region, variant); 35 is ample.
+    internal const int MaxTagLength = 35;
+
     private const string ModulePath = "./_content/Iodine.Headless/js/dom.js";
 
-    private Task? reading;
+    // The runtime's own culture names, built once per process: the only names a reported tag maps to.
+    private static readonly Lazy<FrozenSet<string>> s_cultureNames = new(static () =>
+        CultureInfo.GetCultures(CultureTypes.AllCultures).Select(static culture => culture.Name).Where(static name => name.Length > 0).ToFrozenSet(StringComparer.OrdinalIgnoreCase));
+
+    // A read's outcome: true when it is final (read, or the circuit is gone), false when a later read should try again.
+    private Task<bool>? reading;
     private bool degradedFilterWritten;
 
     /// <summary>Gets the culture of the browser's default locale.</summary>
@@ -44,12 +56,18 @@ internal sealed class BrowserCulture
     /// <value><see langword="true"/> once the message was written.</value>
     public bool DegradedFilterWritten => degradedFilterWritten;
 
-    /// <summary>Reads the browser's default locale the first time it is called; later calls return the same read.</summary>
+    /// <summary>Reads the browser's default locale the first time it is called; later calls return the same read, unless it failed.</summary>
     /// <param name="jsRuntime">The runtime the <c>dom</c> module is imported through.</param>
-    /// <returns>A task that completes when the locale is read, or the read failed.</returns>
+    /// <returns>A task that completes when the locale is read, or the read failed; it never faults.</returns>
     public Task EnsureAsync(IJSRuntime jsRuntime)
     {
         ArgumentNullException.ThrowIfNull(jsRuntime);
+        if (reading is { IsCompletedSuccessfully: true, Result: false })
+        {
+            // The last read timed out, was canceled or failed in the module: read again.
+            reading = null;
+        }
+
         return reading ??= ReadAsync(jsRuntime);
     }
 
@@ -105,17 +123,16 @@ internal sealed class BrowserCulture
     /// <returns>The culture, or <see langword="null"/> when the tag is empty or the runtime has no culture for it.</returns>
     internal static CultureInfo? ToCulture(string? tag)
     {
-        if (string.IsNullOrEmpty(tag))
+        if (string.IsNullOrEmpty(tag) || tag.Length > MaxTagLength || !s_cultureNames.Value.Contains(tag))
         {
+            // No tag, a tag longer than any the browser's default locale has, or one the runtime does not ship (under
+            // invariant globalization, every tag): the fallback stands.
             return null;
         }
 
         try
         {
-            CultureInfo culture = CultureInfo.GetCultureInfo(tag);
-
-            // Invariant globalization (with predefined cultures off) maps every tag to the invariant culture's data.
-            return culture.Name.Length == 0 ? null : culture;
+            return CultureInfo.GetCultureInfo(tag);
         }
         catch (CultureNotFoundException)
         {
@@ -123,28 +140,33 @@ internal sealed class BrowserCulture
         }
     }
 
-    private async Task ReadAsync(IJSRuntime jsRuntime)
+    private async Task<bool> ReadAsync(IJSRuntime jsRuntime)
     {
         try
         {
             IJSObjectReference? module = await jsRuntime.InvokeAsync<IJSObjectReference?>("import", ModulePath);
             if (module is null)
             {
-                return;
+                return true;
             }
 
             await using (module.ConfigureAwait(false))
             {
                 Reported = ToCulture(await module.InvokeAsync<string?>("readDefaultLocale"));
             }
+
+            return true;
         }
         catch (JSDisconnectedException)
         {
-            // The circuit is gone: the fallback stands.
+            // The circuit is gone: the fallback stands, and there is nothing to read again.
+            return true;
         }
-        catch (JSException)
+        catch (Exception exception) when (exception is OperationCanceledException or TimeoutException or JSException or InvalidOperationException)
         {
-            // The module could not answer: the fallback stands.
+            // A timeout (JS interop's TaskCanceledException), a cancellation, a module that could not answer, or interop that
+            // is not available yet: the fallback stands, and the next part's first after-render reads again.
+            return false;
         }
     }
 }

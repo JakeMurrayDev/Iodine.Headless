@@ -1,5 +1,6 @@
 /// <reference types="node" />
 import { readFileSync } from 'node:fs';
+import { type Browser, type BrowserContext, type Locator } from '@playwright/test';
 import { delayCircuit, expect, gotoFixture, test, type Page, type RenderMode } from './helpers';
 import { gotoPopupFixture } from './suites/popupFixture';
 
@@ -172,6 +173,55 @@ test.describe('collation', () => {
     expect(Object.fromEntries(rows.map((row) => [key(row), filter[key(row)]]))).toEqual(Object.fromEntries(rows.map((row) => [key(row), standard[key(row)]])));
     // The relaxation is real: at least one row's standard answer is not Intl's.
     expect(rows.some((row) => standard[key(row)] !== intl(row))).toBe(true);
+  });
+});
+
+test.describe('browser culture', () => {
+  // The audit's AUT F10 and NUM F3 (2026-12-01; ADR 01's row "UTL-I18N-08 (the browser's locale as the default culture)"):
+  // Base UI's `locale` left undefined is the browser's default locale on both modes. The port's parts with no Culture
+  // take the culture of the browser's Intl default locale, which the `dom` module reports once per circuit or runtime
+  // (BrowserCulture). The fixture filters AutocompleteRoot.test.tsx's locale items, Isparta and İzmir, under a browser
+  // whose locale is tr-TR, where a typed `i` matches only İzmir; the fixture host's own culture is not Turkish. The worker's
+  // shared context has the default locale, so each title opens a context of its own with `locale` set.
+  async function openInLocale(browser: Browser, locale: string, mode: RenderMode, testCase: string, delayMs = 0): Promise<{ page: Page; fixture: Locator; context: BrowserContext }> {
+    const baseURL = test.info().project.use.baseURL;
+    const context = await browser.newContext({ locale, ...(baseURL ? { baseURL } : {}) });
+    const page = await context.newPage();
+    if (mode === 'server' && delayMs > 0) {
+      await delayCircuit(page, delayMs);
+    }
+    const fixture = await gotoPopupFixture(page, mode, 'list-values-browser-culture', { case: testCase });
+    return { page, fixture, context };
+  }
+
+  for (const [testCase, role, article] of [['autocomplete', 'option', 'an'], ['combobox', 'option', 'a'], ['menu', 'menuitem', 'a']] as const) {
+    test(`port: ${article} ${testCase} filter without a Culture matches under the browser's locale on both modes`, async ({ browser, mode }) => {
+      const { page, context } = await openInLocale(browser, 'tr-TR', mode, testCase);
+      try {
+        await page.getByTestId('input').click();
+        await page.getByTestId('input').pressSequentially('i');
+
+        await expect(page.getByRole(role)).toHaveText(['İzmir']);
+      } finally {
+        await context.close();
+      }
+    });
+  }
+
+  // On Server the locale is read after the first interactive render and arrives a round trip later (150 ms each way here);
+  // a text typed before it stays as typed, reported once, and the list is filtered again under the new culture.
+  test('port: a text typed before the browser\'s locale arrives stays as typed, and the list filters again under the locale', async ({ browser, mode }) => {
+    const { page, fixture, context } = await openInLocale(browser, 'tr-TR', mode, 'autocomplete', 150);
+    try {
+      await page.getByTestId('input').click();
+      await page.getByTestId('input').pressSequentially('i');
+
+      await expect(page.getByRole('option')).toHaveText(['İzmir']);
+      await expect(page.getByTestId('input')).toHaveValue('i');
+      await expect(fixture).toHaveAttribute('data-value-changes', 'i:input-change');
+    } finally {
+      await context.close();
+    }
   });
 });
 

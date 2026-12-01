@@ -441,6 +441,28 @@ public sealed class InteractionsBehaviorTests : IDisposable
         Assert.False(cut.Instance.Open);
     }
 
+    // Menu's touch guard (MenuStore.RunConsumerStepAsync, MNU-STA-05) and Menu's change-of-nothing returns drop a request
+    // without a cancel: the store applied nothing, so the session names it (menubar.spec.ts "ignores a delayed touch click
+    // immediately after focus opens another menu" found it on Server: the dropped press close stayed in flight).
+    [Fact]
+    public async Task A_trigger_request_or_press_its_store_drops_without_a_cancel_is_named_in_declined_and_moves_no_answered_counter()
+    {
+        IRenderedComponent<TestInteractionsRoot> cut = host.Context.Render<TestInteractionsRoot>(p => p
+            .Add(x => x.Dismiss, new InteractionsDismissOptions())
+            .Add(x => x.Drops, _ => true)
+            .AddChildContent<TestInteractionsTrigger>());
+
+        await cut.InvokeAsync(() => host.TriggerTwin.OnRequest($$"""{"open":true,"reason":"trigger-hover","event":{{ClickJson}},"triggerId":"t","request":8}"""));
+        string update = Assert.Single(host.UpdateOptions);
+        Assert.Contains("\"declined\":8", update, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"answered\"", update, StringComparison.Ordinal);
+
+        await cut.InvokeAsync(() => host.TriggerTwin.OnPress($$"""{"open":false,"reason":"trigger-press","triggerId":"t","interactionType":"touch","event":{{ClickJson}},"request":9}"""));
+        Assert.Contains("\"declined\":9", host.UpdateOptions[^1], StringComparison.Ordinal);
+        Assert.DoesNotContain("\"answered\"", host.UpdateOptions[^1], StringComparison.Ordinal);
+        Assert.False(cut.Instance.Open);
+    }
+
     [Fact]
     [Trait("Coverage", "audit-2026-12-01")]
     public async Task An_accepted_trigger_request_is_answered_by_its_commit_and_names_nothing_in_declined()
@@ -516,7 +538,7 @@ public sealed class InteractionsBehaviorTests : IDisposable
     [Fact]
     public async Task A_trigger_handle_attaches_once_its_session_has_a_token_again_under_another_and_keeps_it_through_a_missing_one()
     {
-        await using InteractionsTriggerBehavior behavior = new(host.Context.JSInterop.JSRuntime, _ => Task.CompletedTask, _ => Task.CompletedTask, EventCallback.Empty);
+        await using InteractionsTriggerBehavior behavior = new(host.Context.JSInterop.JSRuntime, _ => Task.FromResult(true), _ => Task.CompletedTask, EventCallback.Empty);
         behavior.Options = new InteractionsTriggerOptions { Click = new InteractionsClickOptions() };
 
         // A detached trigger in its handle's fallback store has no session yet: attaching would key it under none.

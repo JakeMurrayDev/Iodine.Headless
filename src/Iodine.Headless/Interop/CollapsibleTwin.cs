@@ -99,7 +99,7 @@ internal sealed class CollapsibleTwin(IJSRuntime jsRuntime)
     public async Task<bool> OnRevealRequest(string payloadJson)
     {
         RevealRequest request = Deserialize(payloadJson, IodineJsonContext.Default.RevealRequest);
-        return RevealRequestHandler is { } handler && await handler(request.Event).ConfigureAwait(false);
+        return RevealRequestHandler is { } handler && await handler(request.Event);
     }
 
     /// <inheritdoc />

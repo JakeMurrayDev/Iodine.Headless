@@ -62,7 +62,11 @@ internal sealed class TwinHandle<TOptions> : IAsyncDisposable
     internal int PartUpdates { get; private set; }
 
     /// <inheritdoc />
-    /// <remarks>Calls the module's <c>dispose</c> and releases the JavaScript reference. Idempotent: a second call does nothing.</remarks>
+    /// <remarks>
+    /// Calls the module's <c>dispose</c> and releases the JavaScript reference. Idempotent: a second call does nothing. A
+    /// handle whose <c>attach</c> failed has nothing in JavaScript to dispose; its failure belongs to the attach's caller,
+    /// so the disposal completes quietly (audit F10).
+    /// </remarks>
     public async ValueTask DisposeAsync()
     {
         if (disposed)
@@ -73,16 +77,16 @@ internal sealed class TwinHandle<TOptions> : IAsyncDisposable
         disposed = true;
         owner.Remove(Key);
 
-        IJSObjectReference? handle = await reference.ConfigureAwait(false);
-        if (handle is null)
+        await ((Task)reference).ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+        if (!reference.IsCompletedSuccessfully || reference.Result is not { } handle)
         {
             return;
         }
 
         try
         {
-            await handle.InvokeVoidAsync("dispose").ConfigureAwait(false);
-            await handle.DisposeAsync().ConfigureAwait(false);
+            await handle.InvokeVoidAsync("dispose");
+            await handle.DisposeAsync();
         }
         catch (JSDisconnectedException)
         {
@@ -108,7 +112,7 @@ internal sealed class TwinHandle<TOptions> : IAsyncDisposable
             return null;
         }
 
-        IJSObjectReference? handle = await reference.ConfigureAwait(false);
+        IJSObjectReference? handle = await reference;
         if (handle is null)
         {
             return null;
@@ -116,7 +120,7 @@ internal sealed class TwinHandle<TOptions> : IAsyncDisposable
 
         try
         {
-            string? json = await handle.InvokeAsync<string?>(identifier).ConfigureAwait(false);
+            string? json = await handle.InvokeAsync<string?>(identifier);
             return json is null ? null : JsonSerializer.Deserialize(json, resultTypeInfo);
         }
         catch (JSDisconnectedException)
@@ -159,7 +163,7 @@ internal sealed class TwinHandle<TOptions> : IAsyncDisposable
             return;
         }
 
-        IJSObjectReference? handle = await reference.ConfigureAwait(false);
+        IJSObjectReference? handle = await reference;
         if (handle is null)
         {
             return;
@@ -174,15 +178,15 @@ internal sealed class TwinHandle<TOptions> : IAsyncDisposable
             string?[]? captures = TwinReferences.CaptureIds(elementCaptureId: null, references);
             if (argument is null)
             {
-                await handle.InvokeVoidAsync("update", json).ConfigureAwait(false);
+                await handle.InvokeVoidAsync("update", json);
             }
             else if (captures is null)
             {
-                await handle.InvokeVoidAsync("update", json, argument).ConfigureAwait(false);
+                await handle.InvokeVoidAsync("update", json, argument);
             }
             else
             {
-                await handle.InvokeVoidAsync("update", json, argument, captures).ConfigureAwait(false);
+                await handle.InvokeVoidAsync("update", json, argument, captures);
             }
         }
         catch (JSDisconnectedException)

@@ -90,6 +90,63 @@ public sealed class CollatorFilterTests
         Assert.False(string.IsNullOrEmpty(rowCase));
     }
 
+    // 2026-12-01 (the audit's AUT F2; ADR 01 decision 2's note of 2026-12-01): Intl's usage and ignorePunctuation are BCP 47
+    // keywords on the culture's tag, whose own extensions are dropped (Intl's usage overrides a `co` keyword).
+    [Fact(DisplayName = "port: the search comparer's name is the culture's tag without its extensions, und for the invariant culture, with co-search and ka-shifted")]
+    [Trait("Requirement", "UTL-I18N-08")]
+    public void The_search_comparers_name_is_the_tag_with_co_search_and_ka_shifted()
+    {
+        Assert.Equal("cs-CZ-u-co-search-ka-shifted", CollatorFilter.SearchName("cs-CZ"));
+        Assert.Equal("zh-Hant-TW-u-co-search-ka-shifted", CollatorFilter.SearchName("zh-Hant-TW"));
+        Assert.Equal("ja-JP-u-co-search-ka-shifted", CollatorFilter.SearchName("ja-JP-u-ca-japanese"));
+        Assert.Equal("und-u-co-search-ka-shifted", CollatorFilter.SearchName(string.Empty));
+        Assert.Equal("cs-CZ_search", CollatorFilter.Create(new CultureInfo("cs-CZ")).CompareInfo.Name);
+        Assert.False(CollatorFilter.Create(new CultureInfo("cs-CZ")).Degraded);
+        Assert.True(CollatorFilter.Create(CultureInfo.InvariantCulture).Contains("Jean-Luc", "jean luc"));
+    }
+
+    // 2026-12-01 (the brief's invariant-globalization clause; ADR 01 decision 2's note of 2026-12-01): a runtime that cannot
+    // give the search comparer (invariant globalization throws CultureNotFoundException for its name) or gives one whose
+    // keywords did not take keeps the culture's own comparer and the old options, symbols ignored for punctuation.
+    [Fact(DisplayName = "port: without the culture's search collation the filter degrades to the culture's own comparison with symbols ignored, and says so")]
+    [Trait("Requirement", "UTL-I18N-08")]
+    public void Without_the_search_collation_the_filter_degrades_to_the_cultures_own_comparison()
+    {
+        CultureInfo culture = new("en-US");
+
+        (CompareInfo refused, bool refusedDegraded) = CollatorFilter.Resolve(culture, static name => throw new CultureNotFoundException(nameof(name), name, "no data"));
+        (CompareInfo ignored, bool ignoredDegraded) = CollatorFilter.Resolve(culture, static _ => CultureInfo.GetCultureInfo("en-US").CompareInfo);
+        (CompareInfo search, bool searchDegraded) = CollatorFilter.Resolve(culture, CompareInfo.GetCompareInfo);
+
+        Assert.Same(culture.CompareInfo, refused);
+        Assert.True(refusedDegraded);
+        Assert.Same(culture.CompareInfo, ignored);
+        Assert.True(ignoredDegraded);
+        Assert.Equal("en-US_search", search.Name);
+        Assert.False(searchDegraded);
+        Assert.Equal(CollatorFilter.DefaultOptions | CompareOptions.IgnoreSymbols, CollatorFilter.DegradedOptions);
+    }
+
+    // The invariant-globalization run (ADR 01 decision 2's note of 2026-12-01): skipped unless the process runs without ICU,
+    // as `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 dotnet test --project tests/Iodine.Headless.Tests --filter-method
+    // "*Under_invariant_globalization*"` does. There only the invariant culture exists; the filter degrades without throwing,
+    // folds case only, and compares accents and punctuation exactly.
+    [Fact(DisplayName = "port: under invariant globalization the default filter degrades without throwing and folds case only")]
+    [Trait("Requirement", "UTL-I18N-08")]
+    public void Under_invariant_globalization_the_default_filter_degrades_and_folds_case_only()
+    {
+        Assert.SkipUnless(CultureInfo.GetCultures(CultureTypes.AllCultures).Length == 1, "the process has ICU; run it with DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1");
+
+        CollatorFilter filter = CollatorFilter.Create();
+
+        Assert.True(filter.Degraded);
+        Assert.True(CollatorFilter.IsDegraded());
+        Assert.Same(CultureInfo.InvariantCulture.CompareInfo, filter.CompareInfo);
+        Assert.True(filter.Contains("RESUME", "resume"));
+        Assert.False(filter.Contains("Résumé", "resume"));
+        Assert.False(filter.Contains("Jean-Luc", "jean luc"));
+    }
+
     public static TheoryData<string, string, string, string, bool, bool, bool> Rows()
     {
         TheoryData<string, string, string, string, bool, bool, bool> data = [];

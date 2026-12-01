@@ -15,7 +15,7 @@ public static class ComboboxFilter
     /// <typeparam name="TValue">The type of the items.</typeparam>
     /// <param name="multiple">Whether the combobox keeps several values; then <see cref="ComboboxFilter{TValue}.Contains"/> never shows every item.</param>
     /// <param name="culture">The culture of the comparison, or <see langword="null"/> for the current culture.</param>
-    /// <param name="options">The comparison options, which replace the default (case, marks, symbols, kana type and width ignored).</param>
+    /// <param name="options">The comparison options, which replace the default (case, marks, kana type and width ignored); the comparison is the culture's search collation, which ignores punctuation, not symbols.</param>
     /// <returns>The matchers.</returns>
     public static ComboboxFilter<TValue> Create<TValue>(bool multiple = false, CultureInfo? culture = null, CompareOptions? options = null) =>
         new(CollatorFilter.Create(culture, options), multiple, null);
@@ -25,7 +25,7 @@ public static class ComboboxFilter
     /// <param name="value">The selected value, or <see langword="null"/> for none.</param>
     /// <param name="multiple">Whether the combobox keeps several values; then the selected value is not consulted.</param>
     /// <param name="culture">The culture of the comparison, or <see langword="null"/> for the current culture.</param>
-    /// <param name="options">The comparison options, which replace the default (case, marks, symbols, kana type and width ignored).</param>
+    /// <param name="options">The comparison options, which replace the default (case, marks, kana type and width ignored); the comparison is the culture's search collation, which ignores punctuation, not symbols.</param>
     /// <returns>The matchers.</returns>
     public static ComboboxFilter<TValue> Create<TValue>(TValue? value, bool multiple = false, CultureInfo? culture = null, CompareOptions? options = null) =>
         new(CollatorFilter.Create(culture, options), multiple, new ComboboxFilterValue<TValue>(value));

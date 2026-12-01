@@ -193,8 +193,9 @@ public sealed class ComboboxRoot<TValue> : ComponentBase, IAsyncDisposable
     // CMB-API-14 (design point 3 (d), settled by the orchestrator 2026-11-04)
     /// <summary>Gets or sets the filter that decides which items match the query: the item, the query and the item's label converter.</summary>
     /// <value>
-    /// Leave it unset for the default, which matches the query anywhere in an item's label, ignoring case, marks, symbols,
-    /// kana type and width under <see cref="Culture"/>. Set it to <see langword="null"/> to show every item.
+    /// Leave it unset for the default, which matches the query anywhere in an item's label, ignoring case, marks,
+    /// punctuation, kana type and width under the search collation of <see cref="Culture"/>. Set it to
+    /// <see langword="null"/> to show every item.
     /// </value>
     [Parameter]
     public Func<TValue, string, Func<TValue, string>?, bool>? Filter { get; set; }

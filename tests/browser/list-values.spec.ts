@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { readFileSync } from 'node:fs';
-import { delayCircuit, expect, gotoFixture, test, type Page } from './helpers';
+import { delayCircuit, expect, gotoFixture, test, type Page, type RenderMode } from './helpers';
 import { gotoPopupFixture } from './suites/popupFixture';
 
 // M5 track 4 (issue 162): the shared list value layer's L4 titles on its test-only fixtures (`list-values-*`), both render
@@ -131,18 +131,47 @@ test.describe('collation', () => {
   // fallback of a culture outside an application's loaded data stays a consumer fact in ADR 01.
   //
   // Restated 2026-12-01 (the audit's AUT F2 and F6): every row of the table, read here and embedded in the fixture, instead
-  // of a subset of nine copied by hand, so the search-collation and symbol rows run on WebAssembly's ICU too.
-  interface CollationRow { locale: string; text: string; query: string; contains: boolean; startsWith: boolean; endsWith: boolean }
+  // of a subset of nine copied by hand, so the search-collation and symbol rows run on WebAssembly's ICU too. The rows marked
+  // `search` need CLDR's search collation, which WebAssembly's ICU data does not have (dotnet/icu's wasm filter keeps only
+  // the `default`, `standard` and `private-kana` collations; ADR 01 decision 2's note of 2026-12-01): on WebAssembly they are
+  // the second title's, and the first asserts every other row. The fixture's `data-search-collation` pins that profile per
+  // mode, so a runtime that ships the search collations turns the titles red.
+  interface CollationRow { locale: string; text: string; query: string; contains: boolean; startsWith: boolean; endsWith: boolean; search: boolean }
   const table = JSON.parse(readFileSync(new URL('../Iodine.Headless.Tests/ListValues/Data/collation-table.json', import.meta.url), 'utf8')) as { rows: CollationRow[] };
+  const key = (row: CollationRow): string => `${row.locale}|${row.text}|${row.query}`;
+  const intl = (row: CollationRow): string => `${row.contains},${row.startsWith},${row.endsWith}`;
 
-  test('port: the collator filter answers the collation table on both modes for every culture the runtime has data for', async ({ page, mode }) => {
+  async function answers(page: Page, mode: RenderMode): Promise<{ search: string | null; filter: Record<string, string>; standard: Record<string, string> }> {
     const fixture = await gotoFixture(page, mode, 'list-values-collation');
     await expect(fixture).toHaveAttribute('data-rows', String(table.rows.length));
-
-    const answers = await fixture.locator('[data-row]').evaluateAll((rows) => Object.fromEntries(rows.map((row) => [row.getAttribute('data-row'), row.textContent])));
-    const expected = Object.fromEntries(table.rows.map((row) => [`${row.locale}|${row.text}|${row.query}`, `${row.contains},${row.startsWith},${row.endsWith}`]));
     test.info().annotations.push({ type: 'globalization', description: (await fixture.getAttribute('data-globalization')) ?? '' });
-    expect(answers).toEqual(expected);
+    const rows = await fixture.locator('[data-row]').evaluateAll((elements) =>
+      elements.map((element) => [element.getAttribute('data-row')!, element.textContent ?? '', element.getAttribute('data-standard') ?? ''] as const));
+    return {
+      search: await fixture.getAttribute('data-search-collation'),
+      filter: Object.fromEntries(rows.map(([row, answer]) => [row, answer])),
+      standard: Object.fromEntries(rows.map(([row, , standard]) => [row, standard])),
+    };
+  }
+
+  test('port: the collator filter answers the collation table on both modes for every culture the runtime has data for', async ({ page, mode }) => {
+    const { search, filter } = await answers(page, mode);
+    expect(search).toBe(mode === 'server' ? 'present' : 'absent');
+
+    const asserted = table.rows.filter((row) => search === 'present' || !row.search);
+    expect(Object.fromEntries(asserted.map((row) => [key(row), filter[key(row)]]))).toEqual(Object.fromEntries(asserted.map((row) => [key(row), intl(row)])));
+  });
+
+  test('port: on WebAssembly, whose ICU data has no search collations, a row that needs one compares under the culture\'s standard collation', async ({ page, mode }) => {
+    test.skip(mode !== 'wasm', 'Server runs CoreCLR, whose ICU data has the search collations; the first title asserts these rows there');
+    const { search, filter, standard } = await answers(page, mode);
+    expect(search).toBe('absent');
+
+    const rows = table.rows.filter((row) => row.search);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(Object.fromEntries(rows.map((row) => [key(row), filter[key(row)]]))).toEqual(Object.fromEntries(rows.map((row) => [key(row), standard[key(row)]])));
+    // The relaxation is real: at least one row's standard answer is not Intl's.
+    expect(rows.some((row) => standard[key(row)] !== intl(row))).toBe(true);
   });
 });
 

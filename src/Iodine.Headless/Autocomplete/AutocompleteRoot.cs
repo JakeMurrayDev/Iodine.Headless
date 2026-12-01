@@ -189,8 +189,9 @@ public sealed class AutocompleteRoot<TValue> : ComponentBase, IAsyncDisposable
     // AUT-API-09
     /// <summary>Gets or sets the filter that decides which items match the text: the item, the query and <see cref="ItemToStringValue"/>.</summary>
     /// <value>
-    /// Leave it unset for the default, which matches the text anywhere in an item's text, ignoring case, marks, symbols, kana
-    /// type and width under <see cref="Culture"/>. Set it to <see langword="null"/> to show every item. The
+    /// Leave it unset for the default, which matches the text anywhere in an item's text, ignoring case, marks,
+    /// punctuation, kana type and width under the search collation of <see cref="Culture"/>. Set it to
+    /// <see langword="null"/> to show every item. The
     /// <see cref="AutocompleteMode.Inline"/> and <see cref="AutocompleteMode.None"/> modes never filter.
     /// </value>
     [Parameter]

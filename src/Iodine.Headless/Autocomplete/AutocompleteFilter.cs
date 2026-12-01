@@ -13,7 +13,7 @@ public static class AutocompleteFilter
     /// <summary>Creates matchers for items of <typeparamref name="TValue"/>.</summary>
     /// <typeparam name="TValue">The type of the items.</typeparam>
     /// <param name="culture">The culture of the comparison, or <see langword="null"/> for the current culture.</param>
-    /// <param name="options">The comparison options, which replace the default (case, marks, symbols, kana type and width ignored).</param>
+    /// <param name="options">The comparison options, which replace the default (case, marks, kana type and width ignored); the comparison is the culture's search collation, which ignores punctuation, not symbols.</param>
     /// <returns>The matchers.</returns>
     public static AutocompleteFilter<TValue> Create<TValue>(CultureInfo? culture = null, CompareOptions? options = null) =>
         new(CollatorFilter.Create(culture, options));

@@ -1,38 +1,71 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 
 namespace Iodine.Headless.Utilities;
 
 // UTL-I18N-08..12, UTL-ALG-05 (internals/filter.ts; chosen by the user 2026-11-03, plan decision 10 (a)): Base UI's
 // Intl.Collator(locale, { usage: 'search', sensitivity: 'base', ignorePunctuation: true }) is CompareInfo.Compare with
-// IgnoreCase | IgnoreNonSpace | IgnoreSymbols | IgnoreKanaType | IgnoreWidth (ICU's `base` strength ignores width and kana
-// type too; the last two joined on the collation table's evidence, design point 3 of M5 track 4, settled by the orchestrator
-// 2026-11-04; ADR 01 decision 2: equivalent, not byte-identical, with its note of 2026-11-04). The window is Base UI's: query.Length UTF-16 code units (UTL §10 item 6). Base UI caches a
-// filter per locale and options; here the filter is a value over the CompareInfo .NET already caches, so equal inputs give
-// equal filters and nothing is cached here (design point 3 of M5 track 4, settled by the orchestrator 2026-11-04).
+// IgnoreCase | IgnoreNonSpace | IgnoreKanaType | IgnoreWidth (ICU's `base` strength ignores width and kana type too; the last
+// two joined on the collation table's evidence, design point 3 of M5 track 4, settled by the orchestrator 2026-11-04; ADR 01
+// decision 2: equivalent, not byte-identical, with its notes of 2026-11-04 and 2026-12-01). The window is Base UI's:
+// query.Length UTF-16 code units (UTL §10 item 6). Base UI caches a filter per locale and options; here the filter is a value
+// over a CompareInfo cached per culture, so equal inputs give equal filters (design point 3 of M5 track 4, settled by the
+// orchestrator 2026-11-04).
+// 2026-12-01 (the audit's AUT F2 and F6; ADR 01 decision 2's note of 2026-12-01): `usage: 'search'` and `ignorePunctuation`
+// are the comparer's own, as Intl makes them: the culture's CompareInfo under the BCP 47 keywords `co-search` (CLDR's search
+// collation, which folds č to c in Czech and keeps ü apart from u in German) and `ka-shifted` (punctuation ignorable, ICU's
+// alternate handling, which Intl's ignorePunctuation sets). IgnoreSymbols left the defaults: on ICU it also makes symbols and
+// currency signs ignorable, which Intl does not. Where the runtime cannot give that comparer (invariant globalization, a
+// culture name ICU refuses), the filter degrades to the culture's own CompareInfo with IgnoreSymbols, the old comparison,
+// and says so through Degraded, which the default filters' parts write as a development warning once per session.
 /// <summary>Matches a query against an item's text the way a list's filter does, under a culture's comparison.</summary>
 internal readonly record struct CollatorFilter
 {
-    /// <summary>Specifies the comparison of Base UI's default collator: case, non-spacing marks, symbols, kana type and width are ignored.</summary>
-    public const CompareOptions DefaultOptions = CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace | CompareOptions.IgnoreSymbols | CompareOptions.IgnoreKanaType | CompareOptions.IgnoreWidth;
+    /// <summary>Specifies the comparison of Base UI's default collator on the search comparer: case, non-spacing marks, kana type and width are ignored.</summary>
+    public const CompareOptions DefaultOptions = CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace | CompareOptions.IgnoreKanaType | CompareOptions.IgnoreWidth;
 
-    private CollatorFilter(CompareInfo compareInfo, CompareOptions options)
+    /// <summary>Specifies the default comparison of a degraded filter, whose comparer ignores no punctuation of its own: symbols are ignored too.</summary>
+    public const CompareOptions DegradedOptions = DefaultOptions | CompareOptions.IgnoreSymbols;
+
+    // One search comparer per culture name, for the process: a CompareInfo is immutable and thread-safe, and a culture's
+    // comparer is what the runtime's data makes it. Keyed by the culture's CompareInfo name, which tells an alternate sort
+    // (de-DE_phoneb) from its culture's, so a degraded entry keeps the culture's own comparer.
+    private static readonly ConcurrentDictionary<string, SearchComparer> s_comparers = new(StringComparer.Ordinal);
+
+    private CollatorFilter(CompareInfo compareInfo, CompareOptions options, bool degraded)
     {
         CompareInfo = compareInfo;
         Options = options;
+        Degraded = degraded;
     }
 
-    /// <summary>Gets the comparison of the filter's culture.</summary>
+    /// <summary>Gets the comparison of the filter's culture: its search collation with ignorable punctuation, or its own when <see cref="Degraded"/>.</summary>
     public CompareInfo CompareInfo { get; }
 
     /// <summary>Gets the options every comparison uses.</summary>
     public CompareOptions Options { get; }
 
+    /// <summary>Gets a value indicating whether the runtime could not give the culture's search collation, so the filter compares under the culture's own collation.</summary>
+    /// <value>
+    /// <see langword="true"/> under invariant globalization, where the comparison is ordinal and folds case only, and for a
+    /// culture whose name ICU refuses; <see langword="false"/> otherwise.
+    /// </value>
+    public bool Degraded { get; }
+
     /// <summary>Creates a filter for a culture.</summary>
     /// <param name="culture">The culture, or <see langword="null"/> for <see cref="CultureInfo.CurrentCulture"/>.</param>
     /// <param name="options">The options, which replace <see cref="DefaultOptions"/> whole; <see langword="null"/> for the default.</param>
     /// <returns>The filter.</returns>
-    public static CollatorFilter Create(CultureInfo? culture = null, CompareOptions? options = null) =>
-        new((culture ?? CultureInfo.CurrentCulture).CompareInfo, options ?? DefaultOptions);
+    public static CollatorFilter Create(CultureInfo? culture = null, CompareOptions? options = null)
+    {
+        SearchComparer comparer = ComparerOf(culture ?? CultureInfo.CurrentCulture);
+        return new(comparer.CompareInfo, options ?? (comparer.Degraded ? DegradedOptions : DefaultOptions), comparer.Degraded);
+    }
+
+    /// <summary>Gets a value indicating whether a culture's default filter is degraded (<see cref="Degraded"/>).</summary>
+    /// <param name="culture">The culture, or <see langword="null"/> for <see cref="CultureInfo.CurrentCulture"/>.</param>
+    /// <returns><see langword="true"/> when the runtime cannot give the culture's search collation.</returns>
+    public static bool IsDegraded(CultureInfo? culture = null) => ComparerOf(culture ?? CultureInfo.CurrentCulture).Degraded;
 
     /// <summary>Gets a value indicating whether some window of the query's length in the text compares equal to the query.</summary>
     /// <param name="text">The item's text.</param>
@@ -97,4 +130,57 @@ internal readonly record struct CollatorFilter
     /// <returns><see langword="true"/> when the item's text ends with the query.</returns>
     public bool EndsWith<TItem>(TItem item, string query, Func<TItem, string>? itemToString) =>
         query.Length == 0 || EndsWith(ValueLabels.StringifyAsLabel(item, itemToString), query);
+
+    /// <summary>Resolves a culture's search comparer, given how a CompareInfo is looked up by name.</summary>
+    /// <param name="culture">The culture.</param>
+    /// <param name="lookup">The lookup, <see cref="CompareInfo.GetCompareInfo(string)"/> outside the tests.</param>
+    /// <returns>The comparer, and whether it degraded to the culture's own.</returns>
+    internal static (CompareInfo CompareInfo, bool Degraded) Resolve(CultureInfo culture, Func<string, CompareInfo> lookup)
+    {
+        try
+        {
+            CompareInfo search = lookup(SearchName(culture.Name));
+
+            // The keywords took effect: punctuation is ignorable (ka-shifted) and a mark folds (ICU's collation, not the ordinal
+            // comparison of invariant globalization).
+            if (search.Compare("a-b", "ab", DefaultOptions) == 0 && search.Compare("é", "e", DefaultOptions) == 0)
+            {
+                return (search, false);
+            }
+        }
+        catch (CultureNotFoundException)
+        {
+            // Invariant globalization (only the invariant culture exists) or a name ICU refuses: the culture's own comparer.
+        }
+
+        return (culture.CompareInfo, true);
+    }
+
+    /// <summary>Gets the BCP 47 name of a culture's search comparer.</summary>
+    /// <param name="name">The culture's name: a language tag, empty for the invariant culture.</param>
+    /// <returns>The tag without its extensions, <c>und</c> for the invariant culture, with <c>-u-co-search-ka-shifted</c>.</returns>
+    internal static string SearchName(string name)
+    {
+        // A singleton subtag (u, t, x and the rest) starts the extensions; Intl's usage overrides a `co` keyword in any case.
+        int end = name.Length;
+        for (int i = 0; i + 2 < name.Length; i++)
+        {
+            if (name[i] == '-' && name[i + 2] == '-')
+            {
+                end = i;
+                break;
+            }
+        }
+
+        return (end == 0 ? "und" : name[..end]) + "-u-co-search-ka-shifted";
+    }
+
+    private static SearchComparer ComparerOf(CultureInfo culture) =>
+        s_comparers.GetOrAdd(culture.CompareInfo.Name, static (_, culture) =>
+        {
+            (CompareInfo compareInfo, bool degraded) = Resolve(culture, CompareInfo.GetCompareInfo);
+            return new SearchComparer(compareInfo, degraded);
+        }, culture);
+
+    private sealed record SearchComparer(CompareInfo CompareInfo, bool Degraded);
 }

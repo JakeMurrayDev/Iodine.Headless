@@ -9,19 +9,24 @@
     collation-table.json, embedded in this assembly) run by the collator filter in the page's runtime, so WebAssembly's ICU
     data is measured beside Server's CoreCLR. Each row renders its three predicates as `contains,startsWith,endsWith`, or
     `culture-not-found` when the runtime has no data for it. Restated 2026-12-01 from a hand-copied subset of nine rows.
+    Also 2026-12-01: `data-search-collation` says whether the runtime's ICU data has CLDR's search collations (`present`
+    when Czech's folds č to c), and each row's `data-standard` is its answer under the culture's standard collation with
+    ignorable punctuation (`<tag>-u-ka-shifted`), what a runtime without search collations compares with.
 *@
-<FixtureContainer Name="list-values-collation" data-globalization="@globalization" data-rows="@s_rows.Length">
+<FixtureContainer Name="list-values-collation" data-globalization="@globalization" data-rows="@s_rows.Length" data-search-collation="@s_searchCollation">
     <dl>
         @foreach ((string locale, string text, string query) in s_rows)
         {
             <dt>@locale @text @query</dt>
-            <dd data-row="@($"{locale}|{text}|{query}")">@Evaluate(locale, text, query)</dd>
+            <dd data-row="@($"{locale}|{text}|{query}")" data-standard="@Standard(locale, text, query)">@Evaluate(locale, text, query)</dd>
         }
     </dl>
 </FixtureContainer>
 
 @code {
     private static readonly (string Locale, string Text, string Query)[] s_rows = ReadRows();
+
+    private static readonly string s_searchCollation = SearchCollation();
 
     private string globalization = string.Empty;
 
@@ -43,6 +48,42 @@
         }
 
         return [.. rows];
+    }
+
+    private static string SearchCollation()
+    {
+        try
+        {
+            return CompareInfo.GetCompareInfo("cs-CZ-u-co-search-ka-shifted").Compare("\u010d", "c", CollatorFilter.DefaultOptions) == 0 ? "present" : "absent";
+        }
+        catch (CultureNotFoundException)
+        {
+            return "absent";
+        }
+    }
+
+    private static string Standard(string locale, string text, string query)
+    {
+        CompareInfo standard;
+        try
+        {
+            standard = CompareInfo.GetCompareInfo(CollatorFilter.SearchName(locale).Replace("-co-search", "", StringComparison.Ordinal));
+        }
+        catch (CultureNotFoundException)
+        {
+            return "culture-not-found";
+        }
+
+        const CompareOptions options = CollatorFilter.DefaultOptions;
+        bool contains = query.Length == 0;
+        for (int i = 0; !contains && i <= text.Length - query.Length; i++)
+        {
+            contains = standard.Compare(text.AsSpan(i, query.Length), query, options) == 0;
+        }
+
+        bool startsWith = query.Length == 0 || standard.Compare(text.AsSpan(0, Math.Min(text.Length, query.Length)), query, options) == 0;
+        bool endsWith = query.Length == 0 || (text.Length >= query.Length && standard.Compare(text.AsSpan(text.Length - query.Length), query, options) == 0);
+        return $"{contains},{startsWith},{endsWith}".ToLowerInvariant();
     }
 
     private static string Evaluate(string locale, string text, string query)

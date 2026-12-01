@@ -715,21 +715,35 @@ test.describe('<Menu.Root /> multiple detached triggers', () => {
 });
 
 test.describe('<Menu.Popup /> inside a toolbar', () => {
+  // MNU-KEY-20's port note of 2026-12-01 (the Dialog audit's F1): Base UI's `onParentKeyDown` stands for the toolbar's
+  // navigation above the popup, which React's stop hides the key from. The port's popup marks the key for the composite
+  // handlers around it instead of ending the native event (so Blazor's dispatcher at the document still runs the handlers
+  // inside the popup), so the observable stop is the toolbar's: its focus stays on First, while the same key dispatched
+  // outside the popup moves it. The ordinary key still reaches the parent's listener.
   test('stops toolbar navigation keys without blocking ordinary key events', async ({ page, mode }) => {
     await gotoPopupFixture(page, mode, 'menu-toolbar');
     const popup = page.getByTestId('popup');
     await expect(popup).toBeAttached();
+    const first = page.getByRole('button', { name: 'First' });
+    const last = page.getByRole('button', { name: 'Last' });
+    await first.focus();
     await page.getByTestId('parent').evaluate((parent) => {
       (window as unknown as { parentKeys: string[] }).parentKeys = [];
       parent.addEventListener('keydown', (event) => (window as unknown as { parentKeys: string[] }).parentKeys.push((event as KeyboardEvent).key));
     });
     const parentKeys = () => page.evaluate(() => (window as unknown as { parentKeys: string[] }).parentKeys);
+    const nextFrame = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
 
     await popup.evaluate((element) => element.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'ArrowRight' })));
-    expect(await parentKeys()).toEqual([]);
+    await nextFrame();
+    await expect(first).toBeFocused();
 
     await popup.evaluate((element) => element.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'F1' })));
-    expect(await parentKeys()).toEqual(['F1']);
+    expect(await parentKeys()).toContain('F1');
+
+    // The toolbar is live: the same key from the parent, outside the popup, moves its focus.
+    await page.getByTestId('parent').evaluate((element) => element.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'ArrowRight' })));
+    await expect(last).toBeFocused();
   });
 
   // Issue 381 (design point 10m-1 (a), chosen by the user 2026-11-27; the ADR rule on two handles' attach order): with

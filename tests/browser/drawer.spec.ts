@@ -33,6 +33,10 @@ test.describe('<Drawer.Popup />', () => {
   // DRW-KEY-01 (the DLG-KEY-09 port of issue 123): Base UI's wrapper `onKeyDown` sees the portaled popup's keydowns through
   // React's tree; here the portal's container is inside the wrapper, so its native listener sees them through the DOM,
   // and real key presses stand for Base UI's fireEvent.keyDown (DrawerPopup.test.tsx:145-168).
+  // DLG-KEY-09's port note of 2026-12-01 (the Dialog audit's F1): the popup marks the composite keys for the composite
+  // handlers around it instead of ending the native event, so Blazor's dispatcher at the document still runs the handlers
+  // inside it; the escape this title guards is the one into a composite's navigation, here the vertical toolbar around
+  // the wrapper, whose focus would move to "After" on the field's ArrowDown. The ordinary key still reaches the wrapper.
   test('stops composite navigation keys from escaping the popup', async ({ page, mode }) => {
     await popupCase(page, mode, 'composite');
     const wrapper = page.getByTestId('wrapper');
@@ -44,9 +48,12 @@ test.describe('<Drawer.Popup />', () => {
 
     await field.focus();
     await page.keyboard.press('ArrowDown');
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
+    await expect(field).toBeFocused();
+    await expect(page.getByRole('button', { name: 'After' })).not.toBeFocused();
     await page.keyboard.press('a');
 
-    expect(await page.evaluate(() => (window as unknown as { drawerKeys: string[] }).drawerKeys)).toEqual(['a']);
+    expect(await page.evaluate(() => (window as unknown as { drawerKeys: string[] }).drawerKeys)).toContain('a');
   });
 });
 

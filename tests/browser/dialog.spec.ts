@@ -1496,6 +1496,10 @@ test.describe('the Server gap of a newly created modal popup (ADR 01, M4 track 8
     // waits for a round trip (75 ms each way here); the scroll lock's own 0 ms deferral is a task, not a round trip.
     expect(summary.focus!.medianMs).toBeLessThan(150);
     expect(summary.ariaHidden!.medianMs).toBeLessThan(150);
+    // Audit 2026-12-01 (dialog F4): the title never asserted the lock. Every open locks within a round trip, the first one
+    // included: a kept-mounted popup's scroll-lock handle attaches while it is closed, so no open waits for that attach.
+    expect(summary.locked!.medianMs).toBeLessThan(150);
+    expect(summary.locked!.maxMs).toBeLessThan(150);
   });
 });
 

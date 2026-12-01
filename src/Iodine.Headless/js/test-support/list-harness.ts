@@ -98,6 +98,8 @@ export interface ListHarness {
   setOpen(open: boolean, reason?: string): void;
   /** Mounts the popup while it is closed and keeps it mounted, as Select's force-mount on the trigger's focus does. */
   forceMount(): void;
+  /** Tells the floating handle that the family applied its first order report, as C# does for a list that mounts while closed. */
+  applyOrder(): void;
   /** Re-renders the items with new labels, sending the floating handle's registrations. */
   setItems(items: string[]): void;
   /** Disposes the handles and removes the elements. */
@@ -130,6 +132,7 @@ export function createListHarness(options: ListHarnessOptions = {}): ListHarness
   let floatingHandle: TwinHandle | null = null;
   let mounted = false;
   let forceMounted = false;
+  let orderApplied = false;
 
   const reference = document.createElement(options.reference ?? 'button');
   reference.id = `${popup.token}-reference`;
@@ -165,7 +168,13 @@ export function createListHarness(options: ListHarnessOptions = {}): ListHarness
         }));
 
   const floatingOptions = (): string =>
-    JSON.stringify({ ...commonOptions(), floating: {}, items: registrations(), ...(options.reportItems ? { reportItems: true } : {}) });
+    JSON.stringify({
+      ...commonOptions(),
+      floating: {},
+      items: registrations(),
+      ...(options.reportItems ? { reportItems: true } : {}),
+      ...(orderApplied ? { orderApplied: true } : {}),
+    });
 
   const referenceOptions = (): string => JSON.stringify({ ...commonOptions(), reference: {}, ...options.referenceExtra });
 
@@ -320,6 +329,10 @@ export function createListHarness(options: ListHarnessOptions = {}): ListHarness
     forceMount() {
       forceMounted = true;
       render();
+    },
+    applyOrder() {
+      orderApplied = true;
+      floatingHandle?.update(floatingOptions());
     },
     setItems(items) {
       labels = items;

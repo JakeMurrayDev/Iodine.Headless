@@ -498,4 +498,26 @@ describe('typeahead before the list attaches (port)', () => {
     unmounted.setOpen(true);
     expect([unmounted.matches, unmounted.highlights]).toEqual([[], []]);
   });
+
+  // SEL-STA-04: the search starts after the selected item, whose index the family computes from the floating handle's order
+  // report a round trip after the attach; until the family applied it, the closed list still holds, the characters typed
+  // after the attach included.
+  it('port: a closed list whose family orders its items holds its characters until the family applied the first order, so the search starts after the selected item', () => {
+    const harness = menu({ items: ['car', 'cat', 'dog'], reportItems: true, list: { typeahead: { resetMs: 750, skip: 'attribute' }, mountsWhileClosed: true } });
+    harness.reference.focus();
+    keyDown(harness.reference, 'c');
+    harness.forceMount();
+    keyDown(harness.reference, 'a');
+    expect(harness.matches).toEqual([]);
+
+    // C#'s answer to the order report: the selected index, then the acknowledgement.
+    harness.update({ selectedIndex: 0 });
+    expect(harness.matches).toEqual([]);
+    harness.applyOrder();
+
+    expect(harness.matches.map((match) => [match.index, match.event.key])).toEqual([
+      [1, 'c'],
+      [1, 'a'],
+    ]);
+  });
 });

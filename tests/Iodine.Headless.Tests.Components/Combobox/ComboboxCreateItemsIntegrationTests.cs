@@ -205,6 +205,24 @@ public sealed class ComboboxCreateItemsIntegrationTests : IDisposable
         Assert.Equal([s_users[2]], labelled.Distinct());
     }
 
+    // Issue 470: AriaCombobox.tsx derives the labels on every render, so a new collection over the same values relabels the
+    // filtered items although the filter keeps them in the same order (CMB-API-32, CMB-KEY-12; still lazy, DP 10-467a (a)).
+    [Fact(DisplayName = "port: relabels the filtered items when a new collection keeps the same values")]
+    [Trait("Requirement", "CMB-API-32")]
+    [Trait("Requirement", "CMB-KEY-12")]
+    public void Relabels_the_filtered_items_when_a_new_collection_keeps_the_same_values()
+    {
+        ComboboxItemCollection<User, int> english = ComboboxItems.Create<User, int>(s_users, user => user.Id, user => user.Name);
+        IRenderedComponent<ComboboxTypedHarness<int>> cut = Render<int>(new() { ["Items"] = english }, p => p.Add(x => x.WithTrigger, true));
+        Assert.Equal(["Alice", "Bob", "Carol"], cut.Instance.Root!.Store.FilteredLabels);
+
+        ComboboxItemCollection<User, int> spanish = ComboboxItems.Create<User, int>(s_users, user => user.Id, user => user.Id == 1 ? "Alicia" : user.Name);
+        cut.Render(p => p.Add(x => x.RootParameters, new Dictionary<string, object?> { ["Items"] = spanish }));
+
+        Assert.Equal(["Alicia", "Bob", "Carol"], cut.Instance.Root!.Store.FilteredLabels);
+        Assert.Equal(["Alicia", "Bob", "Carol"], cut.Instance.Root!.Store.TriggerTypeahead!.Labels);
+    }
+
     // createItems.test.tsx (2026-11-30, M6 lane B, issue 467): an external grouped result of source items is a grouped
     // collection over them, passed as FilteredItemGroups; pressing its item selects the derived value.
     [Fact(DisplayName = "projects externally filtered grouped source items into the derived value domain")]

@@ -280,7 +280,7 @@ test.describe('Form', () => {
   // snapshot read its stale validity, so a step mismatch typed just before Enter submitted. A submit that comes before C#
   // answered every report of the input now waits for the answer (ADR 01's row). The delay makes the race certain on Server;
   // WebAssembly answers inside the keystroke's task.
-  test('port: a submit with Enter right after typing validates the typed value, under a 150 ms one-way delay on Server (F7, NUM-FRM-01)', async ({ page, mode }) => {
+  test('port: a submit with Enter right after typing validates the typed value, under a 150 ms one-way delay on Server (F7, NUM-FRM-01)', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
     if (mode === 'server') {
       await delayCircuit(page, 150);
     }

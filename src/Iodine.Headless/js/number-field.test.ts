@@ -433,7 +433,8 @@ describe('number-field module: the input role', () => {
       });
     }
 
-    it('port: a submit after C# answered every report goes through at once (F7)', () => {
+    // Coverage (ADR 11 Amendments 2026-11-19): pairs the red held-submit titles: a submit after C# answered every report must still go through at once.
+    it('port: a submit after C# answered every report goes through at once (F7)', { tags: ['coverage'] }, () => {
       const { input, hidden, handle } = mount(EN_US);
       const { button, submits } = form(input, hidden);
       type(input, '5');
@@ -501,7 +502,8 @@ describe('number-field module: the input role', () => {
       await vi.waitFor(() => expect(fake.reported('OnKeyStep')).toHaveLength(1));
     });
 
-    it('port: is sent before a later report of the field (F9)', () => {
+    // Coverage (ADR 11 Amendments 2026-11-19): pins the order the fix keeps: the step report goes before a later report of the field (review commit e99fbabe).
+    it('port: is sent before a later report of the field (F9)', { tags: ['coverage'] }, () => {
       const { input, fake } = mount(EN_US);
 
       key(input, { key: 'ArrowUp' });
@@ -510,7 +512,8 @@ describe('number-field module: the input role', () => {
       expect(fake.reports.map((r) => r.method)).toEqual(['OnKeyStep', 'OnInputBlur']);
     });
 
-    it('port: is sent in the dispatch on WebAssembly, where the decision took the verdict (F9)', () => {
+    // Coverage (ADR 11 Amendments 2026-11-19): pins what the fix keeps: on WebAssembly the step report still goes in the dispatch (review commit e99fbabe).
+    it('port: is sent in the dispatch on WebAssembly, where the decision took the verdict (F9)', { tags: ['coverage'] }, () => {
       const { input, fake } = mount(EN_US, { synchronous: true });
 
       key(input, { key: 'ArrowUp' });

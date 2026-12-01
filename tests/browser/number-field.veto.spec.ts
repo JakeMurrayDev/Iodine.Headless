@@ -28,7 +28,7 @@ async function gotoInput(page: Page, mode: RenderMode, inputCase: string) {
 // listener there) and of the blur (document, capture) reaches C# before the module's report on the one circuit, so C#
 // holds the consumer's verdict when the report arrives and applies nothing. Each title ends with an edit the fixture does
 // not veto, whose report follows the vetoed one, so the absence of the step or the commit is read after it was handled.
-test('port: a C# consumer veto of the keydown keeps ArrowUp from stepping (NUM-KEY-11)', async ({ page, mode }) => {
+test('port: a C# consumer veto of the keydown keeps ArrowUp from stepping (NUM-KEY-11)', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
   const { fixture, input } = await gotoInput(page, mode, 'veto');
 
   await page.keyboard.press('ArrowUp');
@@ -39,7 +39,7 @@ test('port: a C# consumer veto of the keydown keeps ArrowUp from stepping (NUM-K
   await expect(input).toHaveValue('8');
 });
 
-test('port: a C# consumer veto of the blur keeps it from committing (NUM-EVT-14)', async ({ page, mode }) => {
+test('port: a C# consumer veto of the blur keeps it from committing (NUM-EVT-14)', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
   const { fixture, input } = await gotoInput(page, mode, 'veto');
   await input.fill('7');
   await expect(fixture).toHaveAttribute('data-changes', '7/input-change');
@@ -56,7 +56,8 @@ test('port: a C# consumer veto of the blur keeps it from committing (NUM-EVT-14)
 // preventBaseUIHandler(). On WebAssembly the `input-change` decision runs the C# consumer inside the dispatch, and the
 // module put nothing back. On Server the module's report precedes Blazor's dispatch of the same input event, so the veto
 // lands after the edit was applied (ADR 01's consumer-veto row).
-test('port: a C# consumer veto of an edit keeps the text on WebAssembly and is late on Server (F11, NUM-EVT-14)', async ({ page, mode }) => {
+// Red on WebAssembly (the base put nothing back); the Server run pins the late veto of ADR 01's row, so it is coverage there.
+test('port: a C# consumer veto of an edit keeps the text on WebAssembly and is late on Server (F11, NUM-EVT-14)', { tag: '@coverage-server' }, async ({ page, mode }) => {
   const { fixture, input } = await gotoInput(page, mode, 'veto-input');
   await page.keyboard.press('End');
 

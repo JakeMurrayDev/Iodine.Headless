@@ -14,10 +14,14 @@ namespace Iodine.Headless.Tests;
 /// <summary>The number field's culture lookups, which run under ICU here and again under invariant globalization in a child process.</summary>
 public sealed class NumberFieldCulturePathsTests
 {
+    // Under ICU these titles pass on the base too, so each is a coverage title (ADR 11 Amendments 2026-11-19); the red run of the
+    // same bodies is the invariant child run, which NumberFieldInvariantGlobalizationTests reports.
+
     /// <summary>The environment variable that marks the invariant child run.</summary>
     internal const string InvariantChildVariable = "IODINE_TESTS_INVARIANT_CHILD";
 
     [Fact(DisplayName = "port: the invariant child run has invariant globalization (F2)")]
+    [Trait("Coverage", "audit-2026-12-01-F2")]
     [Trait("Requirement", "NUM-I18N-01")]
     public void The_invariant_child_run_has_invariant_globalization()
     {
@@ -32,6 +36,7 @@ public sealed class NumberFieldCulturePathsTests
     }
 
     [Fact(DisplayName = "port: the floating-point cleanup of a format with digit options needs no culture but the invariant one (F2, NUM-STA-12)")]
+    [Trait("Coverage", "audit-2026-12-01-F2")]
     [Trait("Requirement", "NUM-STA-12")]
     public void The_floating_point_cleanup_needs_no_culture_but_the_invariant_one()
     {
@@ -44,6 +49,7 @@ public sealed class NumberFieldCulturePathsTests
     }
 
     [Fact(DisplayName = "port: typed Arabic-Indic, Persian and Han numerals parse without a culture (F2, NUM-I18N-03)")]
+    [Trait("Coverage", "audit-2026-12-01-F2")]
     [Trait("Requirement", "NUM-I18N-03")]
     public void Typed_Arabic_Indic_Persian_and_Han_numerals_parse_without_a_culture()
     {
@@ -54,6 +60,7 @@ public sealed class NumberFieldCulturePathsTests
     }
 
     [Fact(DisplayName = "port: the default culture formats, parses and lists the allowed characters (F2, NUM-I18N-01)")]
+    [Trait("Coverage", "audit-2026-12-01-F2")]
     [Trait("Requirement", "NUM-I18N-01")]
     [Trait("Requirement", "NUM-KEY-07")]
     public void The_default_culture_formats_parses_and_lists_the_allowed_characters()
@@ -68,6 +75,7 @@ public sealed class NumberFieldCulturePathsTests
     }
 
     [Fact(DisplayName = "port: a currency, a unit and a percent format under the invariant culture round-trip (F2, NUM-I18N-12)")]
+    [Trait("Coverage", "audit-2026-12-01-F2")]
     [Trait("Requirement", "NUM-I18N-12")]
     public void A_currency_a_unit_and_a_percent_format_round_trip()
     {

@@ -17,8 +17,8 @@ namespace Iodine.Headless;
 //   NUM-DOM-06/07).
 // - The value is a Controlled<double?> fixed at the first parameter set (NUM-STA-03, NUM-EDGE-04). Every request passes
 //   through the step pipeline (Utilities/NumberStepValidation, NUM-STA-07..12) in SetValueAsync, Base UI's setValue, with
-//   the firing rule of NUM-STA-18 and the cancel semantics of ADR 05 Amendments 2026-11-18 item 1 (decision 9 (a)): a typed
-//   or cleared change commits regardless of Cancel(), every other reason is not stored when canceled (NUM-EVT-04).
+//   the firing rule of NUM-STA-18 and the cancel semantics of NUM-EVT-04: a canceled change is not stored, whatever its
+//   reason (ADR 05 Amendments 2026-12-01, which takes NumberField out of the native-text-edit exception).
 // - NUM §14's instance fields are this part's: the sync flag (AllowInputSync), the last changed value and the pending
 //   commit; the display text follows the value while the flag is set (NUM-STA-06, re-derived in UpdateState).
 // - The text is formatted by Utilities/NumberFormatter (NUM-I18N-01); the formatter is resolved once per (culture, format)
@@ -138,8 +138,8 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
     /// <value>
     /// The callback, which receives the validated next value and the change details. The details are a
     /// <see cref="NumberFieldChangeEventDetails"/>, so <c>((NumberFieldChangeEventDetails)args.Details).Direction</c> reads
-    /// the direction of a step. Calling <see cref="ChangeEventDetails.Cancel"/> keeps the current value for a step, a key,
-    /// a paste or a blur; typing and clearing still change the value, as the browser has already changed the text.
+    /// the direction of a step. Calling <see cref="ChangeEventDetails.Cancel"/> keeps the current value for every reason;
+    /// for typing, clearing and pasting the input keeps the text as typed, and the value is read from it again on blur.
     /// </value>
     [Parameter]
     public EventCallback<ValueChangeEventArgs<double?>> OnValueChange { get; set; }
@@ -518,16 +518,10 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
 
         if (shouldFireChange)
         {
-            // ADR 05 Amendments 2026-11-18 item 1: a typed or cleared value commits even when canceled; the follow-up
-            // effects (dirty, the pending commit, the text sync) stay suppressed.
-            bool nativeTextEdit = reason is EventReason.InputChange or EventReason.InputClear;
-            if (!await value!.RequestAsync(validated, details, OnValueChange, ValueChanged, nativeTextEdit))
+            // NUM-EVT-04 (ADR 05 Amendments 2026-12-01): a canceled change of every reason is not stored, typed and cleared
+            // text included; the text stays as typed (the caller set it first), as NumberFieldRoot.tsx:251-257 returns.
+            if (!await value!.RequestAsync(validated, details, OnValueChange, ValueChanged))
             {
-                if (nativeTextEdit && UpdateState())
-                {
-                    StateHasChanged();
-                }
-
                 return false;
             }
 

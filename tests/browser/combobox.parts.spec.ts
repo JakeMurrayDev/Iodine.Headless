@@ -225,27 +225,46 @@ test.describe('<Combobox.Item />', () => {
   });
 
   test('Enter selects highlighted item', async ({ page, mode }) => {
-    // Issue 261 (nightly 44255722620; about 1 in 30 on Server locally, base and branch alike): the list's handle attaches a
-    // round trip after the render that shows it, and an arrow pressed meanwhile is kept until it attaches, which the Enter
-    // that follows drops (the composite module's kept-key rule, settled 2026-11-11). The circuit's messages are held from
-    // that attach while the title presses its keys.
+    // Issue 261 (nightly 44255722620; about 1 in 30 on Server locally): the list's handle attaches a round trip after the
+    // render that shows it. The circuit's messages are held from that attach while the title presses its keys, as a user's
+    // keys can meet the list before it attached; the list holds the arrow and the Enter in order and replays them once it
+    // attaches (the audit of 2026-12-01, Combobox F3, which restored this timing after 53ac370a had waited for the list).
     const hold = await holdCircuit(page, { from: (text) => text.includes('attach') && text.includes('\\u0022loopFocus\\u0022') });
     await gotoParts(page, mode, { static: true });
 
     hold.arm();
     await input(page).click();
     await expect(page.getByRole('listbox')).toBeVisible();
-    // The keys wait for the Positioner's first pass, which lands after the list's handle attached (its attach precedes the
-    // Positioner's), as a user's keys meet Base UI's list mounted in the open's commit; the held server answers first.
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
     if (mode === 'server') {
       await hold.release();
     }
-    await center(page.getByRole('listbox'));
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('Enter');
 
     await expect(input(page)).toHaveValue('one');
     await expect(page.getByRole('listbox')).toHaveCount(0);
+  });
+
+  // The audit of 2026-12-01 (Combobox F3; CMB-KEY-04, CMB-FRM-07): an Enter that meets the open list before its handle
+  // attached waits for the arrow before it, so it selects that item and the surrounding form does not submit.
+  test('port: ArrowDown then Enter pressed before the list attaches select the item and do not submit a surrounding form', async ({ page, mode }) => {
+    const hold = await holdCircuit(page, { from: (text) => text.includes('attach') && text.includes('\\u0022loopFocus\\u0022') });
+    const fixture = await gotoCombobox(page, mode, 'combobox-suite-list', { wrap: 'form', items: 'one|two|three' });
+    const trigger = page.getByTestId('trigger');
+
+    hold.arm();
+    await trigger.click();
+    await expect(page.getByRole('listbox')).toBeVisible();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    if (mode === 'server') {
+      await hold.release();
+    }
+
+    await expect(trigger).toHaveValue('one');
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+    await settle(fixture);
+    await expect(fixture).toHaveAttribute('data-submits', '0');
   });
 
   touchTest('keeps the input focused after selecting an item with touch', async ({ touchPage: page, mode }) => {

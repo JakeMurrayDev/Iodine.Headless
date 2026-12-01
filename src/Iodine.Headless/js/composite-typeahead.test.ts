@@ -412,3 +412,90 @@ describe('typeahead rows without a Base UI title (port)', () => {
     expect(matched(harness)).toEqual([0]);
   });
 });
+
+// The audit of 2026-12-01 (Composite F2, Select F3; ADR 01's row of a popup element the opening render creates): Base UI's
+// list mounts in the open's commit, and Select's trigger focus force-mounts its closed list on a 0 ms timer, so a typed
+// character always meets the items. On Server the floating handle attaches a round trip or more after the render that shows
+// the list; the reference holds the characters meanwhile, in order with the keys around them, and replays them once it
+// attaches.
+describe('typeahead before the list attaches (port)', () => {
+  function menu(extra: ListHarnessOptions = {}): ListHarness {
+    const harness = createListHarness({ reference: 'button', items: ['Apple', 'Banana', 'Cherry'], list: { typeahead: { resetMs: 500, skip: 'element' } }, ...extra });
+    harnesses.push(harness);
+    return harness;
+  }
+
+  function keyDown(target: Element, key: string, init: KeyboardEventInit = {}): KeyboardEvent {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, composed: true, ...init });
+    target.dispatchEvent(event);
+    return event;
+  }
+
+  it('port: a character typed on the open reference before the list attaches is held, stopped, and matches once it attaches, after the keys before it', () => {
+    const harness = menu();
+    harness.reference.focus();
+    // C# commits the open; its render, which mounts the list, comes later.
+    harness.popup.setOpen(true, 'none');
+    const c = keyDown(harness.reference, 'c');
+    expect([c.defaultPrevented, harness.highlights]).toEqual([true, []]);
+    harness.setOpen(true);
+    expect(matched(harness)).toEqual([2]);
+
+    // An arrow, then a capital: both replay in order, and the Shift pressed alone between them drops neither.
+    const ordered = menu();
+    ordered.reference.focus();
+    ordered.popup.setOpen(true, 'none');
+    keyDown(ordered.reference, 'ArrowDown');
+    keyDown(ordered.reference, 'Shift', { shiftKey: true });
+    keyDown(ordered.reference, 'B', { shiftKey: true });
+    ordered.setOpen(true);
+    expect(matched(ordered)).toEqual([0, 1]);
+  });
+
+  it('port: held characters typed further apart than the reset time replay as separate searches', () => {
+    const items = ['Apple', 'Cherry', 'Cranberry'];
+    const quick = menu({ items });
+    quick.reference.focus();
+    quick.popup.setOpen(true, 'none');
+    keyDown(quick.reference, 'c');
+    keyDown(quick.reference, 'r');
+    quick.setOpen(true);
+    expect(matched(quick)).toEqual([1, 2]);
+
+    const slow = menu({ items });
+    slow.reference.focus();
+    slow.popup.setOpen(true, 'none');
+    keyDown(slow.reference, 'c');
+    vi.advanceTimersByTime(600);
+    keyDown(slow.reference, 'r');
+    slow.setOpen(true);
+    // "r" alone matches nothing, so Cherry stays highlighted.
+    expect(matched(slow)).toEqual([1]);
+  });
+
+  it('port: a character typed on a closed list that mounts while closed waits for its items and is matched once it attaches; an arrow after it opens the list after the match', () => {
+    const select = { list: { typeahead: { resetMs: 750, skip: 'attribute' as const }, mountsWhileClosed: true } };
+    const harness = menu(select);
+    harness.reference.focus();
+    // A closed list's character is left to the element, as useTypeahead leaves it.
+    const c = keyDown(harness.reference, 'c');
+    expect([c.defaultPrevented, harness.matches]).toEqual([false, []]);
+    harness.forceMount();
+    expect(harness.matches.map((match) => [match.index, match.event.key])).toEqual([[2, 'c']]);
+
+    const opening = menu(select);
+    opening.reference.focus();
+    keyDown(opening.reference, 'b');
+    const arrow = keyDown(opening.reference, 'ArrowDown');
+    expect([arrow.defaultPrevented, opening.openRequests]).toEqual([true, []]);
+    opening.forceMount();
+    expect([opening.matches.map((match) => match.index), opening.openRequests.map((request) => request.open)]).toEqual([[1], [true]]);
+
+    // A list that does not mount while closed holds nothing: its later open replays no character.
+    const unmounted = menu();
+    unmounted.reference.focus();
+    keyDown(unmounted.reference, 'c');
+    unmounted.setOpen(true);
+    expect([unmounted.matches, unmounted.highlights]).toEqual([[], []]);
+  });
+});

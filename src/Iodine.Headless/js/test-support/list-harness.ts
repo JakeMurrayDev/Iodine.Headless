@@ -96,6 +96,8 @@ export interface ListHarness {
   update(list: Partial<CompositeListOptions>): void;
   /** Commits an open change C# started. */
   setOpen(open: boolean, reason?: string): void;
+  /** Mounts the popup while it is closed and keeps it mounted, as Select's force-mount on the trigger's focus does. */
+  forceMount(): void;
   /** Re-renders the items with new labels, sending the floating handle's registrations. */
   setItems(items: string[]): void;
   /** Disposes the handles and removes the elements. */
@@ -127,6 +129,7 @@ export function createListHarness(options: ListHarnessOptions = {}): ListHarness
   let floating: HTMLElement | null = null;
   let floatingHandle: TwinHandle | null = null;
   let mounted = false;
+  let forceMounted = false;
 
   const reference = document.createElement(options.reference ?? 'button');
   reference.id = `${popup.token}-reference`;
@@ -251,7 +254,7 @@ export function createListHarness(options: ListHarnessOptions = {}): ListHarness
 
   // C#'s render after a commit: the popup mounts with the open, unmounts with the close (unless kept mounted).
   const render = (): void => {
-    const shouldMount = popup.open || options.keepMounted === true;
+    const shouldMount = popup.open || options.keepMounted === true || forceMounted;
     if (shouldMount && !mounted) {
       mounted = true;
       floating = document.createElement('div');
@@ -312,6 +315,10 @@ export function createListHarness(options: ListHarnessOptions = {}): ListHarness
     },
     setOpen(open, reason = 'none') {
       popup.setOpen(open, reason);
+      render();
+    },
+    forceMount() {
+      forceMounted = true;
       render();
     },
     setItems(items) {

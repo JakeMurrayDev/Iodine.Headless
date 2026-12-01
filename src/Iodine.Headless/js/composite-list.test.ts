@@ -9,6 +9,7 @@ import {
   attach,
   highlightListEdge,
   highlightListItem,
+  holdListKey,
   LEAVE_POINT,
   LIST_HIGHLIGHT_REPORT,
   moveListHighlightFrom,
@@ -2602,25 +2603,26 @@ describe('useListNavigation (WebKit)', () => {
 // Port titles for CMP rows with `Test: none` (M5 track 1, issue 159; the M2 "none (port L3)" precedent), positive first.
 describe('list navigation rows without a Base UI title (port)', () => {
   // `:45`/`:63` (settled by the orchestrator 2026-11-11, option (a)): on Server the floating list attaches a round trip after
-  // the open, so a navigation key pressed meanwhile is kept, the newest only, and replayed once the list attaches.
-  // One title, so the red check runs the guards against the base too: without the replay its first half fails. The bound
-  // (settled 2026-11-11): the newest key only, dropped by a close or by any newer key (PR 193 delta review F1).
-  it('port: a navigation key pressed on the open reference before the list attaches is replayed once it attaches, the newest only; a key the list does not navigate with is not kept, and a close or a newer key drops the kept key', async () => {
+  // the open, so the keys pressed meanwhile are held and replayed once the list attaches. One title, so the red check runs
+  // the guards against the base too: without the replay its first half fails. The bound: the keys in the order pressed (the
+  // audit of 2026-12-01, which replaced 2026-11-11's newest key only: Base UI's list moves once per key), dropped by a close
+  // or by a key the list cannot hold (PR 193 delta review F1).
+  it('port: the navigation keys pressed on the open reference before the list attaches are replayed in order once it attaches; a key the list does not navigate with is not held, and a close or a key the list cannot hold drops the held keys', async () => {
     const harness = app({ reference: 'input', floatingRole: 'listbox', items: ['a', 'b', 'c'], list: { virtual: true, focusItemOnOpen: false } });
     harness.reference.focus();
     // C# commits the open; its render, which mounts the list, comes later.
     harness.popup.setOpen(true, 'none');
     expect(harness.floating).toBeNull();
 
-    // EDGE-09's toolbar arrow: ArrowLeft on a vertical list is not the list's, so it is neither stopped nor kept.
+    // EDGE-09's toolbar arrow: ArrowLeft on a vertical list is not the list's, so it is neither stopped nor held.
     const left = keyDown(harness.reference, 'ArrowLeft');
     const kept = [keyDown(harness.reference, 'ArrowDown'), keyDown(harness.reference, 'ArrowDown')];
     harness.setOpen(true);
 
     await waitFor(() => {
-      expect(harness.activeIndex).toBe(0);
+      expect(harness.activeIndex).toBe(1);
     });
-    expect([kept.map((event) => event.defaultPrevented), left.defaultPrevented, harness.highlights.length]).toEqual([[true, true], false, 1]);
+    expect([kept.map((event) => event.defaultPrevented), left.defaultPrevented, harness.highlights.map((report) => report.index)]).toEqual([[true, true], false, [0, 1]]);
 
     const closed = app({ reference: 'input', floatingRole: 'listbox', items: ['a', 'b', 'c'], list: { virtual: true, focusItemOnOpen: false } });
     closed.reference.focus();
@@ -2641,6 +2643,38 @@ describe('list navigation rows without a Base UI title (port)', () => {
     typed.setOpen(true);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(typed.highlights).toEqual([]);
+  });
+
+  // The audit of 2026-12-01 (Combobox F3): Combobox's Enter on its input is its own module's, which asks the list to hold it,
+  // so it follows the arrow pressed before it as Base UI's Enter meets the highlight that arrow made.
+  it('port: a key another module holds on the open reference keeps its place after the held keys and runs once the list attaches; nothing is held on a closed or attached list, and a close drops the held key', async () => {
+    const enter = (): KeyboardEvent => new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, composed: true });
+    const harness = app({ reference: 'input', floatingRole: 'listbox', items: ['a', 'b', 'c'], list: { virtual: true, focusItemOnOpen: false } });
+    const seen: Array<string | null> = [];
+    harness.reference.focus();
+    harness.popup.setOpen(true, 'none');
+    keyDown(harness.reference, 'ArrowDown');
+    const held = enter();
+    const holds = holdListKey(harness.reference, held, () => seen.push(harness.reference.getAttribute('aria-activedescendant')));
+    expect([holds, held.defaultPrevented, seen]).toEqual([true, true, []]);
+
+    harness.setOpen(true);
+    await waitFor(() => {
+      expect(seen).toEqual([harness.item(0).id]);
+    });
+    const attached = enter();
+    expect([holdListKey(harness.reference, attached, () => seen.push('attached')), attached.defaultPrevented]).toEqual([false, false]);
+
+    const closed = app({ reference: 'input', floatingRole: 'listbox', items: ['a', 'b', 'c'], list: { virtual: true, focusItemOnOpen: false } });
+    closed.reference.focus();
+    expect(holdListKey(closed.reference, enter(), () => seen.push('closed'))).toBe(false);
+    closed.popup.setOpen(true, 'none');
+    expect(holdListKey(closed.reference, enter(), () => seen.push('dropped'))).toBe(true);
+    closed.popup.setOpen(false, 'none');
+    closed.popup.setOpen(true, 'none');
+    closed.setOpen(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(seen).toEqual([harness.item(0).id]);
   });
 
   it('port: in grid mode a typeable combobox input with no highlight keeps ArrowLeft and ArrowRight for its caret (CMB-KEY-13)', () => {

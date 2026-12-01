@@ -329,6 +329,49 @@ public sealed class FormSubmitTests : IDisposable
         Assert.Single(cut.Instance.Submits);
     }
 
+    // FRM-EVT-01, FRM-EVT-02 (the security review of the two phases): on Server the browser can invoke OnSubmitCommit
+    // itself, and server-side validation is the trust boundary. A commit runs the callbacks only as the single use of a
+    // request whose validation passed; without one it runs the request's steps, and answers as a request does.
+    [Fact(DisplayName = "port: a commit without a request that passed validation runs no callback")]
+    [Trait("Requirement", "FRM-EVT-01")]
+    [Trait("Requirement", "FRM-EVT-02")]
+    public void A_commit_without_a_request_that_passed_validation_runs_no_callback()
+    {
+        host.UseServerRuntime();
+        IRenderedComponent<FormSubmitScenarios> cut = Render(Scenario.Unmount);
+        host.Module.Settle(cut);
+
+        FormSubmitAnswer unasked = host.Module.FormElement.Commit(cut);
+        Assert.Equal("proceed", unasked.Verdict);
+        Assert.Empty(cut.Instance.Submits);
+
+        Assert.Equal(FormSubmitAnswer.SubmitVerdict, host.Module.FormElement.Commit(cut).Verdict);
+        Assert.Single(cut.Instance.Submits);
+
+        Assert.Equal("proceed", host.Module.FormElement.Commit(cut).Verdict);
+        Assert.Single(cut.Instance.Submits);
+    }
+
+    // FRM-EVT-01, FRM-EVT-02 (the security review of the two phases): a field's value that changed after the request's
+    // validation voids the request's commit, which then validates again and runs no callback.
+    [Fact(DisplayName = "port: a commit after a field's value changed since its request runs no callback")]
+    [Trait("Requirement", "FRM-EVT-01")]
+    [Trait("Requirement", "FRM-EVT-02")]
+    public void A_commit_after_a_fields_value_changed_since_its_request_runs_no_callback()
+    {
+        host.UseServerRuntime();
+        IRenderedComponent<FormSubmitScenarios> cut = Render(Scenario.Unmount);
+        host.Module.Settle(cut);
+
+        Assert.Equal("proceed", Submit(cut, Read(cut, "name", "Alice"), Read(cut, "email", "a@b.co")).Verdict);
+        host.Module.Controls[0].Input(cut, "Bob");
+
+        Assert.Equal("proceed", host.Module.FormElement.Commit(cut).Verdict);
+        Assert.Empty(cut.Instance.Submits);
+        Assert.Equal(FormSubmitAnswer.SubmitVerdict, host.Module.FormElement.Commit(cut).Verdict);
+        Assert.Equal("Bob", Assert.Single(cut.Instance.Submits).Values["name"]);
+    }
+
     // FFI-FRM-04, FFI-EVT-01 (the review of the field and form audit, item 2): on Server a submission waits for the refresh
     // of a control whose value C# holds ahead of its element (audit F4). A control that unmounts meanwhile never answers its
     // refresh; the submission must still answer.

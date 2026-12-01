@@ -2474,7 +2474,10 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
 
     private static OpenChangeEventDetails ToOpenDetails(ChangeEventDetails details) => new(details.Reason, details.Event, details.Trigger);
 
-    // Compared by Matches: the lists and the delegates by reference, as Base UI's memo compares its dependencies.
+    // Compared by Matches: the lists and the delegates by reference, as Base UI's memo compares its dependencies; a filter's
+    // method over a value-type filter (ComboboxFilter<TValue>, AutocompleteFilter<TValue>: `Filter="@filter.Contains"` boxes
+    // the filter into a new delegate on every render) also matches an equal filter's same method, as Base UI's cached
+    // `useFilter()` object keeps `contains` stable (the Autocomplete audit's F11, 2026-12-01).
     private readonly record struct DerivationKey(
         object? Items,
         object? ItemGroups,
@@ -2497,7 +2500,7 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
             && string.Equals(FilterQuery, other.FilterQuery, StringComparison.Ordinal)
             && Limit == other.Limit
             && FilterSupplied == other.FilterSupplied
-            && ReferenceEquals(Filter, other.Filter)
+            && SameFilter(Filter, other.Filter)
             && ReferenceEquals(ItemToStringLabel, other.ItemToStringLabel)
             && Collator == other.Collator;
 
@@ -2508,6 +2511,14 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
             && ReferenceEquals(ItemGroups, other.ItemGroups)
             && ReferenceEquals(FilteredItems, other.FilteredItems)
             && ReferenceEquals(FilteredItemGroups, other.FilteredItemGroups);
+
+        private static bool SameFilter(object? filter, object? other) =>
+            ReferenceEquals(filter, other)
+            || (filter is Delegate { Target: ValueType target } a
+                && other is Delegate b
+                && a.GetType() == b.GetType()
+                && a.Method == b.Method
+                && target.Equals(b.Target));
     }
 
     private readonly record struct HighlightDependencies(

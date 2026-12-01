@@ -51,7 +51,7 @@ public sealed class ComboboxAutofillTests : IDisposable
         await cut.PressInputAsync(test);
         await cut.ReportOrderAsync(test);
 
-        Assert.Equal("true", cut.Option("Canada").GetAttribute("aria-selected"));
+        cut.WaitForAssertion(() => Assert.Equal("true", cut.Option("Canada").GetAttribute("aria-selected")));
     }
 
     // AriaCombobox.tsx:1637-1667: `findIndex` stops at the first item whose serialized value or label matches, and a null value

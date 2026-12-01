@@ -223,7 +223,7 @@ public sealed class ComboboxRootTopLevelTests : IDisposable
         await cut.PressInputAsync(test);
         await cut.ReportOrderAsync(test);
 
-        Assert.Equal("true", cut.Option("Canada").GetAttribute("aria-selected"));
+        cut.WaitForAssertion(() => Assert.Equal("true", cut.Option("Canada").GetAttribute("aria-selected")));
     }
 
     // With Items the serialized miss force-mounts the list (AriaCombobox.tsx:1679-1687), whose items' rendered labels are read.
@@ -244,7 +244,7 @@ public sealed class ComboboxRootTopLevelTests : IDisposable
         await cut.AnswerRenderedLabelsAsync(labels);
         await cut.PressInputAsync(test);
 
-        Assert.Equal("true", cut.Option("Canada").GetAttribute("aria-selected"));
+        cut.WaitForAssertion(() => Assert.Equal("true", cut.Option("Canada").GetAttribute("aria-selected")));
     }
 
     [Fact(DisplayName = "does not force-mount the list when autofill matches a serialized value with the items prop")]

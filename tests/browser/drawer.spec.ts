@@ -3040,16 +3040,36 @@ test.describe('<Drawer.SwipeArea /> interruptions, thresholds and quick flicks',
     await expect(fixture).toHaveAttribute('data-open-changes', 'true:swipe');
   });
 
-  // DRW-PTR-25 (DrawerSwipeArea.test.tsx:1575-1606): touch events dispatched in the page, the whole travel in one move.
-  test('opens on a quick flick that lands its whole travel in a single touch move', async ({ page, mode }) => {
+  // DRW-PTR-25 (DrawerSwipeArea.test.tsx:1575-1606): the whole travel in one move. Real CDP touch since 2026-12-01 (the
+  // audit's F11): a start, one move of 80 px and the end, which a device makes; the 80 px clear the 40 px fallback
+  // threshold, so no velocity is read and the title is not one of tests/browser/CONTEXT.md's velocity exceptions.
+  testWithTouch('opens on a quick flick that lands its whole travel in a single touch move', async ({ touchPage: page, mode }) => {
     await areaCase(page, mode);
-    await page.getByTestId('swipe-area').evaluate((element) => {
-      const at = (y: number) => new Touch({ identifier: 1, target: element, clientX: 10, clientY: y });
-      element.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true, touches: [at(120)] }));
-      element.dispatchEvent(new TouchEvent('touchmove', { bubbles: true, cancelable: true, touches: [at(40)] }));
-      element.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true, changedTouches: [at(40)], touches: [] }));
-    });
+    await touchDrag(page, [[{ x: 10, y: 120 }, { x: 10, y: 40 }]]);
     await expect(page.getByTestId('swipe-area')).toHaveAttribute('data-open', '');
+  });
+
+  // DRW-PTR-27, DIS-02 with a real mouse (the audit of 2026-12-01, F11): the area captures the pointer at the press, so a
+  // drag that leaves a 24 px edge strip keeps reaching it, and the release's trailing click, which comes after the
+  // popup's outside-press listeners are armed, does not dismiss the drawer it opened. Base UI fires these events on the
+  // area itself, where capture never engages; this guards the port's behaviour, which it already has.
+  test('port: a real mouse drag that leaves a thin swipe area opens the drawer, and its release does not dismiss it', { tag: '@coverage' }, async ({ page, mode }) => {
+    const fixture = await areaCase(page, mode, { parts: true, strip: true });
+    const area = page.getByTestId('swipe-area');
+    const box = (await area.boundingBox())!;
+    const start = { x: box.x + 20, y: box.y + box.height / 2 };
+
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x, start.y - 150, { steps: 10 });
+    await expect(page.getByTestId('popup')).toHaveAttribute('data-open', '');
+    await expect(fixture).toHaveAttribute('data-popup-attached', 'true');
+    await page.mouse.up();
+
+    await settle(fixture);
+    await expect(area).toHaveAttribute('data-open', '');
+    await expect(page.getByTestId('popup')).toHaveAttribute('data-open', '');
+    await expect(fixture).toHaveAttribute('data-open-changes', 'true:swipe');
   });
 
   // DRW-PTR-25 (DrawerSwipeArea.test.tsx:1608-1653). Folded with its positive half: a moving flick then opens.

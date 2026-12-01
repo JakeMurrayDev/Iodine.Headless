@@ -89,7 +89,7 @@ test.describe('Toast.Viewport', () => {
   // its F6 handler, so a Tab and a Shift+Tab pressed before the server has answered the `f6` report meet them. Before, C#
   // rendered the guards a round trip after F6 and the issue 318 fix waited for them; under 150 ms of one-way delay the
   // Shift+Tab left the first toast for the element before the viewport.
-  test('port: Tab and Shift+Tab right after F6 meet the focus guards, with no wait for the server', async ({ page, mode }) => {
+  test('port: Tab and Shift+Tab right after F6 meet the focus guards, with no wait for the server', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
     if (mode === 'server') {
       await delayCircuit(page, 150);
     }

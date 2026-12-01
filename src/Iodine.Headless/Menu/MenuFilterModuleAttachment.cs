@@ -67,6 +67,18 @@ internal sealed class MenuFilterModuleAttachment : IAsyncDisposable
         }
     }
 
+    /// <summary>Sends <paramref name="options"/> when the handle is attached and they changed; before the attach, nothing.</summary>
+    /// <param name="options">The part's current options.</param>
+    /// <returns>A task that completes when the update was sent, or at once.</returns>
+    public async Task UpdateIfAttachedAsync(MenuFilterOptions options)
+    {
+        if (!disposed && handle is not null && options != sent)
+        {
+            sent = options;
+            await handle.UpdateAsync(options);
+        }
+    }
+
     private async Task AttachAsync(ElementReference element, MenuFilterOptions options)
     {
         sent = options;

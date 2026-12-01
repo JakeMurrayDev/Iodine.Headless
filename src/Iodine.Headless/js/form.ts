@@ -206,6 +206,8 @@ interface EnrolledControl {
   read(): FormControlState;
   /** Reports the control's current state to its own twin as a `sync`. */
   sync(): void;
+  /** Whether the user is composing text into the control (IME), between `compositionstart` and `compositionend`. */
+  composing(): boolean;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -428,8 +430,34 @@ function sameState(a: HeldState | undefined, b: HeldState): boolean {
   return a !== undefined && a.value === b.value && a.checked === b.checked;
 }
 
-// Writes a held state back without an event: no report leaves, as for any script's write.
+// Whether a control's state can be written back exactly (the re-review of the two phases, gaps C and D): a checkbox's or
+// radio's checked state can, and a text control's value unless the user is composing into it (IME). A number input with
+// bad input shows text its value ("") does not hold, a file input's value cannot be written, and a multiple select's
+// value names one option of several.
+function canWriteState(element: Element, composing: boolean): boolean {
+  if (isCheckable(element)) {
+    return true;
+  }
+  if (composing) {
+    return false;
+  }
+  switch (element.tagName) {
+    case 'INPUT':
+      return (element as HTMLInputElement).type !== 'file' && (element as HTMLInputElement).validity?.badInput !== true;
+    case 'SELECT':
+      return !(element as HTMLSelectElement).multiple;
+    case 'TEXTAREA':
+      return true;
+    default:
+      return false;
+  }
+}
+
+// Writes a held state back without an event: no report leaves, as for any script's write. A file input is never written.
 function writeState(element: Element, state: HeldState): void {
+  if (element.tagName === 'INPUT' && (element as HTMLInputElement).type === 'file') {
+    return;
+  }
   if (state.checked !== null) {
     (element as HTMLInputElement).checked = state.checked;
   } else if (state.value !== null && valueOf(element) !== state.value) {
@@ -762,11 +790,21 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
   }
   apply(options, null, editedBeforeAttach);
 
+  // The re-review of the two phases, gap D: a submission does not write into a control the user is composing into.
+  let composing = false;
+  function onCompositionStart(): void {
+    composing = true;
+  }
+  function onCompositionEnd(): void {
+    composing = false;
+  }
+
   // FFI-FRM-04, FFI-EDGE-07: the control's state is read when its form submits, in the submit task.
   const enrollment: EnrolledControl = {
     element,
     read: () => ({ id: element.id, value: valueOf(element), validity: readNativeValidity(element, formById(element, options.formId)) }),
     sync: () => report('sync', undefined),
+    composing: () => composing,
   };
   let enrolledToken: string | null = null;
   function withdraw(): void {
@@ -810,6 +848,8 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
   }
   element.addEventListener('change', onAutofill);
   element.addEventListener('focus', onFocus);
+  element.addEventListener('compositionstart', onCompositionStart);
+  element.addEventListener('compositionend', onCompositionEnd);
   const removeEnterSubmission = createEnterSubmission(element, () => options.enterSubmit === true && !options.disabled);
   if (options.autoFocus && !options.disabled) {
     // FLD-FOC-04: the renderer replaces a prerendered element when the page becomes interactive, which loses the focus
@@ -858,6 +898,8 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
       listen(false);
       element.removeEventListener('change', onAutofill);
       element.removeEventListener('focus', onFocus);
+      element.removeEventListener('compositionstart', onCompositionStart);
+      element.removeEventListener('compositionend', onCompositionEnd);
       removeEnterSubmission();
       stopWatchingLabels?.();
       stopWatchingLabels = null;
@@ -1047,12 +1089,13 @@ function attachForm(element: HTMLElement, initial: FormSubmitOptions, twinRefere
   // FRM-EVT-01, FFI-EVT-01 (the review of audit F5): the browser posts what the controls hold when the re-issued
   // submission builds its entry list, inside requestSubmit. A control that changed after the read C# confirmed (while
   // OnSubmit ran, or while its answer travelled) holds the confirmed state for that synchronous submission, and the user's
-  // state, with a text control's selection, is put back after it; so the post carries the values OnSubmit received.
+  // state, with a text control's selection, is put back after it; so the post carries the values OnSubmit received. A
+  // control whose state cannot be written back exactly (canWriteState) is left as the user holds it and posted so.
   function submitConfirmed(form: HTMLFormElement, button: HTMLButtonElement | undefined): void {
     const changed: [Element, HeldState, ReturnType<typeof selectionOf>][] = [];
     for (const [control, confirmed] of lastRead) {
       const current = heldState(control.element);
-      if (control.element.isConnected && !sameState(confirmed, current)) {
+      if (control.element.isConnected && !sameState(confirmed, current) && canWriteState(control.element, control.composing())) {
         changed.push([control.element, current, selectionOf(control.element)]);
         writeState(control.element, confirmed);
       }

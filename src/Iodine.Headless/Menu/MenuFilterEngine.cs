@@ -309,7 +309,7 @@ internal sealed class MenuFilterRootContext
                 return provider.Filter;
             }
 
-            CultureInfo? culture = provider.Culture ?? browserCulture?.Reported;
+            CultureInfo culture = DefaultCulture;
             if (defaultMatch is null || !Equals(defaultCulture, culture))
             {
                 defaultCulture = culture;
@@ -320,8 +320,9 @@ internal sealed class MenuFilterRootContext
         }
     }
 
+    // Resolved to a culture, so a browser culture equal to the current one (WebAssembly's usual case) makes no new match.
     /// <summary>Gets the culture the default filter uses now: the provider's, the browser's, or the current culture.</summary>
-    public CultureInfo DefaultCulture => provider.Culture ?? browserCulture?.Current ?? CultureInfo.CurrentCulture;
+    public CultureInfo DefaultCulture => provider.Culture ?? browserCulture?.Reported ?? CultureInfo.CurrentCulture;
 
     /// <summary>Gets the filter engine.</summary>
     public MenuFilterEngine Engine { get; }
@@ -574,7 +575,8 @@ internal sealed class MenuFilterRootContext
     /// <summary>Filters again under the browser's culture once it is reported, when the provider has no culture of its own.</summary>
     public void RefreshCulture()
     {
-        if (provider.FilterSupplied || provider.Culture is not null)
+        // Nothing filtered yet, or the same culture: the next flush needs nothing new.
+        if (provider.FilterSupplied || defaultMatch is null || Equals(defaultCulture, DefaultCulture))
         {
             return;
         }

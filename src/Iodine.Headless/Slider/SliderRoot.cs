@@ -945,13 +945,13 @@ public sealed class SliderRoot : PartBase<SliderRootState>
         // again from the restored values. A key or a native change still marks the field touched (SLD-FRM-05 (a)).
         if (request.BaseRevision < refusedRevision)
         {
-            stalePending = true;
             if (userInput)
             {
                 field!.MarkTouched();
             }
 
             Answered(request);
+            stalePending = true;
             Flush();
             return;
         }
@@ -964,11 +964,29 @@ public sealed class SliderRoot : PartBase<SliderRootState>
         if (!dropped)
         {
             SliderChangeEventDetails details = new(reason, request.ActiveThumbIndex, request.Event);
-            if (await NotifyAsync(candidate, details))
+            try
             {
-                await CommitAsync(candidate);
-                lastChangeReason = reason;
-                applied = true;
+                if (await NotifyAsync(candidate, details))
+                {
+                    await CommitAsync(candidate);
+                    lastChangeReason = reason;
+                    applied = true;
+                }
+            }
+            catch (Exception) when (!disposed)
+            {
+                // A consumer callback that throws leaves the value as it is (Base UI's setValue throws before it applies the
+                // change). The request is still answered, so the module returns to C#'s value and forgets the act; the
+                // exception is dispatched as before.
+                Publish();
+                if (!SameRaw(candidate, RawValue))
+                {
+                    Refuse(request, context.State);
+                }
+
+                Answered(request);
+                Flush();
+                throw;
             }
         }
 
@@ -1002,10 +1020,20 @@ public sealed class SliderRoot : PartBase<SliderRootState>
                 gestureValue = candidate;
             }
 
-            // SLD-EVT-05 (a), SLD-KEY-12: right after an applied keyboard or native-input change.
+            // SLD-EVT-05 (a), SLD-KEY-12: right after an applied keyboard or native-input change. The answer goes out even
+            // when the consumer's commit callback throws.
             if (userInput)
             {
-                await CommittedAsync(candidate, new GenericEventDetails(reason, request.Event));
+                try
+                {
+                    await CommittedAsync(candidate, new GenericEventDetails(reason, request.Event));
+                }
+                finally
+                {
+                    Flush();
+                }
+
+                return;
             }
         }
 
@@ -1018,7 +1046,13 @@ public sealed class SliderRoot : PartBase<SliderRootState>
     // An update carries the revision of the last request C# answered, set once the verdict is known (F1 of the slider audit,
     // 2026-12-01): a send while the consumer's callbacks run (a posted flush, on WebAssembly too) carries the previous one, so
     // the module neither takes the pre-verdict values for the answer nor forgets the act a rollback still has to undo.
-    private void Answered(SliderValueRequest request) => revision = Math.Max(revision, request.Revision);
+    // The `stale` flag belongs to the answer of the request C# dropped: answering a later request first clears it, so a flag
+    // whose send was held back never rides on the answer to a request C# judged (the module also checks, by the act's base).
+    private void Answered(SliderValueRequest request)
+    {
+        revision = Math.Max(revision, request.Revision);
+        stalePending = false;
+    }
 
     // A request whose optimistic move the module shows and C# does not: the module is rolled back, and the acts it computed
     // on that move before the rollback reached it are dropped (F1).

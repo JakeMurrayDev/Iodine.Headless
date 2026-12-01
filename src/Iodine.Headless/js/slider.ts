@@ -375,6 +375,8 @@ interface FingerState {
 
 /** One act C# has not answered yet (ADR 04 Amendments 2026-11-18, the revision rule; F1 of the slider audit, 2026-12-01). */
 interface PendingAct {
+  /** The revision of the last update the module had applied when it made the act: the value the act was computed on. */
+  base: number;
   /** The pressed thumb before a swap the act applied optimistically, which a rollback restores; `null` when it swapped none. */
   swapFrom: number | null;
   /** Computes the act again from the module's current values, once C# dropped it as computed on a value it refused. */
@@ -407,7 +409,9 @@ interface PressHandover {
 // F8 of the slider audit: the `[JSInvokable]` method the press is handed over through before the `press` decision.
 const PRESS_HANDOVER = 'OnPressHandover';
 
-// The unanswered acts the module keeps (F1): a round trip on Server holds a few dozen at pointer-move rate.
+// The unanswered acts the module keeps (F1): a round trip on Server holds a few dozen at pointer-move rate. The bound only
+// matters for a twin that answers nothing (a lost circuit), and it degrades safely: a rollback replaces the values
+// wholesale, so a let-go act loses only its own swap restore and its replay.
 const MAX_PENDING_ACTS = 256;
 
 /** One element whose style the module owns: its writer's `component-under` layer and the properties written last. */
@@ -529,8 +533,12 @@ export function attach(
   // F1 of the slider audit (2026-12-01): the revision of the last update whose values the module applied, sent with each
   // request as the value it was computed on, so C# can drop a request computed on the optimistic value of one it refused.
   let appliedRevision = options.revision;
-  // The acts C# has not answered yet, by revision.
+  // The revision of the last rollback the module applied: an act made before it was computed on a refused value.
+  let rolledBackAt = -1;
+  // The acts C# has not answered yet, by revision, in the order made.
   const pending = new Map<number, PendingAct>();
+  // F4: each input's thumb element, found once (no selector string per update).
+  const thumbOfInput = new WeakMap<HTMLInputElement, HTMLElement>();
 
   let active = -1;
   let lastUsed = -1;
@@ -631,11 +639,20 @@ export function attach(
   // DOM rather than sent as the part's id, so a value step allocates nothing more (ADR 16 rule 7).
   function thumbElementOf(input: HTMLInputElement | null, index: number): HTMLElement | null {
     const parent = input?.parentElement ?? null;
-    if (!parent) {
+    if (!input || !parent) {
       return null;
     }
+    const known = thumbOfInput.get(input);
+    if (known && known !== root && known.contains(input)) {
+      return known;
+    }
+    // A `data-index` on the Root itself (a consumer's) is not a thumb element.
     const marked = parent.closest(`[data-index="${index}"]`) ?? parent.closest('[data-index]');
-    return marked instanceof HTMLElement && contains(root, marked) ? marked : parent;
+    if (marked instanceof HTMLElement && marked !== root && contains(root, marked)) {
+      thumbOfInput.set(input, marked);
+      return marked;
+    }
+    return parent;
   }
 
   // ADR 04 Amendments 2026-10-18 (the handover) and 2026-11-18 (the bands): from the first write the element's whole style
@@ -830,7 +847,7 @@ export function attach(
   function act(next: number[], reason: SliderReason, thumbIndex: number, event: Event | undefined, replay: (() => void) | null, swapFrom: number | null = null): number {
     actRevision += 1;
     const revision = actRevision;
-    pending.set(revision, { swapFrom, replay });
+    pending.set(revision, { base: appliedRevision, swapFrom, replay });
     // A twin that answers nothing (a lost circuit) leaves its acts unanswered; the oldest are let go, far more than a round
     // trip holds.
     if (pending.size > MAX_PENDING_ACTS) {
@@ -1441,6 +1458,7 @@ export function attach(
       latestValues = values;
       appliedRevision = Math.max(appliedRevision, next.revision);
       actRevision = Math.max(actRevision, next.revision);
+      rolledBackAt = Math.max(rolledBackAt, next.revision);
     } else if (next.revision >= actRevision) {
       // ADR 04 Amendments 2026-11-18: an update older than the last act keeps the module's values.
       values = next.values.slice();
@@ -1453,13 +1471,17 @@ export function attach(
 
     // The update answers every act up to its revision. A `stale` answer (F1) is C#'s drop of an act computed on a value it
     // refused; the module computes its newest act again from the restored values. An older dropped act was superseded by
-    // a later one, which C# judges or drops in turn.
+    // a later one, which C# judges or drops in turn. Only an act made before the last rollback can have been dropped: a
+    // `stale` flag on the answer to a later act (C#'s flag sent late, with a later answer) computes nothing again.
     const answered = pending.get(next.revision);
-    const replay = next.stale === true && next.revision === actRevision ? (answered?.replay ?? null) : null;
-    for (const revision of [...pending.keys()]) {
-      if (revision <= next.revision) {
-        pending.delete(revision);
+    const replay =
+      next.stale === true && next.revision === actRevision && answered !== undefined && answered.base < rolledBackAt ? answered.replay : null;
+    // In revision order, so the first act past the update's revision ends the walk; a Map allows deletion while iterating.
+    for (const revision of pending.keys()) {
+      if (revision > next.revision) {
+        break;
       }
+      pending.delete(revision);
     }
     resolve();
 

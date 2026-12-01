@@ -308,6 +308,77 @@ public sealed class FormSubmitTests : IDisposable
         Assert.Equal("submit failed", cut.Find("[data-testid=caught]").TextContent);
     }
 
+    // FRM-EVT-01, FRM-EVT-02 (the review of the field and form audit, item 1): Base UI runs onSubmit once per submission.
+    // On Server the module may ask again when a control changed during the round trip, so the request validates and runs
+    // no callback, answering "proceed"; the commit, sent when nothing changed since the read, runs OnSubmit once.
+    [Fact(DisplayName = "port: on Server a request runs no callback and its commit runs OnSubmit once")]
+    [Trait("Requirement", "FRM-EVT-01")]
+    [Trait("Requirement", "FRM-EVT-02")]
+    public void On_Server_a_request_runs_no_callback_and_its_commit_runs_OnSubmit_once()
+    {
+        host.UseServerRuntime();
+        IRenderedComponent<FormSubmitScenarios> cut = Render(Scenario.Unmount);
+        host.Module.Settle(cut);
+
+        FormSubmitAnswer request = Submit(cut, Read(cut, "name", "Alice"), Read(cut, "email", "a@b.co"));
+        Assert.Equal("proceed", request.Verdict);
+        Assert.Empty(cut.Instance.Submits);
+
+        FormSubmitAnswer commit = host.Module.FormElement.Commit(cut);
+        Assert.Equal(FormSubmitAnswer.SubmitVerdict, commit.Verdict);
+        Assert.Single(cut.Instance.Submits);
+    }
+
+    // FFI-FRM-04, FFI-EVT-01 (the review of the field and form audit, item 2): on Server a submission waits for the refresh
+    // of a control whose value C# holds ahead of its element (audit F4). A control that unmounts meanwhile never answers its
+    // refresh; the submission must still answer.
+    [Fact(DisplayName = "port: a submission answers when a control unmounts during its refresh")]
+    [Trait("Requirement", "FRM-EVT-01")]
+    [Trait("Requirement", "FFI-FRM-04")]
+    public async Task A_submission_answers_when_a_control_unmounts_during_its_refresh()
+    {
+        host.UseServerRuntime();
+        IRenderedComponent<FormSubmitScenarios> cut = Render(Scenario.Refresh, p => p.Add(x => x.Value, "1"));
+        host.Module.Settle(cut);
+        string id = IdOf(cut, "amount");
+        cut.Render(p => p.Add(x => x.Value, "2"));
+
+        Task<FormSubmitAnswer> submitting = host.Module.FormElement.StartSubmit(cut, null, new FormControlState { Id = id, Value = "1", Validity = Native.Valid });
+        Assert.False(submitting.IsCompleted);
+        cut.Render(p => p.Add(x => x.Checked, false));
+
+        FormSubmitAnswer answer = await submitting.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
+        Assert.Equal("proceed", answer.Verdict);
+    }
+
+    // FFI-FRM-04, FFI-EVT-01 (the review of the field and form audit, item 2): a refresh that never ends (an element gone
+    // without its part, an update lost) does not stall the submission: after the form's bound, 5 seconds of its
+    // TimeProvider, it validates the value C# holds.
+    [Fact(DisplayName = "port: a submission answers after its bound when a control's refresh never ends")]
+    [Trait("Requirement", "FRM-EVT-01")]
+    [Trait("Requirement", "FFI-FRM-04")]
+    public async Task A_submission_answers_after_its_bound_when_a_controls_refresh_never_ends()
+    {
+        host.UseServerRuntime();
+        IRenderedComponent<FormSubmitScenarios> cut = Render(Scenario.Refresh, p => p.Add(x => x.Value, "1"));
+        host.Module.Settle(cut);
+        string id = IdOf(cut, "amount");
+        cut.Render(p => p.Add(x => x.Value, "2"));
+
+        int updates = host.UpdateOptions().Count;
+
+        Task<FormSubmitAnswer> submitting = host.Module.FormElement.StartSubmit(cut, null, new FormControlState { Id = id, Value = "1", Validity = Native.Valid });
+        // The refresh's update is sent, then the wait on it starts in the same dispatcher turn.
+        cut.WaitForAssertion(() => Assert.True(host.UpdateOptions().Count > updates));
+        await cut.InvokeAsync(() => { });
+        host.Clock.Advance(TimeSpan.FromSeconds(4));
+        Assert.False(submitting.IsCompleted);
+        host.Clock.Advance(TimeSpan.FromSeconds(1));
+
+        FormSubmitAnswer answer = await submitting.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
+        Assert.Equal("proceed", answer.Verdict);
+    }
+
     private IRenderedComponent<FormSubmitScenarios> Render(Scenario scenario, Action<ComponentParameterCollectionBuilder<FormSubmitScenarios>>? parameters = null) =>
         Context.Render<FormSubmitScenarios>(p =>
         {

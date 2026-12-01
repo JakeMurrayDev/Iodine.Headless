@@ -74,6 +74,33 @@ public sealed class FormTwinWiringTests : IDisposable
         Assert.Null(control.DefaultValue);
     }
 
+    // FLD-API-15 (the review of the field and form audit, item 5): the update that rolls back an edit the consumer did not
+    // apply is the only one the edit costs; the render that follows sends none.
+    [Fact(DisplayName = "port: rolls back an edit the consumer does not apply with one update")]
+    [Trait("Requirement", "FLD-API-15")]
+    [Trait("Coverage", "audit-field-form-review-5")]
+    public void Rolls_back_an_edit_the_consumer_does_not_apply_with_one_update()
+    {
+        EventCallback<string?> ignored = EventCallback.Factory.Create<string?>(this, _ => { });
+        IRenderedComponent<FieldRoot> cut = Context.Render<FieldRoot>(p => p.AddChildContent<FieldControl>(c => c
+            .Add(x => x.Value, "kept")
+            .Add(x => x.ValueChanged, ignored)
+            .AddUnmatched("data-pass", "1")));
+        host.Module.Settle(cut);
+        int before = host.UpdateOptions().Count;
+
+        host.Module.Control.Input(cut, "typed");
+        // A render of the control that changes none of its options.
+        cut.Render(p => p.AddChildContent<FieldControl>(c => c
+            .Add(x => x.Value, "kept")
+            .Add(x => x.ValueChanged, ignored)
+            .AddUnmatched("data-pass", "2")));
+        Assert.Equal("2", cut.Find("input").GetAttribute("data-pass"));
+
+        FormControlOptions rollback = FieldTestContext.Parse(Assert.Single(host.UpdateOptions().Skip(before))).Control!;
+        Assert.Equal("kept", rollback.Value);
+    }
+
     [Fact(DisplayName = "attaches an autofocus control with the autofocus flag")]
     [Trait("Verifies", "ADR06-3")]
     [Trait("Requirement", "FLD-FOC-04")]

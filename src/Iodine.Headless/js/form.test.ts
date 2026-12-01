@@ -268,6 +268,19 @@ describe('control with reportAutofill', () => {
 });
 
 describe('control', () => {
+  // Review of the field and form audit, item 6: a checkbox's or radio's `value` (and `defaultValue`, which reflects the same
+  // attribute) is the value it submits, not its state; the module's value writes never touch it.
+  it.each(['checkbox', 'radio'])('writes no value or default value to a %s', (kind) => {
+    const element = input(`<input id="control" type="${kind}" value="yes" />`);
+    const { handle } = attachControl(element, { controlled: true, value: 'x' });
+    handle.update(controlJson({ controlled: true, value: 'y', rollback: true }));
+    handle.update(controlJson({ defaultValue: 'z' }));
+    handle.update(controlJson({ defaultValue: 'w' }));
+
+    expect(element.getAttribute('value')).toBe('yes');
+    expect(element.value).toBe('yes');
+  });
+
   it('reports the value and the validity once per change of the value', () => {
     const element = input('<input id="control" required />');
     const { fake } = attachControl(element);
@@ -884,8 +897,49 @@ describe('form submission', () => {
   }
 
   interface SubmitAnswer {
-    verdict: 'submit' | 'blocked' | 'handled';
+    verdict: 'submit' | 'blocked' | 'handled' | 'proceed';
     focus?: string[];
+  }
+
+  /**
+   * A twin whose OnSubmitRequest and OnSubmitCommit record their calls and answer with the next queued answer; an answer
+   * given as a promise resolves when the title resolves it.
+   */
+  function createPhasedTwin(answers: (SubmitAnswer | Promise<SubmitAnswer>)[]): {
+    twin: DotNetTwin;
+    calls: { method: string; request: SubmitRequest }[];
+    settled: () => Promise<void>;
+  } {
+    const calls: { method: string; request: SubmitRequest }[] = [];
+    const twin: DotNetTwin = {
+      invokeMethod<T>(): T {
+        throw new Error('The current dispatcher does not support synchronous calls from JS to .NET.');
+      },
+      invokeMethodAsync<T>(methodName: string, ...args: unknown[]): Promise<T> {
+        if (methodName !== 'OnSubmitRequest' && methodName !== 'OnSubmitCommit') {
+          return Promise.resolve(undefined as T);
+        }
+        calls.push({ method: methodName, request: JSON.parse(args[0] as string) as SubmitRequest });
+        return Promise.resolve(answers.shift() ?? { verdict: 'handled' }).then((answer) => JSON.stringify(answer) as T);
+      },
+    };
+    return {
+      twin,
+      calls,
+      async settled() {
+        for (let i = 0; i < 10; i++) {
+          await Promise.resolve();
+        }
+      },
+    };
+  }
+
+  function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+    let resolve: (value: T) => void = () => {};
+    const promise = new Promise<T>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
   }
 
   /** A twin whose OnSubmitRequest records the request and answers with the next queued answer. */
@@ -961,27 +1015,86 @@ describe('form submission', () => {
     ]);
   });
 
-  // FRM-EVT-01, FFI-EVT-01 (audit F5): a control that changed while C# validated is read again in a new request rather than
-  // posted by the re-issue, which then carries the value the second answer validated.
-  it('asks C# again instead of re-issuing when a control changed while C# validated', async () => {
+  // FRM-EVT-01, FRM-EVT-02 (the review of audit F5): on Server C# answers the request `proceed` with no callback run; the
+  // module commits when no control changed since the read, and re-issues the submission on the commit's answer.
+  it('commits a submission whose controls are unchanged since the read, and re-issues it on the answer', async () => {
+    document.body.innerHTML = '<form id="form"><input id="email" value="a@b.co" /><button id="send" type="submit">Send</button></form>';
+    const form = document.querySelector<HTMLFormElement>('#form')!;
+    attachControl(document.querySelector<HTMLInputElement>('#email')!, { formId: 'form-token' });
+    const { twin, calls, settled } = createPhasedTwin([{ verdict: 'proceed' }, { verdict: 'submit' }]);
+    attachForm(form, twin);
+    const seen = recordSubmits(form);
+
+    document.querySelector<HTMLButtonElement>('#send')!.click();
+    await settled();
+
+    expect(calls.map((call) => call.method)).toEqual(['OnSubmitRequest', 'OnSubmitCommit']);
+    expect(calls[1]!.request).toEqual(expect.objectContaining({ event: expect.objectContaining({ type: 'submit' }), submitterId: 'send' }));
+    expect(seen).toEqual([
+      { defaultPrevented: true, submitter: 'send' },
+      { defaultPrevented: false, submitter: 'send' },
+    ]);
+  });
+
+  // FRM-EVT-01, FFI-EVT-01 (audit F5, and its review): a control that changed while C# validated is read again in a new
+  // request rather than committed, so OnSubmit runs once, after a request whose read nothing changed since.
+  it('asks C# again instead of committing when a control changed while C# validated', async () => {
     document.body.innerHTML = '<form id="form"><input id="email" value="a@b.co" /><button id="send" type="submit">Send</button></form>';
     const form = document.querySelector<HTMLFormElement>('#form')!;
     const email = document.querySelector<HTMLInputElement>('#email')!;
     attachControl(email, { formId: 'form-token' });
-    const { twin, requests, settled } = createSubmitTwin([{ verdict: 'submit' }, { verdict: 'submit' }]);
+    const { twin, calls, settled } = createPhasedTwin([{ verdict: 'proceed' }, { verdict: 'proceed' }, { verdict: 'submit' }]);
     attachForm(form, twin);
     const seen = recordSubmits(form);
 
     document.querySelector<HTMLButtonElement>('#send')!.click();
     type(email, 'a@b.co!');
     await settled();
-    await settled();
 
-    expect(requests.map((r) => r.controls[0]!.value)).toEqual(['a@b.co', 'a@b.co!']);
+    expect(calls.map((call) => call.method)).toEqual(['OnSubmitRequest', 'OnSubmitRequest', 'OnSubmitCommit']);
+    expect(calls.slice(0, 2).map((call) => call.request.controls[0]!.value)).toEqual(['a@b.co', 'a@b.co!']);
     expect(seen).toEqual([
       { defaultPrevented: true, submitter: 'send' },
       { defaultPrevented: false, submitter: 'send' },
     ]);
+  });
+
+  // FRM-EVT-01, FFI-EVT-01 (the review of audit F5): a control changed after the read C# confirmed, while OnSubmit ran
+  // (the commit on Server, the request on WebAssembly), is posted as C# confirmed it, and holds the user's state again after.
+  it.each([
+    ['the commit', [{ verdict: 'proceed' }] as SubmitAnswer[]],
+    ['a request answered submit', [] as SubmitAnswer[]],
+  ])('posts the state C# confirmed when a control changed while %s ran', async (_, before) => {
+    document.body.innerHTML =
+      '<form id="form"><input id="email" name="email" value="a@b.co" /><input id="terms" name="terms" type="checkbox" value="yes" />' +
+      '<button id="send" type="submit">Send</button></form>';
+    const form = document.querySelector<HTMLFormElement>('#form')!;
+    const email = document.querySelector<HTMLInputElement>('#email')!;
+    const terms = document.querySelector<HTMLInputElement>('#terms')!;
+    attachControl(email, { formId: 'form-token' });
+    attachControl(terms, { formId: 'form-token' });
+    const last = deferred<SubmitAnswer>();
+    const { twin, calls, settled } = createPhasedTwin([...before, last.promise]);
+    attachForm(form, twin);
+    const posted: [string, string][][] = [];
+    form.addEventListener('submit', (event) => {
+      if (!event.defaultPrevented) {
+        posted.push([...new FormData(form).entries()].map(([key, value]) => [key, String(value)] as [string, string]));
+      }
+      event.preventDefault();
+    });
+
+    document.querySelector<HTMLButtonElement>('#send')!.click();
+    await settled();
+    expect(calls).toHaveLength(before.length + 1);
+    type(email, 'a@b.co!');
+    terms.checked = true;
+    last.resolve({ verdict: 'submit' });
+    await settled();
+
+    expect(posted).toEqual([[['email', 'a@b.co']]]);
+    expect(email.value).toBe('a@b.co!');
+    expect(terms.checked).toBe(true);
   });
 
   // Audit F8: a rejected request is logged unless the circuit is gone.

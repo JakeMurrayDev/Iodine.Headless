@@ -1,0 +1,11 @@
+@namespace Iodine.Headless.Fixtures.Client.FormFixtures
+
+@*
+    The `form-nested-prerender` fixture (tests/browser/form.spec.ts), prerendered (the review of the field and form audit,
+    item 4): the render mode is the page's, given to this root by the route, and the Form sits in FormNestedSection, a
+    component with no render mode of its own. Blazor's renderers give a descendant its root's render mode, prerender
+    included, so the Form renders the guard marker there as it does in the root's own markup (`form-prerender`).
+*@
+<FixtureContainer Name="form-nested-prerender">
+    <FormNestedSection />
+</FixtureContainer>

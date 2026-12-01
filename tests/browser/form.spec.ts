@@ -121,32 +121,101 @@ test.describe('Form', () => {
     await expect(scope).toHaveAttribute('data-validated', posted);
   });
 
+  // FRM-EVT-01, FRM-EVT-02 (the review of audit F5): Base UI runs onSubmit once per submission, inside the submit event,
+  // with the values the browser then posts. The answer to the submission's request is held while the user types; the
+  // controls changed, so the module asks C# again, and OnSubmit must still run once, with the values that are posted.
+  // Server-only bug: on WebAssembly C# answers before the user can type, so the title passes there on the base as well.
+  test('port: a submission asked again after a change runs OnSubmit once', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    const hold = await holdCircuit(page, {
+      armOn: (text) => text.includes('OnSubmitRequest'),
+      from: (text) => text.includes('\\u0022verdict\\u0022'),
+    });
+    const fixture = await gotoForm(page, mode, 'form-submit');
+    const scope = fixture.locator('[data-case="onsubmit"]');
+    const email = scope.getByTestId('email');
+    const recorded = await recordFormData(scope.locator('[data-testid="form"]'));
+
+    hold.arm();
+    await scope.locator('#first-submitter').click();
+    if (mode === 'server') {
+      await hold.opened();
+    }
+    await email.press('End');
+    await email.pressSequentially('!');
+    if (mode === 'server') {
+      await hold.release();
+    }
+
+    await expect.poll(async () => (await recorded()).filter((record) => !record.prevented).length).toBe(1);
+    const posted = (await recorded()).find((record) => !record.prevented)!.entries.find(([key]) => key === 'email')![1];
+    await expect(scope).toHaveAttribute('data-submits', '1');
+    await expect(scope).toHaveAttribute('data-validated', posted);
+  });
+
+  // FRM-EVT-01, FFI-EVT-01 (the review of audit F5): the commit's answer, after OnSubmit ran, is held while the user types.
+  // The submission must post the values OnSubmit received, and leave the field with what the user typed.
+  // Server-only bug: on WebAssembly C# answers before the user can type, so the title passes there on the base as well.
+  test('port: a change made while OnSubmit runs is not posted', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    const hold = await holdCircuit(page, {
+      armOn: (text) => text.includes('OnSubmitCommit'),
+      from: (text) => text.includes('\\u0022verdict\\u0022'),
+    });
+    const fixture = await gotoForm(page, mode, 'form-submit');
+    const scope = fixture.locator('[data-case="onsubmit"]');
+    const email = scope.getByTestId('email');
+    const recorded = await recordFormData(scope.locator('[data-testid="form"]'));
+
+    hold.arm();
+    await scope.locator('#first-submitter').click();
+    if (mode === 'server') {
+      await hold.opened();
+    }
+    await email.press('End');
+    await email.pressSequentially('!');
+    if (mode === 'server') {
+      await hold.release();
+    }
+
+    await expect.poll(async () => (await recorded()).filter((record) => !record.prevented).length).toBe(1);
+    const posted = (await recorded()).find((record) => !record.prevented)!.entries.find(([key]) => key === 'email')![1];
+    await expect(scope).toHaveAttribute('data-submits', '1');
+    await expect(scope).toHaveAttribute('data-validated', posted);
+    await expect(email).toHaveValue('a@b.co!');
+  });
+
   // FRM-EVT-01, FRM-DOM-01 (the field and form audit's F6): before the form module attaches, the prerendered form (with
   // `novalidate`) is live HTML. The runtime is held (the circuit's negotiation on Server, the runtime's WebAssembly binaries
   // on WebAssembly) while blazor.web.js and the initializers load; Enter must not submit the form natively, which would
   // navigate to `?name=Ada` with no validation at all.
-  test('port: a prerendered form is not submitted natively before the form module attaches', async ({ page, mode }) => {
-    const held: Route[] = [];
-    await page.route(mode === 'server' ? /\/_blazor\/negotiate/ : /\/_framework\/.*\.wasm(\?|$)/, (route) => {
-      held.push(route);
-    });
-    await page.addInitScript(() => {
-      window.addEventListener('submit', (event) => sessionStorage.setItem('form-prerender-submit', event.defaultPrevented ? 'prevented' : 'submitted'));
-    });
-    await page.goto(fixtureUrl(mode, 'form-prerender'), { waitUntil: 'commit' });
-    await page.locator(Fixture.started).waitFor({ state: 'attached' });
-    const url = page.url();
-    const name = page.getByTestId('name');
+  // The review of the field and form audit, item 4: the same with the Form in a component that has no render mode of its
+  // own, below the root the route gives one (a page's form), which is where a Form usually sits.
+  for (const [title, fixtureName] of [
+    ['port: a prerendered form is not submitted natively before the form module attaches', 'form-prerender'],
+    ['port: a prerendered form inside a page component is not submitted natively before the form module attaches', 'form-nested-prerender'],
+  ] as const) {
+    test(title, async ({ page, mode }) => {
+      const held: Route[] = [];
+      await page.route(mode === 'server' ? /\/_blazor\/negotiate/ : /\/_framework\/.*\.wasm(\?|$)/, (route) => {
+        held.push(route);
+      });
+      await page.addInitScript(() => {
+        window.addEventListener('submit', (event) => sessionStorage.setItem('form-prerender-submit', event.defaultPrevented ? 'prevented' : 'submitted'));
+      });
+      await page.goto(fixtureUrl(mode, fixtureName), { waitUntil: 'commit' });
+      await page.locator(Fixture.started).waitFor({ state: 'attached' });
+      const url = page.url();
+      const name = page.getByTestId('name');
 
-    await name.fill('Ada');
-    await name.press('Enter');
+      await name.fill('Ada');
+      await name.press('Enter');
 
-    await expect.poll(() => page.evaluate(() => sessionStorage.getItem('form-prerender-submit'))).not.toBeNull();
-    expect(await page.evaluate(() => sessionStorage.getItem('form-prerender-submit'))).toBe('prevented');
-    expect(page.url()).toBe(url);
-    await expect(page.locator(Fixture.interactive('form-prerender'))).toHaveCount(0);
-    expect(held.length).toBeGreaterThan(0);
-  });
+      await expect.poll(() => page.evaluate(() => sessionStorage.getItem('form-prerender-submit'))).not.toBeNull();
+      expect(await page.evaluate(() => sessionStorage.getItem('form-prerender-submit'))).toBe('prevented');
+      expect(page.url()).toBe(url);
+      await expect(page.locator(Fixture.interactive(fixtureName))).toHaveCount(0);
+      expect(held.length).toBeGreaterThan(0);
+    });
+  }
 
   // FFI-FRM-30 (the field and form audit's F7): React keeps a controlled input's `value` attribute equal to its value, so
   // a native reset changes nothing Base UI owns. Blazor sets only the `value` property, so a reset reverted the inputs

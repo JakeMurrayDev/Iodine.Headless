@@ -74,6 +74,16 @@
             </FieldRoot>
         </Form>
         break;
+    case SubmitScenario.Refresh:
+        <Form OnSubmit="Submitted">
+            @if (Checked)
+            {
+                <FieldRoot Name="amount">
+                    <FieldControl Value="@Value" ValueChanged="_ => { }" data-testid="amount" />
+                </FieldRoot>
+            }
+        </Form>
+        break;
     case SubmitScenario.Boundary:
         <ErrorBoundary>
             <ChildContent>
@@ -103,6 +113,7 @@
         Values,
         Callbacks,
         Boundary,
+        Refresh,
     }
 
     [Parameter]
@@ -116,6 +127,9 @@
 
     [Parameter]
     public FormErrors? Errors { get; set; }
+
+    [Parameter]
+    public string? Value { get; set; }
 
     [Parameter]
     public EventCallback<FormSubmitEventArgs> OnSubmit { get; set; }

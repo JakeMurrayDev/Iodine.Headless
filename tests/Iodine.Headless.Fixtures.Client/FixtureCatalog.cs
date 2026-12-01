@@ -161,6 +161,7 @@ public static class FixtureCatalog
         ["form-registration"] = new(typeof(FormRegistrationFixture)),
         ["form-actions"] = new(typeof(FormActionsFixture)),
         ["form-prerender"] = new(typeof(FormPrerenderFixture), Prerender: true),
+        ["form-nested-prerender"] = new(typeof(FormNestedPrerenderFixture), Prerender: true),
         ["form-reset"] = new(typeof(FormResetFixture)),
         ["form-switch"] = new(typeof(FormSwitchFixture)),
         ["field-null-dirty"] = new(typeof(FieldNullDirtyFixture)),

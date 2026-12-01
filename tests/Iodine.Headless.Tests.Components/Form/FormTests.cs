@@ -29,6 +29,33 @@ public sealed class FormTests : IDisposable
         Assert.True(cut.Find("[data-testid=form]").HasAttribute("novalidate"));
     }
 
+    // FRM-EVT-01, FRM-DOM-02 (the review of the field and form audit, item 4): a Form that renders interactively without an
+    // assigned render mode (a standalone WebAssembly or Server host, Blazor Hybrid) carries the guard marker, so a native
+    // submission before its module attaches is prevented as in a Blazor Web App.
+    [Fact(DisplayName = "port: renders the guard marker on an interactive render without an assigned render mode")]
+    [Trait("Requirement", "FRM-DOM-02")]
+    public void Renders_the_guard_marker_on_an_interactive_render_without_an_assigned_render_mode()
+    {
+        Context.Renderer.SetRendererInfo(new RendererInfo("WebAssembly", isInteractive: true));
+
+        IRenderedComponent<Form> cut = Context.Render<Form>(p => p.AddUnmatched("data-testid", "form"));
+
+        Assert.True(cut.Find("[data-testid=form]").HasAttribute("data-iodine-form"));
+    }
+
+    // FRM-DOM-02 (audit F6): a statically rendered Form never runs the form module, so the browser submits it as any form.
+    [Fact(DisplayName = "port: renders no guard marker on a static render")]
+    [Trait("Requirement", "FRM-DOM-02")]
+    [Trait("Coverage", "audit-field-form-review-4")]
+    public void Renders_no_guard_marker_on_a_static_render()
+    {
+        Context.Renderer.SetRendererInfo(new RendererInfo("Static", isInteractive: false));
+
+        IRenderedComponent<Form> cut = Context.Render<Form>(p => p.AddUnmatched("data-testid", "form"));
+
+        Assert.False(cut.Find("[data-testid=form]").HasAttribute("data-iodine-form"));
+    }
+
     [Fact(DisplayName = "should enable native validation if set to false")]
     [Trait("Requirement", "FRM-API-06")]
     [Trait("Requirement", "FRM-DOM-01")]

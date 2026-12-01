@@ -173,20 +173,25 @@ internal sealed class TwinHandle<TOptions> : IAsyncDisposable
         {
             // ADR 04 Amendments 2026-10-27: the references follow the options string only when there are some; Amendments
             // 2026-10-28: their capture ids follow them when one of them is an element.
+            // ADR 04 Amendments 2026-12-01 (the tail await, combined with the infrastructure audit's F9): the `update` is
+            // issued here, on the caller's context; the await is the method's last act and its continuation runs only the catch
+            // filters below, so it does not capture the context. On Server a captured continuation allocated on every send, a
+            // combobox keystroke's acknowledgement included (combobox.virtualize.spec.ts's budget, ADR 16 rule 7); every
+            // caller that awaits this resumes on its own context.
             string json = JsonSerializer.Serialize(options, optionsTypeInfo);
             object[]? argument = references?.ToArgument();
             string?[]? captures = TwinReferences.CaptureIds(elementCaptureId: null, references);
             if (argument is null)
             {
-                await handle.InvokeVoidAsync("update", json);
+                await handle.InvokeVoidAsync("update", json).ConfigureAwait(false);
             }
             else if (captures is null)
             {
-                await handle.InvokeVoidAsync("update", json, argument);
+                await handle.InvokeVoidAsync("update", json, argument).ConfigureAwait(false);
             }
             else
             {
-                await handle.InvokeVoidAsync("update", json, argument, captures);
+                await handle.InvokeVoidAsync("update", json, argument, captures).ConfigureAwait(false);
             }
         }
         catch (JSDisconnectedException)

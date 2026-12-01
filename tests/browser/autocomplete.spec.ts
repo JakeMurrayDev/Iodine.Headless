@@ -129,6 +129,20 @@ test.describe('<Autocomplete.Root />', () => {
     await expect(options(page).first()).toHaveAttribute('data-highlighted', '');
   });
 
+  // The Autocomplete audit's F4 (2026-12-01; AUT-STA-05, AUT-STA-12): a typed query that keeps banana first emits no
+  // highlight (AriaCombobox.tsx:1213-1227), so the completion the Backspace cleared stays cleared.
+  test('port: mode="both" with autoHighlight lets a Backspace shorten a completed match', async ({ page, mode }) => {
+    const fixture = await goto(page, mode, { mode: 'both', autoHighlight: 'true' });
+    await typeText(page, 'b');
+    await expect(input(page)).toHaveValue('banana');
+
+    await input(page).press('Backspace');
+    await expect.poll(() => recorded(fixture, 'data-value-changes')).toEqual(['b:input-change', 'banan:input-change']);
+    await settle(fixture);
+
+    await expect(input(page)).toHaveValue('banan');
+  });
+
   test('mode="both": inline overlay + autocomplete handles filtering', async ({ page, mode }) => {
     const fixture = await goto(page, mode, { mode: 'both' });
     await typeText(page, 'a');

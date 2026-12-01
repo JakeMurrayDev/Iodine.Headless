@@ -85,17 +85,18 @@ test.describe('OtpFieldInput', () => {
     await expect.poll(() => selection(field.slot(5))).toEqual([0, 1]);
   });
 
-  // ADR 05 Amendments 2026-11-18 item 1 (decision 9 (a)): typing commits regardless of Cancel(), which keeps only the focus
-  // where it was (and, under the optimistic advance, rolls it back: design point 4 (a)). Base UI also keeps the slot empty.
-  test('port: keeps focus in place when typing is canceled (the typed character commits, decision 9 (a))', async ({ page, mode }) => {
-    const field = await gotoOtp(page, mode, 'cancel=input-change');
+  // Base UI's title, restored 2026-12-01 (the Tabs, ScrollArea and OtpField audit, F5; ADR 05 Amendments 2026-12-01): a
+  // canceled typed edit commits nothing, so the slot is empty again and focus stays (on Server the optimistic advance is
+  // rolled back, design point 4 (a)). It replaces the port title of decision 9 (a), under which the character committed.
+  test('keeps focus in place when typing is canceled', async ({ page, mode }) => {
+    const field = await gotoOtp(page, mode, 'cancel=all');
     await field.slot(0).focus();
 
     await page.keyboard.type('1');
 
     await expect(field.fixture).toHaveAttribute('data-changes', '1:input-change');
     await expect(field.slot(0)).toBeFocused();
-    expect(await slotValues(field)).toBe('1_____');
+    await expect.poll(() => slotValues(field)).toBe('______');
   });
 
   test('keeps the filled slot selected when typing an invalid character', async ({ page, mode }) => {

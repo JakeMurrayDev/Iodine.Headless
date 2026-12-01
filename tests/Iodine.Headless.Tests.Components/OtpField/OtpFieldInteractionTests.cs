@@ -150,8 +150,11 @@ public sealed class OtpFieldInteractionTests : IDisposable
         Assert.Null(options.Focus);
     }
 
-    [Fact(DisplayName = "port: a canceled typed edit commits, but no focus moves and no completion is raised (decision 9 (a))")]
-    public async Task CanceledTypedEditCommits()
+    // OTP-EVT-04 as written, restored 2026-12-01 (the Tabs, ScrollArea and OtpField audit, F5; ADR 05 Amendments 2026-12-01):
+    // a canceled typed edit commits nothing, as Base UI's "keeps focus in place when typing is canceled" asserts. It replaces
+    // the title of decision 9 (a), under which the typed character committed.
+    [Fact(DisplayName = "port: a canceled typed edit commits nothing, moves no focus and raises no completion (OTP-EVT-04)")]
+    public async Task CanceledTypedEditCommitsNothing()
     {
         int completions = 0;
         IRenderedComponent<OtpFieldRoot> cut = test.RenderSix(p => p
@@ -162,12 +165,24 @@ public sealed class OtpFieldInteractionTests : IDisposable
         await test.EditAsync(cut, 5, "input", "6", 1);
 
         OtpFieldOptions options = test.OtpOptions[^1];
-        Assert.Equal(("123456", 1), (options.Value, options.Revision));
+        Assert.Equal(("12345", 1), (options.Value, options.Revision));
         Assert.Null(options.Focus);
         Assert.Equal(0, completions);
     }
 
-    [Fact(DisplayName = "port: a canceled advanced edit rolls focus back to its slot (design point 4 (a))")]
+    [Fact(DisplayName = "port: a canceled slot clear commits nothing (OTP-EVT-04)")]
+    public async Task CanceledClearCommitsNothing()
+    {
+        IRenderedComponent<OtpFieldRoot> cut = test.RenderSix(p => p
+            .Add(r => r.DefaultValue, "123")
+            .Add(r => r.OnValueChange, (ValueChangeEventArgs<string> e) => e.Details.Cancel()));
+
+        await test.EditAsync(cut, 1, "input", string.Empty, 1);
+
+        Assert.Equal(("123", 1), (test.OtpOptions[^1].Value, test.OtpOptions[^1].Revision));
+    }
+
+    [Fact(DisplayName = "port: a canceled advanced edit rolls the slot and focus back (design point 4 (a), OTP-EVT-04)")]
     public async Task CanceledAdvancedEditRollsBack()
     {
         IRenderedComponent<OtpFieldRoot> cut = test.RenderSix(p => p.Add(r => r.OnValueChange, (ValueChangeEventArgs<string> e) => e.Details.Cancel()));
@@ -175,7 +190,72 @@ public sealed class OtpFieldInteractionTests : IDisposable
         await test.EditAsync(cut, 0, "input", "4", 1, advanced: true);
 
         OtpFieldOptions options = test.OtpOptions[^1];
-        Assert.Equal(("4", 1, true, 0), (options.Value, options.Revision, options.Rollback, options.Focus!.Index));
+        Assert.Equal((string.Empty, 1, true, 0), (options.Value, options.Revision, options.Rollback, options.Focus!.Index));
+    }
+
+    // Audit F1 (decision 6 (a), variant (ii)): the module deleted the character and moved focus before C# answered, so C#
+    // queues no focus move of its own.
+    [Fact(DisplayName = "port: an advanced Backspace commits and queues no focus request")]
+    public async Task AdvancedBackspaceQueuesNoFocus()
+    {
+        IRenderedComponent<OtpFieldRoot> cut = test.RenderSix(p => p.Add(r => r.DefaultValue, "123"));
+
+        await test.EditAsync(cut, 3, "backspace", string.Empty, 1, advanced: true);
+
+        OtpFieldOptions options = test.OtpOptions[^1];
+        Assert.Equal(("12", 1), (options.Value, options.Revision));
+        Assert.Null(options.Focus);
+    }
+
+    [Fact(DisplayName = "port: a canceled advanced Backspace rolls the slots and focus back to its slot (OTP-KEY-11)")]
+    public async Task CanceledAdvancedBackspaceRollsBack()
+    {
+        IRenderedComponent<OtpFieldRoot> cut = test.RenderSix(p => p
+            .Add(r => r.DefaultValue, "123")
+            .Add(r => r.OnValueChange, (ValueChangeEventArgs<string> e) => e.Details.Cancel()));
+
+        await test.EditAsync(cut, 3, "backspace", string.Empty, 1, advanced: true);
+
+        OtpFieldOptions options = test.OtpOptions[^1];
+        Assert.Equal(("123", 1, true, 3), (options.Value, options.Revision, options.Rollback, options.Focus!.Index));
+    }
+
+    // Audit F1, the half without the optimistic act: on a controlled field focus follows the committed value a round trip
+    // late, so a press can come from a slot past the value's end. It acts on the end slot, where OTP-FOC-03's redirect would
+    // have put focus, so no press is lost.
+    [Fact(DisplayName = "port: a Backspace reported from a slot past the committed value's end deletes the last character (OTP-KEY-10, OTP-FOC-03)")]
+    public async Task BackspacePastTheEndActsOnTheEndSlot()
+    {
+        List<string> changes = [];
+        IRenderedComponent<OtpFieldRoot> cut = test.RenderSix(p => p
+            .Add(r => r.Value, "12")
+            .Add(r => r.OnValueChange, (ValueChangeEventArgs<string> e) => changes.Add(e.Value)));
+
+        await test.EditAsync(cut, 5, "backspace", string.Empty, 1);
+
+        Assert.Equal(["1"], changes);
+    }
+
+    // Audit F2: Base UI's onValueChange is synchronous, so the next keystroke reads the committed value. An asynchronous
+    // OnValueChange must not let a second edit read the value from before the first one's commit.
+    [Fact(DisplayName = "port: an edit waits for the previous edit's asynchronous OnValueChange and reads its commit (OTP-STA-01)")]
+    public async Task EditsWaitForAnAsynchronousOnValueChange()
+    {
+        TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<string> changes = [];
+        IRenderedComponent<OtpFieldRoot> cut = test.RenderSix(p => p.Add(r => r.OnValueChange, async (ValueChangeEventArgs<string> e) =>
+        {
+            changes.Add(e.Value);
+            await gate.Task;
+        }));
+
+        await test.EditAsync(cut, 0, "input", "1", 1, advanced: true);
+        await test.EditAsync(cut, 1, "input", "2", 2, advanced: true);
+        await cut.InvokeAsync(gate.SetResult);
+
+        cut.WaitForAssertion(() => Assert.Equal(2, test.OtpOptions[^1].Revision));
+        Assert.Equal(["1", "12"], changes);
+        Assert.Equal("12", test.OtpOptions[^1].Value);
     }
 
     [Fact(DisplayName = "port: completing the code raises onValueComplete once, after onValueChange, and AutoSubmit raises the submit revision")]

@@ -1120,16 +1120,16 @@ describe.each([false, true])('useClick (synchronous: %s)', (synchronous) => {
 
     if (synchronous) {
       expect(popup.pressings).toEqual([
-        { open: true, reason: 'trigger-press', triggerId: reference.id, interactionType: 'pen' },
-        { open: false, reason: 'trigger-press', triggerId: reference.id, interactionType: 'keyboard' },
+        { open: true, reason: 'trigger-press', triggerId: reference.id, interactionType: 'pen', request: 1 },
+        { open: false, reason: 'trigger-press', triggerId: reference.id, interactionType: 'keyboard', request: 2 },
       ]);
       expect(popup.decisions.map((decision) => decision.point)).toEqual(['press', 'press']);
       expect(popup.requests.filter((request) => request.method === 'OnPress')).toEqual([]);
     } else {
       const presses = popup.requests.filter((request) => request.method === 'OnPress').map((request) => request.payload);
-      expect(presses.map(({ open, interactionType, triggerId }) => ({ open, interactionType, triggerId }))).toEqual([
-        { open: true, interactionType: 'pen', triggerId: reference.id },
-        { open: false, interactionType: 'keyboard', triggerId: reference.id },
+      expect(presses.map(({ open, interactionType, triggerId, request }) => ({ open, interactionType, triggerId, request }))).toEqual([
+        { open: true, interactionType: 'pen', triggerId: reference.id, request: 1 },
+        { open: false, interactionType: 'keyboard', triggerId: reference.id, request: 2 },
       ]);
       expect((presses[0]?.event as { type: string }).type).toBe('click');
       expect(popup.pressings).toEqual([]);
@@ -4491,11 +4491,11 @@ describe('port: a trigger request in flight (Server)', () => {
 
   const summary = (popup: PopupHarness) => popup.requests.map((request) => [request.method, request.payload.open, request.payload.reason]);
 
-  // Tooltip's trigger (TooltipTrigger.tsx:146-164, 247-258): rest-only hover, nested triggers and the press cancel; a
-  // tooltip that has never opened has no active trigger.
+  // Tooltip's trigger (TooltipTrigger.tsx:146-164, 247-258): rest-only hover, nested triggers and the press cancel. A
+  // closed tooltip has no active trigger, and its root mounts no dismissal (TooltipRoot.tsx:137).
   function tooltip(options: { commit: boolean; onOpenChange?: (open: boolean, details: HarnessChangeDetails) => void }) {
     const popup = harness(options);
-    popup.attachSession({ session: { dismiss: {} } });
+    popup.attachSession();
     const outer = element('div');
     outer.setAttribute('data-base-ui-tooltip-trigger', '');
     const label = document.createElement('span');

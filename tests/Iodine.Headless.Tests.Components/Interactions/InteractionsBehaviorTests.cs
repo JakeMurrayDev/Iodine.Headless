@@ -422,6 +422,66 @@ public sealed class InteractionsBehaviorTests : IDisposable
         Assert.Empty(cut.Instance.Requests);
     }
 
+    // ADR 04 Amendments 2026-12-01 (the effective open state): the module counts a trigger's request in flight until its
+    // commit's relay or until the session names it declined, by the number the module gave it; the answered counter, which
+    // does not say which request moved it, moves for a press only, as before.
+    [Fact]
+    public async Task A_trigger_request_the_consumer_cancels_is_named_in_declined_and_moves_no_answered_counter()
+    {
+        int renders = 0;
+        IRenderedComponent<TestInteractionsRoot> cut = RenderPopup(onOpenChange: (_, details) => details.Cancel(), classValue: () => renders++);
+        int before = renders;
+
+        await cut.InvokeAsync(() => host.TriggerTwin.OnRequest($$"""{"open":true,"reason":"trigger-hover","event":{{ClickJson}},"triggerId":"t","request":7}"""));
+
+        string update = Assert.Single(host.UpdateOptions);
+        Assert.Contains("\"declined\":7", update, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"answered\"", update, StringComparison.Ordinal);
+        Assert.Equal(before, renders);
+        Assert.False(cut.Instance.Open);
+    }
+
+    [Fact]
+    [Trait("Coverage", "audit-2026-12-01")]
+    public async Task An_accepted_trigger_request_is_answered_by_its_commit_and_names_nothing_in_declined()
+    {
+        IRenderedComponent<TestInteractionsRoot> cut = RenderPopup();
+
+        await cut.InvokeAsync(() => host.TriggerTwin.OnRequest($$"""{"open":true,"reason":"trigger-hover","event":{{ClickJson}},"triggerId":"t","request":7}"""));
+
+        Assert.True(cut.Instance.Open);
+        Assert.All(host.UpdateOptions, update => Assert.DoesNotContain("\"declined\"", update, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_press_the_consumer_cancels_is_named_in_declined_beside_the_answered_counter()
+    {
+        IRenderedComponent<TestInteractionsRoot> cut = RenderPopup(onOpenChange: (_, details) => details.Cancel());
+
+        await cut.InvokeAsync(() => host.TriggerTwin.OnPress($$"""{"open":true,"reason":"trigger-press","triggerId":"t","interactionType":"mouse","event":{{ClickJson}},"request":3}"""));
+
+        string update = Assert.Single(host.UpdateOptions);
+        Assert.Contains("\"answered\":1", update, StringComparison.Ordinal);
+        Assert.Contains("\"declined\":3", update, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_press_the_consumer_vetoes_is_named_in_declined_on_Server_and_on_WebAssembly()
+    {
+        IRenderedComponent<TestInteractionsRoot> cut = RenderPopup(onClick: e => e.PreventPartHandler());
+
+        await cut.InvokeAsync(() => host.TriggerTwin.OnPress($$"""{"open":true,"reason":"trigger-press","triggerId":"t","interactionType":"mouse","event":{{ClickJson}},"request":4}"""));
+        Assert.Contains("\"declined\":4", Assert.Single(host.UpdateOptions), StringComparison.Ordinal);
+
+        await cut.InvokeAsync(() =>
+        {
+            host.TriggerTwin.OnPressing("""{"open":true,"reason":"trigger-press","triggerId":"t","interactionType":"mouse","request":5}""");
+            return host.TriggerTwin.Decide(InteractionsTwin.PressPoint, ClickJson.Replace("\"detail\":1", "\"detail\":2", StringComparison.Ordinal));
+        });
+        Assert.Contains("\"declined\":5", host.UpdateOptions[^1], StringComparison.Ordinal);
+        Assert.Empty(cut.Instance.Requests);
+    }
+
     [Fact]
     public async Task A_canceled_session_request_sends_one_update_with_the_answered_counter_and_renders_nothing()
     {

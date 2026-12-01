@@ -77,6 +77,16 @@ internal sealed record InteractionsSessionOptions
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int Answered { get; init; }
 
+    // ADR 04 Amendments 2026-12-01 (the effective open state): the module counts a trigger's request in flight until its
+    // commit's relay or this answer, which names the request where Answered does not say which request moved it.
+    /// <summary>Gets the number of the last trigger request the popup's store declined.</summary>
+    /// <value>
+    /// The <see cref="InteractionsRequest.Request"/> or <see cref="InteractionsPress.Request"/> of the request the consumer
+    /// canceled or vetoed last; the default 0 is not sent.
+    /// </value>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int Declined { get; init; }
+
     /// <summary>Gets the dismissal configuration.</summary>
     /// <value>The configuration, or <see langword="null"/> when nothing dismisses the popup.</value>
     public InteractionsDismissOptions? Dismiss { get; init; }

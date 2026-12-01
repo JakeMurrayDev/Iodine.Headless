@@ -262,11 +262,11 @@ internal sealed class InteractionsTriggerBehavior : IAsyncDisposable
 
         if (RunConsumerHandler(snapshot, press.Deferred))
         {
-            _ = Observe(AnswerDeclinedAsync());
+            _ = Observe(AnswerDeclinedAsync(press.Request, press: true));
             return DecisionPolicy.Stop;
         }
 
-        _ = Observe(RequestAsync(InteractionsRequests.FromPress(press.Open, press.Reason, press.TriggerId, press.InteractionType, snapshot)));
+        _ = Observe(RequestAsync(InteractionsRequests.FromPress(press.Open, press.Reason, press.TriggerId, press.InteractionType, snapshot), press.Request, press: true));
         return DecisionPolicy.Run;
     }
 
@@ -274,29 +274,41 @@ internal sealed class InteractionsTriggerBehavior : IAsyncDisposable
     {
         if (RunConsumerHandler(press.Event, press.Deferred))
         {
-            _ = Observe(AnswerDeclinedAsync());
+            _ = Observe(AnswerDeclinedAsync(press.Request, press: true));
             return;
         }
 
-        _ = Observe(RequestAsync(InteractionsRequests.FromPress(press.Open, press.Reason, press.TriggerId, press.InteractionType, press.Event)));
+        _ = Observe(RequestAsync(InteractionsRequests.FromPress(press.Open, press.Reason, press.TriggerId, press.InteractionType, press.Event), press.Request, press: true));
     }
 
     // ADR 04 Amendments 2026-11-11: a press's request, answered through the session when the consumer canceled it; an
-    // accepted one is answered by its commit's relay.
-    private async Task RequestAsync(OpenChangeRequest request)
+    // accepted one is answered by its commit's relay. ADR 04 Amendments 2026-12-01: every request of the trigger's handle
+    // is, by the number the module gave it, so the module ends its effective open state (a hover or focus open the
+    // consumer canceled no longer counts as open); a request whose sequence threw is answered too, as nothing says it
+    // committed.
+    private async Task RequestAsync(OpenChangeRequest request, int number, bool press)
     {
-        await requestOpenChange(request);
-        if (request.Details.IsCanceled)
+        bool declined = true;
+        try
         {
-            await AnswerDeclinedAsync();
+            await requestOpenChange(request);
+            declined = request.Details.IsCanceled;
+        }
+        finally
+        {
+            if (declined)
+            {
+                await AnswerDeclinedAsync(number, press);
+            }
         }
     }
 
-    private Task AnswerDeclinedAsync() => InteractionsSessionBehavior.AnswerDeclinedPressAsync(jsRuntime, attachedToken ?? SessionToken);
+    private Task AnswerDeclinedAsync(int number, bool press) =>
+        InteractionsSessionBehavior.AnswerDeclinedAsync(jsRuntime, attachedToken ?? SessionToken, number, press);
 
     private void OnRequest(InteractionsRequest request)
     {
-        _ = Observe(requestOpenChange(InteractionsRequests.From(request)));
+        _ = Observe(RequestAsync(InteractionsRequests.From(request), request.Request, press: false));
     }
 
     private async Task Observe(Task task)

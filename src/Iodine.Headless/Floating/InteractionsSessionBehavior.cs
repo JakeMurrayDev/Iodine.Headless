@@ -33,6 +33,7 @@ internal sealed class InteractionsSessionBehavior : IAsyncDisposable
     private readonly Func<Exception, Task> dispatchException;
     private readonly InteractionsAttachment attachment;
     private int answered;
+    private int declined;
     private bool disposed;
 
     /// <summary>Initializes a new instance of the <see cref="InteractionsSessionBehavior"/> class with a token it draws.</summary>
@@ -156,11 +157,19 @@ internal sealed class InteractionsSessionBehavior : IAsyncDisposable
     // open event only after an accepted change (PopoverStore.ts:139-145), so the answer also rolls back the press's
     // optimistic open event (gap 16). An accepted press that changes nothing (a click on an open NavigationMenu item) is
     // not answered: its click upgrade stands, as Base UI's dispatchOpenChange keeps it.
-    /// <summary>Answers a trigger's press that its session did not commit: the counter moves and the session sends its options.</summary>
+    // ADR 04 Amendments 2026-12-01 (the effective open state): the module counts a trigger's request in flight until its
+    // commit's relay or until the session names it declined, so every request the store declined is named by the number
+    // the module gave it; a press also moves the answered counter, as above.
+    /// <summary>
+    /// Answers a trigger's request that its session did not commit: the session names it in <c>Declined</c>, a press also
+    /// moves the answered counter, and the session sends its options.
+    /// </summary>
     /// <param name="jsRuntime">The trigger's runtime.</param>
     /// <param name="token">The session token the trigger's handle joins, or <see langword="null"/> without one.</param>
+    /// <param name="request">The number the module gave the request, or 0 for none.</param>
+    /// <param name="press"><see langword="true"/> for a press, which moves the answered counter too.</param>
     /// <returns>A task that completes once the session sent its answer, at once without a session.</returns>
-    internal static Task AnswerDeclinedPressAsync(IJSRuntime jsRuntime, string? token)
+    internal static Task AnswerDeclinedAsync(IJSRuntime jsRuntime, string? token, int request, bool press)
     {
         InteractionsSessionBehavior? session = null;
         if (token is not null && s_sessions.TryGetValue(jsRuntime, out Dictionary<string, InteractionsSessionBehavior>? sessions))
@@ -171,12 +180,21 @@ internal sealed class InteractionsSessionBehavior : IAsyncDisposable
             }
         }
 
-        if (session is null || session.disposed)
+        if (session is null || session.disposed || (!press && request == 0))
         {
             return Task.CompletedTask;
         }
 
-        session.answered++;
+        if (press)
+        {
+            session.answered++;
+        }
+
+        if (request != 0)
+        {
+            session.declined = request;
+        }
+
         return session.attachment.SyncAsync(new InteractionsTarget(null, null, session.Token), session.Unchanged, session.BuildOptions);
     }
 
@@ -199,6 +217,7 @@ internal sealed class InteractionsSessionBehavior : IAsyncDisposable
         && string.Equals(session.ParentToken, ParentToken, StringComparison.Ordinal)
         && string.Equals(session.FloatingId, FloatingId, StringComparison.Ordinal)
         && session.Answered == answered
+        && session.Declined == declined
         && Equals(session.Dismiss, Dismiss)
         && Equals(sent.Relay, Relay);
 
@@ -215,6 +234,7 @@ internal sealed class InteractionsSessionBehavior : IAsyncDisposable
             Ending = Ending,
             Mounted = Mounted,
             Answered = answered,
+            Declined = declined,
             Dismiss = Dismiss,
         },
     };

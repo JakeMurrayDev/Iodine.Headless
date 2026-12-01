@@ -579,6 +579,28 @@ describe('the list and the press defaults', () => {
     expect([clicks, unhighlighted.defaultPrevented, enter.defaultPrevented, readOnly.defaultPrevented, fake.reported('OnSelectionEvent').length]).toEqual([['click'], false, true, false, 2]);
   });
 
+  // Audit F8 (2026-12-01; CMB-KEY-13): ComboboxList.tsx:83-99 clicks the item at the store's active index, whatever its role,
+  // so in grid mode the list's own Enter clicks the highlighted gridcell.
+  it("port: in grid mode the list's own Enter clicks the highlighted gridcell", () => {
+    const list = document.createElement('div');
+    list.setAttribute('role', 'grid');
+    const row = document.createElement('div');
+    row.setAttribute('role', 'row');
+    const cell = document.createElement('div');
+    cell.setAttribute('role', 'gridcell');
+    row.append(cell);
+    list.append(row);
+    document.body.append(list);
+    const fake = createFakeTwin();
+    handles.push(attach(list, options({ part: 'list', open: true }), fake.twin));
+    const clicks: string[] = [];
+    cell.addEventListener('click', () => clicks.push('click'));
+    cell.setAttribute('data-highlighted', '');
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    list.dispatchEvent(enter);
+    expect([clicks, enter.defaultPrevented, fake.reported('OnSelectionEvent').length]).toEqual([['click'], true, 2]);
+  });
+
   it('port: a mousedown on an input group outside the input prevents its default, so the input keeps the focus', () => {
     const group = document.createElement('div');
     const input = document.createElement('input');

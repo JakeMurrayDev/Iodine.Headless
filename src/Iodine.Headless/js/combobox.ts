@@ -571,12 +571,13 @@ function attachList(element: HTMLElement, initial: ComboboxOptions, channel: Twi
   };
 
   // ComboboxList.tsx:83-99: the list's own Enter clicks the highlighted item, attributed to the keydown as the input's is
-  // (parts.ts:46-58); with no highlight the keydown is left to the form.
+  // (parts.ts:46-58); with no highlight the keydown is left to the form. The item is an option, or a gridcell in grid mode
+  // (audit F8, 2026-12-01: Base UI clicks the active index whatever its role).
   const onKeyDown = (event: KeyboardEvent): void => {
     if (options.disabled || options.readOnly || event.key !== 'Enter') {
       return;
     }
-    const item = element.querySelector('[role="option"][data-highlighted]');
+    const item = element.querySelector('[role="option"][data-highlighted], [role="gridcell"][data-highlighted]');
     if (!(item instanceof HTMLElement)) {
       return;
     }

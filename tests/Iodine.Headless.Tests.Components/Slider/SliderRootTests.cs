@@ -257,10 +257,13 @@ public sealed class SliderRootTests : IDisposable
         Assert.Equal("5,000%", Inputs(cut)[0].GetAttribute("aria-valuetext"));
     }
 
-    [Fact(DisplayName = "should not break when initial value is out of range")]
+    // F6 of the slider audit (2026-12-01): Base UI's "should not break when initial value is out of range" drags a controlled
+    // range from its out-of-range value; it runs at L4 (slider.root.spec.ts). This title is the static clamp only.
+    [Fact(DisplayName = "port: displays an out-of-range controlled value clamped to the bounds")]
     [Trait("Requirement", "SLD-EDGE-04")]
     [Trait("Requirement", "SLD-STA-03")]
-    public void Should_not_break_when_initial_value_is_out_of_range()
+    [Trait("Coverage", "audit-slider-F6")]
+    public void Port_displays_an_out_of_range_controlled_value_clamped_to_the_bounds()
     {
         IRenderedComponent<SliderRoot> cut = Context.Render<SliderRoot>(p => p.Add(x => x.Value, 150).AddChildContent(Anatomy()));
 
@@ -345,10 +348,13 @@ public sealed class SliderRootTests : IDisposable
         Assert.Equal("51", Inputs(cut)[0].GetAttribute("aria-valuenow"));
     }
 
-    [Fact(DisplayName = "does not commit a canceled change")]
+    // F6: Base UI's "does not commit a canceled change" presses a key in the browser (L4, slider.root.spec.ts); this title is
+    // C#'s half, the request and its rollback.
+    [Fact(DisplayName = "port: a canceled keyboard request commits nothing and rolls the module back")]
     [Trait("Requirement", "SLD-EVT-03")]
     [Trait("Requirement", "SLD-FRM-16")]
-    public async Task Does_not_commit_a_canceled_change()
+    [Trait("Coverage", "audit-slider-F6")]
+    public async Task Port_a_canceled_keyboard_request_commits_nothing_and_rolls_the_module_back()
     {
         int commits = 0;
         IRenderedComponent<SliderRoot> cut = Context.Render<SliderRoot>(p => p
@@ -613,10 +619,13 @@ public sealed class SliderRootTests : IDisposable
         Assert.NotSame(consumer, change);
     }
 
-    [Fact(DisplayName = "should fire only when the value changes")]
+    // F6: Base UI's "should fire only when the value changes" moves the pointer twice to one position (L4); this title is
+    // C#'s equality guard on a request equal to the raw value.
+    [Fact(DisplayName = "port: a request equal to the value is dropped without a callback")]
     [Trait("Requirement", "SLD-STA-09")]
     [Trait("Requirement", "SLD-EVT-06")]
-    public async Task Should_fire_only_when_the_value_changes()
+    [Trait("Coverage", "audit-slider-F6")]
+    public async Task Port_a_request_equal_to_the_value_is_dropped_without_a_callback()
     {
         int changes = 0;
         IRenderedComponent<SliderRoot> cut = Context.Render<SliderRoot>(p => p
@@ -629,11 +638,14 @@ public sealed class SliderRootTests : IDisposable
         Assert.Equal(0, changes);
     }
 
-    [Fact(DisplayName = "onValueCommitted is called with the same value as the latest onValueChange when pointerUp occurs at a different location than onValueChange")]
+    // F6: Base UI's title of that name releases the pointer elsewhere in the browser (L4); this title is C#'s commit of the
+    // last applied request at the gesture's end.
+    [Fact(DisplayName = "port: the end of a gesture commits the value of its last applied request with its reason")]
     [Trait("Requirement", "SLD-EVT-05")]
     [Trait("Requirement", "SLD-EVT-12")]
     [Trait("Requirement", "SLD-STA-23")]
-    public async Task OnValueCommitted_is_called_with_the_same_value_as_the_latest_onValueChange()
+    [Trait("Coverage", "audit-slider-F6")]
+    public async Task Port_the_end_of_a_gesture_commits_the_value_of_its_last_applied_request_with_its_reason()
     {
         List<string> commits = [];
         IRenderedComponent<SliderRoot> cut = Context.Render<SliderRoot>(p => p
@@ -650,10 +662,12 @@ public sealed class SliderRootTests : IDisposable
         Assert.Equal(["20:drag"], commits);
     }
 
-    [Fact(DisplayName = "commits the last applied value when a later move is canceled")]
+    // F6: Base UI's title of that name drags in the browser (L4); this title is C#'s half.
+    [Fact(DisplayName = "port: the end of a gesture commits the last applied value when a later request is canceled")]
     [Trait("Requirement", "SLD-EVT-12")]
     [Trait("Requirement", "SLD-EVT-03")]
-    public async Task Commits_the_last_applied_value_when_a_later_move_is_canceled()
+    [Trait("Coverage", "audit-slider-F6")]
+    public async Task Port_the_end_of_a_gesture_commits_the_last_applied_value_when_a_later_request_is_canceled()
     {
         List<double> commits = [];
         IRenderedComponent<SliderRoot> cut = Context.Render<SliderRoot>(p => p
@@ -677,10 +691,12 @@ public sealed class SliderRootTests : IDisposable
         Assert.Equal("20", Inputs(cut)[0].GetAttribute("aria-valuenow"));
     }
 
-    [Fact(DisplayName = "does not commit when thumb press leaves the value unchanged")]
+    // F6: Base UI's title of that name presses the thumb in the browser (L4); this title is C#'s half.
+    [Fact(DisplayName = "port: a gesture with no applied request commits nothing")]
     [Trait("Requirement", "SLD-EVT-05")]
     [Trait("Requirement", "SLD-PTR-05")]
-    public async Task Does_not_commit_when_thumb_press_leaves_the_value_unchanged()
+    [Trait("Coverage", "audit-slider-F6")]
+    public async Task Port_a_gesture_with_no_applied_request_commits_nothing()
     {
         int commits = 0;
         IRenderedComponent<SliderRoot> cut = Context.Render<SliderRoot>(p => p

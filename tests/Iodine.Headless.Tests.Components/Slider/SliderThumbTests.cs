@@ -105,11 +105,14 @@ public sealed class SliderThumbTests : IDisposable
         Assert.Equal("40", Inputs(cut)[1].GetAttribute("aria-valuenow"));
     }
 
-    [Fact(DisplayName = "does not commit NaN when more thumbs are rendered than values")]
+    // F6 of the slider audit (2026-12-01): Base UI's "does not commit NaN when more thumbs are rendered than values" presses
+    // a key on the extra thumb in the browser (L4, slider.root.spec.ts); this title is what the extra thumb renders.
+    [Fact(DisplayName = "port: a thumb with no value renders no aria-valuenow, an empty value and the hidden style")]
     [Trait("Requirement", "SLD-STR-03")]
     [Trait("Requirement", "SLD-EDGE-11")]
     [Trait("Requirement", "SLD-DOM-11")]
-    public void Does_not_commit_NaN_when_more_thumbs_are_rendered_than_values()
+    [Trait("Coverage", "audit-slider-F6")]
+    public void Port_a_thumb_with_no_value_renders_no_aria_valuenow_an_empty_value_and_the_hidden_style()
     {
         IRenderedComponent<SliderRoot> cut = Context.Render<SliderRoot>(p => p
             .Add(x => x.DefaultValues, new double[] { 20, 40 })
@@ -206,9 +209,11 @@ public sealed class SliderThumbTests : IDisposable
         Assert.False(cut.Find("[data-testid=control]").HasAttribute("tabindex"));
     }
 
-    [Fact(DisplayName = "can be removed from the tab sequence")]
+    // F6: Base UI's "can be removed from the tab sequence" presses Tab in the browser (L4, slider.root.spec.ts).
+    [Fact(DisplayName = "port: renders the thumb's tabindex on its input only")]
     [Trait("Requirement", "SLD-API-23")]
-    public void Can_be_removed_from_the_tab_sequence()
+    [Trait("Coverage", "audit-slider-F6")]
+    public void Port_renders_the_thumbs_tabindex_on_its_input_only()
     {
         IRenderedComponent<SliderRoot> cut = Context.Render<SliderRoot>(p => p.AddChildContent(Anatomy(Thumb(parameters: t => t.AddUnmatched("tabindex", -1)))));
 

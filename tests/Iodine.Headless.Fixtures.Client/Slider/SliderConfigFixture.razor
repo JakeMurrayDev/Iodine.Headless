@@ -24,6 +24,8 @@
       input) in a `span` `knob-i` with `display: block`, so the input's parent is not the thumb element.
     - `pointerdown=1`: the Control's consumer `onpointerdown` records `clientX:clientY:button:pointerType` as
       `data-pointer-downs`, space-separated.
+    - `thumb=` (the thumbs' size in px, default 10; 0 for Base UI's zero-size thumbs, which a press never lands on),
+      `thumbs=` (how many thumbs render, default one per value), `tabindex=` (every thumb's tabindex).
     The Control is 100 px along the axis and 10 px across (no padding or border), its Track fills it, thumbs are 10 × 10 px
     `thumb-0`.. with Index (range) and aria-label "Thumb i", the Indicator is `indicator`. The `after` button and the
     `elsewhere` box follow the slider. Records OnValueChange (`data-changes`) and OnValueCommitted (`data-commits`).
@@ -111,11 +113,18 @@
     private bool dropRef;
     private bool wrap;
     private bool recordPointerDowns;
+    private double thumbSize = 10;
+    private int? thumbs;
+    private string? tabIndex;
     private bool mounted = true;
 
     private static System.Globalization.CultureInfo Culture => System.Globalization.CultureInfo.GetCultureInfo("en-US");
 
-    private int ThumbCount => defaultValues?.Length ?? 1;
+    private int ThumbCount => thumbs ?? defaultValues?.Length ?? 1;
+
+    private Dictionary<string, object> ThumbExtras => tabIndex is null ? [] : new() { ["tabindex"] = tabIndex };
+
+    private string ThumbStyle => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"width: {thumbSize}px; height: {thumbSize}px; background: red");
 
     private bool Vertical => orientation == Orientation.Vertical;
 
@@ -158,8 +167,8 @@
                 if (wrap)
                 {
                     <SliderThumb Index="@(defaultValues is null ? null : index)" Disabled="@thumbDisabled.Contains(index)"
-                                 data-testid="@($"thumb-{index}")" aria-label="@($"Thumb {index}")"
-                                 style="width: 10px; height: 10px; background: red">
+                                 data-testid="@($"thumb-{index}")" aria-label="@($"Thumb {index}")" @attributes="ThumbExtras"
+                                 style="@ThumbStyle">
                         <RenderFunction Context="props">
                             <div @attributes="props.Attributes"><span data-testid="@($"knob-{index}")" style="display: block">@props.ChildContent</span></div>
                         </RenderFunction>
@@ -168,14 +177,14 @@
                 else if (recordKeys)
                 {
                     <SliderThumb Index="@(defaultValues is null ? null : index)" Disabled="@thumbDisabled.Contains(index)"
-                                 data-testid="@($"thumb-{index}")" aria-label="@($"Thumb {index}")"
-                                 style="width: 10px; height: 10px; background: red" @onkeydown="OnKeyDown" />
+                                 data-testid="@($"thumb-{index}")" aria-label="@($"Thumb {index}")" @attributes="ThumbExtras"
+                                 style="@ThumbStyle" @onkeydown="OnKeyDown" />
                 }
                 else
                 {
                     <SliderThumb Index="@(defaultValues is null ? null : index)" Disabled="@thumbDisabled.Contains(index)"
-                                 data-testid="@($"thumb-{index}")" aria-label="@($"Thumb {index}")"
-                                 style="width: 10px; height: 10px; background: red" />
+                                 data-testid="@($"thumb-{index}")" aria-label="@($"Thumb {index}")" @attributes="ThumbExtras"
+                                 style="@ThumbStyle" />
                 }
             }
         </SliderTrack>
@@ -227,6 +236,9 @@
         text = Query("text", "0") == "1";
         dropRef = Query("dropref", "0") == "1";
         wrap = Query("wrap", "0") == "1";
+        thumbSize = Number("thumb", 10);
+        thumbs = Query("thumbs", "") is { Length: > 0 } count ? int.Parse(count, invariant) : null;
+        tabIndex = Query("tabindex", "") is { Length: > 0 } index ? index : null;
         recordPointerDowns = Query("pointerdown", "0") == "1";
         cancelAt = [.. Numbers(Query("cancelAt", ""))];
     }

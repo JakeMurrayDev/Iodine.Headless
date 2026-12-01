@@ -216,7 +216,8 @@ internal sealed class MenuSubmenuTriggerBehavior : IAsyncDisposable
     /// <param name="element">The trigger's element, or <see langword="null"/>.</param>
     /// <param name="parameters">The trigger's parameters.</param>
     /// <param name="attributes">The consumer's attributes.</param>
-    public void Apply(string? id, ElementReference? element, in MenuSubmenuTriggerParameters parameters, IReadOnlyDictionary<string, object>? attributes)
+    /// <param name="children">The part's <c>ChildContent</c>, else its <c>Render</c> fragment, whose text stands in for a filtered-out trigger's.</param>
+    public void Apply(string? id, ElementReference? element, in MenuSubmenuTriggerParameters parameters, IReadOnlyDictionary<string, object>? attributes, RenderFragment? children = null)
     {
         this.parameters = parameters;
         this.id = id;
@@ -224,6 +225,7 @@ internal sealed class MenuSubmenuTriggerBehavior : IAsyncDisposable
         MenuStore<NoPayload> store = submenu!.Store;
         trigger!.Apply(store, null, id, element, false, default, MenuParts.MissingSubmenuRoot(familyName).Message);
         bool disabled = Disabled;
+        filterSlot?.ApplyChildren(children);
         filterSlot?.Apply(parameters.Item.Label, id);
         Register();
         item!.SetConsumerAttributes(attributes);

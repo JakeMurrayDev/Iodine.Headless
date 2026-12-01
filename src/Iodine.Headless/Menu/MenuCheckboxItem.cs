@@ -174,7 +174,7 @@ public sealed class MenuCheckboxItem : PartBase<MenuCheckboxItemState>
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
-        behavior!.Apply(LandedId, new MenuItemParameters(Disabled, Label, NativeButton, CloseOnClick), AdditionalAttributes);
+        behavior!.Apply(LandedId, new MenuItemParameters(Disabled, Label, NativeButton, CloseOnClick), AdditionalAttributes, ChildContent ?? Render);
         checkable.Apply(CheckedChanged, OnCheckedChange, behavior.Disabled, behavior.Highlighted);
         ChildContent = checkable.CascadeContent(ChildContent);
     }

@@ -187,11 +187,13 @@ internal sealed class MenuItemBehavior : IDisposable
     /// <param name="id">The item's id.</param>
     /// <param name="parameters">The item's parameters.</param>
     /// <param name="attributes">The consumer's attributes.</param>
-    public void Apply(string? id, in MenuItemParameters parameters, IReadOnlyDictionary<string, object>? attributes)
+    /// <param name="children">The part's <c>ChildContent</c>, else its <c>Render</c> fragment, whose text stands in for a filtered-out item's.</param>
+    public void Apply(string? id, in MenuItemParameters parameters, IReadOnlyDictionary<string, object>? attributes, RenderFragment? children = null)
     {
         this.parameters = parameters;
         this.id = id;
         this.attributes = attributes;
+        filterSlot?.ApplyChildren(children);
         filterSlot?.Apply(parameters.Label, id);
         Register();
     }

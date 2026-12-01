@@ -907,7 +907,7 @@ internal sealed class MenuFilterItemSlot : IDisposable
         }
     }
 
-    /// <summary>Applies the item's children, whose text stands in for a filtered-out item's (MNU-STA-17).</summary>
+    /// <summary>Applies the item's children, whose text stands in for a filtered-out item's.</summary>
     /// <param name="children">The part's <c>ChildContent</c>, else its <c>Render</c> fragment, or <see langword="null"/>.</param>
     public void ApplyChildren(RenderFragment? children)
     {

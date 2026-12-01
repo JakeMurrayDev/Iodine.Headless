@@ -156,8 +156,8 @@ public sealed class NavigationMenuPopup : PartBase<NavigationMenuPopupState>
         NavigationMenuArrow.RequirePositioner(PositionerContext);
         NavigationMenuStore store = root.Store;
         transitions = new NavigationMenuTransitions(JSRuntime);
-        transitions.Twin.StatusChanged += change => _ = InvokeAsync(() => root.Store.MirrorStatus(change.Status));
-        transitions.Twin.TransitionCompleted += opened => _ = InvokeAsync(() => root.Store.CompleteTransitionAsync(opened));
+        transitions.Twin.StatusChanged += change => NavigationMenuReports.Observe(InvokeAsync(() => root.Store.MirrorStatus(change.Status)), DispatchExceptionAsync);
+        transitions.Twin.TransitionCompleted += opened => NavigationMenuReports.Observe(InvokeAsync(() => root.Store.CompleteTransitionAsync(opened)), DispatchExceptionAsync);
         module = new NavigationMenuModule(JSRuntime);
 
         // Issue 147 ((B1)): the opt-out is announced through the transitions module's export ahead of any render of the close.

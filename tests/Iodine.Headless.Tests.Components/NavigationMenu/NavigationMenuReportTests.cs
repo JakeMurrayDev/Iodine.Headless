@@ -1,3 +1,4 @@
+using Iodine.Headless.Interop;
 using Bunit;
 
 namespace Iodine.Headless.Tests.Components;
@@ -66,6 +67,26 @@ public sealed class NavigationMenuReportTests : IDisposable
 
         Assert.Equal("true", cut.Find("[data-testid=\"trigger-item-2\"]").GetAttribute("aria-expanded"));
         Assert.Contains("\"toggle\":false", test.LastTriggerOptions(second), StringComparison.Ordinal);
+
+        // The module's report that the click's dispatch ended, from its 0 ms timer, releases the hold.
+        NavigationMenuTwin twin = NavigationMenuTestContext.TriggerOf(cut, "trigger-item-2").ModuleTwin;
+        await cut.InvokeAsync(() => twin.OnDispatchEnd("{}"));
+
+        Assert.Contains("\"toggle\":true", test.LastTriggerOptions(second), StringComparison.Ordinal);
+    }
+
+    // On Server the activation is a report C# runs after the click's whole dispatch: nothing is held.
+    [Fact(DisplayName = "port: a click activation reported after its dispatch sends the trigger's interactions options at once")]
+    [Trait("Requirement", "NAV-PTR-05")]
+    public async Task A_click_activation_reported_after_its_dispatch_holds_nothing()
+    {
+        IRenderedComponent<NavigationMenuHarness> cut = test.Render();
+        await test.PressAsync(cut, "trigger-item-1", open: true);
+        string second = cut.Find("[data-testid=\"trigger-item-2\"]").Id!;
+
+        await NavigationMenuTestContext.ActivateAsync(cut, "trigger-item-2", "trigger-press", eventJson: NavigationMenuTestContext.Click);
+
+        Assert.Contains("\"toggle\":true", test.LastTriggerOptions(second), StringComparison.Ordinal);
     }
 
     // F8; NavigationMenuRoot.tsx:198-200: `viewportInert` resets on every value change, a switch between two items included.

@@ -84,6 +84,8 @@ export const VIEWPORT_INERT_REPORT = 'OnViewportInertChange';
 export const RESIZE_REPORT = 'OnResize';
 /** The report of the inline Viewport target's finished exit, the second completion watcher. */
 export const VIEWPORT_EXIT_REPORT = 'OnExitComplete';
+/** The synchronous invocation, from a 0 ms timer, that ends the hold of a click activation invoked inside its dispatch. */
+export const DISPATCH_END_REPORT = 'OnDispatchEnd';
 
 /** The CSS variables of the size pass. */
 export const POPUP_WIDTH = '--popup-width';
@@ -149,6 +151,8 @@ export interface ActivationReport {
   /** The new direction, or `null` to keep the current one. */
   direction: ActivationDirection | null;
   event: ReturnType<typeof eventInfo>;
+  /** Set when a click's activation is invoked inside the click's dispatch; `DISPATCH_END_REPORT` follows the dispatch. */
+  dispatching?: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -942,10 +946,22 @@ function attachTrigger(element: HTMLElement, initial: NavigationMenuOptions, men
   // Design point 4: the activation is a report with no veto. On WebAssembly the invocation is synchronous, so C# runs
   // the request and renders inside the dispatch (Base UI's flushSync) and the pass runs at once; on Server it is a
   // report and the pass runs when the applied batch arrives.
+  // The audit's F5 (2026-12-01): C# holds the Trigger's interactions options from a click activation invoked inside the
+  // click's dispatch until this module reports the dispatch's end, so the click role, which runs later in the same
+  // dispatch, reads the `toggle` of the render before the click (review B1). The report comes from a 0 ms timer, a task:
+  // the browser runs none inside a running one, so it follows every listener of the click and their microtasks.
   const report = (payload: ActivationReport) => {
     if (channel.synchronous) {
-      twinReference.invokeMethod<void>(ACTIVATE_REPORT, JSON.stringify(payload));
+      const dispatching = payload.event?.type === 'click';
+      twinReference.invokeMethod<void>(ACTIVATE_REPORT, JSON.stringify(dispatching ? { ...payload, dispatching } : payload));
       menu.flush();
+      if (dispatching) {
+        setTimeout(() => {
+          if (!disposed) {
+            twinReference.invokeMethod<void>(DISPATCH_END_REPORT, '{}');
+          }
+        }, 0);
+      }
       return;
     }
     channel.report(ACTIVATE_REPORT, payload);
@@ -1113,6 +1129,11 @@ function attachTrigger(element: HTMLElement, initial: NavigationMenuOptions, men
     hold(event);
     event.preventDefault();
     event.stopPropagation();
+    // The audit's F7 (2026-12-01); NavigationMenuTrigger.tsx:571-576, 689-690: the open key reaches handleActivation after
+    // its own setValue, which resets the recorded open event when the menu was open, as a hover switch does.
+    if (isOpen(menu)) {
+      clearOpenEvent(menu);
+    }
     report({ reason: 'list-navigation', direction: directionFrom(), event: eventInfo(event) });
     controller.runHeldActivation();
   };

@@ -41,6 +41,7 @@ const {
   isListGuardKey,
   isOpenKey,
   ACTIVATE_REPORT,
+  DISPATCH_END_REPORT,
   ARROW_PART,
   FOCUS_OUT_REPORT,
   NAVIGATE_POINT,
@@ -208,6 +209,8 @@ interface Rendered {
   twin: FakeTwin;
   dotnet: DotNetTwin;
   activations: ActivationReport[];
+  /** The synchronous dispatch-end invocations (F5). */
+  dispatchEnds: number;
   /** What C# does with a synchronous activation; `commit` by default. */
   onActivate: (payload: ActivationReport, item: Item) => void;
   item(value: string): Item;
@@ -302,6 +305,7 @@ function renderMenu(options: RenderOptions = {}): Rendered {
     twin: fake,
     dotnet: undefined as unknown as DotNetTwin,
     activations,
+    dispatchEnds: 0,
     onActivate(payload, item) {
       if (payload.reason !== null) {
         rendered.commit(item.value);
@@ -357,6 +361,10 @@ function renderMenu(options: RenderOptions = {}): Rendered {
 
   rendered.dotnet = {
     invokeMethod<T>(methodName: string, ...args: unknown[]): T {
+      if (methodName === DISPATCH_END_REPORT) {
+        rendered.dispatchEnds += 1;
+        return undefined as T;
+      }
       if (methodName === ACTIVATE_REPORT) {
         const payload = JSON.parse(args[0] as string) as ActivationReport;
         activations.push(payload);
@@ -622,6 +630,30 @@ describe.each([false, true])('the activation (synchronous: %s)', (synchronous) =
     } finally {
       releaseSession(session);
     }
+  });
+
+  // The audit's F5 (2026-12-01): C# holds the Trigger's interactions options from a click activation invoked inside the
+  // click's dispatch until the module reports the dispatch's end, from a 0 ms timer, after every listener of the click.
+  it("marks a click activation invoked inside its dispatch, and reports the dispatch's end from a later task", async () => {
+    const rendered = renderMenu({ synchronous, open: 'item-1' });
+    await settle();
+    let endsAtClickRole = -1;
+    rendered.item('item-2').trigger.addEventListener('click', () => {
+      endsAtClickRole = rendered.dispatchEnds;
+    });
+
+    click(rendered.item('item-2').trigger);
+
+    const reports = synchronous ? rendered.activations : rendered.twin.reported<ActivationReport>(ACTIVATE_REPORT);
+    expect(reports).toHaveLength(1);
+    expect(reports[0]!.dispatching).toBe(synchronous ? true : undefined);
+    expect(endsAtClickRole).toBe(0);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(rendered.dispatchEnds).toBe(synchronous ? 1 : 0);
+
+    mouseEnter(rendered.item('item-1').trigger);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(rendered.dispatchEnds).toBe(synchronous ? 1 : 0);
   });
 
   it('requests a click switch with trigger-press and nothing for a closed menu', async () => {

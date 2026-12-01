@@ -186,9 +186,10 @@ public sealed class NavigationMenuTrigger : PartBase<NavigationMenuTriggerState>
         interactions = new InteractionsTriggerBehavior(JSRuntime, request => root.RouteTriggerAsync(item, request), DispatchExceptionAsync, onClick);
         module = new NavigationMenuModule(JSRuntime);
         module.Twin.NavigationDecider = DecideOpenKey;
-        module.Twin.Activated += activation => _ = InvokeAsync(() => ActivateAsync(activation));
-        module.Twin.FocusedOut += focusOut => _ = InvokeAsync(() => root.FocusOutAsync(focusOut.Event));
-        module.Twin.ViewportInertChanged += inert => _ = InvokeAsync(() => root.Store.SetViewportInert(inert));
+        module.Twin.Activated += activation => NavigationMenuReports.Observe(InvokeAsync(() => ActivateAsync(activation)), DispatchExceptionAsync);
+        module.Twin.FocusedOut += focusOut => NavigationMenuReports.Observe(InvokeAsync(() => root.FocusOutAsync(focusOut.Event)), DispatchExceptionAsync);
+        module.Twin.ViewportInertChanged += inert => NavigationMenuReports.Observe(InvokeAsync(() => root.Store.SetViewportInert(inert)), DispatchExceptionAsync);
+        module.Twin.DispatchEnded += () => NavigationMenuReports.Observe(InvokeAsync(ReleaseInteractions), DispatchExceptionAsync);
         item.AddListener(itemChanged);
         base.OnInitialized();
     }
@@ -207,7 +208,7 @@ public sealed class NavigationMenuTrigger : PartBase<NavigationMenuTriggerState>
         composite.SetConsumerAttributes(Disabled ? null : AdditionalAttributes);
 
         // A controlled Root's page re-renders inside the click's dispatch and sets these parameters again: the hold of a
-        // click activation covers this path too (ReleaseInteractionsAsync's ordering).
+        // click activation covers this path too (ActivateAsync's hold, released by the module's OnDispatchEnd).
         if (!holdInteractions)
         {
             SyncInteractions();
@@ -391,40 +392,30 @@ public sealed class NavigationMenuTrigger : PartBase<NavigationMenuTriggerState>
         }
 
         // Review B1 (NavigationMenuTrigger.tsx:729-735, useClick.ts:94-123): Base UI's click role runs after the activation
-        // and reads `toggle` from the render before the click, its handler's closure. On WebAssembly the activation renders
-        // the switch inside the dispatch, so this Trigger's interactions update waits until the dispatch has ended.
-        if (activation.Event?.Type == "click")
+        // and reads `toggle` from the render before the click, its handler's closure. On WebAssembly the activation is
+        // invoked inside the click's dispatch and renders the switch there, so this Trigger's interactions options are held
+        // until the module reports that the dispatch has ended (the audit's F5, 2026-12-01): its report comes from a 0 ms
+        // timer the click listener set, a task, which the browser never runs inside a running one, so it follows every
+        // listener of the click, the interactions click role's included. The hold covers both places the options are set,
+        // OnParametersSet (a controlled Root's page re-renders inside the dispatch) and OnAfterRenderAsync. On Server the
+        // activation is a report the module sends from its listener, which C# runs after the whole dispatch: no hold. The
+        // stalled-load titles pin both listener orders, uncontrolled and controlled, with a dispatched click and a trusted
+        // one (Enter).
+        if (activation.Dispatching == true && activation.Event?.Type == "click")
         {
             holdInteractions = true;
-            _ = ReleaseInteractionsAsync();
         }
 
         return item!.ActivateAsync(activation);
     }
 
-    private async Task ReleaseInteractionsAsync()
+    private void ReleaseInteractions()
     {
-        // The release runs after the click's dispatch by construction, not by timing:
-        // - WebAssembly: the module's click listener invokes the activation synchronously. WebAssemblyRenderer has no
-        //   synchronization context single-threaded (NullDispatcher), so Task.Yield queues this continuation to the thread
-        //   pool (YieldAwaitable.QueueContinuation). The browser thread pool's EnsureWorkerRequested calls
-        //   MainThreadScheduleBackgroundJob, which the runtime implements as SystemJS_ScheduleBackgroundJobImpl:
-        //   `Module.safeSetTimeout(mono_background_exec_until_done, 0)` (runtime pack 11.0.0-rc.2.26504.105, built from
-        //   dotnet/dotnet@820230c3, src/runtime/src/mono/browser/runtime/scheduling.ts:60-65). That is a task. The browser
-        //   runs no task inside a running one, so the continuation waits until the click's dispatch has ended: every
-        //   listener, the interactions click role's included, and the microtask checkpoint a trusted event runs after each.
-        // - Server: the activation is a message the module sends from its listener, so C# runs only after the browser's
-        //   whole dispatch, and this continuation is posted to the circuit's RendererSynchronizationContext.
-        // The hold covers both places the options are set, OnParametersSet (a controlled Root's page re-renders inside the
-        // dispatch) and OnAfterRenderAsync, so nothing reaches the interactions module before this continuation. The
-        // stalled-load titles pin both listener orders, uncontrolled and controlled, with a dispatched click and a trusted
-        // one (Enter).
-        await Task.Yield();
-        await InvokeAsync(() =>
+        if (holdInteractions)
         {
             holdInteractions = false;
             StateHasChanged();
-        });
+        }
     }
 
     private void RunConsumerKeyHandler(KeyboardEventArgs args)
@@ -432,30 +423,11 @@ public sealed class NavigationMenuTrigger : PartBase<NavigationMenuTriggerState>
         try
         {
             Task task = composite!.InvokeKeyHandler(args);
-            if (!task.IsCompleted)
-            {
-                _ = ObserveAsync(task);
-            }
-            else if (task.Exception is { } exception)
-            {
-                _ = DispatchExceptionAsync(exception.GetBaseException());
-            }
+            NavigationMenuReports.Observe(task, DispatchExceptionAsync);
         }
         catch (Exception exception)
         {
             _ = DispatchExceptionAsync(exception);
-        }
-    }
-
-    private async Task ObserveAsync(Task task)
-    {
-        try
-        {
-            await task;
-        }
-        catch (Exception exception)
-        {
-            await DispatchExceptionAsync(exception);
         }
     }
 

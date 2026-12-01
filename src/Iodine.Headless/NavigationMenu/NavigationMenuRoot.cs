@@ -245,16 +245,22 @@ public sealed class NavigationMenuRoot<TValue> : PartBase<NavigationMenuRootStat
         // NAV-STA-01, NAV-EVT-11: a controlled value is applied as it arrives, with no callback, no close reason, no opt-out;
         // the lifecycle's open follows it. The session hears the open state and its relay together, from the render that
         // follows: a relay after the open state could no longer record a hover open event.
-        bool wasActiveValue = context.Value is not null;
+        TValue? previous = context.Value;
         context.SetValue(valueState!.Value);
         applyingParameters = true;
         try
         {
             store.ApplyOpenParameters(valueState.IsControlled ? valueState.Value is not null : null, DefaultValue is not null);
-            if (wasActiveValue != (context.Value is not null))
+
+            // NavigationMenuRoot.tsx:198-200: viewportInert resets on every value change, a switch between two items included
+            // (the audit's F8, 2026-12-01).
+            if (!Equality.StrictEquals(previous, context.Value))
             {
-                // NavigationMenuRoot.tsx:198-200: viewportInert resets on every value change.
                 store.SetViewportInert(false);
+            }
+
+            if ((previous is not null) != (context.Value is not null))
+            {
                 RelayControlledChange();
             }
         }

@@ -244,7 +244,7 @@ public sealed class NavigationMenuPositioner : PartBase<NavigationMenuPositioner
         positioner = new PositionerBehavior(JSRuntime, OnMirrorChanged, InvokeAsync);
         floating = new InteractionsFloatingBehavior(JSRuntime, request => root.RouteAsync(request), DispatchExceptionAsync);
         module = new NavigationMenuModule(JSRuntime);
-        module.Twin.Resized += () => _ = InvokeAsync(OnResized);
+        module.Twin.Resized += () => NavigationMenuReports.Observe(InvokeAsync(OnResized), DispatchExceptionAsync);
         base.OnInitialized();
 
         // NAV-ANI-13: a Positioner that mounts while open starts instant, cleared 0 ms after.

@@ -84,8 +84,8 @@ public sealed class NavigationMenuViewport : PartBase<EmptyState>
     {
         root = NavigationMenuRootContext.Require(RootContext);
         module = new NavigationMenuModule(JSRuntime);
-        module.Twin.ViewportInertChanged += inert => _ = InvokeAsync(() => root.Store.SetViewportInert(inert));
-        module.Twin.ExitCompleted += () => _ = InvokeAsync(CompleteExitAsync);
+        module.Twin.ViewportInertChanged += inert => NavigationMenuReports.Observe(InvokeAsync(() => root.Store.SetViewportInert(inert)), DispatchExceptionAsync);
+        module.Twin.ExitCompleted += () => NavigationMenuReports.Observe(InvokeAsync(CompleteExitAsync), DispatchExceptionAsync);
         if (!HasPositioner)
         {
             floating = new InteractionsFloatingBehavior(JSRuntime, request => root.RouteAsync(request), DispatchExceptionAsync);

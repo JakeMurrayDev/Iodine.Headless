@@ -79,13 +79,22 @@ test.describe('<Autocomplete.Root />', () => {
     await expect(page.getByTestId('item-banana')).toHaveAttribute('data-highlighted', '');
   });
 
+  // AutocompleteRoot.test.tsx:800-839, as Base UI writes it (the Autocomplete audit's F7, 2026-12-01): autoHighlight, the
+  // key `a`, and the last call is alpha's with the reason none; the port had run `always` with a click and asserted any call.
   test('calls onItemHighlighted when the popup auto highlights on open', async ({ page, mode }) => {
-    const fixture = await goto(page, mode, { autoHighlight: 'always', openOnInputClick: true });
+    const fixture = await goto(page, mode, { autoHighlight: 'true', items: 'al' });
     await input(page).click();
-    await expect(options(page)).toHaveCount(3);
+    await input(page).pressSequentially('a');
 
-    await expect(page.getByTestId('item-apple')).toHaveAttribute('data-highlighted', '');
-    await expect.poll(() => recorded(fixture, 'data-highlights')).toContain('apple:none:0');
+    const firstOption = page.getByRole('option', { name: 'alpha' });
+    await expect(firstOption).toBeVisible();
+    await expect.poll(async () => (await recorded(fixture, 'data-highlights')).length).toBeGreaterThan(0);
+    await settle(fixture);
+
+    const [value, reason] = (await recorded(fixture, 'data-highlights')).at(-1)!.split(':');
+    expect(value).toBe('alpha');
+    expect(reason).toBe('none');
+    await expect(firstOption).toHaveAttribute('data-highlighted', '');
   });
 
   test('links aria-activedescendant to the highlighted item after filtering', async ({ page, mode }) => {
@@ -195,15 +204,32 @@ test.describe('<Autocomplete.Root />', () => {
     await expect(input(page)).toHaveValue('apple');
   });
 
+  // AutocompleteRoot.test.tsx:452-498, as Base UI writes it (the Autocomplete audit's F7, 2026-12-01): the input inside the
+  // popup (a kept-mounted Portal, Base UI's browser run), opened by the Trigger; the Escape returns the focus to the Trigger,
+  // whose Value shows the typed text, and the reopened input keeps it with the list filtered. The port had run the
+  // outside-popup layout and waited for the listbox before the Escape (the Autocomplete audit's F3 is the Escape's own title).
   test('preserves the typed value when the popup is dismissed with Escape', async ({ page, mode }) => {
-    const fixture = await goto(page, mode);
-    await typeText(page, 'ap');
-    await expect(page.getByRole('listbox')).toBeVisible();
+    const fixture = await goto(page, mode, { insidePopup: true, items: 'al', keepMounted: true });
+    const trigger = page.getByTestId('trigger');
+    await trigger.click();
+    await expect(input(page)).toBeFocused();
+    await input(page).pressSequentially('al');
+    await page.keyboard.press('Escape');
 
-    await input(page).press('Escape');
-    await expect(page.getByRole('listbox')).toHaveCount(0);
-    await expect(input(page)).toHaveValue('ap');
-    expect(await recorded(fixture, 'data-value-changes')).toEqual(['a:input-change', 'ap:input-change']);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveText('al');
+    expect((await recorded(fixture, 'data-value-changes')).at(-1)).toBe('al:input-change');
+
+    await trigger.click();
+
+    await expect(input(page)).toHaveValue('al');
+    await expect(page.getByRole('option', { name: 'alpha' })).toBeVisible();
+    await expect(page.getByRole('option', { name: 'alpine' })).toBeVisible();
+    await expect(page.getByRole('option', { name: 'beta' })).toHaveCount(0);
+
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
   // The Autocomplete audit's F3 (2026-12-01; AUT-KEY-06, CMB-DIS-02): Base UI's typed change opens the popup in the same

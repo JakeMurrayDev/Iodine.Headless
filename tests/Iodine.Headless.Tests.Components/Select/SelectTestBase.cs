@@ -20,6 +20,10 @@ namespace Iodine.Headless.Tests.Components;
 /// </summary>
 public abstract class SelectTestBase : BunitContext
 {
+    // bUnit appends a module call's record on the renderer's dispatcher, which may still be dispatching while a title reads, so
+    // every enumeration of the invocation lists runs on that dispatcher (issue 256; the multiple-mode anchor title's flake).
+    protected T OnRenderer<T>(Func<T> read) => Renderer.Dispatcher.InvokeAsync(read).GetAwaiter().GetResult();
+
     public const string InteractionsPath = "./_content/Iodine.Headless/js/interactions.js";
 
     public const string CompositePath = "./_content/Iodine.Headless/js/composite.js";
@@ -171,14 +175,19 @@ public abstract class SelectTestBase : BunitContext
         string indexJson = index?.ToString(CultureInfo.InvariantCulture) ?? "null";
         string itemJson = itemId is null ? "null" : "\"" + itemId + "\"";
         CompositeTwin twin = PopupCompositeTwin()!;
-        int revision = 0;
-        foreach (JSRuntimeInvocation update in CompositeHandle.Invocations["update"])
+        int revision = OnRenderer(() =>
         {
-            if (update.Arguments[0] is string options && options.Contains("\"highlight\":", StringComparison.Ordinal))
+            int count = 0;
+            foreach (JSRuntimeInvocation update in CompositeHandle.Invocations["update"])
             {
-                revision++;
+                if (update.Arguments[0] is string options && options.Contains("\"highlight\":", StringComparison.Ordinal))
+                {
+                    count++;
+                }
             }
-        }
+
+            return count;
+        });
 
         string json = $$"""{"index":{{indexJson}},"itemId":{{itemJson}},"event":{{Key("ArrowDown")}},"revision":{{revision.ToString(CultureInfo.InvariantCulture)}}}""";
         await cut.InvokeAsync(() => twin.OnListHighlight(json));
@@ -234,16 +243,19 @@ public abstract class SelectTestBase : BunitContext
     /// <summary>Gets the options JSON of the <c>select</c> handle whose attach carries <paramref name="marker"/>: its attach's, or its latest update's.</summary>
     public string? LastSelectOptions(string marker)
     {
-        string? options = Select.Invocations["attach"].Select(invocation => invocation.Arguments[1] as string).LastOrDefault(json => json is not null && json.Contains(marker, StringComparison.Ordinal));
-        foreach (JSRuntimeInvocation update in SelectHandle.Invocations["update"])
+        return OnRenderer(() =>
         {
-            if (update.Arguments[0] is string json && json.Contains(marker, StringComparison.Ordinal))
+            string? options = Select.Invocations["attach"].Select(invocation => invocation.Arguments[1] as string).LastOrDefault(json => json is not null && json.Contains(marker, StringComparison.Ordinal));
+            foreach (JSRuntimeInvocation update in SelectHandle.Invocations["update"])
             {
-                options = json;
+                if (update.Arguments[0] is string json && json.Contains(marker, StringComparison.Ordinal))
+                {
+                    options = json;
+                }
             }
-        }
 
-        return options;
+            return options;
+        });
     }
 
     private static string IdsJson(IReadOnlyList<string> ids)

@@ -59,16 +59,19 @@
     // latest update's (the same record goes to every handle of the list, so the trigger's reference handle stands for it).
     private string? LastComposite(string marker)
     {
-        string? options = Composite.Invocations["attach"].Select(invocation => invocation.Arguments[1] as string).LastOrDefault(json => json is not null && json.Contains(marker, StringComparison.Ordinal));
-        foreach (JSRuntimeInvocation update in CompositeHandle.Invocations["update"])
+        return OnRenderer(() =>
         {
-            if (update.Arguments[0] is string json && json.Contains(marker, StringComparison.Ordinal))
+            string? options = Composite.Invocations["attach"].Select(invocation => invocation.Arguments[1] as string).LastOrDefault(json => json is not null && json.Contains(marker, StringComparison.Ordinal));
+            foreach (JSRuntimeInvocation update in CompositeHandle.Invocations["update"])
             {
-                options = json;
+                if (update.Arguments[0] is string json && json.Contains(marker, StringComparison.Ordinal))
+                {
+                    options = json;
+                }
             }
-        }
 
-        return options;
+            return options;
+        });
     }
 
     // The selected index (the anchor the module opens on) C# last sent to the list's handles.

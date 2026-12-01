@@ -575,8 +575,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         {
             if (options != sentOptions)
             {
-                sentOptions = options;
-                rollback = false;
+                sentOptions = KeptAsSent(options);
                 await handle.UpdateAsync(options).ConfigureAwait(true);
             }
 
@@ -589,8 +588,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
             twin.ControlReported += reported;
         }
 
-        sentOptions = options;
-        rollback = false;
+        sentOptions = KeptAsSent(options);
         if (element is { } reference)
         {
             handle = await twin.AttachAsync(reference, options).ConfigureAwait(true);
@@ -628,9 +626,21 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
             return;
         }
 
-        sentOptions = options;
-        rollback = false;
+        sentOptions = KeptAsSent(options);
         Observe(handle.UpdateAsync(options).AsTask());
+    }
+
+    // The review of the field and form audit, item 5: a rollback is sent once. The options kept as sent are those without
+    // it, which the next render's options equal, so no update follows only to clear the flag.
+    private FormOptions KeptAsSent(FormOptions options)
+    {
+        if (!rollback)
+        {
+            return options;
+        }
+
+        rollback = false;
+        return Options();
     }
 
     private FormOptions Options() => new()

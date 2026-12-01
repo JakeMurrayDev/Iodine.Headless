@@ -204,11 +204,15 @@ function attachInput(element: HTMLInputElement, initial: ComboboxOptions, channe
   let lastRevision = initial.valueRevision ?? 0;
   let lastSubmit = initial.submitRevision ?? 0;
   let seq = 0;
+  // The Autocomplete audit's F3 (2026-12-01): a typed, non-blank report asks C# for the open (ComboboxInput.tsx:248-258,
+  // maybeOpenOnInput); until an update shows the popup mounted, an Escape is the open popup's in Base UI.
+  let openPending = false;
   const doc = element.ownerDocument;
 
   const report = (text: string, typed: boolean, isComposing: boolean, event: Event, compositionEnd = false): void => {
     if (!isComposing) {
       seq += 1;
+      openPending = typed && text.trim() !== '' && !options.readOnly && !options.disabled;
     }
     const payload: ComboboxInputChange = { text, typed, composing: isComposing, seq, event: eventInfo(event) };
     if (compositionEnd) {
@@ -332,6 +336,14 @@ function attachInput(element: HTMLInputElement, initial: ComboboxOptions, channe
       element.scrollLeft = event.key === 'Home' ? 0 : rtl ? -scrollAmount : scrollAmount;
       return;
     }
+    if (event.key === 'Escape' && !(event === keyDownAtStart ? mountedAtStart : isMounted()) && openPending && !options.inline) {
+      // The Autocomplete audit's F3 (2026-12-01): on Server the typed open has not arrived; in Base UI it opened in the
+      // change's handler, so this Escape closes the popup and keeps the text (CMB-DIS-02), and goes no further. C# closes the
+      // popup when it is open by then, and runs the closed Escape's clear otherwise.
+      event.stopPropagation();
+      channel.report('OnClear', { index: -1, pendingOpen: true, event: eventInfo(event) });
+      return;
+    }
     if (event.key === 'Escape' && !(event === keyDownAtStart ? mountedAtStart : isMounted())) {
       // CMB-KEY-05, EVT-09: the closed Escape clears; the point's fallback stops the keydown when there is something to
       // clear and the root is not inline. On Server the clear runs from the report a round trip later.
@@ -440,6 +452,9 @@ function attachInput(element: HTMLInputElement, initial: ComboboxOptions, channe
   return {
     update(optionsJson: string, references?: TwinReferences) {
       options = parseOptions<ComboboxOptions>(optionsJson);
+      if (options.mounted) {
+        openPending = false;
+      }
       // ComboboxItem.tsx:150-158, AriaCombobox.tsx:945-948: an item press of a root that submits on item click submits, once
       // its selection rendered (which this update follows), the hidden validation input's form, else the input's.
       const submit = options.submitRevision ?? 0;

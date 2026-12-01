@@ -232,6 +232,25 @@ describe('the input', () => {
     expect(input.selectionStart).toBe(4);
   });
 
+  // The Autocomplete audit's F3 (2026-12-01): until an update shows the popup mounted, an Escape after a typed, non-blank
+  // report is the open popup's (Base UI opened it in the change's handler): it is stopped and reported as such; once the
+  // popup has mounted and closed again, the closed Escape is back.
+  it('port: an Escape after a typed report, before the popup mounted, is reported as the pending open\'s and stopped', () => {
+    const { input, fake, handle } = setupInput('', { mounted: false });
+    const outside: string[] = [];
+    document.body.addEventListener('keydown', () => outside.push('bubbled'));
+    typeInto(input, 'ap');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(fake.reported<{ pendingOpen?: boolean }>('OnClear').map((request) => request.pendingOpen)).toEqual([true]);
+    expect(outside).toEqual([]);
+
+    handle.update(options({ mounted: true, open: true }));
+    handle.update(options({ mounted: false, open: false }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(fake.reported<{ pendingOpen?: boolean }>('OnClear').map((request) => request.pendingOpen)).toEqual([true, undefined]);
+    expect(outside).toEqual(['bubbled']);
+  });
+
   it('port: on Server the closed Escape stops the keydown when there is something to clear and reports the clear', () => {
     const { input, fake } = setupInput('apple', { hasValue: true, mounted: false });
     const outside: string[] = [];

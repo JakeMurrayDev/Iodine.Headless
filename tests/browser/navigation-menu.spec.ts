@@ -299,6 +299,13 @@ async function gatePageMessages(page: Page, patterns: readonly RegExp[]): Promis
   return { release, releaseAll: () => patterns.forEach((_, index) => release(index)) };
 }
 
+/** Base UI's `fireEvent.mouseMove(document, { clientX, clientY })`: a move the safe polygon reads, at a point. */
+async function fireDocumentMove(page: Page, point: { x: number; y: number }): Promise<void> {
+  await page.evaluate((at) => {
+    document.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, cancelable: true, composed: true, view: window, clientX: at.x, clientY: at.y }));
+  }, point);
+}
+
 // Touch titles: Playwright taps only in a context made with `hasTouch`, and the worker's shared context is not, so each
 // touch title opens its own (on `wasm` it downloads the runtime again); the Popover spec's precedent.
 const touchTest = test.extend<{ touchPage: Page }>({
@@ -1396,35 +1403,52 @@ test.describe('<NavigationMenu.Root /> inline nested lock', () => {
     await expect(nestedContent(page, 1)).toBeVisible();
   });
 
-  // A real pointer, as before 301e96bf: it adds the leaves of the Viewport and of trigger 2 that Base UI's title never
-  // sends, and their close timers run. Under Base UI's code those leaves close nothing, because the inline nested Trigger's
-  // handleOpenChange returns while its Root is open without a Positioner (NavigationMenuTrigger.tsx:128, 438; NAV-DIS-08,
-  // amended 2026-12-01).
+  // Base UI's sequence event for event (NavigationMenuRoot.test.tsx:3059-3104), dispatched as its fireEvent calls are, with
+  // the points taken from the fixture's layout where Base UI mocks the rects: its leave is 2 px inside nested trigger 1's
+  // edge that faces the Viewport, and its move is in the gap toward the Viewport. Then the clock runs past the close delay,
+  // which Base UI's title never does: no hover-out closes the open inline submenu (NAV-DIS-08, amended 2026-12-01). The
+  // real pointer's form (before 301e96bf) mixed real and dispatched events: its dispatched moves at (0, 0) read as leaves to
+  // the safe polygon, and the pointer left resting on trigger 2 entered it again once the lock moved off it, a switch
+  // Base UI's handleActivation makes too. "port: an open inline submenu stays open when the pointer leaves it for the
+  // parent's links, past the close delay" is the real pointer's title.
   test('keeps inline safePolygon pointer events when returning to the original trigger before traversing again', async ({ page, mode }) => {
     const fixture = await openNested(page, mode, { nestedDefault: 'nested-1', nestedSide: 'right' });
+    const first = nestedTrigger(page, 1);
+    const box = (await first.boundingBox())!;
+    const viewportBox = (await nestedViewport(page).boundingBox())!;
+    const leave = { x: box.x + box.width - 2, y: box.y + box.height / 2 };
+    const gap = { x: (box.x + box.width + viewportBox.x) / 2, y: box.y + box.height / 2 };
 
-    await hoverElement(page, nestedTrigger(page, 1));
-    await leaveToward(page, 'right');
-    await hoverElement(page, nestedViewport(page));
-    await expect.poll(() => inlinePointerEvents(nestedList(page))).toBe('');
+    await fire(first, 'mouseenter');
+    await fire(first, 'mouseleave', leave);
+    await fireDocumentMove(page, gap);
+    await fire(nestedViewport(page), 'mouseenter');
 
-    await hoverOpen(page, nestedTrigger(page, 2));
-    await expect(nestedTrigger(page, 2)).toHaveAttribute('aria-expanded', 'true');
-    // The lock now gives nested trigger 1 `pointer-events: none`, so a real pointer cannot enter it from trigger 2.
-    await fire(nestedTrigger(page, 1), 'mouseenter');
-    await fire(nestedTrigger(page, 1), 'mousemove');
+    await fire(nestedTrigger(page, 2), 'mouseenter');
+    await fire(nestedTrigger(page, 2), 'mousemove');
     await page.clock.runFor(OPEN_DELAY + 10);
-    await expect(nestedTrigger(page, 1)).toHaveAttribute('aria-expanded', 'true');
+    await expect(nestedTrigger(page, 2)).toHaveAttribute('aria-expanded', 'true');
+
+    await fire(first, 'mouseenter');
+    await fire(first, 'mousemove');
+    await page.clock.runFor(OPEN_DELAY + 10);
+    await expect(first).toHaveAttribute('aria-expanded', 'true');
     await expect.poll(() => inlinePointerEvents(nestedList(page))).toBe('none');
 
-    await leaveToward(page, 'right');
-    await settle(fixture);
+    await fire(first, 'mouseleave', leave);
+    await fireDocumentMove(page, gap);
 
     expect(await inlinePointerEvents(nestedList(page))).toBe('none');
-    await expect(nestedTrigger(page, 1)).toHaveAttribute('aria-expanded', 'true');
+    await expect(first).toHaveAttribute('aria-expanded', 'true');
     await expect(nestedTrigger(page, 2)).toHaveAttribute('aria-expanded', 'false');
     await expect(nestedContent(page, 1)).toBeVisible();
     await expect(nestedContent(page, 2)).toHaveCount(0);
+
+    await page.clock.runFor(CLOSE_DELAY + 50);
+    await settle(fixture);
+
+    await expect(first).toHaveAttribute('aria-expanded', 'true');
+    await expect(nestedContent(page, 1)).toBeVisible();
   });
 
   // NAV-DIS-08 (amended 2026-12-01): Base UI's inline nested Trigger keeps its hover hook and its safe polygon, which only

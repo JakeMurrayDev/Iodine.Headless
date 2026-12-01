@@ -184,7 +184,7 @@ public sealed class NavigationMenuTrigger : PartBase<NavigationMenuTriggerState>
             FocusableWhenDisabled = true,
         };
         composite = new CompositeItemBehavior(CompositeContext, "NavigationMenuTrigger", onKeyDown);
-        interactions = new InteractionsTriggerBehavior(JSRuntime, request => root.RouteAsync(request), DispatchExceptionAsync, onClick);
+        interactions = new InteractionsTriggerBehavior(JSRuntime, request => root.RouteTriggerAsync(item, request), DispatchExceptionAsync, onClick);
         module = new NavigationMenuModule(JSRuntime);
         module.Twin.NavigationDecider = DecideOpenKey;
         module.Twin.Activated += activation => _ = InvokeAsync(() => ActivateAsync(activation));

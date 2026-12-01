@@ -178,6 +178,33 @@ public sealed class AsyncConsumerHandlerTests : BunitContext
         Assert.Equal("true", cut.Find("button").GetAttribute("aria-pressed"));
     }
 
+    // The review of the audit's fixes, item 4: a dispatch whose consumer handler's rest fails and whose part handler throws
+    // too reports both, as two handlers of one event that both throw would each surface in Base UI.
+    [Fact(DisplayName = "port: when the consumer handler's rest and the part's handler both fail, both failures reach the error boundary")]
+    [Trait("Requirement", "ADR16-8")]
+    [Trait("Requirement", "RND-EVT-02")]
+    public async Task When_the_consumer_handlers_rest_and_the_parts_handler_both_fail_both_failures_reach_the_error_boundary()
+    {
+        TaskCompletionSource pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        IRenderedComponent<RecordingErrorBoundary> cut = Render<RecordingErrorBoundary>(p => p
+            .AddChildContent<SampleRoot>(s => s
+                .Add(x => x.ThrowOnClick, true)
+                .AddUnmatched("onclick", EventCallback.Factory.Create<MouseEventArgs>(new Receiver(), async _ =>
+                {
+                    await pending.Task;
+                    throw new InvalidOperationException("The consumer's rest failed on purpose.");
+                }))));
+
+        Task click = cut.Find("div").ClickAsync(new MouseEventArgs());
+        pending.SetResult();
+        await click;
+
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.Instance.Errors.Count), TimeSpan.FromSeconds(5));
+        Assert.Equal(
+            ["The consumer's rest failed on purpose.", "SampleRoot click failed on purpose."],
+            cut.Instance.Errors.Select(error => error.Message));
+    }
+
     private sealed class Receiver : IHandleEvent
     {
         /// <inheritdoc />

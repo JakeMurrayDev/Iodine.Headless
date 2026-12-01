@@ -292,10 +292,13 @@ public sealed class Form : PartBase<EmptyState>
             attributes.Set("novalidate", true);
         }
 
-        // FRM-EVT-01 (audit F6): a form that will run interactively carries the marker the library's JS initializer guards
-        // until the form module attaches (prerendered and first-render markup included); a statically rendered one does not,
-        // so the browser submits it as any form.
-        if (AssignedRenderMode is not null)
+        // FRM-EVT-01 (audit F6, and item 4 of its review): a form that will run interactively carries the marker the library's
+        // JS initializer guards until the form module attaches. An interactive render carries it (RendererInfo, ADR 06's
+        // signal: a standalone WebAssembly or Server host and Blazor Hybrid assign no render mode), and so does the prerender
+        // of a component with an interactive render mode, which Blazor's renderers give its descendants too. A statically
+        // rendered form does not, so the browser submits it as any form; so does the prerender of a legacy host's
+        // ServerPrerendered component, which carries no render mode to tell it from a static render.
+        if (RendererInfo.IsInteractive || AssignedRenderMode is not null)
         {
             attributes.Set(GuardAttribute, true);
         }

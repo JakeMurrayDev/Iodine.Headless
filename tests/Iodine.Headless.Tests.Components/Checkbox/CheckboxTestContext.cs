@@ -29,6 +29,7 @@ public sealed class CheckboxTestContext : IDisposable
     public CheckboxTestContext()
     {
         Context.Services.AddIodineHeadless();
+        Context.UseInteractiveRendererInfo();
         Context.Services.AddSingleton<ILogger<CheckboxRoot>>(Logger);
         ButtonModule = Context.JSInterop.SetupModule(ButtonModulePath);
         ButtonHandle = SetupHandle(ButtonModule);

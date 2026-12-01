@@ -25,6 +25,8 @@ public sealed class FieldTestContext : IDisposable
     {
         Context.Services.AddIodineHeadless();
         Context.Services.AddSingleton<TimeProvider>(Clock);
+        // An interactive render, as bUnit's in-process runtime stands for WebAssembly's; Form reads it (FRM-DOM-02's marker).
+        Context.UseInteractiveRendererInfo();
         Context.JSInterop.Mode = JSRuntimeMode.Loose;
         FormModule = Context.JSInterop.SetupModule(FormModulePath);
         FormHandle = FormModule.SetupModule("attach", _ => true);

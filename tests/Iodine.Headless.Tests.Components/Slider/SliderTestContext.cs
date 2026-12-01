@@ -31,6 +31,7 @@ public sealed class SliderTestContext : IDisposable
     public SliderTestContext()
     {
         Context.Services.AddIodineHeadless();
+        Context.UseInteractiveRendererInfo();
         SliderModule = Context.JSInterop.SetupModule(SliderModulePath);
         SliderHandle = SetupHandle(SliderModule);
         CompositeModule = Context.JSInterop.SetupModule(CompositeModulePath);

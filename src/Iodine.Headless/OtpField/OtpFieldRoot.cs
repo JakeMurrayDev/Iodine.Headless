@@ -877,7 +877,7 @@ public sealed class OtpFieldRoot : PartBase<OtpFieldRootState>
 
     private void OnEdited(OtpFieldEditReport edit) => _ = InvokeAsync(() => Enqueue(handleEdit, edit));
 
-    // Audit F2 (the Slider's request queue, issue 411's precedent): edits and autofills run one at a time, in the order they
+    // Audit F2 (SliderRoot.Enqueue is the precedent): edits and autofills run one at a time, in the order they
     // were reported, each after the previous one's request and callbacks finished. Base UI's onValueChange is synchronous, so
     // its next keystroke reads the committed value; here an awaited OnValueChange would otherwise let the next edit read the
     // value from before the commit. With nothing queued the work starts at once, inside a WebAssembly dispatch too.

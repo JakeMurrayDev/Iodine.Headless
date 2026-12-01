@@ -310,6 +310,8 @@ public static class FixtureCatalog
         ["list-values-collation"] = new(typeof(ListValuesCollationFixture)),
         ["list-values-indicator"] = new(typeof(ListValuesIndicatorFixture)),
         ["list-values-hidden-input"] = new(typeof(ListValuesHiddenInputFixture)),
+        // The audit's AUT F10 and NUM F3 (2026-12-01): a default filter with no Culture under the browser's locale.
+        ["list-values-browser-culture"] = new(typeof(ListValuesBrowserCultureFixture)),
 
         // M5 track 12 (issue 197): Menu's filter mode.
         ["menu-filter-root"] = new(typeof(MenuFilterRootFixture)),

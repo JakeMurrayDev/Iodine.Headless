@@ -1,4 +1,7 @@
-import { delayCircuit, expect, gotoFixture, test, type Page } from './helpers';
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
+import { type Browser, type BrowserContext, type Locator } from '@playwright/test';
+import { delayCircuit, expect, gotoFixture, test, type Page, type RenderMode } from './helpers';
 import { gotoPopupFixture } from './suites/popupFixture';
 
 // M5 track 4 (issue 162): the shared list value layer's L4 titles on its test-only fixtures (`list-values-*`), both render
@@ -117,32 +120,109 @@ test.describe('item indicator', () => {
 });
 
 test.describe('collation', () => {
-  // UTL-I18N-09..11 and ADR 01 decision 2's note of 2026-11-04: a subset of the L1 collation table
+  // UTL-I18N-09..11 and ADR 01 decision 2's notes of 2026-11-04 and 2026-12-01: the L1 collation table
   // (tests/Iodine.Headless.Tests/ListValues/Data/collation-table.json) run by the collator filter in the page's runtime, as
-  // `contains,startsWith,endsWith`. The expected answers are the L1 table's, Intl.Collator's.
-  const subset: Record<string, string> = {
-    'en-US|Résumé|resume': 'true,true,true',
-    'en-US|Résumé|resume': 'false,false,false',
-    'en-US|Jean-Luc|jean luc': 'true,true,true',
-    'de-DE|Straße|strasse': 'false,true,false',
-    'en-US|Æther|aether': 'false,true,false',
-    'tr-TR|İstanbul|istanbul': 'true,true,true',
-    'tr-TR|ISPARTA|isparta': 'false,false,false',
-    'en-US|ＡＢＣ|abc': 'true,true,true',
-    'ja-JP|カタカナ|かたかな': 'true,true,true',
-  };
-
+  // `contains,startsWith,endsWith`. The expected answers are the table's, Intl.Collator's.
+  //
   // Restated 2026-11-19 (M6 track 6, issue 277; design point 5 (a), granted by the orchestrator 2026-11-18; the M6 plan's
   // decision 11 (a), chosen by the user 2026-11-18): the fixture host loads all globalization data
   // (BlazorWebAssemblyLoadAllGlobalizationData, for NumberField's cultures), so tr-TR and ja-JP are predefined on WebAssembly
   // too and every row holds on both modes. The `loaded` filter and the title "port: on WebAssembly a culture outside the
   // loaded ICU data compares under the root collation" are gone with the EFIGS-only data they described; the root-collation
   // fallback of a culture outside an application's loaded data stays a consumer fact in ADR 01.
-  test('port: the collator filter answers the collation table on both modes for every culture the runtime has data for', async ({ page, mode }) => {
-    const fixture = await gotoFixture(page, mode, 'list-values-collation');
+  //
+  // Restated 2026-12-01 (the audit's AUT F2 and F6): every row of the table, read here and embedded in the fixture, instead
+  // of a subset of nine copied by hand, so the search-collation and symbol rows run on WebAssembly's ICU too. The rows marked
+  // `search` need CLDR's search collation, which WebAssembly's ICU data does not have (dotnet/icu's wasm filter keeps only
+  // the `default`, `standard` and `private-kana` collations; ADR 01 decision 2's note of 2026-12-01): on WebAssembly they are
+  // the second title's, and the first asserts every other row. The fixture's `data-search-collation` pins that profile per
+  // mode, so a runtime that ships the search collations turns the titles red.
+  interface CollationRow { locale: string; text: string; query: string; contains: boolean; startsWith: boolean; endsWith: boolean; search: boolean }
+  const table = JSON.parse(readFileSync(new URL('../Iodine.Headless.Tests/ListValues/Data/collation-table.json', import.meta.url), 'utf8')) as { rows: CollationRow[] };
+  const key = (row: CollationRow): string => `${row.locale}|${row.text}|${row.query}`;
+  const intl = (row: CollationRow): string => `${row.contains},${row.startsWith},${row.endsWith}`;
 
-    for (const [key, expected] of Object.entries(subset)) {
-      await expect(fixture.locator(`[data-row="${key}"]`)).toHaveText(expected);
+  async function answers(page: Page, mode: RenderMode): Promise<{ search: string | null; filter: Record<string, string>; standard: Record<string, string> }> {
+    const fixture = await gotoFixture(page, mode, 'list-values-collation');
+    await expect(fixture).toHaveAttribute('data-rows', String(table.rows.length));
+    test.info().annotations.push({ type: 'globalization', description: (await fixture.getAttribute('data-globalization')) ?? '' });
+    const rows = await fixture.locator('[data-row]').evaluateAll((elements) =>
+      elements.map((element) => [element.getAttribute('data-row')!, element.textContent ?? '', element.getAttribute('data-standard') ?? ''] as const));
+    return {
+      search: await fixture.getAttribute('data-search-collation'),
+      filter: Object.fromEntries(rows.map(([row, answer]) => [row, answer])),
+      standard: Object.fromEntries(rows.map(([row, , standard]) => [row, standard])),
+    };
+  }
+
+  test('port: the collator filter answers the collation table on both modes for every culture the runtime has data for', async ({ page, mode }) => {
+    const { search, filter } = await answers(page, mode);
+    expect(search).toBe(mode === 'server' ? 'present' : 'absent');
+
+    const asserted = table.rows.filter((row) => search === 'present' || !row.search);
+    expect(Object.fromEntries(asserted.map((row) => [key(row), filter[key(row)]]))).toEqual(Object.fromEntries(asserted.map((row) => [key(row), intl(row)])));
+  });
+
+  // `@coverage`: it pins the runtime's profile, which the old comparer had too (the standard collation on WebAssembly).
+  test('port: on WebAssembly, whose ICU data has no search collations, a row that needs one compares under the culture\'s standard collation', { tag: '@coverage' }, async ({ page, mode }) => {
+    test.skip(mode !== 'wasm', 'Server runs CoreCLR, whose ICU data has the search collations; the first title asserts these rows there');
+    const { search, filter, standard } = await answers(page, mode);
+    expect(search).toBe('absent');
+
+    const rows = table.rows.filter((row) => row.search);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(Object.fromEntries(rows.map((row) => [key(row), filter[key(row)]]))).toEqual(Object.fromEntries(rows.map((row) => [key(row), standard[key(row)]])));
+    // The relaxation is real: at least one row's standard answer is not Intl's.
+    expect(rows.some((row) => standard[key(row)] !== intl(row))).toBe(true);
+  });
+});
+
+test.describe('browser culture', () => {
+  // The audit's AUT F10 and NUM F3 (2026-12-01; ADR 01's row "UTL-I18N-08 (the browser's locale as the default culture)"):
+  // Base UI's `locale` left undefined is the browser's default locale on both modes. The port's parts with no Culture
+  // take the culture of the browser's Intl default locale, which the `dom` module reports once per circuit or runtime
+  // (BrowserCulture). The fixture filters AutocompleteRoot.test.tsx's locale items, Isparta and İzmir, under a browser
+  // whose locale is tr-TR, where a typed `i` matches only İzmir; the fixture host's own culture is not Turkish. The worker's
+  // shared context has the default locale, so each title opens a context of its own with `locale` set.
+  async function openInLocale(browser: Browser, locale: string, mode: RenderMode, testCase: string, delayMs = 0): Promise<{ page: Page; fixture: Locator; context: BrowserContext }> {
+    const baseURL = test.info().project.use.baseURL;
+    const context = await browser.newContext({ locale, ...(baseURL ? { baseURL } : {}) });
+    const page = await context.newPage();
+    if (mode === 'server' && delayMs > 0) {
+      await delayCircuit(page, delayMs);
+    }
+    const fixture = await gotoPopupFixture(page, mode, 'list-values-browser-culture', { case: testCase });
+    return { page, fixture, context };
+  }
+
+  for (const [testCase, role, article] of [['autocomplete', 'option', 'an'], ['combobox', 'option', 'a'], ['menu', 'menuitem', 'a']] as const) {
+    // `@coverage-wasm`: the defect was Server's; on WebAssembly the runtime's culture was the browser's language already.
+    test(`port: ${article} ${testCase} filter without a Culture matches under the browser's locale on both modes`, { tag: '@coverage-wasm' }, async ({ browser, mode }) => {
+      const { page, context } = await openInLocale(browser, 'tr-TR', mode, testCase);
+      try {
+        await page.getByTestId('input').click();
+        await page.getByTestId('input').pressSequentially('i');
+
+        await expect(page.getByRole(role)).toHaveText(['İzmir']);
+      } finally {
+        await context.close();
+      }
+    });
+  }
+
+  // On Server the locale is read after the first interactive render and arrives a round trip later (150 ms each way here);
+  // a text typed before it stays as typed, reported once, and the list is filtered again under the new culture.
+  test('port: a text typed before the browser\'s locale arrives stays as typed, and the list filters again under the locale', { tag: '@coverage-wasm' }, async ({ browser, mode }) => {
+    const { page, fixture, context } = await openInLocale(browser, 'tr-TR', mode, 'autocomplete', 150);
+    try {
+      await page.getByTestId('input').click();
+      await page.getByTestId('input').pressSequentially('i');
+
+      await expect(page.getByRole('option')).toHaveText(['İzmir']);
+      await expect(page.getByTestId('input')).toHaveValue('i');
+      await expect(fixture).toHaveAttribute('data-value-changes', 'i:input-change');
+    } finally {
+      await context.close();
     }
   });
 });

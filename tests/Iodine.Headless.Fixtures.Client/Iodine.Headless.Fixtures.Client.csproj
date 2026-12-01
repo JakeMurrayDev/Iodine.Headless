@@ -27,6 +27,14 @@
     <RuntimeHostConfigurationOption Include="Iodine.Headless.DevelopmentWarnings" Value="true" />
   </ItemGroup>
 
+  <!--
+    The L1 collation table (UTL-I18N-09..11; ADR 01 decision 2's notes of 2026-11-04 and 2026-12-01), embedded so the
+    `list-values-collation` fixture runs every row in the page's runtime, CoreCLR on Server and the WebAssembly runtime's ICU.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\Iodine.Headless.Tests\ListValues\Data\collation-table.json" LogicalName="collation-table.json" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\Iodine.Headless\Iodine.Headless.csproj" />
     <!-- The generators run on the test-only popup hosts' state records ([PartState], [StoreState]), as in a consumer's project. -->

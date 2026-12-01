@@ -65,6 +65,40 @@ test.describe('<Autocomplete.Root />', () => {
     });
   });
 
+  test.describe('Form', () => {
+    // AUT-FRM-02, FRM-07, DOM-01, PTR-02 (AutocompleteRoot.test.tsx:2212-2256). Restored at L4 2026-12-01 (the audit's AUT F9):
+    // the 2026-11-30 re-tag to L2 read the values Base UI's Form hands its callback, not the browser's FormData. Base UI's
+    // `createFormDataSpy('search')` is the Form's `onSubmit`, which prevents the navigation and reads
+    // `new FormData(form).get('search')`. The port's Form prevents the browser's first `submit` and re-issues it once C# lets
+    // it through (FRM-EVT-01, the `form` module), so the listener reads the submission the browser would perform: the event
+    // that reaches it not yet prevented.
+    test('submits the popup input value through native FormData when rendering a field-aware input', { tag: '@coverage' }, async ({ page, mode }) => {
+      await goto(page, mode, 'field-aware-popup');
+      await page.evaluate(() => {
+        (window as unknown as { submitted: string[] }).submitted = [];
+        document.querySelector('[data-testid=form]')!.addEventListener('submit', (event) => {
+          if (event.defaultPrevented) {
+            return;
+          }
+          event.preventDefault();
+          (window as unknown as { submitted: string[] }).submitted.push(String(new FormData(event.currentTarget as HTMLFormElement).get('search')));
+        });
+      });
+
+      await page.getByTestId('trigger').click();
+      const input = page.getByTestId('input');
+      await expect(input).toBeVisible();
+      await expect(input).not.toHaveAttribute('name');
+
+      await page.getByRole('option', { name: 'alpha' }).click();
+      await expect(page.getByTestId('trigger')).toHaveText('alpha');
+
+      await page.getByRole('button', { name: 'Submit' }).click();
+
+      await expect.poll(() => submitted(page)).toEqual(['alpha']);
+    });
+  });
+
   test.describe('prop: submitOnItemClick', () => {
     // AUT-PTR-03
     test('uses the combobox input form when another unscoped control owns the validation ref', { tag: '@coverage' }, async ({ page, mode }) => {

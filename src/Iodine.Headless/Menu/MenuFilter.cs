@@ -24,9 +24,9 @@ public readonly struct MenuFilter : IEquatable<MenuFilter>
     // The default instance compares as Create() does, under the current culture.
     private CollatorFilter Collator => collator.CompareInfo is null ? CollatorFilter.Create() : collator;
 
-    /// <summary>Creates matchers that ignore case, marks, symbols, kana type and width unless <paramref name="options"/> says otherwise.</summary>
+    /// <summary>Creates matchers that ignore case, marks, punctuation, kana type and width unless <paramref name="options"/> says otherwise.</summary>
     /// <param name="culture">The culture of the comparison, or <see langword="null"/> for the current culture.</param>
-    /// <param name="options">The comparison options, which replace the default (case, marks, symbols, kana type and width ignored).</param>
+    /// <param name="options">The comparison options, which replace the default (case, marks, kana type and width ignored); the comparison is the culture's search collation, which ignores punctuation, not symbols.</param>
     /// <returns>The matchers.</returns>
     public static MenuFilter Create(CultureInfo? culture = null, CompareOptions? options = null) => new(CollatorFilter.Create(culture, options));
 

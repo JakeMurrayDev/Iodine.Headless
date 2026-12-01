@@ -12,16 +12,18 @@ namespace Iodine.Headless.Tests.Rendering;
 public sealed class ServiceRegistrationTests
 {
     // M6 track 7 (issue 278; granted by the orchestrator 2026-11-19): the one-time code field's warnings log joins them.
-    [Fact(DisplayName = "port: AddIodineHeadless registers eight scoped services, the toast manager and the one-time code field's log among them")]
+    // 2026-12-01 (the audit's AUT F10 and NUM F3; ADR 01's row of that date): the browser's culture joins them.
+    [Fact(DisplayName = "port: AddIodineHeadless registers nine scoped services, the toast manager, the one-time code field's log and the browser's culture among them")]
     [Trait("Requirement", "TST-API-03")]
     [Trait("Requirement", "OTP-EDGE-02")]
-    public void AddIodineHeadless_registers_eight_scoped_services()
+    [Trait("Requirement", "UTL-I18N-08")]
+    public void AddIodineHeadless_registers_nine_scoped_services()
     {
         ServiceCollection services = new();
 
         services.AddIodineHeadless();
 
-        Assert.Equal(8, services.Count);
+        Assert.Equal(9, services.Count);
         Assert.All(services, descriptor => Assert.Equal(ServiceLifetime.Scoped, descriptor.Lifetime));
         Assert.Equal(
             [
@@ -33,6 +35,7 @@ public sealed class ServiceRegistrationTests
                 typeof(DefaultFormScope),
                 typeof(ToastManager),
                 typeof(OtpFieldDevelopmentLog),
+                typeof(BrowserCulture),
             ],
             services.Select(descriptor => descriptor.ServiceType));
     }

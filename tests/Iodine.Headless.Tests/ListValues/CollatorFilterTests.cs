@@ -61,15 +61,22 @@ public sealed class CollatorFilterTests
 
     // ICU's `base` strength ignores width and kana type too, so they join the defaults on the collation table's evidence
     // (design point 3 of M5 track 4, settled by the orchestrator 2026-11-04): without them three rows differed.
-    [Fact(DisplayName = "port: the default comparison ignores case, non-spacing marks, symbols, kana type and width, and caller options replace it")]
+    // Restated 2026-12-01 (the audit's AUT F2 and F6; ADR 01 decision 2's note of 2026-12-01): Intl's `usage: 'search'` and
+    // `ignorePunctuation` belong to the comparer, the culture's search collation with ignorable punctuation, so
+    // IgnoreSymbols, which also ignores symbols and currency signs, left the defaults.
+    [Fact(DisplayName = "port: the default comparison is the culture's search collation with ignorable punctuation, ignoring case, non-spacing marks, kana type and width, and caller options replace the options")]
     [Trait("Requirement", "UTL-I18N-08")]
-    public void The_default_comparison_ignores_case_marks_symbols_kana_type_and_width_and_caller_options_replace_it()
+    public void The_default_comparison_is_the_search_collation_with_ignorable_punctuation_and_caller_options_replace_the_options()
     {
         CultureInfo culture = new("en-US");
+        CollatorFilter filter = CollatorFilter.Create(culture);
 
-        Assert.Equal(CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace | CompareOptions.IgnoreSymbols | CompareOptions.IgnoreKanaType | CompareOptions.IgnoreWidth, CollatorFilter.Create(culture).Options);
+        Assert.Equal(CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace | CompareOptions.IgnoreKanaType | CompareOptions.IgnoreWidth, filter.Options);
+        Assert.True(filter.Contains("Jean-Luc", "jean luc"));
+        Assert.False(filter.Contains("C++", "c#"));
+        Assert.True(CollatorFilter.Create(new CultureInfo("cs-CZ")).Contains("Česko", "cesko"));
         Assert.False(CollatorFilter.Create(culture, CompareOptions.None).Contains("Résumé", "resume"));
-        Assert.NotEqual(CollatorFilter.Create(culture), CollatorFilter.Create(culture, CompareOptions.IgnoreCase));
+        Assert.NotEqual(filter, CollatorFilter.Create(culture, CompareOptions.IgnoreCase));
     }
 
     [Theory(DisplayName = "port: the collation table row agrees with Intl.Collator")]
@@ -81,6 +88,85 @@ public sealed class CollatorFilterTests
         CollatorFilter filter = CollatorFilter.Create(new CultureInfo(locale));
         Assert.Equal((contains, startsWith, endsWith), (filter.Contains(text, query), filter.StartsWith(text, query), filter.EndsWith(text, query)));
         Assert.False(string.IsNullOrEmpty(rowCase));
+    }
+
+    // 2026-12-01 (the audit's AUT F2; ADR 01 decision 2's note of 2026-12-01): Intl's usage and ignorePunctuation are BCP 47
+    // keywords on the culture's tag, whose own extensions are dropped (Intl's usage overrides a `co` keyword).
+    [Fact(DisplayName = "port: the search comparer's name is the culture's tag without its extensions, und for the invariant culture, with co-search and ka-shifted")]
+    [Trait("Requirement", "UTL-I18N-08")]
+    public void The_search_comparers_name_is_the_tag_with_co_search_and_ka_shifted()
+    {
+        Assert.Equal("cs-CZ-u-co-search-ka-shifted", CollatorFilter.SearchName("cs-CZ"));
+        Assert.Equal("zh-Hant-TW-u-co-search-ka-shifted", CollatorFilter.SearchName("zh-Hant-TW"));
+        Assert.Equal("ja-JP-u-co-search-ka-shifted", CollatorFilter.SearchName("ja-JP-u-ca-japanese"));
+        Assert.Equal("und-u-co-search-ka-shifted", CollatorFilter.SearchName(string.Empty));
+        Assert.Equal("cs-CZ_search", CollatorFilter.Create(new CultureInfo("cs-CZ")).CompareInfo.Name);
+        Assert.False(CollatorFilter.Create(new CultureInfo("cs-CZ")).Degraded);
+        Assert.True(CollatorFilter.Create(CultureInfo.InvariantCulture).Contains("Jean-Luc", "jean luc"));
+    }
+
+    // 2026-12-01 (the brief's invariant-globalization clause; ADR 01 decision 2's note of 2026-12-01): a runtime that cannot
+    // give the search comparer (invariant globalization throws CultureNotFoundException for its name) or gives one whose
+    // keywords did not take keeps the culture's own comparer and the old options, symbols ignored for punctuation.
+    [Fact(DisplayName = "port: without the culture's search collation the filter degrades to the culture's own comparison with symbols ignored, and says so")]
+    [Trait("Requirement", "UTL-I18N-08")]
+    public void Without_the_search_collation_the_filter_degrades_to_the_cultures_own_comparison()
+    {
+        CultureInfo culture = new("en-US");
+
+        (CompareInfo refused, bool refusedDegraded) = CollatorFilter.Resolve(culture, static name => throw new CultureNotFoundException(nameof(name), name, "no data"));
+        (CompareInfo ignored, bool ignoredDegraded) = CollatorFilter.Resolve(culture, static _ => CultureInfo.GetCultureInfo("en-US").CompareInfo);
+        (CompareInfo search, bool searchDegraded) = CollatorFilter.Resolve(culture, CompareInfo.GetCompareInfo);
+
+        Assert.Same(culture.CompareInfo, refused);
+        Assert.True(refusedDegraded);
+        Assert.Same(culture.CompareInfo, ignored);
+        Assert.True(ignoredDegraded);
+        Assert.Equal("en-US_search", search.Name);
+        Assert.False(searchDegraded);
+        Assert.Equal(CollatorFilter.DefaultOptions | CompareOptions.IgnoreSymbols, CollatorFilter.DegradedOptions);
+    }
+
+    // The invariant-globalization run (ADR 01 decision 2's note of 2026-12-01): skipped in the main run, run by build-and-test's
+    // step "Test (.NET, invariant globalization)", `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 dotnet test --project
+    // tests/Iodine.Headless.Tests --filter-method "*Under_invariant_globalization*"` (InvariantGlobalizationRun). There only
+    // the invariant culture exists; the filter degrades without throwing, folds case only, and compares accents and
+    // punctuation exactly.
+    [Fact(DisplayName = "port: under invariant globalization the default filter degrades without throwing and folds case only")]
+    [Trait("Requirement", "UTL-I18N-08")]
+    public void Under_invariant_globalization_the_default_filter_degrades_and_folds_case_only()
+    {
+        InvariantGlobalizationRun.Require();
+
+        CollatorFilter filter = CollatorFilter.Create();
+
+        Assert.True(filter.Degraded);
+        Assert.True(CollatorFilter.IsDegraded());
+        Assert.Same(CultureInfo.InvariantCulture.CompareInfo, filter.CompareInfo);
+        Assert.True(filter.Contains("RESUME", "resume"));
+        Assert.False(filter.Contains("Résumé", "resume"));
+        Assert.False(filter.Contains("Jean-Luc", "jean luc"));
+    }
+
+    // The review of 2026-12-01 (hardening): the process-wide comparer cache is bounded; a culture past its capacity is resolved
+    // on each use and still compares under its search collation.
+    [Fact(DisplayName = "port: the comparer cache keeps at most its capacity, and a culture past it is resolved on each use")]
+    [Trait("Requirement", "UTL-I18N-08")]
+    public void The_comparer_cache_keeps_at_most_its_capacity()
+    {
+        System.Collections.Concurrent.ConcurrentDictionary<string, CollatorFilter.SearchComparer> cache = new(StringComparer.Ordinal);
+        CultureInfo czech = new("cs-CZ");
+
+        CollatorFilter.SearchComparer first = CollatorFilter.ComparerOf(czech, cache, capacity: 2);
+        CollatorFilter.ComparerOf(new CultureInfo("pl-PL"), cache, capacity: 2);
+        CollatorFilter.SearchComparer past = CollatorFilter.ComparerOf(new CultureInfo("hu-HU"), cache, capacity: 2);
+
+        Assert.Equal(2, cache.Count);
+        Assert.False(cache.ContainsKey("hu-HU"));
+        Assert.Equal("hu-HU_search", past.CompareInfo.Name);
+        Assert.False(past.Degraded);
+        Assert.Same(first, CollatorFilter.ComparerOf(czech, cache, capacity: 2));
+        Assert.Equal(256, CollatorFilter.MaxCachedComparers);
     }
 
     public static TheoryData<string, string, string, string, bool, bool, bool> Rows()

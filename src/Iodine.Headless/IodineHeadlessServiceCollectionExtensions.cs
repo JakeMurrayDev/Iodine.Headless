@@ -13,17 +13,18 @@ public static class IodineHeadlessServiceCollectionExtensions
     // (the toggle's missing-value message, chosen by the user 2026-10-26); ADR 05 Amendments 2026-11-18 item 3 (the toast
     // manager, scoped, never a singleton, which would span circuits on the server; chosen by the user 2026-11-18). The
     // remark said "five" while six were registered (PlatformFlags, 2026-11-04, was not counted); it states the count that
-    // ServiceRegistrationTests checks. The second paragraph of the remarks: design point 10-411a (a), chosen by the user
+    // ServiceRegistrationTests checks (nine from 2026-12-01, BrowserCulture). The second paragraph of the remarks: design point 10-411a (a), chosen by the user
     // 2026-11-27, its consumer-facing home chosen by the user the same day (issue 411; ADR 01 Amendments 2026-11-27).
     /// <summary>Registers the services every part needs.</summary>
     /// <param name="services">The service collection to add the services to.</param>
     /// <returns>The same service collection, so that calls can be chained.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="services"/> is <see langword="null"/>.</exception>
     /// <remarks>
-    /// Registers eight scoped services: the id generator, <see cref="PartIdGenerator"/>; the platform hints; the sets of the
+    /// Registers nine scoped services: the id generator, <see cref="PartIdGenerator"/>; the platform hints; the sets of the
     /// button, collapsible and toggle development messages already written in the session; the form scope of the fields
-    /// outside a form; the <see cref="ToastManager"/> that toast providers without a manager of their own use; and the set
-    /// of the one-time code fields' development messages already written in the session.
+    /// outside a form; the <see cref="ToastManager"/> that toast providers without a manager of their own use; the set
+    /// of the one-time code fields' development messages already written in the session; and the culture of the browser's
+    /// default locale, which the parts whose <c>Culture</c> is not set use once the browser reports it.
     /// <para>
     /// On Blazor Server, an input can make more render batches than the circuit sends before the browser acknowledges them
     /// (<c>CircuitOptions.MaxBufferedUnacknowledgedRenderBatches</c>, 10 by default). A press on a slider makes ten, so a
@@ -55,6 +56,10 @@ public static class IodineHeadlessServiceCollectionExtensions
 
         // M6 track 7 (issue 278; granted by the orchestrator 2026-11-19): the one-time code fields' warnings, once per session.
         services.AddScoped<OtpFieldDevelopmentLog>();
+
+        // The audit's AUT F10 and NUM F3 (2026-12-01; ADR 01's row of that date): the browser's default locale, read once
+        // per circuit or runtime, for the parts whose Culture is not set.
+        services.AddScoped<BrowserCulture>();
         return services;
     }
 }

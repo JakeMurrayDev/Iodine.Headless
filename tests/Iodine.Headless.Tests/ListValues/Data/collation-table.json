@@ -8,7 +8,8 @@
       "case": "accents (filter.test.ts)",
       "contains": true,
       "startsWith": true,
-      "endsWith": true
+      "endsWith": true,
+      "search": false
     },
     {
       "locale": "en-US",
@@ -17,7 +18,8 @@
       "case": "case",
       "contains": true,
       "startsWith": true,
-      "endsWith": true
+      "endsWith": true,
+      "search": false
     },
     {
       "locale": "en-US",
@@ -26,7 +28,8 @@
       "case": "decomposed accents: the window counts code units",
       "contains": false,
       "startsWith": false,
-      "endsWith": false
+      "endsWith": false,
+      "search": false
     },
     {
       "locale": "en-US",
@@ -35,7 +38,8 @@
       "case": "punctuation against whitespace, whole string",
       "contains": true,
       "startsWith": true,
-      "endsWith": true
+      "endsWith": true,
+      "search": false
     },
     {
       "locale": "en-US",
@@ -44,7 +48,8 @@
       "case": "punctuation inside the item: the window counts code units",
       "contains": false,
       "startsWith": false,
-      "endsWith": false
+      "endsWith": false,
+      "search": false
     },
     {
       "locale": "en-US",
@@ -53,7 +58,8 @@
       "case": "whitespace, whole string",
       "contains": true,
       "startsWith": true,
-      "endsWith": true
+      "endsWith": true,
+      "search": false
     },
     {
       "locale": "en-US",
@@ -62,7 +68,8 @@
       "case": "whitespace inside the item",
       "contains": false,
       "startsWith": false,
-      "endsWith": false
+      "endsWith": false,
+      "search": false
     },
     {
       "locale": "de-DE",
@@ -71,7 +78,8 @@
       "case": "ß against ss, whole string",
       "contains": false,
       "startsWith": true,
-      "endsWith": false
+      "endsWith": false,
+      "search": false
     },
     {
       "locale": "de-DE",
@@ -80,7 +88,8 @@
       "case": "ss against ß, whole string",
       "contains": false,
       "startsWith": false,
-      "endsWith": false
+      "endsWith": false,
+      "search": false
     },
     {
       "locale": "de-DE",
@@ -89,7 +98,8 @@
       "case": "ß against ss inside the item",
       "contains": false,
       "startsWith": false,
-      "endsWith": false
+      "endsWith": false,
+      "search": false
     },
     {
       "locale": "en-US",
@@ -98,7 +108,8 @@
       "case": "æ against ae",
       "contains": false,
       "startsWith": true,
-      "endsWith": false
+      "endsWith": false,
+      "search": false
     },
     {
       "locale": "en-US",
@@ -107,7 +118,8 @@
       "case": "æ against ae inside the item",
       "contains": false,
       "startsWith": false,
-      "endsWith": false
+      "endsWith": false,
+      "search": false
     },
     {
       "locale": "tr-TR",
@@ -116,7 +128,8 @@
       "case": "dotted capital I under tr-TR",
       "contains": true,
       "startsWith": true,
-      "endsWith": true
+      "endsWith": true,
+      "search": false
     },
     {
       "locale": "tr-TR",
@@ -125,7 +138,8 @@
       "case": "dotless capital I under tr-TR",
       "contains": false,
       "startsWith": false,
-      "endsWith": false
+      "endsWith": false,
+      "search": false
     },
     {
       "locale": "en-US",
@@ -134,7 +148,8 @@
       "case": "dotless capital I under en-US",
       "contains": true,
       "startsWith": true,
-      "endsWith": true
+      "endsWith": true,
+      "search": false
     },
     {
       "locale": "en-US",
@@ -143,7 +158,8 @@
       "case": "full-width letters",
       "contains": true,
       "startsWith": true,
-      "endsWith": true
+      "endsWith": true,
+      "search": false
     },
     {
       "locale": "ja-JP",
@@ -152,7 +168,8 @@
       "case": "katakana against hiragana",
       "contains": true,
       "startsWith": true,
-      "endsWith": true
+      "endsWith": true,
+      "search": false
     },
     {
       "locale": "ja-JP",
@@ -161,7 +178,8 @@
       "case": "half-width katakana against katakana",
       "contains": true,
       "startsWith": true,
-      "endsWith": true
+      "endsWith": true,
+      "search": false
     },
     {
       "locale": "en-US",
@@ -170,7 +188,8 @@
       "case": "empty query",
       "contains": true,
       "startsWith": true,
-      "endsWith": true
+      "endsWith": true,
+      "search": false
     },
     {
       "locale": "en-US",
@@ -179,7 +198,218 @@
       "case": "query longer than the item",
       "contains": false,
       "startsWith": false,
-      "endsWith": false
+      "endsWith": false,
+      "search": false
+    },
+    {
+      "locale": "cs-CZ",
+      "text": "Česko",
+      "query": "cesko",
+      "case": "Czech search folds č to c",
+      "contains": true,
+      "startsWith": true,
+      "endsWith": true,
+      "search": true
+    },
+    {
+      "locale": "pl-PL",
+      "text": "Łódź",
+      "query": "lodz",
+      "case": "Polish search folds ł, ó and ź",
+      "contains": true,
+      "startsWith": true,
+      "endsWith": true,
+      "search": true
+    },
+    {
+      "locale": "hu-HU",
+      "text": "Győr",
+      "query": "gyor",
+      "case": "Hungarian search folds ő",
+      "contains": true,
+      "startsWith": true,
+      "endsWith": true,
+      "search": true
+    },
+    {
+      "locale": "ro-RO",
+      "text": "Timișoara",
+      "query": "timisoara",
+      "case": "Romanian search folds ș",
+      "contains": true,
+      "startsWith": true,
+      "endsWith": true,
+      "search": true
+    },
+    {
+      "locale": "lt-LT",
+      "text": "Šiauliai",
+      "query": "siauliai",
+      "case": "Lithuanian search folds š",
+      "contains": true,
+      "startsWith": true,
+      "endsWith": true,
+      "search": true
+    },
+    {
+      "locale": "lv-LV",
+      "text": "Rīga",
+      "query": "riga",
+      "case": "Latvian search folds ī",
+      "contains": true,
+      "startsWith": true,
+      "endsWith": true,
+      "search": true
+    },
+    {
+      "locale": "et-EE",
+      "text": "Pärnu",
+      "query": "parnu",
+      "case": "Estonian search folds ä",
+      "contains": true,
+      "startsWith": true,
+      "endsWith": true,
+      "search": true
+    },
+    {
+      "locale": "uk-UA",
+      "text": "Їжак",
+      "query": "іжак",
+      "case": "Ukrainian search folds ї to і",
+      "contains": true,
+      "startsWith": true,
+      "endsWith": true,
+      "search": true
+    },
+    {
+      "locale": "sl-SI",
+      "text": "Žalec",
+      "query": "zalec",
+      "case": "Slovenian search folds ž",
+      "contains": true,
+      "startsWith": true,
+      "endsWith": true,
+      "search": true
+    },
+    {
+      "locale": "de-DE",
+      "text": "Müller",
+      "query": "mul",
+      "case": "German search: ü is ue, so mul is no prefix",
+      "contains": false,
+      "startsWith": false,
+      "endsWith": false,
+      "search": true
+    },
+    {
+      "locale": "de-DE",
+      "text": "Müller",
+      "query": "mueller",
+      "case": "German search: ü matches ue, whole string",
+      "contains": false,
+      "startsWith": true,
+      "endsWith": false,
+      "search": true
+    },
+    {
+      "locale": "en-US",
+      "text": "Müller",
+      "query": "mul",
+      "case": "English folds ü to u",
+      "contains": true,
+      "startsWith": true,
+      "endsWith": false,
+      "search": false
+    },
+    {
+      "locale": "sv-SE",
+      "text": "Malmö",
+      "query": "malmo",
+      "case": "Swedish search keeps ö a letter of its own",
+      "contains": false,
+      "startsWith": false,
+      "endsWith": false,
+      "search": false
+    },
+    {
+      "locale": "es-ES",
+      "text": "España",
+      "query": "espana",
+      "case": "Spanish search keeps ñ a letter of its own",
+      "contains": false,
+      "startsWith": false,
+      "endsWith": false,
+      "search": false
+    },
+    {
+      "locale": "tr-TR",
+      "text": "Çanakkale",
+      "query": "canakkale",
+      "case": "Turkish search keeps ç a letter of its own",
+      "contains": false,
+      "startsWith": false,
+      "endsWith": false,
+      "search": false
+    },
+    {
+      "locale": "en-US",
+      "text": "C++",
+      "query": "c#",
+      "case": "a symbol is not punctuation",
+      "contains": false,
+      "startsWith": false,
+      "endsWith": false,
+      "search": false
+    },
+    {
+      "locale": "en-US",
+      "text": "a+b",
+      "query": "a$b",
+      "case": "plus sign against dollar sign",
+      "contains": false,
+      "startsWith": false,
+      "endsWith": false,
+      "search": false
+    },
+    {
+      "locale": "en-US",
+      "text": "€5",
+      "query": "$5",
+      "case": "currency signs",
+      "contains": false,
+      "startsWith": false,
+      "endsWith": false,
+      "search": false
+    },
+    {
+      "locale": "en-US",
+      "text": "apple pie",
+      "query": "$",
+      "case": "a symbol-only query",
+      "contains": false,
+      "startsWith": false,
+      "endsWith": false,
+      "search": false
+    },
+    {
+      "locale": "en-US",
+      "text": "a#b",
+      "query": "a-b",
+      "case": "the number sign is punctuation",
+      "contains": true,
+      "startsWith": true,
+      "endsWith": true,
+      "search": false
+    },
+    {
+      "locale": "en-US",
+      "text": "a°b",
+      "query": "a-b",
+      "case": "the degree sign is a symbol",
+      "contains": false,
+      "startsWith": false,
+      "endsWith": false,
+      "search": false
     }
   ]
 }

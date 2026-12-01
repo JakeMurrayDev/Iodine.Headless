@@ -1,0 +1,80 @@
+@namespace Iodine.Headless.Fixtures.Client.ListValuesFixtures
+@using Iodine.Headless
+@using Iodine.Headless.Fixtures.Client.ComboboxFixtures
+@inherits ComboboxL4FixtureBase
+
+@*
+    The `list-values-browser-culture` fixture (tests/browser/list-values.spec.ts; the audit's AUT F10 and NUM F3, ADR 01's
+    row of 2026-12-01): a default filter with no Culture over AutocompleteRoot.test.tsx's locale items, Isparta and İzmir,
+    which Turkish's dotted and dotless I tell apart. The spec opens it in a browser context whose locale it sets. The query's
+    `case`: `autocomplete` (an Input and a popup List), `combobox` (the same with a Combobox) and `menu` (a MenuFilterProvider
+    around an open menu with an Input and a List). Recorded: `value-changes` (Autocomplete's OnValueChange, Combobox's
+    OnInputValueChange and the menu's OnValueChange).
+*@
+<FixtureContainer Name="list-values-browser-culture" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync" @attributes="Records">
+    @SyncButton
+    @switch (Case)
+    {
+        case "autocomplete":
+            <AutocompleteRoot TValue="string" @ref="autocomplete" Items="s_items" OnValueChange="RecordValueChange">
+                <AutocompleteInput data-testid="input" />
+                <AutocompletePortal>
+                    <AutocompletePositioner>
+                        <AutocompletePopup>
+                            <AutocompleteList TValue="string">
+                                <ItemContent><AutocompleteItem TValue="string" Value="@context.Value">@context.Value</AutocompleteItem></ItemContent>
+                            </AutocompleteList>
+                        </AutocompletePopup>
+                    </AutocompletePositioner>
+                </AutocompletePortal>
+            </AutocompleteRoot>
+            break;
+        case "combobox":
+            <ComboboxRoot TValue="string" @ref="combobox" Items="s_items" OnInputValueChange="RecordValueChange">
+                <ComboboxInput data-testid="input" />
+                <ComboboxPortal>
+                    <ComboboxPositioner>
+                        <ComboboxPopup>
+                            <ComboboxList TValue="string">
+                                <ItemContent><ComboboxItem TValue="string" Value="@context.Value">@context.Value</ComboboxItem></ItemContent>
+                            </ComboboxList>
+                        </ComboboxPopup>
+                    </ComboboxPositioner>
+                </ComboboxPortal>
+            </ComboboxRoot>
+            break;
+        case "menu":
+            <MenuFilterProvider OnValueChange="RecordValueChange">
+                <MenuRoot TPayload="NoPayload" DefaultOpen="true" @ref="menu">
+                    <MenuTrigger TPayload="NoPayload">Cities</MenuTrigger>
+                    <MenuPortal>
+                        <MenuPositioner>
+                            <MenuPopup>
+                                <MenuInput aria-label="Filter cities" data-testid="input" @ref="menuInput" />
+                                <MenuList @ref="menuList">
+                                    @foreach (string item in s_items)
+                                    {
+                                        <MenuItem @key="item">@item</MenuItem>
+                                    }
+                                </MenuList>
+                            </MenuPopup>
+                        </MenuPositioner>
+                    </MenuPortal>
+                </MenuRoot>
+            </MenuFilterProvider>
+            break;
+    }
+</FixtureContainer>
+
+@code {
+    private static readonly string[] s_items = ["Isparta", "İzmir"];
+    private AutocompleteRoot<string>? autocomplete;
+    private ComboboxRoot<string>? combobox;
+    private MenuRoot<NoPayload>? menu;
+    private MenuInput? menuInput;
+    private MenuList? menuList;
+
+    protected override IEnumerable<Task> Attachments =>
+        [autocomplete?.SessionAttached ?? Task.CompletedTask, combobox?.SessionAttached ?? Task.CompletedTask, menu?.SessionAttached ?? Task.CompletedTask,
+         menuInput?.FilterAttached ?? Task.CompletedTask, menuList?.FilterAttached ?? Task.CompletedTask];
+}

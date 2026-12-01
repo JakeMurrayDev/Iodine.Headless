@@ -82,6 +82,9 @@ internal sealed class MenuRootBehavior<TPayload> : IAsyncDisposable
     private bool applied;
     private bool flagsRequested;
     private bool filterApplied;
+    private bool cultureRequested;
+    private bool disposed;
+    private BrowserCulture? filterCulture;
 
     /// <summary>Initializes a new instance of the <see cref="MenuRootBehavior{TPayload}"/> class.</summary>
     /// <param name="familyName">The root's family, such as <c>Menu</c>, which names its parts in warnings and messages.</param>
@@ -153,6 +156,12 @@ internal sealed class MenuRootBehavior<TPayload> : IAsyncDisposable
             _ = platform.EnsureAsync(jsRuntime).ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
         }
 
+        if (!cultureRequested && filterCulture is { Reported: null } && context?.Filter is not null)
+        {
+            cultureRequested = true;
+            RequestCulture();
+        }
+
         CopySessionInputs();
         Task sync = session!.AfterRenderAsync();
         await root.OnAfterRenderAsync();
@@ -163,6 +172,7 @@ internal sealed class MenuRootBehavior<TPayload> : IAsyncDisposable
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
+        disposed = true;
         root.Dispose();
         committed?.Dispose();
         childRegistration?.Dispose();
@@ -215,9 +225,14 @@ internal sealed class MenuRootBehavior<TPayload> : IAsyncDisposable
     // MNU-STR-14 (MenuRoot.tsx:768-783, MenuSubmenuRoot.tsx:22-32; M5 track 12): a root directly inside an unconsumed
     // MenuFilterProvider becomes filterable, fixed for its lifetime as Base UI's (a filter root cannot appear above a mounted
     // part without remounting it). MenuRoot and MenuSubmenuRoot call it; ContextMenu's and Menubar's shells do not.
+    // The audit's AUT F10 (2026-12-01; ADR 01's row "UTL-I18N-08 (the browser's locale as the default culture)"): the
+    // default filter's culture falls back to the browser's, read from the first after-render (OnAfterRenderAsync), and
+    // the degraded-filter warning is written once per session.
     /// <summary>Makes the menu filterable when the cascaded provider is one no root has consumed; only the first call counts.</summary>
     /// <param name="provider">The cascaded provider, <see cref="MenuFilterProviderContext.Consumed"/>, or <see langword="null"/>.</param>
-    public void ApplyFilter(MenuFilterProviderContext? provider)
+    /// <param name="services">The root's services, which hold the browser's culture; <see langword="null"/> for none.</param>
+    /// <param name="logger">The root's logger, for the degraded-filter warning; <see langword="null"/> for none.</param>
+    public void ApplyFilter(MenuFilterProviderContext? provider, IServiceProvider? services = null, ILogger? logger = null)
     {
         if (filterApplied)
         {
@@ -227,7 +242,13 @@ internal sealed class MenuRootBehavior<TPayload> : IAsyncDisposable
         filterApplied = true;
         if (provider is { IsConsumed: false })
         {
-            context!.Filter = new MenuFilterRootContext(provider, context);
+            filterCulture = services?.GetService(typeof(BrowserCulture)) as BrowserCulture;
+            MenuFilterRootContext filter = new(provider, context!, filterCulture);
+            context!.Filter = filter;
+            if (!provider.FilterSupplied && logger is not null)
+            {
+                filterCulture?.ReportDegradedFilter(logger, filter.DefaultCulture);
+            }
         }
     }
 
@@ -294,6 +315,37 @@ internal sealed class MenuRootBehavior<TPayload> : IAsyncDisposable
         }
 
         return current.Context?.RelayTarget;
+    }
+
+    // The audit's AUT F10: the closure lives here, so the after-render allocates nothing on the renders that do not read
+    // the culture (ADR 16 rule 7).
+    private void RequestCulture()
+    {
+        MenuFilterRootContext filter = context!.Filter!;
+        _ = ObserveCultureAsync(filterCulture!.ApplyWhenReportedAsync(jsRuntime, apply => invokeAsync(() =>
+        {
+            apply();
+            return Task.CompletedTask;
+        }), _ =>
+        {
+            if (!disposed)
+            {
+                filter.RefreshCulture();
+            }
+        }));
+    }
+
+    // A re-filter that throws (a consumer's text or highlight callback) reaches the root, as a render's exception does.
+    private async Task ObserveCultureAsync(Task applying)
+    {
+        try
+        {
+            await applying;
+        }
+        catch (Exception exception) when (!applying.IsCanceled)
+        {
+            await dispatchException(exception);
+        }
     }
 
     // MNU-STA-08 (MenuStore.ts:190-218), MNU-STR-11: a submenu registers with its parent for the tree's closes and reads

@@ -45,9 +45,19 @@ public sealed class MenuFilterProvider : ComponentBase, IConsumerTaskOwner
     [Parameter]
     public AutoHighlightValue? AutoHighlight { get; set; }
 
-    // MNU-API-56
+    // MNU-API-56; the audit's AUT F10 (2026-12-01; ADR 01's row "UTL-I18N-08 (the browser's locale as the default culture)"):
+    // the menu root directly inside reads the browser's culture (MenuRootBehavior.ApplyFilter), so the provider keeps its
+    // members (its allocation budget measures them).
     /// <summary>Gets or sets the culture of the default filter.</summary>
-    /// <value><see langword="null"/>, the default, for <see cref="CultureInfo.CurrentCulture"/>. A custom <see cref="Filter"/> ignores it.</value>
+    /// <value>
+    /// <see langword="null"/>, the default, for the culture of the browser's default locale, which the library reads once
+    /// per circuit or WebAssembly application after the menu's first interactive render. Until then, and where the runtime
+    /// has no data for that locale, the filter uses <see cref="CultureInfo.CurrentCulture"/>, which on Blazor Server is the
+    /// circuit's culture; the items are filtered again when the browser's culture arrives, and the query is kept. A custom
+    /// <see cref="Filter"/> ignores it.
+    /// On Blazor Server, an app that chooses its language itself (a culture cookie or a language picker) sets it, for
+    /// example to <see cref="CultureInfo.CurrentUICulture"/>, to keep filtering in the app's UI culture.
+    /// </value>
     [Parameter]
     public CultureInfo? Culture { get; set; }
 

@@ -374,6 +374,10 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
 
     private bool collatorCreated;
 
+    // The audit's AUT F10 (2026-12-01; ADR 01's row "UTL-I18N-08 (the browser's locale as the default culture)"): the culture
+    // a root with no Culture filters under, the browser's once BrowserCulture reports it; null for CultureInfo.CurrentCulture.
+    private CultureInfo? defaultCulture;
+
     private bool singlePresent;
 
     private ComboboxFilteredItems<TValue> filtered = new([], null);
@@ -1073,11 +1077,12 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
             inputNullControlled = false;
             inputValueState.Update(true, given, false, default!);
         }
-        if (!collatorCreated || !Equals(collatorCulture, next.Culture))
+        CultureInfo? culture = next.Culture ?? defaultCulture;
+        if (!collatorCreated || !Equals(collatorCulture, culture))
         {
             collatorCreated = true;
-            collatorCulture = next.Culture;
-            collator = CollatorFilter.Create(next.Culture);
+            collatorCulture = culture;
+            collator = CollatorFilter.Create(culture);
         }
 
         ComboboxStoreState state = State;
@@ -1191,6 +1196,25 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
         {
             InputsApplied?.Invoke();
         }
+    }
+
+    // The audit's AUT F10 (2026-12-01; ADR 01's row "UTL-I18N-08 (the browser's locale as the default culture)"): the browser's
+    // culture arrives a round trip after the first render on Server. A root with no Culture filters again under it; the text,
+    // the highlight request and the selection stay as they are, as a new Culture parameter leaves them.
+    /// <summary>Sets the culture the default filter uses while the root has no <c>Culture</c>, and filters again under it.</summary>
+    /// <param name="culture">The browser's culture, or <see langword="null"/> for <see cref="CultureInfo.CurrentCulture"/>.</param>
+    public void SetDefaultCulture(CultureInfo? culture)
+    {
+        defaultCulture = culture;
+        CultureInfo? effective = inputs.Culture ?? culture;
+        if (!initialized || !collatorCreated || Equals(collatorCulture, effective))
+        {
+            return;
+        }
+
+        collatorCulture = effective;
+        collator = CollatorFilter.Create(effective);
+        RefreshDerivation(State);
     }
 
     /// <summary>Records the value an item part renders, which the list joins to the reported order.</summary>

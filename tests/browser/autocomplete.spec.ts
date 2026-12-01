@@ -206,6 +206,34 @@ test.describe('<Autocomplete.Root />', () => {
     expect(await recorded(fixture, 'data-value-changes')).toEqual(['a:input-change', 'ap:input-change']);
   });
 
+  // The Autocomplete audit's F3 (2026-12-01; AUT-KEY-06, CMB-DIS-02): Base UI's typed change opens the popup in the same
+  // handler, so an Escape right after the keys meets an open popup: it closes it, the text stays, and the key goes no further.
+  // On Server the open is a round trip away; an Escape pressed inside it was the closed Escape, which cleared the text.
+  test('port: an Escape pressed right after typing closes the popup and keeps the typed text', async ({ page, mode }) => {
+    if (mode === 'server') {
+      await delayCircuit(page, 150);
+    }
+    const fixture = await goto(page, mode);
+    const outside: string[] = [];
+    await page.exposeFunction('recordOutsideEscape', (key: string) => outside.push(key));
+    await page.evaluate(() => document.body.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        (window as unknown as { recordOutsideEscape: (key: string) => void }).recordOutsideEscape(event.key);
+      }
+    }));
+    await input(page).click();
+
+    await input(page).pressSequentially('ap');
+    await input(page).press('Escape');
+    await expect.poll(() => recorded(fixture, 'data-value-changes')).toContain('ap:input-change');
+    await settle(fixture);
+
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+    await expect(input(page)).toHaveValue('ap');
+    expect(await recorded(fixture, 'data-value-changes')).toEqual(['a:input-change', 'ap:input-change']);
+    expect(outside).toEqual([]);
+  });
+
   test('port: the closed Escape after an activation clears the text and stops the keydown, and the next closed Escape does not', async ({ page, mode }) => {
     const fixture = await goto(page, mode);
     await typeText(page, 'ban');

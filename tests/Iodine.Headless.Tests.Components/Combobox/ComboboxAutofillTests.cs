@@ -48,10 +48,14 @@ public sealed class ComboboxAutofillTests : IDisposable
         await cut.AutofillAsync(test, "canada");
         await cut.ReportOrderAsync(test);
         await cut.AnswerRenderedLabelsAsync(labels);
+        // The read answers asynchronously (its continuation is posted back to the renderer): the selection lands before the next
+        // step, as Base UI's microtask lands before the user's click.
+        await cut.Store().AutofillReadSettled;
+        Assert.Equal("CA", cut.Store().SelectedValue);
         await cut.PressInputAsync(test);
         await cut.ReportOrderAsync(test);
 
-        cut.WaitForAssertion(() => Assert.Equal("true", cut.Option("Canada").GetAttribute("aria-selected")));
+        Assert.Equal("true", cut.Option("Canada").GetAttribute("aria-selected"));
     }
 
     // AriaCombobox.tsx:1637-1667: `findIndex` stops at the first item whose serialized value or label matches, and a null value

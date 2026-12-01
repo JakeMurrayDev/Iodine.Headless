@@ -251,6 +251,33 @@ describe('the input', () => {
     expect(outside).toEqual(['bubbled']);
   });
 
+  // The independent review of the Autocomplete audit's F3 (2026-12-01): the open a typed report asked for is no longer in
+  // flight once C# has answered that report without opening the popup (its update acknowledges the report with `open` false),
+  // or once the input lost the focus; the next Escape is then the closed popup's, whose propagation follows its own rule.
+  it('port: once C# answered the typed report without opening the popup, the next Escape is the closed popup\'s', () => {
+    const { input, fake, handle } = setupInput('', { mounted: false });
+    const outside: string[] = [];
+    document.body.addEventListener('keydown', () => outside.push('bubbled'));
+    typeInto(input, 'zz');
+    handle.update(options({ value: 'zz', valueRevision: 1, inputAck: 1, open: false, mounted: false }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(fake.reported<{ pendingOpen?: boolean }>('OnClear').map((request) => request.pendingOpen)).toEqual([undefined]);
+    expect(outside).toEqual(['bubbled']);
+
+    typeInto(input, 'zzz');
+    input.dispatchEvent(new FocusEvent('focusout'));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(fake.reported<{ pendingOpen?: boolean }>('OnClear').map((request) => request.pendingOpen)).toEqual([undefined, undefined]);
+  });
+
+  it('port: while C# has answered the typed report with the open but the popup has not mounted, the Escape is the pending open\'s', () => {
+    const { input, fake, handle } = setupInput('', { mounted: false });
+    typeInto(input, 'ap');
+    handle.update(options({ value: 'ap', valueRevision: 1, inputAck: 1, open: true, mounted: false }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(fake.reported<{ pendingOpen?: boolean }>('OnClear').map((request) => request.pendingOpen)).toEqual([true]);
+  });
+
   it('port: on Server the closed Escape stops the keydown when there is something to clear and reports the clear', () => {
     const { input, fake } = setupInput('apple', { hasValue: true, mounted: false });
     const outside: string[] = [];

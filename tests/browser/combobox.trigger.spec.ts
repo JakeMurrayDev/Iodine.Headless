@@ -431,6 +431,23 @@ test.describe('<Combobox.Trigger />', () => {
 
       await expect.poll(() => recorded(fixture, 'data-value-changes')).toEqual(['2:none']);
     });
+
+    // The independent review of audit F2 (2026-12-01): with `filteredItems` and no `items`, Base UI's typeahead reads the
+    // mounted items' text and their own values in rendered order (AriaCombobox.tsx:1073-1078 sets valuesRef from the filtered
+    // values only with `items`), not the filtered values' derived labels. The items render in the reverse order.
+    test('port: matches the rendered items\' text and values with filtered items and no items prop', async ({ page, mode }) => {
+      const fixture = await gotoCombobox(page, mode, 'combobox-trigger', { case: 'typeahead-filtered' });
+
+      await trigger(page).click();
+      await expect(listbox(page)).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(listbox(page)).toHaveCount(0);
+      await expect(trigger(page)).toBeFocused();
+
+      await page.keyboard.press('b');
+
+      await expect.poll(() => recorded(fixture, 'data-value-changes')).toEqual(['2:none']);
+    });
   });
 
   test.describe('data state attributes', () => {

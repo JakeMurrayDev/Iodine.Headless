@@ -21,6 +21,8 @@
     Case `create-items`: Combobox.createItems over three users whose labels are Yak and Zebra, a Value in the Trigger.
     Case `typeahead-text`: int values 1 and 2 shown as Apple and Banana (plain children, no `Items`, no `ItemToStringLabel`);
     each value change is recorded as `data-value-changes`.
+    Case `typeahead-filtered`: the same items given as the root's `FilteredItems` (no `Items`), rendered from that list in the
+    reverse order, Banana then Apple (the independent review of audit F2, 2026-12-01).
 *@
 <FixtureContainer Name="combobox-trigger" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync"
                   data-open-changes="@OpenChanges" data-open-change-completes="@OpenChangeCompletes" @attributes="Records">
@@ -110,6 +112,24 @@
                 </ComboboxPortal>
             </ComboboxRoot>
             break;
+        case "typeahead-filtered":
+            <ComboboxRoot TValue="int" @ref="intRoot" FilteredItems="s_filteredIds" OnValueChange="@(EventCallback.Factory.Create<ValueChangeEventArgs<int>>(this, RecordIntValueChange))">
+                <ComboboxTrigger @ref="trigger" data-testid="trigger">Fruit</ComboboxTrigger>
+                <ComboboxPortal>
+                    <ComboboxPositioner style="position: relative; z-index: 1">
+                        <ComboboxPopup>
+                            <ComboboxList TValue="int">
+                                @for (int i = s_filteredIds.Length - 1; i >= 0; i--)
+                                {
+                                    int id = s_filteredIds[i];
+                                    <ComboboxItem TValue="int" Value="@id" @key="id">@(id == 1 ? "Apple" : "Banana")</ComboboxItem>
+                                }
+                            </ComboboxList>
+                        </ComboboxPopup>
+                    </ComboboxPositioner>
+                </ComboboxPortal>
+            </ComboboxRoot>
+            break;
         case "typeahead-text":
             <ComboboxRoot TValue="int" @ref="intRoot" OnValueChange="@(EventCallback.Factory.Create<ValueChangeEventArgs<int>>(this, RecordIntValueChange))">
                 <ComboboxTrigger @ref="trigger" data-testid="trigger">Fruit</ComboboxTrigger>
@@ -193,6 +213,8 @@
     private sealed record User(int Id, string Name);
 
     private static readonly string[] s_fruits = ["apple", "banana", "cherry"];
+
+    private static readonly int[] s_filteredIds = [1, 2];
 
     private static readonly ComboboxItemCollection<User, int> s_users = ComboboxItems.Create<User, int>(
         [new(1, "Alice"), new(2, "Bob"), new(3, "Carol")], user => user.Id, user => user.Id == 2 ? "Zebra" : "Yak");

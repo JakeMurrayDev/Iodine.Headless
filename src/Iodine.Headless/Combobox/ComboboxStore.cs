@@ -427,6 +427,9 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
     // rendered labels (ADR 04 Amendments 2026-11-26); null while no List is rendered.
     private CompositeRootBehavior? renderedList;
 
+    // The last rendered-label autofill read (AutofillReadSettled).
+    private Task autofillRead = Task.CompletedTask;
+
     private TValue? observedValue;
 
     private bool observedPresent;
@@ -600,6 +603,9 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
 
     /// <summary>Gets a value indicating whether the values can be <see langword="null"/>: a reference or nullable value type.</summary>
     internal static bool ValueAcceptsNull => s_nullable;
+
+    // For the tests: completes once the last rendered-label autofill read has been answered and handled.
+    internal Task AutofillReadSettled => autofillRead;
 
     /// <inheritdoc />
     public override void SetSelectionEvent(EventSnapshot? @event) => selectionEvent = @event;
@@ -2245,6 +2251,7 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
         }
 
         Task read = MatchRenderedLabelAsync(text, details);
+        autofillRead = read;
         if (awaitRead)
         {
             return read;

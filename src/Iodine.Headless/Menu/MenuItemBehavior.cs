@@ -223,7 +223,8 @@ internal sealed class MenuItemBehavior : IDisposable
     // synchronous (useMenuItemCommonProps.ts:103), and the closed Positioner is inert (MenuPositioner.tsx:261), so no click
     // after an item press reaches an item of the tree. On Server a second click (a double click, a second Enter) the browser
     // sent before C#'s close landed reaches the still-mounted item. Each activation therefore runs after the part's work of
-    // the one before it in the tree (its toggle and close, which can await the Root's OnOpenChange), and does nothing, the
+    // the one before it in the tree (its toggle and close; since ADR 05 Amendments 2026-12-01 these complete at their commit,
+    // the rest of the Root's OnOpenChange or a toggle's callback observed, not awaited), and does nothing, the
     // consumer's handler included (declined by ForwardsConsumerHandler, run here), once its item is disabled or its menu no
     // longer open. The consumer's handler is called, not awaited: mergeProps never awaits it and only its synchronous part
     // vetoes (ADR 04 §3), so an `onclick` awaiting a dialog neither holds the close nor the tree (the review of 2026-12-01);

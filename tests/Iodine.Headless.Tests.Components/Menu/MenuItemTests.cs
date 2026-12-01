@@ -1,5 +1,6 @@
 using AngleSharp.Dom;
 using Bunit;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -179,10 +180,38 @@ public sealed class MenuItemTests : BunitContext
 
     // Base UI's disabled item ignores the click (useButton's handler returns at once); a click the port queued behind an earlier
     // activation is judged when it runs, so an item disabled meanwhile does not activate.
+    // Since the audit branches were combined (2026-12-01): ADR 05 Amendments 2026-12-01 (the infrastructure audit) commits a
+    // popup request without waiting for the rest of the Root's OnOpenChange, so an awaiting OnOpenChange no longer holds the
+    // tree's earlier activation (the next title). The title holds the tree's activation chain itself, as an earlier
+    // activation whose part work awaits would.
     [Fact(DisplayName = "port: an item disabled while its click waits for an earlier activation does not activate")]
     [Trait("Requirement", "MNU-PTR-15")]
     [Trait("Requirement", "MNU-API-35")]
     public async Task An_item_disabled_while_queued_does_not_activate()
+    {
+        IRenderedComponent<MenuItemHost> cut = Render<MenuItemHost>(p => p.Add(x => x.WithSecond, true));
+        MenuRootContext tree = cut.FindComponent<CascadingValue<MenuRootContext>>().Instance.Value!;
+        TaskCompletionSource earlier = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await cut.InvokeAsync(() => { tree.ItemActivation = earlier.Task; });
+
+        Task second = cut.Find("#second").ClickAsync(new MouseEventArgs { Detail = 1 });
+        Assert.False(second.IsCompleted);
+        cut.Render(p => p.Add(x => x.SecondDisabled, true));
+        await cut.InvokeAsync(earlier.SetResult);
+        await second;
+
+        Assert.Equal("true", cut.Find("[data-testid=trigger]").GetAttribute("aria-expanded"));
+        Assert.Empty(cut.Instance.OpenChanges);
+        Assert.Equal(0, cut.Instance.SecondClicks);
+    }
+
+    // ADR 05 Amendments 2026-12-01 with the Menu audit's F1 (combined 2026-12-01): the Root's OnOpenChange is read after its
+    // synchronous part, which cancels the first item's close here, and its awaiting rest holds neither the tree nor the next
+    // item, as Base UI's synchronous close holds nothing; the second item, enabled when clicked, activates at once.
+    [Fact(DisplayName = "port: a Root's OnOpenChange that awaits holds neither the tree nor the next item's activation")]
+    [Trait("Coverage", "integration-2026-12-01-menu-activation")]
+    [Trait("Requirement", "MNU-PTR-15")]
+    public async Task An_awaiting_open_change_does_not_hold_the_next_activation()
     {
         TaskCompletionSource pendingChange = new(TaskCreationOptions.RunContinuationsAsynchronously);
         IRenderedComponent<MenuItemHost> cut = Render<MenuItemHost>(p => p
@@ -190,7 +219,6 @@ public sealed class MenuItemTests : BunitContext
             .Add(x => x.CancelClose, true)
             .Add(x => x.PendingOpenChange, pendingChange));
 
-        // The first item's close waits in the Root's OnOpenChange, which cancels it; the second item's click is queued.
         Task first = Item(cut).ClickAsync(new MouseEventArgs { Detail = 1 });
         Task second = cut.Find("#second").ClickAsync(new MouseEventArgs { Detail = 1 });
         cut.Render(p => p.Add(x => x.SecondDisabled, true));
@@ -198,7 +226,8 @@ public sealed class MenuItemTests : BunitContext
         await Task.WhenAll(first, second);
 
         Assert.Equal("true", cut.Find("[data-testid=trigger]").GetAttribute("aria-expanded"));
-        Assert.Equal(["False:ItemPress"], cut.Instance.OpenChanges);
+        Assert.Equal(["False:ItemPress", "False:ItemPress"], cut.Instance.OpenChanges);
+        Assert.Equal((1, 1), (cut.Instance.Clicks, cut.Instance.SecondClicks));
     }
 
     private static IElement Item(IRenderedComponent<MenuItemHost> cut) => cut.Find("#item");

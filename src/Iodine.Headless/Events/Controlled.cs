@@ -197,17 +197,7 @@ public sealed class Controlled<T>
     public async Task<bool> NotifyAsync(T value, ChangeEventDetails details, EventCallback<ValueChangeEventArgs<T>> onValueChange)
     {
         ArgumentNullException.ThrowIfNull(details);
-        Task callback = onValueChange.InvokeAsync(new ValueChangeEventArgs<T>(value, details));
-        if (callback.IsCompleted)
-        {
-            // A failure of the synchronous part stops the request.
-            await callback;
-        }
-        else
-        {
-            ConsumerTasks.Defer(callback, owner);
-        }
-
+        await SynchronousPart(onValueChange.InvokeAsync(new ValueChangeEventArgs<T>(value, details)));
         return !details.IsCanceled;
     }
 
@@ -224,16 +214,7 @@ public sealed class Controlled<T>
     /// </remarks>
     public async Task CommitAsync(T value, EventCallback<T> valueChanged)
     {
-        Task callback = valueChanged.InvokeAsync(value);
-        if (callback.IsCompleted)
-        {
-            await callback;
-        }
-        else
-        {
-            ConsumerTasks.Defer(callback, owner);
-        }
-
+        await SynchronousPart(valueChanged.InvokeAsync(value));
         SetValueIfUncontrolled(value);
     }
 
@@ -272,6 +253,25 @@ public sealed class Controlled<T>
         }
 
         return false;
+    }
+
+    // ADR 16 rule 7: the two requests' halves await this instead of holding the callback's task in a local, which a Debug
+    // build hoists into their state machines (16 B per keystroke in combobox.virtualize.spec.ts's budget on Server).
+    /// <summary>Returns what a request waits for of a consumer callback: its synchronous part only.</summary>
+    /// <param name="callback">The task the consumer's callback returned.</param>
+    /// <returns>
+    /// <paramref name="callback"/> when it has completed, so a failure of its synchronous part fails the request; otherwise a
+    /// completed task, after handing the rest to the dispatch that started the request or to this value's owner.
+    /// </returns>
+    private Task SynchronousPart(Task callback)
+    {
+        if (callback.IsCompleted)
+        {
+            return callback;
+        }
+
+        ConsumerTasks.Defer(callback, owner);
+        return Task.CompletedTask;
     }
 
     // Base UI compares JSON serializations (EVD-EDGE-02/03), which the port cannot produce for an arbitrary T without

@@ -2,7 +2,8 @@
 @* The NavigationMenu tests' configurable tree, Base UI's TestNavigationMenu (NavigationMenuRoot.test.tsx:21-110) over the
    port's parts: a Root, a List with Items of a Trigger (with an Icon) and a Content of links, an optional top-level Link,
    and a Portal with a Positioner, a Popup, a Viewport and an optional Arrow and Backdrop. Nested adds an inline nested Root
-   (List and Viewport, no Positioner) inside the first Content. The Root's callbacks are recorded for the assertions. *@
+   (List and Viewport, no Positioner) inside the first Content; PopupContent renders in the Popup before its Viewport. The
+   Root's callbacks are recorded for the assertions. *@
 @if (Controlled)
 {
     <NavigationMenuRoot TValue="string" @ref="Root" Value="@Value" ValueChanged="FollowValueChanged"
@@ -67,6 +68,7 @@ else
                 {
                     <NavigationMenuArrow data-testid="arrow" />
                 }
+                @PopupContent
                 <NavigationMenuViewport data-testid="viewport" />
             </NavigationMenuPopup>
         </NavigationMenuPositioner>
@@ -84,6 +86,8 @@ else
     [Parameter] public string[] Values { get; set; } = ["item-1", "item-2"];
 
     [Parameter] public string? PopupStyle { get; set; }
+
+    [Parameter] public RenderFragment? PopupContent { get; set; }
 
     [Parameter] public bool Controlled { get; set; }
 

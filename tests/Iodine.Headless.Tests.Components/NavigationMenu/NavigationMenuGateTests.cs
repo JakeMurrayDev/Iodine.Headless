@@ -1,5 +1,6 @@
 using Iodine.Headless.Interop;
 using Bunit;
+using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 
 namespace Iodine.Headless.Tests.Components;
@@ -63,6 +64,70 @@ public sealed class NavigationMenuGateTests : IDisposable
         Assert.Equal((null, EventReason.TriggerHover), (cut.Instance.Changes[^1].Value, cut.Instance.Changes[^1].Details.Reason));
     }
 
+    // F2: Base UI's hover hook is enabled from the commit that mounts the Positioner (`hoverFloatingElement`,
+    // NavigationMenuTrigger.tsx:129-130), so it is never off across an open. A Trigger that sends no hover role uninstalls
+    // the module's leave handling until it sends one again, a round trip later on Server.
+    [Fact(DisplayName = "port: every interactions update a trigger sends from a hover open until it settles keeps its hover role")]
+    [Trait("Requirement", "NAV-PTR-08")]
+    [Trait("Requirement", "NAV-DIS-04")]
+    public async Task Every_update_from_a_hover_open_keeps_the_hover_role()
+    {
+        IRenderedComponent<NavigationMenuHarness> cut = test.Render();
+        string marker = "\"trigger\":{\"triggerId\":\"" + cut.Find("[data-testid=\"trigger-item-1\"]").Id + "\"";
+        int before = test.InteractionsHandle.Invocations["update"].Count;
+
+        await test.HoverAsync(cut, "trigger-item-1", open: true);
+
+        string[] updates = test.InteractionsHandle.Invocations["update"]
+            .Skip(before)
+            .Select(update => update.Arguments[0] as string)
+            .OfType<string>()
+            .Where(json => json.Contains(marker, StringComparison.Ordinal))
+            .ToArray();
+        Assert.NotEmpty(updates);
+        Assert.All(updates, json => Assert.Contains("\"hover\":{", json, StringComparison.Ordinal));
+    }
+
+    // F2, F3: Base UI's refs set the Positioner's, the Popup's and the Viewport's elements in the commit that mounts them,
+    // before any effect (NavigationMenuRoot.tsx:96-101), so that commit already enables the dismissal (NavigationMenuList.tsx:
+    // 43, 54), names the Popup in the active Trigger's `aria-controls` and the Viewport in its owner's `aria-owns`
+    // (NavigationMenuTrigger.tsx:663, 763), and keeps the Trigger's hover role. A probe in the Popup reads them at its render
+    // and at its first after-render, which on Server is a round trip after the render.
+    [Fact(DisplayName = "port: the render that mounts the popup enables the dismissal, and its batch names the popup and the viewport and keeps the hover role")]
+    [Trait("Requirement", "NAV-STA-08")]
+    [Trait("Requirement", "NAV-DIS-08")]
+    [Trait("Requirement", "NAV-ARIA-02")]
+    [Trait("Requirement", "NAV-ARIA-06")]
+    public async Task The_render_that_mounts_the_popup_registers_its_parts()
+    {
+        IRenderedComponent<NavigationMenuHarness>? cut = null;
+        string? sessionAtRender = null;
+        string? controls = null;
+        string? owns = null;
+        string? triggerOptions = null;
+        RenderFragment probe = builder =>
+        {
+            builder.OpenComponent<RenderProbe>(0);
+            builder.AddComponentParameter(1, nameof(RenderProbe.OnRender), (Action)(() => sessionAtRender ??= test.LastSessionOptions()));
+            builder.AddComponentParameter(2, nameof(RenderProbe.OnFirstAfterRender), (Action)(() =>
+            {
+                AngleSharp.Dom.IElement trigger = cut!.Find("[data-testid=\"trigger-item-1\"]");
+                controls = trigger.GetAttribute("aria-controls");
+                owns = cut!.Find("[aria-owns]").GetAttribute("aria-owns");
+                triggerOptions = test.LastTriggerOptions(trigger.Id!);
+            }));
+            builder.CloseComponent();
+        };
+        cut = test.Render(p => p.Add(x => x.PopupContent, probe));
+
+        await test.PressAsync(cut, "trigger-item-1", open: true);
+
+        Assert.Contains("\"dismiss\":{", sessionAtRender, StringComparison.Ordinal);
+        Assert.Equal(cut.Find("[data-testid=\"popup\"]").Id, controls);
+        Assert.Equal(cut.Find("[data-testid=\"viewport\"]").Id, owns);
+        Assert.Contains("\"hover\":{", triggerOptions, StringComparison.Ordinal);
+    }
+
     private static string? Expanded(IRenderedComponent<NavigationMenuHarness> cut, string testId) => cut.Find($"[data-testid=\"{testId}\"]").GetAttribute("aria-expanded");
 
     // The floating role's request, as the interactions module reports a leave of the floating element: the inline
@@ -75,5 +140,27 @@ public sealed class NavigationMenuGateTests : IDisposable
         InteractionsTwin twin = ((DotNetObjectReference<InteractionsTwin>)attach.Arguments[2]!).Value;
         string json = $$"""{"open":{{(open ? "true" : "false")}},"reason":"{{reason}}","event":{{NavigationMenuTestContext.MouseEnter}},"triggerId":null}""";
         return cut.InvokeAsync(() => twin.OnRequest(json));
+    }
+
+    /// <summary>Runs a callback at each render and at the first after-render.</summary>
+    private sealed class RenderProbe : ComponentBase
+    {
+        [Parameter]
+        public Action? OnRender { get; set; }
+
+        [Parameter]
+        public Action? OnFirstAfterRender { get; set; }
+
+        /// <inheritdoc />
+        protected override void OnParametersSet() => OnRender?.Invoke();
+
+        /// <inheritdoc />
+        protected override void OnAfterRender(bool firstRender)
+        {
+            if (firstRender)
+            {
+                OnFirstAfterRender?.Invoke();
+            }
+        }
     }
 }

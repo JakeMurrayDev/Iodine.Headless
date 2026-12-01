@@ -241,6 +241,8 @@ async function recordNestedInertRenders(page: Page): Promise<void> {
 
 /** Gates on the page's circuit messages (`gatePageMessages`). */
 interface PageMessageGates {
+  /** Starts gate `index` holding, for a gate made unarmed; an armed gate holds from the page's first message. */
+  arm(index: number): void;
   /** Sends the messages gate `index` holds, in order, and lets its later matches through. */
   release(index: number): void;
   /** Releases every gate, in index order. */
@@ -250,11 +252,12 @@ interface PageMessageGates {
 /**
  * Holds the page's circuit messages that match each pattern until the title releases that gate (issue 241), splitting
  * binary frames into their SignalR messages as `delayPageMessagesMatching` does; a message takes the first gate it matches,
- * and the rest flow at once. Every gate is released by the title, never on a timer.
+ * and the rest flow at once. Every gate is released by the title, never on a timer. With `armed: false` the gates let
+ * every message through until the title arms them.
  */
-async function gatePageMessages(page: Page, patterns: readonly RegExp[]): Promise<PageMessageGates> {
+async function gatePageMessages(page: Page, patterns: readonly RegExp[], { armed = true }: { armed?: boolean } = {}): Promise<PageMessageGates> {
   const held: Array<Array<string | Buffer>> = patterns.map(() => []);
-  const open = patterns.map(() => false);
+  const open = patterns.map(() => !armed);
   let send: ((message: string | Buffer) => void) | null = null;
   await page.routeWebSocket(/_blazor/, (socket) => {
     const server = socket.connectToServer();
@@ -296,7 +299,10 @@ async function gatePageMessages(page: Page, patterns: readonly RegExp[]): Promis
       send?.(message);
     }
   };
-  return { release, releaseAll: () => patterns.forEach((_, index) => release(index)) };
+  const arm = (index: number) => {
+    open[index] = false;
+  };
+  return { arm, release, releaseAll: () => patterns.forEach((_, index) => release(index)) };
 }
 
 /** Base UI's `fireEvent.mouseMove(document, { clientX, clientY })`: a move the safe polygon reads, at a point. */
@@ -2329,6 +2335,73 @@ test.describe('Server relaxations', () => {
     await expect(trigger(page, 2)).toHaveAttribute('aria-expanded', 'false');
     await settle(fixture);
     expect(await valueChanges(fixture)).toContain('null:focus-out');
+  });
+
+  // F2: Base UI's hover hook is enabled from the commit that mounts the Positioner (NavigationMenuTrigger.tsx:129-130), so a
+  // leave right after a hover open closes the menu. Here the Trigger's after-render sent no hover role while the
+  // Positioner and the Viewport had not registered yet, and on Server the role came back a round trip later: a leave in
+  // between found no listener. The trigger's `aria-controls` came with the render that registered them, so the leave goes
+  // as soon as it shows. WebAssembly sent both inside one dispatch.
+  test('port: a pointer that leaves right after a hover open closes the menu, under circuit latency on Server', async ({ page, mode }) => {
+    test.skip(mode !== 'server', 'the round trip without the hover role exists on Server only');
+    await delayCircuit(page, 2 * DELAY);
+    const fixture = await gotoMenu(page, mode);
+    await hoverTrigger(page, 1);
+    await page.clock.runFor(OPEN_DELAY + 10);
+    await page.waitForFunction(() => document.querySelector('[data-testid="trigger-1"]')?.hasAttribute('aria-controls') === true, undefined, { polling: 'raf' });
+
+    await leaveMenu(page);
+    await page.clock.runFor(CLOSE_DELAY + 10);
+
+    await expect(page.getByTestId('popup-root')).toHaveCount(0);
+    await settle(fixture);
+    expect(await valueChanges(fixture)).toEqual(['item-1:trigger-hover', 'null:trigger-hover']);
+  });
+
+  // F3: Base UI enables the dismissal and names the Popup in the active Trigger's `aria-controls` in the commit that mounts
+  // them (NavigationMenuList.tsx:43-54; NavigationMenuTrigger.tsx:663). Holding the page's render acknowledgements from the
+  // open on holds every after-render of the open on Server (the Menubar spec's precedent): the keys must not wait for one.
+  test('port: Escape right after a keyboard open closes the menu before any after-render of the open, on Server', async ({ page, mode }) => {
+    test.skip(mode !== 'server', 'No render acknowledgements to hold on WebAssembly');
+    const gates = await gatePageMessages(page, [/OnRenderCompleted/], { armed: false });
+    try {
+      const fixture = await gotoMenu(page, mode);
+      await trigger(page, 1).focus();
+      gates.arm(0);
+      await page.keyboard.press('Enter');
+      await expect(trigger(page, 1)).toHaveAttribute('aria-expanded', 'true');
+
+      await page.keyboard.press('Escape');
+
+      await expect(trigger(page, 1)).toHaveAttribute('aria-expanded', 'false');
+      gates.releaseAll();
+      await settle(fixture);
+      expect(await valueChanges(fixture)).toEqual(['item-1:trigger-press', 'null:escape-key']);
+    } finally {
+      gates.releaseAll();
+    }
+  });
+
+  test('port: Shift+Tab right after a keyboard open closes the menu before any after-render of the open, on Server', async ({ page, mode }) => {
+    test.skip(mode !== 'server', 'No render acknowledgements to hold on WebAssembly');
+    const gates = await gatePageMessages(page, [/OnRenderCompleted/], { armed: false });
+    try {
+      const fixture = await gotoMenu(page, mode);
+      await trigger(page, 1).focus();
+      gates.arm(0);
+      await page.keyboard.press('Enter');
+      await expect(trigger(page, 1)).toHaveAttribute('aria-expanded', 'true');
+
+      await page.keyboard.press('Shift+Tab');
+
+      await expect(page.getByTestId('before')).toBeFocused();
+      await expect(trigger(page, 1)).toHaveAttribute('aria-expanded', 'false');
+      gates.releaseAll();
+      await settle(fixture);
+      expect(await valueChanges(fixture)).toEqual(['item-1:trigger-press', 'null:focus-out']);
+    } finally {
+      gates.releaseAll();
+    }
   });
 
   test('port: a click on the trigger a hover switch just activated closes the menu on WebAssembly, and keeps it open within the round trip on Server', async ({ page, mode }) => {

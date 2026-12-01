@@ -20,7 +20,7 @@ You need the .NET 11 SDK (`11.0.100`, the GA release, pinned in [global.json](gl
 ```bash
 dotnet build -c Release                                  # whole solution; warnings are errors
 dotnet test --solution Iodine.Headless.slnx -c Release # L1, L2 and the generator tests (Microsoft.Testing.Platform, see global.json)
-npm ci && npm run test:js                                # the Node toolchain and L3 (no tests yet, exit 0)
+npm ci && npm run test:js                                # the Node toolchain, L3 and the scripts' unit tests
 ```
 
 L4 (`npm run test:browser`) has no specs until M0 track 3. `dotnet test` runs on Microsoft.Testing.Platform (`test.runner` in `global.json`), so a single project is selected with `dotnet test --project tests/Iodine.Headless.Tests`, not as a positional argument. CI builds and tests the three test projects without the fixture host (see [.github/workflows/ci.yml](.github/workflows/ci.yml)).

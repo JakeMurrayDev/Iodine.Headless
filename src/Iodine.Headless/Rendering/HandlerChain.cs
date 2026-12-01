@@ -17,9 +17,11 @@ namespace Iodine.Headless.Rendering;
 /// and surfaces the first failure in chain order, so the renderer still receives it.
 /// </para>
 /// <para>
-/// When the argument is the shared <see cref="EventArgs.Empty"/> instance, its veto is cleared after the synchronous part of
-/// the chain. Shared by <see cref="MergeProps"/> (which closes over two handlers) and the render pipeline (substitute,
-/// consumer and part handlers). Every continuation resumes on the caller's context, which is the renderer's.
+/// When the argument is the shared <see cref="EventArgs.Empty"/> instance, which Blazor delivers for every handler typed
+/// <see cref="EventArgs"/> on an argument-less event, the chain passes each handler a fresh <see cref="EventArgs"/> in its
+/// place, so a veto stays in this dispatch (audit F7). Shared by <see cref="MergeProps"/> (which closes over two handlers)
+/// and the render pipeline (substitute, consumer and part handlers). Every continuation resumes on the caller's context,
+/// which is the renderer's.
 /// </para>
 /// </remarks>
 internal static class HandlerChain
@@ -32,6 +34,11 @@ internal static class HandlerChain
     /// <returns>A task that completes when every handler that ran has completed.</returns>
     public static Task InvokeAsync(object? arg, AttributeValue first, AttributeValue second, AttributeValue third = default)
     {
+        if (ReferenceEquals(arg, EventArgs.Empty))
+        {
+            arg = new EventArgs();
+        }
+
         EventArgs? e = arg as EventArgs;
         Task firstTask = Task.CompletedTask;
         Task secondTask = Task.CompletedTask;
@@ -65,13 +72,6 @@ internal static class HandlerChain
         {
             return Join(firstTask, secondTask, Task.FromException(exception));
         }
-        finally
-        {
-            if (ReferenceEquals(e, EventArgs.Empty))
-            {
-                e.ClearPartHandlerVeto();
-            }
-        }
 
         return Join(firstTask, secondTask, thirdTask);
     }
@@ -93,6 +93,12 @@ internal static class HandlerChain
     public static Task InvokeAsync<TArgs>(TArgs args, AttributeValue substitute, AttributeValue consumer, Func<TArgs, Task> part)
         where TArgs : EventArgs
     {
+        if (ReferenceEquals(args, EventArgs.Empty))
+        {
+            // The shared instance's type is EventArgs, so TArgs is EventArgs here.
+            args = (TArgs)new EventArgs();
+        }
+
         Task substituteTask = Task.CompletedTask;
         Task consumerTask = Task.CompletedTask;
         Task partTask;
@@ -121,13 +127,6 @@ internal static class HandlerChain
         catch (Exception exception)
         {
             return Join(substituteTask, consumerTask, Task.FromException(exception));
-        }
-        finally
-        {
-            if (ReferenceEquals(args, EventArgs.Empty))
-            {
-                args.ClearPartHandlerVeto();
-            }
         }
 
         return Join(substituteTask, consumerTask, partTask);

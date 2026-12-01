@@ -13,9 +13,11 @@ on:
   push:
     branches: [main]
 
-# One run per ref; a newer push to a pull request cancels the older run, a push to main never cancels.
+# A newer push to a pull request cancels its older run. Every push to main gets a complete run of its own (ADR 11 §1 and
+# Amendments 2026-12-01): its group is the pushed commit, so a later push neither cancels it nor replaces it while it waits.
+# One group per ref for main replaced a waiting run with the newest, so a merge could reach main without a run.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

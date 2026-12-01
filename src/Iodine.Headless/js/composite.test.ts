@@ -36,6 +36,7 @@ import {
   type CompositeRegistry,
   type ListStepOptions,
 } from './composite';
+import { stopCompositeKeyAt } from './dom';
 import type { DecisionPolicy, DotNetTwin, TwinHandle } from './twin';
 import { createFakeTwin, type FakeTwin, type FakeTwinOptions } from './test-support/fake-twin';
 
@@ -1606,6 +1607,36 @@ describe('composite root (port)', () => {
 
     expect(event.defaultPrevented).toBe(false);
     expect(item1.getAttribute('tabindex')).toBe('0');
+  });
+
+  // DLG-KEY-09, POP-KEY-12, MNU-KEY-20, SEL-KEY-14 (the Dialog audit's F1, 2026-12-01): a popup inside the root marks the
+  // composite keys for the composites around it (the popup module's stop) and lets them reach the document; the root skips
+  // a key so marked, as React's stop at the popup hides it from the roots above, and a mark at its own element is no stop
+  // above it.
+  it('skips a key a popup inside it marked, but not one marked at its own element', async () => {
+    const popup = document.createElement('div');
+    const inner = document.createElement('span');
+    popup.appendChild(inner);
+    popup.addEventListener('keydown', (event) => stopCompositeKeyAt(event, popup));
+    const group = mountGroup([item('1'), popup, item('2')]);
+    const reached: string[] = [];
+    document.addEventListener('keydown', (event) => reached.push(event.key), { once: true });
+
+    byTestId('1').focus();
+    const marked = keyDown(inner, 'ArrowDown');
+    await flushMicrotasks();
+
+    expect(marked.defaultPrevented).toBe(false);
+    expect(reached).toEqual(['ArrowDown']);
+    expect(document.activeElement).toBe(byTestId('1'));
+
+    const own = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
+    stopCompositeKeyAt(own, group.root);
+    byTestId('1').dispatchEvent(own);
+    await flushMicrotasks();
+
+    expect(own.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(byTestId('2'));
   });
 
   // CMP §8: handlers read the options of the latest `update` at event time.

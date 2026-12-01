@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/drawer/page.mdx` |
 | Prefix | `DRW` |
 | Status | implemented |
-| Revised | 2026-11-30 |
+| Revised | 2026-12-01 |
 | Builds on | [dialog](dialog.md) |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [popup-store-and-handles](../architecture/popup-store-and-handles.md) (swipe tracker §4.7.5), [transitions-and-mounting](../architecture/transitions-and-mounting.md), [button-behavior](../architecture/button-behavior.md), [floating-and-positioning](../architecture/floating-and-positioning.md), [shared-utilities](../architecture/shared-utilities.md) |
@@ -584,6 +584,7 @@ closed ──SwipeArea drag ≥ 1 px──▶ open (reason swipe) ── release
 - **DRW-KEY-01** — MUST. Drawer adds no key handling beyond Dialog's: the SwipeArea is not focusable (DRW-ARIA-01), and neither swipe-to-dismiss nor snap point changes have a keyboard equivalent (a keyboard user closes with <kbd>Escape</kbd> or a Close part). The Popup's composite-key propagation stop applies unchanged.
   Source: `drawer/popup/DrawerPopup.tsx:369-373`; `drawer/swipe-area/DrawerSwipeArea.tsx:449-485`. Test: [L4] `DrawerPopup.test.tsx` "stops composite navigation keys from escaping the popup" (ArrowDown stopped, `a` bubbles).
   Port note 2026-11-18 (M6 track 8a, [issue 279](https://github.com/JakeMurrayDev/Iodine.Headless/issues/279); the DLG-KEY-09 port of issue 123): Dialog's popup module already sets `PopupElementOptions.StopCompositeKeys`. Base UI's wrapper `onKeyDown` sees the portaled popup's keydowns through React's tree; the L4 title portals into a container inside the wrapper so a native listener sees them through the DOM, and real key presses stand for `fireEvent.keyDown` (`DrawerPopup.test.tsx:145-168`). [L4] `drawer.spec.ts`, both modes.
+  Port note 2026-12-01 (the Dialog audit's F1, fixed 2026-12-01; ADR 04 Amendments 2026-12-01; DLG-KEY-09's note of this date): the Popup marks the composite keys for the composite handlers around it instead of stopping their propagation, so a plain listener above the popup hears them. The title "stops composite navigation keys from escaping the popup" now puts the wrapper inside a vertical ToolbarRoot and asserts the toolbar's focus does not move on the field's ArrowDown (green on `main` before the change and after it); the ordinary key still reaches the wrapper's listener.
 
 ### 6.2 Pointer and touch
 

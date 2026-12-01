@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/popover/page.mdx` |
 | Prefix | `POP` |
 | Status | implemented |
-| Revised | 2026-11-27 |
+| Revised | 2026-12-01 |
 | Builds on | none |
 | Derived by | none (Menu, PreviewCard and Tooltip share the same popup store and floating mechanisms but have their own documents) |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [popup-store-and-handles](../architecture/popup-store-and-handles.md), [floating-and-positioning](../architecture/floating-and-positioning.md), [transitions-and-mounting](../architecture/transitions-and-mounting.md), [button-behavior](../architecture/button-behavior.md), [shared-utilities](../architecture/shared-utilities.md) |
@@ -820,6 +820,7 @@ The open/close state diagram (mounted flag, transition status) is the shared pop
 - **POP-KEY-12** — MUST. When the Root is rendered inside a `Toolbar.Root`, a keydown inside the Popup whose key is one of <kbd>ArrowUp</kbd>, <kbd>ArrowDown</kbd>, <kbd>ArrowLeft</kbd>, <kbd>ArrowRight</kbd>, <kbd>Home</kbd>, <kbd>End</kbd> has its propagation stopped (not its default prevented) so the toolbar's roving focus does not move; outside a toolbar these keys propagate normally (TLB-KEY-15).
   Source: `popover/popup/PopoverPopup.tsx:36,95-99`; `internals/composite/composite.ts:22`. Test: [L4] `PopoverPopup.test.tsx` "does not relay composite keys from the popup to the toolbar", "keeps composite keys working inside the popup content".
   Port note 2026-11-27 (M6 track 10, [issue 381](https://github.com/JakeMurrayDev/Iodine.Headless/issues/381); design point 10m-1 (a), chosen by the user 2026-11-27; ADR 04 Amendments 2026-11-27, the dialog-family note of [PR 401](https://github.com/JakeMurrayDev/Iodine.Headless/pull/401)): Base UI's stop is the popup's own `onKeyDown`, in place from the open's commit. The port's stop attaches with the `popup` module. Inside a toolbar the module is now imported while the portal moves, so the stop's attach is sent before the focus manager's, which the module runs second: focus never sits in the Popup while the keys still reach the toolbar. Outside a toolbar nothing changes. Test: [L4] `popover.spec.ts` "port: a popover popup inside the toolbar takes focus only once its composite keydowns are stopped" (`js/popup.js` stalled; red on main 3a61294c 8/8 on both modes).
+  Port note 2026-12-01 (the Dialog audit's F1, fixed 2026-12-01; ADR 04 Amendments 2026-12-01; DLG-KEY-09's note of this date): inside a toolbar the Popup marks the composite keys for the composite handlers around it (the toolbar's roving root skips them) instead of stopping their propagation, so Blazor's dispatcher at the document still runs the C# `onkeydown` handlers inside the popup. A listener above the popup in the DOM hears the key (the deviation DLG-KEY-09's note records). Both titles above are unchanged and green.
 
 ### 6.2 Pointer and touch
 

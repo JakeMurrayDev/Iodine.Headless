@@ -1,7 +1,8 @@
 // L3 (ADR 06 §1): the `popup` module in jsdom against the fake twin (M4 track 5, issue 125). usePopupViewport.test.tsx's
 // three titles verbatim (PSH-ALG-13, PSH-DOM-07); port titles for the Viewport's clone and its choreography, auto-resize
 // with stubbed sizes (the Tabs `layout()` precedent), the internal backdrop's cut-out, the anchored lock's width test, the
-// trigger-change report and the composite keys' stop. Each case builds the DOM C# renders and attaches as the twin would.
+// trigger-change report and the composite keys' stop (a mark for the composites around the popup since 2026-12-01). Each
+// case builds the DOM C# renders and attaches as the twin would.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeTwin, type FakeTwin } from './test-support/fake-twin';
 
@@ -50,6 +51,7 @@ const {
   touchOpenLocksScroll,
 } = await import('./popup');
 import type { Offset, PopupGuardFocus, PopupOptions, PopupViewportReport } from './popup';
+import { compositeKeyBoundaryOf } from './dom';
 import { resetScrollLockForTest, scrollLockCount } from './scroll-lock';
 import { resetFrameScheduler } from './transitions';
 import { registerShadowRoot, type TwinHandle } from './twin';
@@ -847,7 +849,10 @@ describe('the positioner', () => {
 });
 
 describe('the popup', () => {
-  it.each(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'])('port: with the stop, %s keydown stays inside the popup without being prevented', (key) => {
+  // DLG-KEY-09, POP-KEY-12 (the Dialog audit's F1, 2026-12-01): React's stop at the popup hides the key from the handlers
+  // above it only, so the module marks the keydown for the composites around the popup and lets it reach the document,
+  // where Blazor's dispatcher and the modules of the parts inside the popup listen.
+  it.each(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'])('port: with the stop, %s keydown is marked at the popup for the composites around it, and neither stopped nor prevented', (key) => {
     const toolbar = document.createElement('div');
     const popup = document.createElement('div');
     const item = document.createElement('button');
@@ -855,34 +860,53 @@ describe('the popup', () => {
     toolbar.appendChild(popup);
     document.body.appendChild(toolbar);
     const reached = vi.fn();
-    toolbar.addEventListener('keydown', reached);
+    document.addEventListener('keydown', reached);
     attachTo(popup, { popup: { stopCompositeKeys: true } }, createFakeTwin());
 
     const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
     item.dispatchEvent(event);
+    document.removeEventListener('keydown', reached);
 
-    expect(reached).not.toHaveBeenCalled();
+    expect(reached).toHaveBeenCalledTimes(1);
+    expect(compositeKeyBoundaryOf(event)).toBe(popup);
     expect(event.defaultPrevented).toBe(false);
   });
 
-  it('port: the stop follows its option on update and leaves every other key to the toolbar', () => {
+  it('port: the stop follows its option on update and leaves every other key unmarked', () => {
     const toolbar = document.createElement('div');
     const popup = document.createElement('div');
     toolbar.appendChild(popup);
     document.body.appendChild(toolbar);
-    const reached = vi.fn();
-    toolbar.addEventListener('keydown', reached);
+    const reached: KeyboardEvent[] = [];
+    toolbar.addEventListener('keydown', (event) => reached.push(event));
     const handle = attachTo(popup, { popup: { stopCompositeKeys: false } }, createFakeTwin());
 
     popup.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-    expect(reached).toHaveBeenCalledTimes(1);
+    expect(compositeKeyBoundaryOf(reached[0]!)).toBeUndefined();
 
     handle.update(JSON.stringify({ popup: { stopCompositeKeys: true } }));
     popup.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     popup.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
 
-    expect(reached).toHaveBeenCalledTimes(2);
-    expect(reached.mock.calls[1]![0].key).toBe('Tab');
+    expect(reached.map((event) => event.key)).toEqual(['ArrowRight', 'ArrowRight', 'Tab']);
+    expect(compositeKeyBoundaryOf(reached[1]!)).toBe(popup);
+    expect(compositeKeyBoundaryOf(reached[2]!)).toBeUndefined();
+  });
+
+  it('port: a popup inside another keeps the inner popup as the mark', () => {
+    const outer = document.createElement('div');
+    const inner = document.createElement('div');
+    const item = document.createElement('button');
+    inner.appendChild(item);
+    outer.appendChild(inner);
+    document.body.appendChild(outer);
+    attachTo(outer, { popup: { stopCompositeKeys: true } }, createFakeTwin());
+    attachTo(inner, { popup: { stopCompositeKeys: true } }, createFakeTwin());
+
+    const event = new KeyboardEvent('keydown', { key: 'End', bubbles: true });
+    item.dispatchEvent(event);
+
+    expect(compositeKeyBoundaryOf(event)).toBe(inner);
   });
 });
 
@@ -904,9 +928,11 @@ describe('the twin contract', () => {
 
     const handle = attach(null, JSON.stringify({ popup: { stopCompositeKeys: true } }), createFakeTwin().twin, null, ['popup-capture']);
     handles.push(handle);
-    popup.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    const event = new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true });
+    popup.dispatchEvent(event);
 
-    expect(reached).not.toHaveBeenCalled();
+    expect(reached).toHaveBeenCalledTimes(1);
+    expect(compositeKeyBoundaryOf(event)).toBe(popup);
     release();
   });
 });

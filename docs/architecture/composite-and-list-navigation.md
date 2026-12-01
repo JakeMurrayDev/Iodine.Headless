@@ -7,7 +7,7 @@
 | Tests | `internals/composite/composite.test.ts`, `internals/composite/root/CompositeRoot.test.tsx`, `internals/composite/list/CompositeList.test.tsx`, `internals/useItemRegistry.test.tsx`, `floating-ui-react/utils/composite.test.ts`, `floating-ui-react/hooks/useListNavigation.test.tsx`, `floating-ui-react/hooks/useListNavigation.webkit.test.tsx`, `floating-ui-react/hooks/useTypeahead.test.tsx`, `packages/react/test/popupListConformanceTests.tsx` |
 | Prefix | `CMP` |
 | Status | approved |
-| Revised | 2026-11-28 |
+| Revised | 2026-12-01 |
 | Used by | accordion (item registration), autocomplete, combobox (list navigation, typeahead on trigger, chips/items registration, highlight reason), menu (list navigation, typeahead, items registration, trigger as composite item, keyboard relay from menubar), menubar (roving group), navigation-menu (roving group, links/triggers as items), radio-group / radio (roving group, active item marker), select (list navigation, typeahead, items registration), tabs (roving group, active item marker, panels registration), toggle-group / toggle (roving group), toolbar (roving group: buttons, links, inputs), otp-field (input registration), slider (thumb registration), button-behavior (`useButton` infers "composite item" mode from the roving-group context) |
 
 ## 1. Purpose
@@ -1172,6 +1172,7 @@ All pseudo-code is language-neutral. `list` is the elements array (positions may
   Source: `internals/composite/root/useCompositeRoot.ts:195-202,206-317`. Test: [L3] `CompositeRoot.test.tsx` "controlled mode", "uncontrolled mode", "Home key moves focus to the first item", "calls onLoop and uses its return value", "stays on the current item when onLoop returns prevIndex", "keeps native input behavior when the native target differs from the synthetic target", "prevents arrow key navigation when any modifier key is pressed by default".
   Port note (2026-10-22, M2 track 3, issue 79; CMP §10 Q1): transcribed without the grid branch and without `onLoop`; "uncontrolled mode", "Home key moves focus to the first item" and the native-input and modifier titles run at L3; "controlled mode" is M3 and the `onLoop` titles wait for a consumer.
   Correction (2026-11-18, M6 track 0, [issue 261](https://github.com/JakeMurrayDev/Iodine.Headless/issues/261); the M5 audit): "controlled mode" is no longer M3's: it runs at [L3] in `src/Iodine.Headless/js/composite.test.ts` (`it('controlled mode')`, `:2442` at 124c1dcf; `FollowActiveItem`, dated 2026-10-26).
+  Port note 2026-12-01 (the Dialog audit's F1; ADR 04 Amendments 2026-12-01): before the modifier check, a keydown that a popup marked for the composites around it (`dom`'s `compositeKeyBoundaryOf`: DLG-KEY-09, POP-KEY-12, MNU-KEY-20, SEL-KEY-14) returns, unless the mark is the root's own element. Base UI's popups stop these keys with React's `stopPropagation`, which keeps them from the roots above the popup and from no handler inside it; the port's popups no longer stop them natively, so Blazor's dispatcher at the document still runs the C# handlers inside the popup. A root inside the popup handles the key before the mark is set (bubble order). Test: [L3] `composite.test.ts` "skips a key a popup inside it marked, but not one marked at its own element".
 
 - **CMP-ALG-15** — MUST. The implementation reproduces the following procedure exactly:
 

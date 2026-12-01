@@ -22,7 +22,7 @@
 // the focus-driven selection (ADR 04 Amendments 2026-10-20).
 import { dispatchClickWithModifiers, findHiddenInput, isElementDisabled } from './button';
 import { decide } from './decide';
-import { activeElement, closest, contains, getTarget, isElement, isElementVisible, isHiddenByStyles, isHTMLElement, ownerDocument, platform } from './dom';
+import { activeElement, closest, compositeKeyBoundaryOf, contains, getTarget, isElement, isElementVisible, isHiddenByStyles, isHTMLElement, ownerDocument, platform } from './dom';
 import { eventInfo, type EventInfo } from './event-info';
 import { enqueueFocus } from './focus-manager';
 import {
@@ -1886,6 +1886,14 @@ function attachGroup(
     const current = options;
     const isHomeOrEnd = event.key === HOME || event.key === END;
     if (!COMPOSITE_KEYS.has(event.key) || (!current.enableHomeAndEndKeys && isHomeOrEnd)) {
+      return false;
+    }
+
+    // DLG-KEY-09, POP-KEY-12, MNU-KEY-20, SEL-KEY-14 (the Dialog audit's F1, 2026-12-01): a popup stopped the key for the
+    // composite handlers around it, as React's stop at the popup hides it from the roots above; a mark from the root's own
+    // element is not a stop above it.
+    const boundary = compositeKeyBoundaryOf(event);
+    if (boundary !== undefined && boundary !== root) {
       return false;
     }
 

@@ -495,6 +495,38 @@ export function valueToPercent(value: number, min: number, max: number): number 
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// The composite-key boundary (DLG-KEY-09, POP-KEY-12, MNU-KEY-20, SEL-KEY-14; the Dialog audit's F1, 2026-12-01)
+// ---------------------------------------------------------------------------------------------------------------
+
+// Base UI's popups stop the composite keys with React's synthetic stopPropagation (DialogPopup.tsx:82-86, its siblings in
+// Popover, Menu and Select): every handler inside the popup has run by then, and only the handlers above it, the composite
+// roots among them, miss the key. A native stop at the popup would also hide the key from the document, where Blazor's
+// dispatcher runs every C# `onkeydown` inside the popup and where the modules that listen as React's delegated handlers
+// do (number-field, otp-field) listen. So the popup marks the keydown instead, and the composite handlers around it skip a
+// marked key. Kept per event in a WeakMap, as `skipListNavigation`'s set is; the innermost popup's mark is kept.
+const compositeKeyBoundaries = new WeakMap<Event, Element>();
+
+/**
+ * Marks a keydown as stopped at a popup for the composite handlers around it, without stopping its propagation.
+ * @param event The keydown.
+ * @param boundary The popup element at which the composite keys stop; a mark already set by an inner popup is kept.
+ */
+export function stopCompositeKeyAt(event: Event, boundary: Element): void {
+  if (!compositeKeyBoundaries.has(event)) {
+    compositeKeyBoundaries.set(event, boundary);
+  }
+}
+
+/**
+ * Returns the popup at which a keydown was stopped for the composite handlers around it.
+ * @param event The keydown.
+ * @returns The innermost popup that marked the keydown, or `undefined` when none did.
+ */
+export function compositeKeyBoundaryOf(event: Event): Element | undefined {
+  return compositeKeyBoundaries.get(event);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Observers
 // ---------------------------------------------------------------------------------------------------------------
 

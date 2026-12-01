@@ -15,8 +15,6 @@ internal sealed class NumberFieldStepper : IDisposable
 
     private readonly bool increment;
     private readonly ButtonBehavior behavior;
-    private readonly Func<Func<Task>, Task> invoke;
-    private readonly Func<Exception, Task> dispatchException;
     private NumberFieldRootContext? context;
 
     /// <summary>Initializes a new instance of the <see cref="NumberFieldStepper"/> class.</summary>
@@ -26,16 +24,13 @@ internal sealed class NumberFieldStepper : IDisposable
     /// <param name="developmentLog">The once-per-session set of the declared-mode messages.</param>
     /// <param name="idGenerator">The source of the late id of a component root.</param>
     /// <param name="stateChanged">Renders the part again.</param>
-    /// <param name="dispatchException">Routes an exception to the part.</param>
+    /// <param name="dispatchException">Routes an exception of the button mechanism to the part.</param>
     /// <param name="onKeyDown">The part's own <c>onkeydown</c> handler.</param>
     /// <param name="onKeyUp">The part's own <c>onkeyup</c> handler.</param>
-    /// <param name="invoke">Runs a function on the renderer's dispatcher.</param>
     /// <param name="onPointerDown">The part's own <c>onpointerdown</c> handler, which runs the consumer's outside the hold-start decision.</param>
-    public NumberFieldStepper(bool increment, IJSRuntime jsRuntime, ILogger logger, ButtonDevelopmentLog developmentLog, PartIdGenerator idGenerator, Action stateChanged, Func<Exception, Task> dispatchException, EventCallback onKeyDown, EventCallback onKeyUp, Func<Func<Task>, Task> invoke, EventCallback onPointerDown)
+    public NumberFieldStepper(bool increment, IJSRuntime jsRuntime, ILogger logger, ButtonDevelopmentLog developmentLog, PartIdGenerator idGenerator, Action stateChanged, Func<Exception, Task> dispatchException, EventCallback onKeyDown, EventCallback onKeyUp, EventCallback onPointerDown)
     {
         this.increment = increment;
-        this.invoke = invoke;
-        this.dispatchException = dispatchException;
 
         // UBT-ALG-08's NumberField row; the repeater with the input focus of UBT-PTR-20 (decision 16 (a), chosen by the
         // user 2026-11-18).
@@ -204,20 +199,10 @@ internal sealed class NumberFieldStepper : IDisposable
         }
     }
 
+    // Audit finding F5: the button module's reports run through the root's queue with the input's and the scrub areas', so
+    // a hold's tick never runs inside the sync of its start (an async consumer callback); an exception goes to the renderer.
     private void Run(Func<Task> work)
     {
-        _ = RunAsync(work);
-    }
-
-    private async Task RunAsync(Func<Task> work)
-    {
-        try
-        {
-            await invoke(work).ConfigureAwait(true);
-        }
-        catch (Exception exception)
-        {
-            await dispatchException(exception).ConfigureAwait(true);
-        }
+        context!.Root.Report(work);
     }
 }

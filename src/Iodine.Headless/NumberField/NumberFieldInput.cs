@@ -74,13 +74,18 @@ public sealed class NumberFieldInput : PartBase<NumberFieldInputState>
         stateChanged = StateHasChanged;
         onFocus = CreateHandler<FocusEventArgs>("onfocus", e => RunConsumerAsync(e, consumerFocus, focusMarker));
         onBlur = CreateHandler<FocusEventArgs>("onblur", e => RunConsumerAsync(e, consumerBlur, blurMarker));
-        focused = snapshot => _ = InvokeAsync(() => context!.Root.HandleInputFocus());
-        blurred = report => _ = InvokeAsync(() => context!.Root.HandleInputBlurAsync(report.Text, report.Revision, report.Event));
-        keyStepped = report => _ = InvokeAsync(() => context!.Root.HandleKeyStepAsync(report.Key, report.Text, report.Revision, report.Event));
-        changed = report => _ = InvokeAsync(() => context!.Root.HandleInputChangeAsync(report.Text, report.Revision, report.Event));
-        pasted = report => _ = InvokeAsync(() => context!.Root.HandleInputPasteAsync(report.Text, report.Revision, report.Event));
-        wheelStepped = report => _ = InvokeAsync(() => context!.Root.HandleWheelStepAsync(report.Direction, report.Event));
-        autofilled = report => _ = InvokeAsync(() => context!.Root.HandleAutofillAsync(report.Value, report.Event));
+        // Audit findings F5 and F6: every report runs through the root's queue, one at a time, its exception to the renderer.
+        focused = snapshot => context!.Root.Report(() =>
+        {
+            context.Root.HandleInputFocus();
+            return Task.CompletedTask;
+        });
+        blurred = report => context!.Root.Report(() => context.Root.HandleInputBlurAsync(report.Text, report.Revision, report.Event));
+        keyStepped = report => context!.Root.Report(() => context.Root.HandleKeyStepAsync(report.Key, report.Text, report.Revision, report.Event));
+        changed = report => context!.Root.Report(() => context.Root.HandleInputChangeAsync(report.Text, report.Revision, report.Event));
+        pasted = report => context!.Root.Report(() => context.Root.HandleInputPasteAsync(report.Text, report.Revision, report.Event));
+        wheelStepped = report => context!.Root.Report(() => context.Root.HandleWheelStepAsync(report.Direction, report.Event));
+        autofilled = report => context!.Root.Report(() => context.Root.HandleAutofillAsync(report.Value, report.Event));
     }
 
     [Inject]

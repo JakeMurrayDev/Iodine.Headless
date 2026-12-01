@@ -61,10 +61,19 @@ public sealed class NumberFieldScrubArea : PartBase<NumberFieldScrubAreaState>
         stateChanged = StateHasChanged;
         inputPublished = OnInputPublished;
         cascadedContent = builder => scrubContext.RenderCascade(builder, consumerContent);
-        started = report => _ = InvokeAsync(() => OnStarted(report));
-        lockSettled = report => _ = InvokeAsync(() => scrubContext.SetPointerLockDenied(report.Denied));
-        stepped = report => _ = InvokeAsync(() => context!.Root.HandleScrubStepAsync(report.Delta, report.Revision, report.Event));
-        ended = report => _ = InvokeAsync(() => OnEndedAsync(report));
+        // Audit findings F5 and F6: every report runs through the root's queue, one at a time, its exception to the renderer.
+        started = report => context!.Root.Report(() =>
+        {
+            OnStarted(report);
+            return Task.CompletedTask;
+        });
+        lockSettled = report => context!.Root.Report(() =>
+        {
+            scrubContext.SetPointerLockDenied(report.Denied);
+            return Task.CompletedTask;
+        });
+        stepped = report => context!.Root.Report(() => context.Root.HandleScrubStepAsync(report.Delta, report.Revision, report.Event));
+        ended = report => context!.Root.Report(() => OnEndedAsync(report));
     }
 
     [Inject]

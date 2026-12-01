@@ -75,6 +75,8 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
     private NumberFormatter? formattedWith;
     private string formattedText = string.Empty;
     private bool scrubbing;
+    private Task reports = Task.CompletedTask;
+    private int refreshedRevision;
     private NumberFieldRootState? state;
     private RenderFragment? cascade;
     private RenderFragment? cascadedContent;
@@ -967,9 +969,33 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
         }
     }
 
+    // Audit findings F5 and F6 (2026-12-01). Base UI's handlers are synchronous, so one event's effects end before the next
+    // event's begin; a report's handler here can await (an async OnValueChange or @bind-Value:after, the onBlur validation's
+    // round trip to the `form` module), and the next report would then run on half-done state. The reports of the field's
+    // modules (the input, the scrub areas, the steppers) run one at a time in arrival order, and a handler's exception goes
+    // to the renderer, so an error boundary sees it, as Base UI's uncaught error would surface.
+    /// <summary>Runs the handler of a report from one of the field's modules after the reports before it.</summary>
+    /// <param name="handler">The handler.</param>
+    internal void Report(Func<Task> handler) => Report(0, handler);
+
+    /// <summary>
+    /// Runs the handler of a report that carries the input's revision after the reports before it, and makes sure the
+    /// revision is echoed to the module afterwards, whatever path the handler took.
+    /// </summary>
+    /// <param name="revision">The report's revision, or 0 for a report without one.</param>
+    /// <param name="handler">The handler.</param>
+    internal void Report(int revision, Func<Task> handler)
+    {
+        // A twin's callback runs on the renderer's dispatcher (the circuit's on Server, which invokes .NET from JS through
+        // it; the one thread on WebAssembly), so the chain is extended in place, with no lock and no dispatch to allocate.
+        reports = RunReportAsync(reports, revision, handler);
+    }
+
     /// <summary>Re-renders the root and its parts after a change of the fields a part renders.</summary>
     internal void Refresh()
     {
+        refreshedRevision = echoedRevision;
+
         // The parts render fields beside the state (the echoed revision, the bounds), so they are told either way.
         if (!UpdateState())
         {
@@ -1049,6 +1075,29 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
         if (Platform.Ios == true)
         {
             await InvokeAsync(context.Notify).ConfigureAwait(true);
+        }
+    }
+
+    // The chain of Report: the previous run never faults, as each run routes its exception to the renderer.
+    private async Task RunReportAsync(Task previous, int revision, Func<Task> handler)
+    {
+        await previous.ConfigureAwait(true);
+        try
+        {
+            await handler().ConfigureAwait(true);
+        }
+        catch (Exception exception)
+        {
+            await DispatchExceptionAsync(exception).ConfigureAwait(true);
+            return;
+        }
+
+        // A path that returned before rendering (disabled, a text that does not parse, a canceled request) still echoes the
+        // report's revision, so the module neither drops C#'s next text nor waits for an answer that never comes.
+        if (revision > refreshedRevision)
+        {
+            echoedRevision = Math.Max(echoedRevision, revision);
+            Refresh();
         }
     }
 }

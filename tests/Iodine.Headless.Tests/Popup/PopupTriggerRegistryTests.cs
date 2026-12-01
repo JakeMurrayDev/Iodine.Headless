@@ -232,45 +232,104 @@ public sealed class PopupTriggerRegistryTests
 
     // ADR 16 (audit 2026-12-01, popup-floating F4): Base UI's trigger map is a Map, so registering and removing a trigger is
     // constant time and many detached triggers sharing one handle mount in linear time (popupTriggerMap.ts:1-8, 23-27). The
-    // registry looked an id up by a scan, so n triggers took O(n²). The title times registering n triggers, looking each up
-    // and removing them in order, for 1,000 and for 8,000 (the best of five runs each, after a warm-up): linear work grows
-    // about 8 times, quadratic about 64 times.
+    // registry looked an id up by a scan, so n triggers took O(n²). The title counts the id comparisons (equality and hash
+    // calls) of registering 2,000 triggers, looking each up and removing them in order: a scan makes about two million, the
+    // index under 20 per trigger. A count, not a time (the review of 2026-12-01): a timing ratio can flake on a busy runner.
     [Fact]
     [Trait("Requirement", "PSH-STA-33")]
     public void Port_registering_looking_up_and_removing_many_triggers_takes_linear_time()
     {
-        string[] ids = [.. Enumerable.Range(0, 8_000).Select(index => "trigger-" + index.ToString(System.Globalization.CultureInfo.InvariantCulture))];
-        PopupTriggerElement[] elements = [.. ids.Select(_ => CreateButton())];
+        const int count = 2_000;
+        CountingComparer comparer = new();
+        PopupTriggerRegistry map = new(comparer);
+        string[] ids = [.. Enumerable.Range(0, count).Select(index => "trigger-" + index.ToString(System.Globalization.CultureInfo.InvariantCulture))];
 
-        double Best(int count)
+        foreach (string id in ids)
         {
-            double best = double.MaxValue;
-            for (int run = 0; run < 5; run++)
-            {
-                PopupTriggerRegistry map = new();
-                long start = System.Diagnostics.Stopwatch.GetTimestamp();
-                for (int i = 0; i < count; i++)
-                {
-                    map.Add(ids[i], elements[i]);
-                }
-
-                for (int i = 0; i < count; i++)
-                {
-                    _ = map.TryGetById(ids[i], out _);
-                    map.Delete(ids[i]);
-                }
-
-                best = Math.Min(best, System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMicroseconds);
-                Assert.Equal(0, map.Count);
-            }
-
-            return best;
+            map.Add(id, CreateButton());
         }
 
-        _ = Best(1_000);
-        double small = Best(1_000);
-        double large = Best(8_000);
+        foreach (string id in ids)
+        {
+            Assert.True(map.TryGetById(id, out _));
+            map.Delete(id);
+        }
 
-        Assert.True(large / small < 24, $"1,000 triggers: {small:F0} us; 8,000: {large:F0} us; ratio {large / small:F1}");
+        Assert.Equal(0, map.Count);
+        Assert.True(comparer.Calls < 20 * count, $"{comparer.Calls} id comparisons for {count} triggers");
+    }
+
+    // The review of 2026-12-01: the indexed registry (past eight triggers) keeps Base UI's Map semantics: lookups after a
+    // removal from the middle, registration order through removals, compactions and re-registrations, and a replacement in
+    // place. Coverage: the scanning registry has the same semantics.
+    [Fact]
+    [Trait("Requirement", "PSH-STA-33")]
+    [Trait("Coverage", "audit-2026-12-01-F4")]
+    public void Port_a_registry_of_more_than_eight_triggers_keeps_map_order_and_lookups_through_removals()
+    {
+        PopupTriggerRegistry map = new();
+        PopupTriggerElement[] elements = [.. Enumerable.Range(0, 12).Select(_ => CreateButton())];
+        for (int i = 0; i < elements.Length; i++)
+        {
+            map.Add("t" + i.ToString(System.Globalization.CultureInfo.InvariantCulture), elements[i]);
+        }
+
+        // A removal from the middle.
+        map.Delete("t5");
+        Assert.Equal(11, map.Count);
+        Assert.Null(map.GetById("t5"));
+        Assert.False(map.HasElement(elements[5]));
+        Assert.Equal(elements[6], map.GetById("t6"));
+        Assert.Equal(elements[11], map.GetById("t11"));
+        Assert.Equal("t0", map.First.Key);
+
+        // Removals from the front, past the point where the holes outnumber the triggers (a compaction).
+        foreach (string id in new[] { "t0", "t1", "t2", "t3", "t4", "t6" })
+        {
+            map.Delete(id);
+        }
+
+        Assert.Equal(5, map.Count);
+        Assert.Equal("t7", map.First.Key);
+        for (int i = 7; i < 12; i++)
+        {
+            Assert.Equal(elements[i], map.GetById("t" + i.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        }
+
+        // A re-registration after a removal goes last; a replacement keeps its place.
+        PopupTriggerElement replacement = CreateButton();
+        map.Add("t3", elements[3]);
+        map.Add("t7", replacement);
+        Assert.Equal(6, map.Count);
+        Assert.Equal(replacement, map.GetById("t7"));
+        Assert.False(map.HasElement(elements[7]));
+        Assert.Equal("t7", map.First.Key);
+        foreach (string id in new[] { "t7", "t8", "t9", "t10", "t11" })
+        {
+            map.Delete(id);
+        }
+
+        Assert.Equal("t3", map.First.Key);
+        Assert.Equal(1, map.Count);
+        Assert.True(map.HasMatchingElement(element => element == elements[3]));
+        Assert.False(map.HasMatchingElement(element => element == elements[11]));
+        Assert.Throws<InvalidOperationException>(() => map.Add("other", elements[3]));
+    }
+
+    private sealed class CountingComparer : IEqualityComparer<string>
+    {
+        public int Calls { get; private set; }
+
+        public bool Equals(string? x, string? y)
+        {
+            Calls++;
+            return string.Equals(x, y, StringComparison.Ordinal);
+        }
+
+        public int GetHashCode(string obj)
+        {
+            Calls++;
+            return StringComparer.Ordinal.GetHashCode(obj);
+        }
     }
 }

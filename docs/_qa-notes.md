@@ -240,3 +240,9 @@ Base UI v1.9.0 run in Chromium through its own vitest browser mode, from a copy 
 - Lane B's run of `docs/_tools/migrate-citations.mjs` (PR 387) left 107 `Source:` citations unresolved against v1.9.0. 42 were the tool's limits: 27 docs pages in `Docs:` clauses, 2 `CHANGELOG.md`, 3 `reference/` paths, 2 port document names and 8 code identifiers such as `Object.is`; the tool now resolves or ignores each per conventions §3.1 (dated note there).
 - 65 were wrong paths in 14 documents (a file without its folder, a folder relative to a section's base such as `composite/`, a stale folder or a wrong extension). Each is corrected to its full path with its line numbers unchanged, and each document carries a dated "Citation paths" note listing the IDs. Line ranges were spot-checked against the pin.
 - After the fix, a run at the pin reports 0 unresolved of 10,245 citations (25 `vendor/` skipped).
+
+## 2026-12-01, field and form audit fixes (branch `claude/audit-field-form`)
+
+- FFI-FRM-21, fidelity correction of the prose (audit F3): the registered raw value wins whenever it is defined, `null` included; the `getValue()` projection is read only for `undefined` (`useFieldControlRegistration.ts:48-50`). FFI-ALG-12's pseudo-code already read so; the port's `FieldRootContext` followed the prose's `??` and is corrected with `IFieldControlSource.RegistersRawValue`, which Select and Combobox set.
+- FRM-API-05 (audit F2): the two `actionsRef` titles at L2 had a blur added before the click by 7feeb635, which hid that `Form.ValidateAsync` read no native validity; the blur is removed and the titles also run at L4 over Base UI's App verbatim.
+

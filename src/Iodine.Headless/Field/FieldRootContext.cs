@@ -453,7 +453,7 @@ internal sealed class FieldRootContext : IDisposable
     public Task Validate()
     {
         MarkedDirty = true;
-        return Validation.CommitAsync(registration is null ? validityData.Value : registration.Value ?? GetValueForForm());
+        return Validation.CommitAsync(registration is null ? validityData.Value : RegistrationValue(registration));
     }
 
     /// <summary>Brings the active control up to date from the browser, then validates the field imperatively.</summary>
@@ -522,13 +522,18 @@ internal sealed class FieldRootContext : IDisposable
         }
 
         initialValueCaptured = true;
-        object? initialValue = next.Value ?? GetValueForForm();
+        object? initialValue = RegistrationValue(next);
         if (!Equals(initialValue, validityData.InitialValue))
         {
             validityData = validityData.WithInitialValue(initialValue);
             NotifyChanged();
         }
     }
+
+    // useFieldControlRegistration.ts:48-50 `getRegistrationValue`: the registered raw value when there is one, null included
+    // for a control that registers its raw value (IFieldControlSource, audit F3).
+    private object? RegistrationValue(FieldControlRegistration current) =>
+        current.Value is not null || activeSource is IFieldControlSource { RegistersRawValue: true } ? current.Value : GetValueForForm();
 
     private object? GetValueForForm() => registration is null ? null : registration.GetValue is { } getValue ? getValue() : registration.Value;
 

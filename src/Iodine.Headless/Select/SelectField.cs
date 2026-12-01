@@ -19,7 +19,7 @@ namespace Iodine.Headless;
 // - Touched, focused and the onBlur commit (SEL-FOC-10, SEL-FRM-03/07): from the trigger's focus and blur and from the
 //   store's focus-out and outside-press closes.
 /// <summary>The field half of a select: its control registration, its hidden input and its touched and focused flags.</summary>
-internal sealed class SelectField : IDisposable
+internal sealed class SelectField : IDisposable, IFieldControlSource
 {
     private const string SyncReport = "sync";
 
@@ -111,6 +111,10 @@ internal sealed class SelectField : IDisposable
 
     /// <summary>Gets a task that completes when the hidden input's handle is attached.</summary>
     public Task TwinAttached => attachedSource.Task;
+
+    // FFI-STA-04, FFI-FRM-21 (audit F3): the registered value is the raw value, null while nothing is chosen.
+    /// <inheritdoc />
+    bool IFieldControlSource.RegistersRawValue => true;
 
     /// <inheritdoc />
     public void Dispose()

@@ -229,6 +229,9 @@ internal sealed class MenuViewportBehavior : IAsyncDisposable
     /// <summary>Gets the instant type the viewport renders.</summary>
     public MenuInstantType? Instant => instant!.Value;
 
+    /// <summary>Gets the token of the menu's interactions session, which the viewport names for the module.</summary>
+    public string? SessionToken => root!.SessionToken;
+
     /// <summary>Attaches the viewport role after the render.</summary>
     /// <param name="element">The viewport's element.</param>
     /// <returns>A task that completes when the handle has its options.</returns>
@@ -239,7 +242,11 @@ internal sealed class MenuViewportBehavior : IAsyncDisposable
             return;
         }
 
+        // Issue 176 (audit F3, 2026-12-01): the module's import starts before the move, so the role it attaches at the element's
+        // insertion is in the page before any trigger change's render on a page's first popup too.
+        ValueTask prepared = module.PrepareAsync();
         await PopupPortalContext.WhenMoved(portal);
+        await prepared;
         await module.SyncAsync(target, new PopupOptions
         {
             SessionToken = root!.SessionToken,

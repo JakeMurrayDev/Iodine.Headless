@@ -129,4 +129,9 @@ public sealed class MenuViewport : PartBase<MenuViewportState>
 
         base.Dispose(disposing);
     }
+
+    // Issue 176 (audit F3, 2026-12-01): the `popup` module attaches the viewport role at this element's insertion, from the
+    // session the marker names, before the behavior's attach; that attach adopts it.
+    /// <inheritdoc />
+    protected override void AddPartAttributes(AttributeList attributes) => attributes.Set(PopupMarkerAttributes.Viewport, behavior!.SessionToken);
 }

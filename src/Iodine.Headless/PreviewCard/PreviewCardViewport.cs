@@ -173,7 +173,11 @@ public sealed class PreviewCardViewport : PartBase<PreviewCardViewportState>
 
         // The view is read before the portal's move: a viewport disposed during the await leaves it null.
         PreviewCardStoreView current = view!;
+        // Issue 176 (audit F3, 2026-12-01): the module's import starts before the move, so the role it attaches at the element's
+        // insertion is in the page before any trigger change's render on a page's first popup too.
+        ValueTask prepared = module?.PrepareAsync() ?? ValueTask.CompletedTask;
         await PopupPortalContext.WhenMoved(Portal);
+        await prepared;
         if (module is null)
         {
             return;
@@ -209,6 +213,11 @@ public sealed class PreviewCardViewport : PartBase<PreviewCardViewportState>
 
         base.Dispose(disposing);
     }
+
+    // Issue 176 (audit F3, 2026-12-01): the `popup` module attaches the viewport role at this element's insertion, from the
+    // session the marker names, before the attach below; that attach adopts it.
+    /// <inheritdoc />
+    protected override void AddPartAttributes(AttributeList attributes) => attributes.Set(PopupMarkerAttributes.Viewport, root!.SessionToken);
 
     /// <summary>Mirrors the direction and the transitioning flag the browser-side behavior wrote.</summary>
     /// <param name="direction">The activation direction, or <see langword="null"/>.</param>

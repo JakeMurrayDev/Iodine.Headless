@@ -179,10 +179,14 @@ public sealed class PopoverViewport : PartBase<PopoverViewportState>
             return;
         }
 
+        // Issue 176 (audit F3, 2026-12-01): the module's import starts before the move, so the role it attaches at the element's
+        // insertion is in the page before any trigger change's render on a page's first popup too.
+        ValueTask prepared = module!.PrepareAsync();
         await PopupPortalContext.WhenMoved(Portal);
+        await prepared;
         // Design point 13.13 of M4 track 6 (ADR 04 Amendments 2026-10-28): the module reads the active trigger from the
         // interactions session of this token.
-        await module!.SyncAsync(element, new PopupOptions
+        await module.SyncAsync(element, new PopupOptions
         {
             SessionToken = RootContext!.SessionToken,
             Viewport = new PopupViewportOptions
@@ -210,6 +214,11 @@ public sealed class PopoverViewport : PartBase<PopoverViewportState>
 
         base.Dispose(disposing);
     }
+
+    // Issue 176 (audit F3, 2026-12-01): the `popup` module attaches the viewport role at this element's insertion, from the
+    // session the marker names, before the attach below; that attach adopts it.
+    /// <inheritdoc />
+    protected override void AddPartAttributes(AttributeList attributes) => attributes.Set(PopupMarkerAttributes.Viewport, RootContext!.SessionToken);
 
     /// <summary>Mirrors the direction and the transitioning flag the browser-side behavior wrote.</summary>
     /// <param name="direction">The activation direction, or <see langword="null"/>.</param>

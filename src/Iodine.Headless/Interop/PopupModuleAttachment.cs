@@ -46,6 +46,13 @@ internal sealed class PopupModuleAttachment : IAsyncDisposable
         await Twin.DisposeAsync();
     }
 
+    // Issue 176 (audit F3, 2026-12-01): a part whose first attach waits for the portal's move starts the import before it, so
+    // a role the module attaches at the element's insertion (the Viewport's) is in the page a round trip after the opening
+    // render on a page's first popup, not after the move; an imported module costs nothing more (TwinModuleCache).
+    /// <summary>Starts the module's import before the first attach; a no-op once attached.</summary>
+    /// <returns>A task that completes when the module is imported, or the circuit is gone.</returns>
+    public ValueTask PrepareAsync() => handle is null && !disposed ? Twin.PrepareAsync() : ValueTask.CompletedTask;
+
     /// <summary>Attaches the handle to <paramref name="element"/>, or sends <paramref name="options"/> when they changed.</summary>
     /// <param name="element">The part's element.</param>
     /// <param name="options">The options of this render.</param>

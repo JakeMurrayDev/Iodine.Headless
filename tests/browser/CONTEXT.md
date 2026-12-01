@@ -69,6 +69,14 @@ Specs: `smoke.spec.ts` (the probe twin, the harness canary, and the button twin)
   - on Server, the open is awaited in real time, since the delayed circuit does not run on the page's clock;
   - on WebAssembly, the clock is stepped and the time it ran is subtracted.
 
+`menu.filter*.spec.ts` (M5 track 12, [issue 197](https://github.com/JakeMurrayDev/Iodine.Headless/issues/197); dated note 2026-12-01, the test-forensics audit's F14, on the real-input rule above). Typing, arrows, Enter, Escape, Tab, hovers and presses are real Playwright input. Base UI's `MenuFilterRoot*.test.tsx` and `MenuFilterSubmenuRoot*.test.tsx` titles fire synthetic events on one element and read `fireEvent`'s return value; about fifty calls in these four specs dispatch in the page instead, as Base UI does, in these kinds:
+- a keydown whose `defaultPrevented` the title reads after the dispatch (`dispatchKey`), as `fireEvent.keyDown`'s return: the native scroll of the parent's axis keys, a modified cross-axis key on the input, editing keys left to the input, the wrap at the first item. A real key's default is not observable from the test;
+- IME composition: keydowns with `keyCode`/`which` 229 or `isComposing`, and `compositionstart`/`compositionend` with the `input` event between them, which a Playwright keyboard cannot produce in that order on an input;
+- screen-reader and touch presses: a 1 x 1 pressureless `pointerdown` (`isVirtualPointerEvent`), a `click` with `detail: 0`, and `pointerType: 'touch'` or `'pen'` pointer events in a page whose context has no touch, as Base UI's `firePointer` and the it.each over mouse, touch and pen do;
+- a `mousedown` on Clear or on the popup background whose `defaultPrevented` the port title reads (focus staying on the input is the visible half);
+- `mousemove`, `mouseover` and `pointerover` on one element, as Base UI's `fireEvent.mouseMove` on that element: a real pointer path would also enter, leave and rest on the elements it crosses (the submenu trigger's hover open and close delay, the safe polygon), which is not what these titles assert; the hover titles that need a path use the real mouse;
+- a fixture's own control (the `append`, `count` and open-setting buttons) pressed by a dispatched `click`, so the real pointer and the focus stay where the title put them (the `pressControl` rule above).
+
 `number-field*.spec.ts` (M6 track 6, [issue 277](https://github.com/JakeMurrayDev/Iodine.Headless/issues/277), PR 6b), dated note 2026-11-19 on the real-input rule above. Base UI fires synthetic events and reads `fireEvent`'s return value; some titles dispatch in the page instead, as Base UI does:
 - a wheel is an in-page `WheelEvent` (bubbling, cancelable) on the focused input, whose `dispatchEvent` return is Base UI's signal (NUM-PTR-07..09);
 - a key whose default the title checks is an in-page `KeyboardEvent`, as `fireEvent.keyDown` (the gate's verdict, NUM-KEY-04..10);

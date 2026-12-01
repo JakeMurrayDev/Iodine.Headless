@@ -113,6 +113,31 @@ public sealed class SliderUpdateSendTests : IDisposable
         Assert.Equal(20, options.GetProperty("values")[0].GetDouble());
     }
 
+    // Review of the slider audit's F1 fix (2026-12-01): a consumer OnValueChange that throws leaves the value as it is, as
+    // Base UI's setValue throws before it applies the change. The request is still answered, a rollback with its revision,
+    // so the module returns to C#'s value and forgets the act instead of keeping it unanswered.
+    [Fact(DisplayName = "port: a request whose consumer callback throws is answered with a rollback")]
+    [Trait("Requirement", "SLD-EVT-01")]
+    [Trait("Requirement", "SLD-EVT-03")]
+    public async Task Port_a_request_whose_consumer_callback_throws_is_answered_with_a_rollback()
+    {
+        IRenderedComponent<SliderRoot> cut = Context.Render<SliderRoot>(p => p
+            .Add(x => x.DefaultValue, 25)
+            .Add(x => x.OnValueChange, (ValueChangeEventArgs<double> _) => throw new InvalidOperationException("consumer"))
+            .AddChildContent(Anatomy()));
+        Task<Exception> unhandled = Context.Renderer.UnhandledException;
+
+        int thrown = await test.RequestAsync(cut, "keyboard", 0, [26]);
+        Exception reported = await unhandled.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+
+        Assert.IsType<InvalidOperationException>(reported);
+        Assert.Equal("25", Inputs(cut)[0].GetAttribute("aria-valuenow"));
+        JsonElement options = test.LastOptions;
+        Assert.Equal(thrown, options.GetProperty("revision").GetInt32());
+        Assert.True(options.GetProperty("rollback").GetBoolean());
+        Assert.Equal(25, options.GetProperty("values")[0].GetDouble());
+    }
+
     private static void RenderTolerating(Action render)
     {
         try

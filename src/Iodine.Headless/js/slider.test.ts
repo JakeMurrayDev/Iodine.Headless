@@ -697,6 +697,45 @@ describe('slider module', () => {
     expect(inputs[0]!.value).toBe('26');
   });
 
+  // Review of the F1 fix: a `stale` answer that went out late, merged into the answer to an act the module made after the
+  // rollback (which C# judged and accepted), must not make the module compute that accepted act again. Coverage against
+  // main, which never computes an act again; red against 0796b014.
+  it('port: a stale flag on the answer to an act made after the rollback computes nothing again', { tags: ['coverage'] }, () => {
+    const { thumbs, inputs, fake, update } = mount();
+    key(inputs[0]!, 'ArrowRight');
+    key(inputs[0]!, 'ArrowRight');
+    update({ values: [25], revision: 1, rollback: true });
+    key(inputs[0]!, 'ArrowLeft');
+
+    update({ values: [24], revision: 3, stale: true });
+
+    expect(fake.reported<Request>('OnValueRequest').map((r) => r.values[0])).toEqual([26, 27, 24]);
+    expect(thumbs[0]!.style.getPropertyValue('inset-inline-start')).toBe('24%');
+  });
+
+  // Review of the F4 fix: a consumer `data-index` on the Root is not a thumb element. Coverage against main, which takes the
+  // input's parent; red against 0796b014.
+  it('port: a data-index on the root does not make the root the thumb element', { tags: ['coverage'] }, () => {
+    const root = document.createElement('div');
+    root.setAttribute('data-index', '0');
+    const control = document.createElement('div');
+    control.getBoundingClientRect = () => rect(0, 0, 100, 10);
+    const thumb = document.createElement('div');
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.id = 'input-0';
+    thumb.append(input);
+    control.append(thumb);
+    root.append(control);
+    document.body.append(root);
+    mountedHandles.push(attach(root, JSON.stringify(baseOptions(1, {})), createFakeTwin().twin, [control]));
+
+    key(input, 'ArrowRight');
+
+    expect(thumb.style.getPropertyValue('inset-inline-start')).toBe('26%');
+    expect(root.style.getPropertyValue('inset-inline-start')).toBe('');
+  });
+
   it('port: a dropped act that a later act superseded is not computed again', { tags: ['coverage'] }, () => {
     const { inputs, fake, update } = mount();
     key(inputs[0]!, 'ArrowRight');

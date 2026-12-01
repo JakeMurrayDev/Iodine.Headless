@@ -414,6 +414,23 @@ test.describe('<Combobox.Trigger />', () => {
 
       await expect(trigger(page)).toHaveText('blueberry');
     });
+
+    // Audit F2 (2026-12-01): without `items` the typeahead labels are the mounted items' text (CompositeList's
+    // `label ?? textContent`, ComboboxItem.tsx:51-56 registers no label), not the values' derived labels.
+    test('port: matches the items\' rendered text, not their values, when typing on the focused trigger (no items prop)', async ({ page, mode }) => {
+      const fixture = await gotoCombobox(page, mode, 'combobox-trigger', { case: 'typeahead-text' });
+
+      // Open and close so the trigger path force-mounts the list and its items register.
+      await trigger(page).click();
+      await expect(listbox(page)).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(listbox(page)).toHaveCount(0);
+      await expect(trigger(page)).toBeFocused();
+
+      await page.keyboard.press('b');
+
+      await expect.poll(() => recorded(fixture, 'data-value-changes')).toEqual(['2:none']);
+    });
   });
 
   test.describe('data state attributes', () => {

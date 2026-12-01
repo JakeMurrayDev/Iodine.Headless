@@ -19,6 +19,8 @@
     Case `typeahead-reorder`: the same, with a control that reorders to apricot, apple, banana.
     Case `typeahead-indexed`: Apple, Banana (removable), Blueberry at indices 0..2.
     Case `create-items`: Combobox.createItems over three users whose labels are Yak and Zebra, a Value in the Trigger.
+    Case `typeahead-text`: int values 1 and 2 shown as Apple and Banana (plain children, no `Items`, no `ItemToStringLabel`);
+    each value change is recorded as `data-value-changes`.
 *@
 <FixtureContainer Name="combobox-trigger" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync"
                   data-open-changes="@OpenChanges" data-open-change-completes="@OpenChangeCompletes" @attributes="Records">
@@ -102,6 +104,21 @@
                                 <ItemContent>
                                     <ComboboxItem TValue="int" Value="@context.Value" @key="context.Value">@s_users.Get(context.Value).Name</ComboboxItem>
                                 </ItemContent>
+                            </ComboboxList>
+                        </ComboboxPopup>
+                    </ComboboxPositioner>
+                </ComboboxPortal>
+            </ComboboxRoot>
+            break;
+        case "typeahead-text":
+            <ComboboxRoot TValue="int" @ref="intRoot" OnValueChange="@(EventCallback.Factory.Create<ValueChangeEventArgs<int>>(this, RecordIntValueChange))">
+                <ComboboxTrigger @ref="trigger" data-testid="trigger">Fruit</ComboboxTrigger>
+                <ComboboxPortal>
+                    <ComboboxPositioner style="position: relative; z-index: 1">
+                        <ComboboxPopup>
+                            <ComboboxList TValue="int">
+                                <ComboboxItem TValue="int" Value="1">Apple</ComboboxItem>
+                                <ComboboxItem TValue="int" Value="2">Banana</ComboboxItem>
                             </ComboboxList>
                         </ComboboxPopup>
                     </ComboboxPositioner>
@@ -209,4 +226,7 @@
     private void Reorder() => order = ["apricot", "apple", "banana"];
 
     private void RemoveBanana() => showBanana = false;
+
+    private void RecordIntValueChange(ValueChangeEventArgs<int> args) =>
+        Record("value-changes", Entry(args.Value.ToString(System.Globalization.CultureInfo.InvariantCulture), args.Details.Reason));
 }

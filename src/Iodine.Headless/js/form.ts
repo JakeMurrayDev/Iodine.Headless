@@ -595,6 +595,11 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
       if (!keepLiveValue && current && next.value != null && valueOf(element) !== next.value) {
         setValue(next.value);
       }
+      // FFI-FRM-30 (audit F7): React keeps a controlled input's `value` attribute equal to its value, so a native form reset
+      // leaves it alone; Blazor sets only the property, so the module keeps the default value with every value it applies.
+      if (!keepLiveValue && current && next.value != null && 'defaultValue' in element && (element as HTMLInputElement).defaultValue !== next.value) {
+        (element as HTMLInputElement).defaultValue = next.value;
+      }
     } else if ('defaultValue' in element && (previous === null || previous.defaultValue !== next.defaultValue)) {
       // FLD-API-16, FFI-EDGE-06/07: a default value is the element's default; the live value follows it only while
       // nothing (the user or a script) changed the value since the module or the renderer last set it.
@@ -741,6 +746,9 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
     channel.report('OnAutofill', { text, defaultPrevented: event.defaultPrevented, event: eventInfo(event) });
     if (options.controlled) {
       setValue(options.value ?? '');
+      if ('defaultValue' in element) {
+        (element as HTMLInputElement).defaultValue = options.value ?? '';
+      }
     }
   }
   element.addEventListener('change', onAutofill);

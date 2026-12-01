@@ -395,6 +395,22 @@ describe('control', () => {
     expect(element.value).toBe('reset');
   });
 
+  // FFI-FRM-30 (audit F7): the default value follows every controlled value the module applies, as React's attribute sync
+  // does, so a native reset leaves the consumer's value in place.
+  it('keeps the default value equal to the controlled value it applies, so a native reset changes nothing', () => {
+    document.body.innerHTML = '<form id="form"><input id="control" /></form>';
+    const element = document.querySelector<HTMLInputElement>('#control')!;
+    element.value = 'first';
+    const { handle } = attachControl(element, { controlled: true, value: 'first' });
+    expect(element.defaultValue).toBe('first');
+
+    type(element, 'second');
+    handle.update(controlJson({ controlled: true, value: 'second', valueRevision: 1 }));
+    document.querySelector<HTMLFormElement>('#form')!.reset();
+
+    expect(element.value).toBe('second');
+  });
+
   it('writes a rollback even when it is older than the last input', () => {
     const element = input('<input id="control" value="" />');
     const { handle } = attachControl(element, { controlled: true, value: '' });

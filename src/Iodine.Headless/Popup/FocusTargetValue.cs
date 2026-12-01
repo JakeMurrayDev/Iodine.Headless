@@ -19,6 +19,13 @@ namespace Iodine.Headless;
 /// <see cref="IUnion"/> requires it.
 /// </para>
 /// <para>The default instance has no value.</para>
+/// <para>
+/// An <see cref="ElementReference"/> is a value: it names an element once the render that creates the element has set the
+/// <c>@ref</c> field, and it is copied when it is passed. A popup's <c>InitialFocus</c> holds the reference its field held
+/// when the popup was rendered, so an element the popup's own content creates is named by its id, or through the popup's
+/// <c>InitialFocusResolver</c>, which runs after that content has rendered. An element that is not rendered yet moves focus
+/// to the default target, with a development warning.
+/// </para>
 /// </remarks>
 [Union]
 public readonly struct FocusTargetValue : IUnion

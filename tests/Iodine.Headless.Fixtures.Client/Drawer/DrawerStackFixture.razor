@@ -13,6 +13,8 @@
     - `case=nested`: DrawerViewport.test.tsx's nested trees. An open non-modal parent drawer whose popup (`parent-popup`,
       fixed at the top left, 300 by 300 px) holds an open non-modal nested drawer whose popup (`child-popup`, fixed at the
       top left, 200 by 200 px) holds the button `child-button`. "Close child" closes the nested drawer.
+      `data-child-popup-attached` is `true` once the nested popup's handles attached, its `popup` module's Popup role (the
+      composite-key stop) among them (2026-12-01, DLG-KEY-09's note of that date: the stop is a mark the page cannot see).
     - `case=height`: DrawerPopup.test.tsx's fixed-height trees. An open non-modal parent drawer whose popup (`parent-popup`)
       is `var(--drawer-height, auto)` tall with a 100 ms height transition, and `var(--drawer-frontmost-height,
       var(--drawer-height))` while a nested drawer is open; it holds 160 px of content and an uncontrolled nested drawer with
@@ -30,7 +32,7 @@
       (`popup`) at the bottom, moved by its snap offset and drag, whose first 100 px are `drag`.
 *@
 <FixtureContainer Name="drawer-stack" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync" data-case="@Case"
-                  data-open-changes="@OpenChanges">
+                  data-open-changes="@OpenChanges" data-child-popup-attached="@(childPopupAttached ? "true" : "false")">
     <button type="button" tabindex="-1" data-sync-button data-key-control @onclick="() => Sync++" @onkeydown="OnShift(() => Sync++)">Sync</button>
     <button type="button" data-hide-indent @onclick="() => showIndent = false">Hide indent</button>
     <button type="button" data-hide-viewport @onclick="() => showViewport = false">Hide viewport</button>
@@ -117,8 +119,9 @@
                         <DrawerRoot TPayload="NoPayload" @ref="child" Open="@childOpen" Modal="false">
                             <DrawerPortal>
                                 <DrawerViewport @ref="childViewport" data-testid="child-viewport" style="position: fixed; inset: 0;">
-                                    <DrawerPopup data-testid="child-popup" style="position: fixed; left: 0; top: 0; width: 200px; height: 200px; margin: 0; padding: 0; border: 0;">
+                                    <DrawerPopup @ref="childPopup" data-testid="child-popup" style="position: fixed; left: 0; top: 0; width: 200px; height: 200px; margin: 0; padding: 0; border: 0;">
                                         <button type="button" data-testid="child-button" style="display: block; width: 200px; height: 40px;">Action</button>
+                                        <AfterRenderSignal Rendered="OnChildPopupRendered" />
                                     </DrawerPopup>
                                 </DrawerViewport>
                             </DrawerPortal>
@@ -158,8 +161,22 @@
     private bool showIndent = true;
     private bool showViewport = true;
     private bool childOpen = true;
+    private DrawerPopup? childPopup;
+    private bool childPopupAttached;
     private readonly IReadOnlyList<SnapPointValue> bodySnapPoints = [new SnapPointValue(300), new SnapPointValue(100)];
     private readonly IReadOnlyList<SnapPointValue> nestedSnapPoints = [new SnapPointValue("100px"), new SnapPointValue("200px")];
+
+    // The nested popup mounts with its drawer, in a later batch than the fixture: its handles are awaited from inside it.
+    private async Task OnChildPopupRendered()
+    {
+        if (childPopup is { } popup)
+        {
+            await popup.TwinAttached;
+        }
+
+        childPopupAttached = true;
+        StateHasChanged();
+    }
 
     /// <inheritdoc />
     protected override IEnumerable<Task> Attachments =>

@@ -98,7 +98,9 @@ public sealed class AlertDialogPopup : PartBase<AlertDialogPopupState>
     /// <value>
     /// <see langword="null"/>, the default, for the first tabbable element inside the popup, or the popup itself when the
     /// alert dialog was opened by touch; <see langword="true"/> for the first tabbable element; <see langword="false"/> to leave
-    /// focus where it is; an element or the id of an element to focus it.
+    /// focus where it is; an element or the id of an element to focus it. An element is the reference its <c>@ref</c> field
+    /// held when this popup was rendered, so name an element inside the popup by its id or through
+    /// <see cref="InitialFocusResolver"/>.
     /// </value>
     [Parameter]
     public FocusTargetValue? InitialFocus { get; set; }
@@ -106,7 +108,8 @@ public sealed class AlertDialogPopup : PartBase<AlertDialogPopupState>
     /// <summary>Gets or sets a function that decides where focus moves when the alert dialog opens, from how it was opened.</summary>
     /// <value>
     /// A function called once per open with the interaction type (<see cref="InteractionType.Unknown"/> when it is not
-    /// known). Its result is used as <see cref="InitialFocus"/> would be, except that <see langword="null"/> leaves focus
+    /// known), after the popup's content has rendered, so it can return an element inside the popup through its <c>@ref</c>
+    /// field. Its result is used as <see cref="InitialFocus"/> would be, except that <see langword="null"/> leaves focus
     /// where it is. When it is set, <see cref="InitialFocus"/> is ignored.
     /// </value>
     [Parameter]

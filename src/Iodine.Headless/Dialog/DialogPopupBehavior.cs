@@ -17,6 +17,10 @@ namespace Iodine.Headless;
 //   VoiceOver swap. InitialFocus and FinalFocus resolve per open and per close (design point 5 of track 8, settled by the orchestrator 2026-10-28; ADR 08 Amendments 2026-10-28): the
 //   resolver wins over the value with a development warning; the default initial target is the popup itself for a touch
 //   open (createDefaultInitialFocus, popupStoreUtils.ts:37-40), named by its rendered id so it resolves before the render.
+//   A popup the open creates resolves its initial focus at its first after-render, before the focus manager's attach:
+//   Base UI calls the function, and reads the ref, after the open's commit (FloatingFocusManager.tsx:680-725), when the
+//   popup's children and their references exist (the Dialog audit's F2, 2026-12-01). A popup rendered before the open (kept
+//   mounted) still resolves in the commit path, its children rendered.
 // - the `interactions` floating handle (track 3): the inside-press marks and the floating keydown, after the portal moved.
 // - the page scroll lock (track 1's PopupScrollLockBehavior): enabled while open and modal === true, on the popup's document
 //   (DLG-DOM-26/27).
@@ -57,6 +61,11 @@ internal sealed class DialogPopupBehavior : IAsyncDisposable
     private FocusTargetValue? resolvedInitial;
     private FocusTargetValue? resolvedFinal;
     private bool elementRegistered;
+    // Whether the popup has rendered once, and so its children's element references are captured.
+    private bool rendered;
+    // Whether this open's initial focus waits for the popup's first after-render (a popup the open created).
+    private bool initialPending;
+    private bool warnedUncaptured;
     private bool warnedInitial;
     private bool warnedFinal;
     private bool disposed;
@@ -99,6 +108,20 @@ internal sealed class DialogPopupBehavior : IAsyncDisposable
         {
             elementRegistered = true;
             root.SetPopupElement(element, renderedId);
+        }
+
+        // The Dialog audit's F2: the open's initial focus, now that the children have rendered (under a substitute callback
+        // too, whose element C# does not hold), before the focus manager's attach below.
+        if (root.Mounted || root.PortalKeepMounted)
+        {
+            rendered = true;
+        }
+
+        if (initialPending)
+        {
+            initialPending = false;
+            resolvedInitial = ResolveInitial(root.OpenMethod);
+            PushFocusInputs();
         }
 
         Task moved = PopupPortalContext.WhenMoved(portal);
@@ -266,10 +289,28 @@ internal sealed class DialogPopupBehavior : IAsyncDisposable
         bool open = root.Open;
 
         // A resolver runs once per open (with the open type; Base UI passes `type || ''`) and once per close (with the type
-        // the focus manager classifies); a value follows the parameter.
-        if (open && (!wasOpen || initialFocusResolver is null))
+        // the focus manager classifies); a value follows the parameter. A popup the open creates resolves at its first
+        // after-render (OnAfterRenderAsync), once the children's element references are captured; until then the focus
+        // manager is not attached, so the default it holds is never sent. A popup that unmounts without KeepMounted drops
+        // its children (the portal removes it, and a reopen creates it anew), so its next open waits for them again.
+        if (!root.Mounted && !root.PortalKeepMounted)
+        {
+            rendered = false;
+        }
+
+        if (open && !wasOpen && !rendered)
+        {
+            initialPending = true;
+            resolvedInitial = null;
+        }
+        else if (open && !initialPending && (!wasOpen || initialFocusResolver is null))
         {
             resolvedInitial = ResolveInitial(root.OpenMethod);
+        }
+
+        if (!open)
+        {
+            initialPending = false;
         }
 
         if (finalFocusResolver is null)
@@ -309,16 +350,30 @@ internal sealed class DialogPopupBehavior : IAsyncDisposable
         if (initialFocusResolver is { } resolver)
         {
             // A null result is Base UI's undefined: focus is not moved.
-            return resolver(openMethod ?? InteractionType.Unknown) ?? new FocusTargetValue(false);
+            return WarnUncaptured(resolver(openMethod ?? InteractionType.Unknown) ?? new FocusTargetValue(false), "InitialFocusResolver");
         }
 
         if (initialFocus is not null)
         {
-            return initialFocus;
+            return WarnUncaptured(initialFocus, "InitialFocus");
         }
 
         // createDefaultInitialFocus: the popup itself for a touch open, else the default target.
         return openMethod == InteractionType.Touch && renderedId is { } id ? new FocusTargetValue(id) : default(FocusTargetValue?);
+    }
+
+    // PSH-FOC-02's port note of 2026-12-01: an element reference names nothing until the render that creates the element has
+    // captured it, so the focus manager takes the default target. Its usual cause is an InitialFocus value naming an element
+    // inside the popup, read when the parent rendered the popup, before the popup's children existed.
+    private FocusTargetValue? WarnUncaptured(FocusTargetValue? target, string parameter)
+    {
+        if (DevelopmentWarnings.IsEnabled && !warnedUncaptured && target is { } value && value.TryGetValue(out ElementReference element) && element.Id is null)
+        {
+            warnedUncaptured = true;
+            DevelopmentWarnings.Write(logger, $"Iodine: `{partName}`'s `{parameter}` names an element that was not rendered yet, so focus moves to the default target. An element reference is set by the render that creates the element: name an element inside the popup through `InitialFocusResolver`, which runs after the popup's children render, or by its id.");
+        }
+
+        return target;
     }
 
     private void WarnBoth(bool both, string parameter, ref bool warned)

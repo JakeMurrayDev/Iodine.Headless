@@ -5,6 +5,7 @@ import {
   fixtureUrl,
   lockExternally,
   pageLockRecords,
+  readDiagnostics,
   releaseExternalLockWhenPending,
   test,
   throttleCpu,
@@ -55,6 +56,42 @@ detachedTriggersConformanceTests({
 // focus props through another path than a non-modal one.
 test.describe('modal', () => {
   popupFocusPropsTests({ fixture: 'dialog-focus-props' });
+
+  // PSH-FOC-02/03's port notes of 2026-12-01 (the Dialog audit's F2): Base UI calls the initialFocus function, and reads
+  // the ref, after the open's commit (FloatingFocusManager.tsx:680-725), when the popup's children and their refs exist.
+  // A popup the open creates calls InitialFocusResolver at its first after-render, so a resolver reading an `@ref` field
+  // of an element inside the popup names it on every open, the later ones included (no reference from an earlier open).
+  test('port: a resolver returning an element the popup renders focuses it on the first and on a later open', async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'dialog-focus-props', { popupInputs: true, initialFocus: 'fn-element' });
+    const trigger = page.getByRole('button', { name: 'Open', exact: true, includeHidden: true });
+    const inside2 = page.locator('[data-testid="inside-2"]');
+    const close = page.getByText('Close', { exact: true });
+
+    await trigger.click();
+    await expect(inside2).toBeFocused();
+    await close.click();
+    await expect(close).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+
+    await trigger.click();
+    await expect(inside2).toBeFocused();
+    await settle(fixture);
+    expect((await fixture.getAttribute('data-initial-focus-calls'))?.split(' ')).toEqual(['mouse', 'mouse']);
+  });
+
+  // PSH-FOC-02's port note of 2026-12-01: the value form holds the reference the page passed when it rendered the popup,
+  // before the element inside it existed, so it names nothing and the default target takes focus, with a development
+  // warning that points to InitialFocusResolver or the element's id.
+  test('port: an InitialFocus value naming an element the popup renders is not captured yet: the default target takes focus and a development warning names InitialFocusResolver', async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'dialog-focus-props', { popupInputs: true, initialFocus: 'value-ref' });
+
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    await expect(page.locator('[data-testid="inside-1"]')).toBeFocused();
+    await settle(fixture);
+
+    const warnings = (await readDiagnostics(page, mode, fixture)).filter((d) => d.message.includes('`InitialFocus` names an element that was not rendered yet'));
+    expect(warnings.map((d) => d.message)).toEqual([expect.stringContaining('`InitialFocusResolver`')]);
+  });
 });
 
 test.describe('non-modal', () => {
@@ -851,6 +888,48 @@ test.describe('<Dialog.Popup />', () => {
       await page.getByRole('button', { name: 'Close', includeHidden: true }).click();
 
       await expect(page.getByRole('button', { name: 'Open', includeHidden: true })).toBeFocused();
+    });
+  });
+
+  // DLG-KEY-09's port note of 2026-12-01 (the Dialog audit's F1): Base UI's composite-key stop is React's, so it hides the
+  // keys only from the handlers above the popup; the handlers inside it run first, among them NumberField's and every
+  // consumer onKeyDown. The port's own handlers inside the popup listen where Blazor's dispatcher does, at the document,
+  // so the stop must not end the native event there.
+  test.describe('composite keys inside the popup', () => {
+    async function openKeys(page: Page, mode: RenderMode): Promise<Locator> {
+      const fixture = await gotoPopupFixture(page, mode, 'dialog-popup', { case: 'keys' });
+      await page.getByRole('button', { name: 'Open', exact: true }).click();
+      await expect(fixture).toHaveAttribute('data-keys-attached', 'true');
+      return fixture;
+    }
+
+    test('port: a NumberField inside a dialog steps on ArrowUp and ArrowDown and jumps to its bounds on End and Home', async ({ page, mode }) => {
+      await openKeys(page, mode);
+      const input = page.getByTestId('number-input');
+      await expect(input).toBeFocused();
+      await expect(input).toHaveValue('5');
+
+      await page.keyboard.press('ArrowUp');
+      await expect(input).toHaveValue('6');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowDown');
+      await expect(input).toHaveValue('4');
+      await page.keyboard.press('End');
+      await expect(input).toHaveValue('10');
+      await page.keyboard.press('Home');
+      await expect(input).toHaveValue('0');
+    });
+
+    test('port: a consumer onkeydown on the popup and on an element inside it receives the arrow keys, Home and End', async ({ page, mode }) => {
+      const fixture = await openKeys(page, mode);
+      await page.getByTestId('consumer-input').focus();
+
+      for (const key of ['ArrowDown', 'ArrowRight', 'Home', 'End', 'a']) {
+        await page.keyboard.press(key);
+      }
+
+      await expect(fixture).toHaveAttribute('data-input-keys', 'ArrowDown ArrowRight Home End a');
+      await expect(fixture).toHaveAttribute('data-popup-keys', 'ArrowDown ArrowRight Home End a');
     });
   });
 });

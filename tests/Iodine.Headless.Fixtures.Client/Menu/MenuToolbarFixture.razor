@@ -7,7 +7,9 @@
     The `menu-toolbar` fixture (tests/browser/menu.parts.spec.ts, M5 track 6): MenuPopup.test.tsx's "stops toolbar navigation
     keys": a kept-mounted menu inside a ToolbarRoot. Base UI renders the toolbar's context alone and relies on React's portal
     bubbling, so the portal's container here is inside the wrapper `parent`, where a keydown in the popup bubbles natively
-    (the ToolbarPopoverFixture precedent).
+    (the ToolbarPopoverFixture precedent). Since 2026-12-01 (MNU-KEY-20's port note, the Dialog audit's F1) toolbar buttons
+    First and Last sit around `parent`, so the toolbar's navigation, which the stop hides the keys from, is observable: the
+    popup marks the keys for the composites around it and no longer ends the native event, so `parent` hears them.
     - `case=trigger` (issue 381, M6 track 10): toolbar buttons First and Last around a MenuTrigger "Open", the menu (items
       One and Two, not kept mounted) portaled into a container inside the ToolbarRoot, so a keydown in the popup bubbles to
       the toolbar's composite unless the popup stops it (MNU-KEY-20).
@@ -34,6 +36,7 @@
         }
         else
         {
+            <ToolbarButton @ref="first">First</ToolbarButton>
             <div data-testid="parent">
                 <MenuRoot TPayload="NoPayload" @ref="root">
                     <MenuPortal KeepMounted="true" Container="@s_host">
@@ -44,6 +47,7 @@
                 </MenuRoot>
                 <div id="menu-toolbar-host"></div>
             </div>
+            <ToolbarButton @ref="last">Last</ToolbarButton>
         }
     </ToolbarRoot>
 </FixtureContainer>

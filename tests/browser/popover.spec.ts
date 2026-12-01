@@ -1,5 +1,5 @@
 import { type Locator, type Route } from '@playwright/test';
-import { delayCircuit, expect, Fixture, fixtureUrl, holdCircuit, isScrollLocked, pointOf, test, testWithTouch, throttleCpu, touchDrag, type Page, type RenderMode } from './helpers';
+import { delayCircuit, expect, Fixture, fixtureUrl, holdCircuit, isScrollLocked, pointOf, readDiagnostics, test, testWithTouch, throttleCpu, touchDrag, type Page, type RenderMode } from './helpers';
 import { finishSwitchTransitions, recordSwitchTransitions, switchTransitions } from './helpers/switchTransitions';
 import { detachedTriggersConformanceTests } from './suites/detachedTriggersConformanceTests';
 import { popupConformanceTests } from './suites/popupConformanceTests';
@@ -56,6 +56,40 @@ positionerConformanceTests({
 // The first run of popupFocusPropsTests (track 1 wrote it for the families): PopoverPopup.test.tsx's config.
 popupFocusPropsTests({
   fixture: 'popover-focus',
+});
+
+// PSH-FOC-02/03's port notes of 2026-12-01 (the Dialog audit's F2): a popup the open creates calls InitialFocusResolver at
+// its first after-render, when the popup's children and their `@ref` fields exist, as Base UI calls the function after the
+// open's commit (FloatingFocusManager.tsx:680-725); the value form holds what the page passed when it rendered the popup.
+test.describe('<Popover.Popup /> initial focus on an element the popup renders', () => {
+  test('port: a resolver returning an element the popup renders focuses it on the first and on a later open', async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'popover-focus', { popupInputs: true, initialFocus: 'fn-element' });
+    const trigger = page.getByRole('button', { name: 'Open', exact: true });
+    const inside2 = page.getByTestId('inside-2');
+    const close = page.getByText('Close', { exact: true });
+
+    await trigger.click();
+    await expect(inside2).toBeFocused();
+    await close.click();
+    await expect(close).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+
+    await trigger.click();
+    await expect(inside2).toBeFocused();
+    await settle(fixture);
+    expect((await fixture.getAttribute('data-initial-focus-calls'))?.split(' ')).toEqual(['mouse', 'mouse']);
+  });
+
+  test('port: an InitialFocus value naming an element the popup renders is not captured yet: the default target takes focus and a development warning names InitialFocusResolver', async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'popover-focus', { popupInputs: true, initialFocus: 'value-ref' });
+
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    await expect(page.getByTestId('inside-1')).toBeFocused();
+    await settle(fixture);
+
+    const warnings = (await readDiagnostics(page, mode, fixture)).filter((d) => d.message.includes('`InitialFocus` names an element that was not rendered yet'));
+    expect(warnings.map((d) => d.message)).toEqual([expect.stringContaining('`InitialFocusResolver`')]);
+  });
 });
 
 // POP-KEY-12 (PopoverPopup.tsx:95-99), PopoverPopup.test.tsx's two titles verbatim on `toolbar-popover` with `inside`: the

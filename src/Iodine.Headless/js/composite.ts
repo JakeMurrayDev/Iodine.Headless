@@ -22,7 +22,7 @@
 // the focus-driven selection (ADR 04 Amendments 2026-10-20).
 import { dispatchClickWithModifiers, findHiddenInput, isElementDisabled } from './button';
 import { decide } from './decide';
-import { activeElement, closest, contains, getTarget, isElement, isElementVisible, isHiddenByStyles, isHTMLElement, ownerDocument, platform } from './dom';
+import { activeElement, closest, compositeKeyBoundaryOf, contains, getTarget, isElement, isElementVisible, isHiddenByStyles, isHTMLElement, ownerDocument, platform } from './dom';
 import { eventInfo, type EventInfo } from './event-info';
 import { enqueueFocus } from './focus-manager';
 import {
@@ -1942,6 +1942,14 @@ function attachGroup(
     const current = options;
     const isHomeOrEnd = event.key === HOME || event.key === END;
     if (!COMPOSITE_KEYS.has(event.key) || (!current.enableHomeAndEndKeys && isHomeOrEnd)) {
+      return false;
+    }
+
+    // DLG-KEY-09, POP-KEY-12, MNU-KEY-20, SEL-KEY-14 (the Dialog audit's F1, 2026-12-01): a popup stopped the key for the
+    // composite handlers around it, as React's stop at the popup hides it from the roots above; a mark from the root's own
+    // element is not a stop above it.
+    const boundary = compositeKeyBoundaryOf(event);
+    if (boundary !== undefined && boundary !== root) {
       return false;
     }
 
@@ -4213,15 +4221,18 @@ function attachList(
     // CMP-KEY-14 (Deliverable 7; MenuRoot.tsx:692-699): a menubar's root does not hear the keydowns of a menu portaled
     // outside it, so the floating handle relays one no listener stopped to the root its `relayElement` names; the root
     // stops what it handles.
+    // MNU-KEY-20 (the Dialog audit's F1 follow-up, 2026-12-01): a key a popup marked for the composites around it is a
+    // stopped key to the two paths below, as React's stop at a toolbar's menu popup (MenuPopup.tsx:169-173) is.
+    const marked = compositeKeyBoundaryOf(event) !== undefined;
     const relayElement = handle.list().relayElement;
-    if (isFloating && relayElement != null && !event.cancelBubble) {
+    if (isFloating && relayElement != null && !event.cancelBubble && !marked) {
       relayKeyboardEvent(resolveReference<Element>(references, relayElement, referenceCaptures), event);
     }
     // CMP-KEY-27, CMP-DIS-01 (Deliverable 6): React bubbles a portaled child popup's keydown through the React tree to its
     // parent popup's handlers, so a nested list's close key that is also the parent's main key moves the parent. The
     // port's child popup is outside the parent popup's DOM: a keydown no listener stopped is handed to the parent list's
     // floating handle, unless its path already reaches that element.
-    if (isFloating && !event.cancelBubble) {
+    if (isFloating && !event.cancelBubble && !marked) {
       const parentFloating = parentListFloatingOf(session);
       if (parentFloating && !event.composedPath().includes(parentFloating.element)) {
         parentFloating.keyDown(event);

@@ -18,8 +18,9 @@
 //   on attach, on update, on each positioning pass (a `MutationObserver` on the positioner's `style`), on scroll and on
 //   resize; the anchored scroll lock with its 20 px width test for a touch open; the watch that reports a move between
 //   triggers once the positioner's animations finish (POP-ANI-07; C# writes `trigger-change`).
-// - The Popup (POP-KEY-12, DLG-KEY-09): the composite keys' `keydown` stops at the popup when the option says so.
-import { cutoutPolygon, getCssDimensions, isShadowRoot, observeBackdropInsertions, ownerDocument, ownerWindow, styleWriter, type Dimensions, type StyleLayer } from './dom';
+// - The Popup (POP-KEY-12, DLG-KEY-09): the composite keys' `keydown` is marked at the popup for the composite handlers
+//   around it when the option says so (2026-12-01: a mark, not a native stop; dom's stopCompositeKeyAt).
+import { cutoutPolygon, getCssDimensions, isShadowRoot, observeBackdropInsertions, ownerDocument, ownerWindow, stopCompositeKeyAt, styleWriter, type Dimensions, type StyleLayer } from './dom';
 import { eventInfo, type EventInfo } from './event-info';
 import { getTabbableNearElement, isOutsideEvent } from './focus-manager';
 import { acquireSession, getSession, nameRelayTrigger, releaseSession, type InteractionSession } from './interactions';
@@ -827,10 +828,13 @@ function attachPositioner(positioner: HTMLElement, initial: PopupOptions, channe
 function attachPopupElement(popup: HTMLElement, initial: PopupOptions): RoleHandle {
   let options: PopupElementOptions = initial.popup ?? {};
 
-  // PopoverPopup.tsx:96-100: inside a toolbar, the composite keys never reach it (stopPropagation, no preventDefault).
+  // PopoverPopup.tsx:96-100, DialogPopup.tsx:82-86: the composite keys never reach the composite handlers around the popup
+  // (no preventDefault). React's stop hides them from the handlers above the popup only, so the port marks the keydown for
+  // those (dom's stopCompositeKeyAt; the Dialog audit's F1, 2026-12-01) and lets it reach the document, where Blazor's
+  // dispatcher and the modules of the parts inside the popup listen.
   const onKeyDown = (event: KeyboardEvent) => {
     if (options.stopCompositeKeys === true && COMPOSITE_KEYS.has(event.key)) {
-      event.stopPropagation();
+      stopCompositeKeyAt(event, popup);
     }
   };
   popup.addEventListener('keydown', onKeyDown);

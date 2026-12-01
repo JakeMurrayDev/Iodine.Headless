@@ -33,6 +33,11 @@ test.describe('<Drawer.Popup />', () => {
   // DRW-KEY-01 (the DLG-KEY-09 port of issue 123): Base UI's wrapper `onKeyDown` sees the portaled popup's keydowns through
   // React's tree; here the portal's container is inside the wrapper, so its native listener sees them through the DOM,
   // and real key presses stand for Base UI's fireEvent.keyDown (DrawerPopup.test.tsx:145-168).
+  // DLG-KEY-09's port note of 2026-12-01 (the Dialog audit's F1): the popup marks the composite keys for the composite
+  // handlers around it instead of ending the native event, so Blazor's dispatcher at the document still runs the handlers
+  // inside it; the escape this title guards is the one into a composite's navigation, here the vertical toolbar around
+  // the wrapper, whose focus would move to "After" on the field's ArrowDown. The ordinary key still reaches the wrapper,
+  // and so does the marked ArrowDown (the deviation DLG-KEY-09's note records); the control proves the toolbar live.
   test('stops composite navigation keys from escaping the popup', async ({ page, mode }) => {
     await popupCase(page, mode, 'composite');
     const wrapper = page.getByTestId('wrapper');
@@ -44,9 +49,20 @@ test.describe('<Drawer.Popup />', () => {
 
     await field.focus();
     await page.keyboard.press('ArrowDown');
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
+    await expect(field).toBeFocused();
+    const after = page.getByRole('button', { name: 'After' });
+    await expect(after).not.toBeFocused();
     await page.keyboard.press('a');
 
-    expect(await page.evaluate(() => (window as unknown as { drawerKeys: string[] }).drawerKeys)).toEqual(['a']);
+    const drawerKeys = () => page.evaluate(() => (window as unknown as { drawerKeys: string[] }).drawerKeys);
+    expect(await drawerKeys()).toEqual(['ArrowDown', 'a']);
+
+    // The control: the toolbar is live, so the same key from its own item, outside the popup and the wrapper, moves it.
+    await page.getByRole('button', { name: 'Before' }).focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(after).toBeFocused();
+    expect(await drawerKeys()).toEqual(['ArrowDown', 'a']);
   });
 });
 
@@ -3091,8 +3107,12 @@ test.describe('<Drawer.Root /> and <Drawer.Viewport /> snap point resets and res
 // The attach order of the Popup's two handle sets (M6 track 8b slice 5, issue 279, added 2026-11-21, chosen by the user
 // 2026-11-21; the standing rule of CI run 40461905812): the Popup's own `drawer` handle starts beside the Dialog popup
 // behaviour's handles, not behind them, so a nested drawer's height reaches its parent while js/popup.js (the behaviour's
-// Popup role, which js/drawer.js does not import) is still loading, and the Popup role's stopped arrow keys follow once
-// the module arrives. Behind the behaviour (the order before the change), the frontmost height stays unset while stalled.
+// Popup role, which js/drawer.js does not import) is still loading, and the Popup role's key stop follows once the module
+// arrives. Behind the behaviour (the order before the change), the frontmost height stays unset while stalled.
+// 2026-12-01 (DLG-KEY-09's note of that date, the Dialog audit's F1): the key stop is a mark for the composite roots
+// around the popup, which no longer ends the native event at the popup, so the title reads the attach of the Popup role
+// that stops them from the fixture (`data-child-popup-attached`, the popup's handles, the Popup role among them) where it
+// read an ArrowDown that stopped reaching the document.
 test.describe('<Drawer.Popup /> attach order', () => {
   async function stall(page: Page, module: string): Promise<{ hits: () => number; release: () => Promise<void> }> {
     const held: Route[] = [];
@@ -3119,24 +3139,15 @@ test.describe('<Drawer.Popup /> attach order', () => {
     await page.goto(`${fixtureUrl(mode, 'drawer-stack')}?case=nested`, { waitUntil: 'commit' });
     await page.locator(Fixture.started).waitFor({ state: 'attached' });
     await expect.poll(stalled.hits).toBeGreaterThan(0);
+    const container = page.locator(Fixture.container('drawer-stack'));
     const parent = page.getByTestId('parent-popup');
-    const child = page.getByTestId('child-popup');
-    // Whether an ArrowDown dispatched on the nested popup bubbles past it to the document.
-    const arrowBubbles = () => child.evaluate((element) => {
-      let reached = false;
-      const listener = () => (reached = true);
-      document.addEventListener('keydown', listener);
-      element.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
-      document.removeEventListener('keydown', listener);
-      return reached;
-    });
 
     await expect.poll(() => styleOf(parent, '--drawer-frontmost-height')).toBe('200px');
-    expect(await arrowBubbles()).toBe(true);
+    await expect(container).toHaveAttribute('data-child-popup-attached', 'false');
 
     await stalled.release();
-    await expect.poll(arrowBubbles).toBe(false);
-    await expect(page.locator(Fixture.container('drawer-stack'))).toHaveAttribute('data-attached', 'true');
+    await expect(container).toHaveAttribute('data-child-popup-attached', 'true');
+    await expect(container).toHaveAttribute('data-attached', 'true');
     expect(await styleOf(parent, '--drawer-frontmost-height')).toBe('200px');
   });
 });

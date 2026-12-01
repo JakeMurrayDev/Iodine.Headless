@@ -853,6 +853,48 @@ test.describe('<Dialog.Popup />', () => {
       await expect(page.getByRole('button', { name: 'Open', includeHidden: true })).toBeFocused();
     });
   });
+
+  // DLG-KEY-09's port note of 2026-12-01 (the Dialog audit's F1): Base UI's composite-key stop is React's, so it hides the
+  // keys only from the handlers above the popup; the handlers inside it run first, among them NumberField's and every
+  // consumer onKeyDown. The port's own handlers inside the popup listen where Blazor's dispatcher does, at the document,
+  // so the stop must not end the native event there.
+  test.describe('composite keys inside the popup', () => {
+    async function openKeys(page: Page, mode: RenderMode): Promise<Locator> {
+      const fixture = await gotoPopupFixture(page, mode, 'dialog-popup', { case: 'keys' });
+      await page.getByRole('button', { name: 'Open', exact: true }).click();
+      await expect(fixture).toHaveAttribute('data-keys-attached', 'true');
+      return fixture;
+    }
+
+    test('port: a NumberField inside a dialog steps on ArrowUp and ArrowDown and jumps to its bounds on End and Home', async ({ page, mode }) => {
+      await openKeys(page, mode);
+      const input = page.getByTestId('number-input');
+      await expect(input).toBeFocused();
+      await expect(input).toHaveValue('5');
+
+      await page.keyboard.press('ArrowUp');
+      await expect(input).toHaveValue('6');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowDown');
+      await expect(input).toHaveValue('4');
+      await page.keyboard.press('End');
+      await expect(input).toHaveValue('10');
+      await page.keyboard.press('Home');
+      await expect(input).toHaveValue('0');
+    });
+
+    test('port: a consumer onkeydown on the popup and on an element inside it receives the arrow keys, Home and End', async ({ page, mode }) => {
+      const fixture = await openKeys(page, mode);
+      await page.getByTestId('consumer-input').focus();
+
+      for (const key of ['ArrowDown', 'ArrowRight', 'Home', 'End', 'a']) {
+        await page.keyboard.press(key);
+      }
+
+      await expect(fixture).toHaveAttribute('data-input-keys', 'ArrowDown ArrowRight Home End a');
+      await expect(fixture).toHaveAttribute('data-popup-keys', 'ArrowDown ArrowRight Home End a');
+    });
+  });
 });
 
 // DialogRoot.test.tsx's "closed shadow root" describe (DLG-STR-04, DIS-03, DIS-06, PTR-11, API-18), on the

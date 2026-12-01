@@ -987,8 +987,8 @@ function attachTrigger(element: HTMLElement, initial: NavigationMenuOptions, men
   const report = (payload: ActivationReport) => {
     if (channel.synchronous) {
       const dispatching = payload.event?.type === 'click';
-      twinReference.invokeMethod<void>(ACTIVATE_REPORT, JSON.stringify(dispatching ? { ...payload, dispatching } : payload));
-      menu.flush();
+      // Scheduled before the invocation: C# sets its hold inside it, so a throw from the invocation or the pass after it
+      // still releases the hold, which would otherwise freeze the Trigger's click-role options until the next click.
       if (dispatching) {
         setTimeout(() => {
           if (!disposed) {
@@ -996,6 +996,8 @@ function attachTrigger(element: HTMLElement, initial: NavigationMenuOptions, men
           }
         }, 0);
       }
+      twinReference.invokeMethod<void>(ACTIVATE_REPORT, JSON.stringify(dispatching ? { ...payload, dispatching } : payload));
+      menu.flush();
       return;
     }
     channel.report(ACTIVATE_REPORT, payload);

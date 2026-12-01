@@ -396,6 +396,12 @@ function valueOf(element: Element): string | null {
   return 'value' in element && typeof (element as HTMLInputElement).value === 'string' ? (element as HTMLInputElement).value : null;
 }
 
+// What a submission posts from a control: its value, and for a checkbox or radio whether it is checked.
+function fingerprint(element: Element): string {
+  const checked = 'checked' in element && typeof (element as HTMLInputElement).checked === 'boolean' ? ((element as HTMLInputElement).checked ? '1' : '0') : '';
+  return `${checked}:${valueOf(element) ?? ''}`;
+}
+
 // FRM-DOM-03: the form element registered under the token, or null when the form is not attached.
 function formById(_element: Element, formId: string | null | undefined): HTMLFormElement | null {
   const form = formId ? (forms.get(formId)?.element ?? null) : null;
@@ -870,18 +876,53 @@ function attachForm(element: HTMLElement, initial: FormSubmitOptions, twinRefere
     record.element = element;
   }
 
+  // FRM-EVT-01, FFI-EVT-01 (audit F5): what each enrolled control held when it was last read for C#, so a re-issued
+  // submission posts only values C# validated.
+  let lastRead = new Map<EnrolledControl, string>();
+
   // FFI-FRM-04: every enrolled control's state, in enrolment order. A read no submission started (audit F2) also has each
   // control without an id report a `sync`, since C# finds a state by its id; those reports go before the read's answer.
   function readControls(syncUnkeyed: boolean): FormControlState[] {
     const states: FormControlState[] = [];
+    const read = new Map<EnrolledControl, string>();
     for (const control of record?.controls ?? []) {
       const state = control.read();
       states.push(state);
+      read.set(control, fingerprint(control.element));
       if (syncUnkeyed && state.id === '') {
         control.sync();
       }
     }
+    lastRead = read;
     return states;
+  }
+
+  // Whether a control's value or checked state differs from the last read, or a control enrolled or left since.
+  function changedSinceRead(): boolean {
+    const controls = record?.controls ?? new Set<EnrolledControl>();
+    if (controls.size !== lastRead.size) {
+      return true;
+    }
+    for (const control of controls) {
+      if (lastRead.get(control) !== fingerprint(control.element)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function request(info: EventInfo, submitter: HTMLElement | null): void {
+    const payload: FormSubmitRequest = {
+      event: info,
+      submitterId: submitter?.id || null,
+      controls: readControls(false),
+    };
+    twinReference.invokeMethodAsync<string>('OnSubmitRequest', JSON.stringify(payload)).then(
+      (answerJson) => act(JSON.parse(answerJson) as FormSubmitAnswer, submitter, info),
+      () => {
+        // The circuit is gone: nothing to submit.
+      },
+    );
   }
 
   function onSubmit(event: Event): void {
@@ -891,26 +932,21 @@ function attachForm(element: HTMLElement, initial: FormSubmitOptions, twinRefere
       return;
     }
     event.preventDefault();
-    const submitter = (event as SubmitEvent).submitter ?? null;
-    const request: FormSubmitRequest = {
-      event: eventInfo(event),
-      submitterId: submitter?.id || null,
-      controls: readControls(false),
-    };
-    twinReference.invokeMethodAsync<string>('OnSubmitRequest', JSON.stringify(request)).then(
-      (answerJson) => act(JSON.parse(answerJson) as FormSubmitAnswer, submitter),
-      () => {
-        // The circuit is gone: nothing to submit.
-      },
-    );
+    request(eventInfo(event), (event as SubmitEvent).submitter ?? null);
   }
 
-  function act(answer: FormSubmitAnswer, submitter: HTMLElement | null): void {
+  function act(answer: FormSubmitAnswer, submitter: HTMLElement | null, info: EventInfo): void {
     if (answer.verdict === 'blocked') {
       focusFirstInvalid(element, record, answer.focus ?? []);
       return;
     }
     if (answer.verdict !== 'submit' || !(element instanceof HTMLFormElement) || !element.isConnected) {
+      return;
+    }
+    if (changedSinceRead()) {
+      // Audit F5: a control changed while C# validated (a round trip on Server); the browser would post its new value, which
+      // nothing validated, so C# is asked again with the event of the submission and the controls as they are now.
+      request(info, submitter);
       return;
     }
     const button = submitter && submitter.isConnected && (submitter as HTMLButtonElement).form === element ? (submitter as HTMLButtonElement) : undefined;

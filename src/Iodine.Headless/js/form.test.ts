@@ -926,6 +926,29 @@ describe('form submission', () => {
     ]);
   });
 
+  // FRM-EVT-01, FFI-EVT-01 (audit F5): a control that changed while C# validated is read again in a new request rather than
+  // posted by the re-issue, which then carries the value the second answer validated.
+  it('asks C# again instead of re-issuing when a control changed while C# validated', async () => {
+    document.body.innerHTML = '<form id="form"><input id="email" value="a@b.co" /><button id="send" type="submit">Send</button></form>';
+    const form = document.querySelector<HTMLFormElement>('#form')!;
+    const email = document.querySelector<HTMLInputElement>('#email')!;
+    attachControl(email, { formId: 'form-token' });
+    const { twin, requests, settled } = createSubmitTwin([{ verdict: 'submit' }, { verdict: 'submit' }]);
+    attachForm(form, twin);
+    const seen = recordSubmits(form);
+
+    document.querySelector<HTMLButtonElement>('#send')!.click();
+    type(email, 'a@b.co!');
+    await settled();
+    await settled();
+
+    expect(requests.map((r) => r.controls[0]!.value)).toEqual(['a@b.co', 'a@b.co!']);
+    expect(seen).toEqual([
+      { defaultPrevented: true, submitter: 'send' },
+      { defaultPrevented: false, submitter: 'send' },
+    ]);
+  });
+
   it('intercepts a second submit started during the pass', async () => {
     document.body.innerHTML = '<form id="form"><button id="send" type="submit">Send</button></form>';
     const form = document.querySelector<HTMLFormElement>('#form')!;

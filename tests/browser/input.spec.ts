@@ -19,7 +19,7 @@ function recordValueWrites(): void {
   const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!;
   Object.defineProperty(HTMLInputElement.prototype, 'value', {
     configurable: true,
-    enumerable: descriptor.enumerable,
+    enumerable: descriptor.enumerable === true,
     get(this: HTMLInputElement) {
       return descriptor.get!.call(this);
     },

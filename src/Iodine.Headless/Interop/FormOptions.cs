@@ -71,6 +71,25 @@ internal sealed record FormControlOptions
     /// <value>The value the module shows when <see cref="Controlled"/>, re-asserted after an edit the consumer did not apply.</value>
     public string? Value { get; init; }
 
+    // ADR 04 Amendments 2026-11-18 decision 6, widened to the form module (Amendments 2026-12-01, audit F1): C# echoes the input
+    // revision it applied, so the module does not write an echo of an earlier keystroke over the keys typed since.
+    /// <summary>Gets the input revision of the last <c>input</c> report the consumer's value answers.</summary>
+    /// <value>
+    /// The revision; the module writes <see cref="Value"/> only when it is not older than its last <c>input</c> report, or
+    /// when <see cref="Rollback"/> is set. The default, 0, is not sent.
+    /// </value>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int ValueRevision { get; init; }
+
+    // FLD-API-15 under the revision rule: the answer to an edit the consumer did not apply.
+    /// <summary>Gets a value indicating whether the update reverts an edit the consumer did not apply.</summary>
+    /// <value>
+    /// <see langword="true"/> on the one update that answers the rejected edit: the module writes <see cref="Value"/>
+    /// whatever its revision. The default, <see langword="false"/>, is not sent.
+    /// </value>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Rollback { get; init; }
+
     /// <summary>Gets the default value.</summary>
     /// <value>The element's default value when not <see cref="Controlled"/>; the live value follows it until the user edits.</value>
     public string? DefaultValue { get; init; }

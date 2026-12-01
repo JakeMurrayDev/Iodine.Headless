@@ -75,6 +75,8 @@ internal sealed class FieldControlBehavior : IDisposable
     private TwinHandle<FormOptions>? handle;
     private FormOptions? sentOptions;
     private int revision;
+    private int valueRevision;
+    private bool rollback;
     private TaskCompletionSource? refreshSource;
     private int refreshRevision;
     private bool syncPending;
@@ -539,6 +541,7 @@ internal sealed class FieldControlBehavior : IDisposable
             if (options != sentOptions)
             {
                 sentOptions = options;
+                rollback = false;
                 await handle.UpdateAsync(options).ConfigureAwait(true);
             }
 
@@ -552,6 +555,7 @@ internal sealed class FieldControlBehavior : IDisposable
         }
 
         sentOptions = options;
+        rollback = false;
         if (element is { } reference)
         {
             handle = await twin.AttachAsync(reference, options).ConfigureAwait(true);
@@ -588,6 +592,7 @@ internal sealed class FieldControlBehavior : IDisposable
         }
 
         sentOptions = options;
+        rollback = false;
         Observe(handle.UpdateAsync(options).AsTask());
     }
 
@@ -599,6 +604,8 @@ internal sealed class FieldControlBehavior : IDisposable
             CustomValidity = validationInput.OwnMessage,
             Controlled = controlled.IsControlled,
             Value = controlled.IsControlled ? controlled.Value : null,
+            ValueRevision = controlled.IsControlled ? valueRevision : 0,
+            Rollback = rollback,
             DefaultValue = controlled.IsControlled ? null : parameters.DefaultValue,
             Revision = revision,
             ReportKeys = consumerHandlers.Has(KeyDownEvent),
@@ -647,12 +654,15 @@ internal sealed class FieldControlBehavior : IDisposable
         }
     }
 
-    // FLD-EVT-01..05/07, FLD-FRM-18, ADR 05 Amendments 2026-10-18 item 2.
+    // FLD-EVT-01..05/07, FLD-FRM-18, ADR 05 Amendments 2026-10-18 item 2. ADR 04 Amendments 2026-11-18 decision 6, widened to
+    // the form module (Amendments 2026-12-01): once the consumer's callbacks have run, C#'s value answers this report's input
+    // revision, which the next update echoes; an earlier update rendered meanwhile still carries the previous revision.
     private async Task HandleInputAsync(FormControlReport report)
     {
         string value = report.Value ?? string.Empty;
         if (await consumerHandlers.RunAsync(InputEvent, new ChangeEventArgs { Value = value }).ConfigureAwait(true))
         {
+            valueRevision = Math.Max(valueRevision, report.Revision);
             return;
         }
 
@@ -666,9 +676,13 @@ internal sealed class FieldControlBehavior : IDisposable
                 await parameters.ValueChanged.InvokeAsync(value).ConfigureAwait(true);
             }
 
-            // FLD-API-15: an edit the consumer did not apply is reverted (by the next update, which carries the value).
+            valueRevision = Math.Max(valueRevision, report.Revision);
+
+            // FLD-API-15: an edit the consumer did not apply is reverted by the rollback, which the module writes whatever
+            // keys were typed since (their own reports are answered in turn).
             if (!string.Equals(controlled.Value, value, StringComparison.Ordinal))
             {
+                rollback = true;
                 revision++;
                 SendOptions();
             }

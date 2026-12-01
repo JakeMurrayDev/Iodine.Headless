@@ -25,6 +25,13 @@ export interface FormControlOptions {
   customValidity?: string | null;
   controlled?: boolean;
   value?: string | null;
+  /**
+   * The input revision of the last `input` report C# applied (ADR 04 Amendments 2026-11-18 decision 6, widened to this
+   * module 2026-12-01): a controlled value is written only when it is not older than the module's last `input` report.
+   */
+  valueRevision?: number;
+  /** Set on the update that answers an edit the consumer did not apply (FLD-API-15): its value is written whatever its revision. */
+  rollback?: boolean;
   defaultValue?: string | null;
   revision?: number;
   reportKeys?: boolean;
@@ -106,6 +113,7 @@ export interface FormControlReport {
   validity: NativeValidity | null;
   event: EventInfo | null;
   sameForm: boolean;
+  /** For `sync`: the options revision it answers; for `input`: the module's input revision, which `valueRevision` echoes. */
   revision: number;
 }
 
@@ -520,6 +528,8 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
   // The value the module or the renderer last put in the element: a default value follows it only while it is unchanged.
   let expected = tracked;
   let enterTimer: ReturnType<typeof setTimeout> | undefined;
+  // ADR 04 Amendments 2026-11-18 decision 6 (widened to this module 2026-12-01): the revision of the last `input` report.
+  let inputRevision = 0;
 
   function report(type: FormControlReport['type'], event: Event | undefined, extra?: Partial<FormControlReport>): void {
     channel.report('OnControlReport', {
@@ -541,8 +551,11 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
 
   function apply(next: FormControlOptions, previous: FormControlOptions | null, keepLiveValue = false): void {
     if (next.controlled) {
-      // FLD-API-15: the element shows the consumer's value; an edit it did not apply is reverted.
-      if (!keepLiveValue && next.value != null && valueOf(element) !== next.value) {
+      // FLD-API-15: the element shows the consumer's value; an edit it did not apply is reverted (the rollback). Decision 6:
+      // a value older than the module's last input report is C#'s echo of an earlier keystroke, so it is not written over
+      // the keys typed since; their own reports bring the value C# settles on.
+      const current = next.rollback === true || (next.valueRevision ?? 0) >= inputRevision;
+      if (!keepLiveValue && current && next.value != null && valueOf(element) !== next.value) {
         setValue(next.value);
       }
     } else if ('defaultValue' in element && (previous === null || previous.defaultValue !== next.defaultValue)) {
@@ -567,7 +580,7 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
       return;
     }
     tracked = current;
-    report('input', event);
+    report('input', event, { revision: ++inputRevision });
   }
 
   function onBlur(event: Event): void {
@@ -705,7 +718,7 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
     }
   }
   if (editedBeforeAttach) {
-    report('input', undefined);
+    report('input', undefined, { revision: ++inputRevision });
   }
   if (reports && !options.disabled) {
     reportFocusIfActive();

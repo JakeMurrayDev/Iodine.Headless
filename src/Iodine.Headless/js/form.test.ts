@@ -356,7 +356,8 @@ describe('control', () => {
     expect(element.value).toBe('kept');
 
     type(element, 'typed');
-    handle.update(controlJson({ controlled: true, value: 'kept' }));
+    // C#'s answer to an edit the consumer did not apply: the rollback (decision 6, Amendments 2026-12-01).
+    handle.update(controlJson({ controlled: true, value: 'kept', valueRevision: 1, rollback: true }));
 
     expect(element.value).toBe('kept');
     expect(fake.reported<FormControlReport>('OnControlReport')).toEqual([expect.objectContaining({ type: 'input', value: 'typed' })]);

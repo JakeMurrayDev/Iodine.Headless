@@ -45,12 +45,59 @@ public sealed class SelectModuleReattachTests
         Assert.True(attachment.Attached.IsCompletedSuccessfully);
     }
 
-    // The import and every attach complete at once; each attach answers a handle that records its `dispose`.
+    // The review of the Select audit's fixes (2026-12-01): a failed attach must not leave the renders that wait for the
+    // attachment's first attach waiting for good; that task fails, and the next render's attach completes a fresh one.
+    [Fact(DisplayName = "port: a failed select attach fails the task that waits for the attach, and the next render's attach completes a fresh one")]
+    [Trait("Requirement", "ADR04-attach-after-render")]
+    [Trait("Requirement", "SEL-POS-07")]
+    public async Task A_failed_attach_fails_the_task_that_waits_for_the_attach_and_the_next_attach_completes_a_fresh_one()
+    {
+        RecordingRuntime runtime = new() { FailNextAttach = new JSException("Iodine: no element for the reference") };
+        await using SelectModuleAttachment attachment = new(runtime);
+        Task waiting = attachment.Attached;
+
+        await Assert.ThrowsAsync<JSException>(() => attachment.SyncAsync(new ElementReference("positioner"), new SelectOptions()));
+
+        Assert.True(waiting.IsFaulted);
+        await attachment.SyncAsync(new ElementReference("positioner"), new SelectOptions());
+        Assert.True(attachment.Attached.IsCompletedSuccessfully);
+    }
+
+    // The review of the Select audit's fixes (2026-12-01): a part disposed while its attach is in flight leaves no live
+    // handle behind and sends nothing more. Coverage: TwinBase's disposal already disposes a handle whose attach is in flight
+    // (it is in the twin's handles from the call), so the base passes; the attachment now disposes the late handle itself
+    // too, which a planted fault in TwinBase's disposal (no handle disposed) shows (red against the base, green here).
+    [Fact(DisplayName = "port: a select part disposed while its attach is in flight disposes the handle the attach returns and sends nothing more")]
+    [Trait("Requirement", "ADR04-attach-after-render")]
+    [Trait("Requirement", "SEL-POS-07")]
+    [Trait("Coverage", "audit-2026-12-01-select-F2")]
+    public async Task A_select_part_disposed_while_its_attach_is_in_flight_disposes_the_late_handle_and_sends_nothing_more()
+    {
+        RecordingRuntime runtime = new() { HoldAttach = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+        SelectModuleAttachment attachment = new(runtime);
+
+        Task first = attachment.SyncAsync(new ElementReference("positioner"), new SelectOptions());
+        Task waiting = attachment.SyncAsync(new ElementReference("positioner"), new SelectOptions { Open = true });
+        ValueTask disposing = attachment.DisposeAsync();
+        runtime.HoldAttach.SetResult();
+        await first;
+        await waiting;
+        await disposing;
+
+        Assert.Equal(["attach positioner", "dispose positioner"], runtime.Calls);
+        Assert.Equal(0, attachment.Updates);
+        Assert.True(attachment.Attached.IsCompleted);
+    }
+
+    // The import and every attach complete at once, or when HoldAttach completes; each attach answers a handle that records
+    // its `dispose` and its `update`.
     private sealed class RecordingRuntime : IJSRuntime, IJSObjectReference
     {
         public List<string> Calls { get; } = [];
 
         public Exception? FailNextAttach { get; set; }
+
+        public TaskCompletionSource? HoldAttach { get; set; }
 
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => InvokeAsync<TValue>(identifier, CancellationToken.None, args);
 
@@ -74,7 +121,10 @@ public sealed class SelectModuleReattachTests
                 return ValueTask.FromException<TValue>(failure);
             }
 
-            return ValueTask.FromResult((TValue)(object)new Handle(this, id));
+            Handle handle = new(this, id);
+            return HoldAttach is { } hold
+                ? new ValueTask<TValue>(hold.Task.ContinueWith(_ => (TValue)(object)handle, TaskScheduler.Default))
+                : ValueTask.FromResult((TValue)(object)handle);
         }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
@@ -85,9 +135,9 @@ public sealed class SelectModuleReattachTests
 
             public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
             {
-                if (identifier == "dispose")
+                if (identifier is "dispose" or "update")
                 {
-                    runtime.Calls.Add("dispose " + id);
+                    runtime.Calls.Add(identifier + " " + id);
                 }
 
                 return ValueTask.FromResult(default(TValue)!);

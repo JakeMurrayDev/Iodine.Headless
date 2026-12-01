@@ -240,3 +240,9 @@ Base UI v1.9.0 run in Chromium through its own vitest browser mode, from a copy 
 - Lane B's run of `docs/_tools/migrate-citations.mjs` (PR 387) left 107 `Source:` citations unresolved against v1.9.0. 42 were the tool's limits: 27 docs pages in `Docs:` clauses, 2 `CHANGELOG.md`, 3 `reference/` paths, 2 port document names and 8 code identifiers such as `Object.is`; the tool now resolves or ignores each per conventions §3.1 (dated note there).
 - 65 were wrong paths in 14 documents (a file without its folder, a folder relative to a section's base such as `composite/`, a stale folder or a wrong extension). Each is corrected to its full path with its line numbers unchanged, and each document carries a dated "Citation paths" note listing the IDs. Line ranges were spot-checked against the pin.
 - After the fix, a run at the pin reports 0 unresolved of 10,245 citations (25 `vendor/` skipped).
+
+## 2026-12-01, the Toast audit's fixes (F1–F10)
+
+- F1 (a fidelity correction of ADR 05 Amendments 2026-11-18 item 3): every Provider without a `Manager` cascaded the one scoped `ToastManager`, so two Providers were not independent (TST-STR-01); the port's title had passed two explicit managers since its first commit. Each Provider now cascades a manager of its own and still acts on the `Manager` parameter or the registered manager. The title runs as Base UI wrote it.
+- Two titles pinned or hid a Server race: `ToastModuleReportTests` asserted the collapse of a leave applied while a toast was ending (F3, now inverted), and issue 318's fix waited for the focus guards after F6 in five L4 titles (F2, waits removed; the guards are tabbable from F6's own event).
+- F4, F5, F6, F8 and F9 are fixed with red titles first (toast.md notes of this date). F7 (a module-side hold of the C# timers) is left as the documented relaxation of decision 19 (a); F10's fixture hook is left, at one null check per report when no fixture listens.

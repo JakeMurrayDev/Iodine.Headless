@@ -912,7 +912,7 @@ internal sealed class CompositeRootBehavior : IDisposable
         if (!orderApplied && list is { } context && listRole == CompositeListRole.Floating && context.List.MountsWhileClosed)
         {
             orderApplied = true;
-            _ = AcknowledgeOrderAsync();
+            _ = ObserveAsync(AcknowledgeOrderAsync());
         }
     }
 

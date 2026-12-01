@@ -62,7 +62,8 @@ public sealed class ListNavigationAllocationBudgetTests : IDisposable
         long small = HighlightRequestBytes(10);
         long large = HighlightRequestBytes(1000);
 
-        Assert.True(large - small <= AllocationSampler.ToleranceBytes, $"a highlight request allocated {large} bytes at 1,000 items and {small} at 10");
+        // The 10-item figure is the pin: the 1,000-item request may exceed it only by a budget's tolerance.
+        AllocationSampler.AssertWithinBudget(large, small, "a highlight request at 1,000 items (the pin is the same request at 10 items)");
     }
 
     private static long HighlightRequestBytes(int count)

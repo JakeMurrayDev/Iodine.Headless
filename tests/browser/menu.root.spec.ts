@@ -1323,7 +1323,8 @@ test.describe('<Menu.Root />', () => {
     // The audit of 2026-12-01 (Composite F2; CMP-KEY-35, MNU-KEY-05): Base UI's list mounts in the open's commit, so the
     // character typed after a keyboard open meets its items. On Server the list's handle attaches a round trip after the
     // render that shows the menu; the circuit's messages are held from that attach while the title types, as a user can.
-    test('port: a character typed after a keyboard open, before the list attaches, highlights its match once it attaches', async ({ page, mode }) => {
+    // WebAssembly's run is the same flow with an in-process attach, which the base already passed (`@coverage-wasm`).
+    test('port: a character typed after a keyboard open, before the list attaches, highlights its match once it attaches', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
       const hold = await holdCircuit(page, {
         from: (text) => text.includes('attach') && text.includes('\\u0022list\\u0022:{') && text.includes('\\u0022floating\\u0022:{}'),
       });

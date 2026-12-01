@@ -227,6 +227,9 @@ test.describe('typeahead', () => {
   // a 0 ms timer, so a character typed right after the focus meets its items. On Server the force-mounted list's handle
   // attaches some round trips after the focus; the trigger holds the character until then, and its match commits.
   test('port: on Server under latency, a character typed right after the trigger takes focus commits its match', async ({ page, mode }) => {
+    // The title above runs this flow on both modes; WebAssembly has no circuit to delay, and there the force-mount races the
+    // key by an in-process render only, red or green against the base by chance, so a run of its own would prove nothing.
+    test.skip(mode !== 'server', 'WebAssembly has no circuit to delay; the title above runs the flow on both modes.');
     await delayCircuit(page, 75);
     await gotoPopupFixture(page, mode, 'select-nav-typeahead', { case: 'items-provided' });
     await trigger(page).focus();
@@ -347,9 +350,11 @@ test.describe('prop: multiple', () => {
     await expect(option(page, 'c')).not.toHaveAttribute('data-highlighted');
   });
 
-  // The audit of 2026-12-01 (Select F3): the title above without its readiness wait, under latency, so the ArrowDown races the
-  // trigger's force-mount by some round trips on Server, as a user's key can.
-  test('port: on Server under latency, an ArrowDown right after the trigger takes focus anchors to the first selected item', async ({ page, mode }) => {
+  // The audit of 2026-12-01 (Select F3): the title above under latency, so the ArrowDown races the trigger's force-mount by
+  // some round trips on Server, as a user's key can. A guard: the base passes it (`@coverage`); WebAssembly has no circuit
+  // to delay, and the title above runs the flow there.
+  test('port: on Server under latency, an ArrowDown right after the trigger takes focus anchors to the first selected item', { tag: '@coverage' }, async ({ page, mode }) => {
+    test.skip(mode !== 'server', 'WebAssembly has no circuit to delay; the title above runs the flow on both modes.');
     await delayCircuit(page, 75);
     await gotoPopupFixture(page, mode, 'select-nav-multiple', { case: 'anchor-keyboard' });
     await page.keyboard.press('Tab');

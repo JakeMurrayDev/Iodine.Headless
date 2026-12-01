@@ -246,8 +246,10 @@ test.describe('<Combobox.Item />', () => {
   });
 
   // The audit of 2026-12-01 (Combobox F3; CMB-KEY-04, CMB-FRM-07): an Enter that meets the open list before its handle
-  // attached waits for the arrow before it, so it selects that item and the surrounding form does not submit.
-  test('port: ArrowDown then Enter pressed before the list attaches select the item and do not submit a surrounding form', async ({ page, mode }) => {
+  // attached waits for the arrow before it, so it selects that item and the surrounding form does not submit. The held
+  // attach is Server's; WebAssembly's run is the same flow with an in-process attach, which the base already passed
+  // (`@coverage-wasm`, ADR 11 Amendments 2026-12-01).
+  test('port: ArrowDown then Enter pressed before the list attaches select the item and do not submit a surrounding form', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
     const hold = await holdCircuit(page, { from: (text) => text.includes('attach') && text.includes('\\u0022loopFocus\\u0022') });
     const fixture = await gotoCombobox(page, mode, 'combobox-suite-list', { wrap: 'form', items: 'one|two|three' });
     const trigger = page.getByTestId('trigger');

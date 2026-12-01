@@ -229,4 +229,48 @@ public sealed class PopupTriggerRegistryTests
         Assert.False(map.HasElement(button));
         Assert.False(map.HasMatchingElement(element => element == button));
     }
+
+    // ADR 16 (audit 2026-12-01, popup-floating F4): Base UI's trigger map is a Map, so registering and removing a trigger is
+    // constant time and many detached triggers sharing one handle mount in linear time (popupTriggerMap.ts:1-8, 23-27). The
+    // registry looked an id up by a scan, so n triggers took O(n²). The title times registering n triggers, looking each up
+    // and removing them in order, for 1,000 and for 8,000 (the best of five runs each, after a warm-up): linear work grows
+    // about 8 times, quadratic about 64 times.
+    [Fact]
+    [Trait("Requirement", "PSH-STA-33")]
+    public void Port_registering_looking_up_and_removing_many_triggers_takes_linear_time()
+    {
+        string[] ids = [.. Enumerable.Range(0, 8_000).Select(index => "trigger-" + index.ToString(System.Globalization.CultureInfo.InvariantCulture))];
+        PopupTriggerElement[] elements = [.. ids.Select(_ => CreateButton())];
+
+        double Best(int count)
+        {
+            double best = double.MaxValue;
+            for (int run = 0; run < 5; run++)
+            {
+                PopupTriggerRegistry map = new();
+                long start = System.Diagnostics.Stopwatch.GetTimestamp();
+                for (int i = 0; i < count; i++)
+                {
+                    map.Add(ids[i], elements[i]);
+                }
+
+                for (int i = 0; i < count; i++)
+                {
+                    _ = map.TryGetById(ids[i], out _);
+                    map.Delete(ids[i]);
+                }
+
+                best = Math.Min(best, System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMicroseconds);
+                Assert.Equal(0, map.Count);
+            }
+
+            return best;
+        }
+
+        _ = Best(1_000);
+        double small = Best(1_000);
+        double large = Best(8_000);
+
+        Assert.True(large / small < 24, $"1,000 triggers: {small:F0} us; 8,000: {large:F0} us; ratio {large / small:F1}");
+    }
 }

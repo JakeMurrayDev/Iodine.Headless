@@ -19,6 +19,7 @@ import {
   type CompositeListTwinHandle,
   type CompositeOptions,
 } from './composite';
+import { stopCompositeKeyAt } from './dom';
 import { enqueueFocus, resetFocusManagerState } from './focus-manager';
 import { attach as attachInteractions, COLLAPSED_REOPEN_KEY, type CollapsedReopen, getSession, resetInteractionsForTest } from './interactions';
 import { resetFrameScheduler } from './transitions';
@@ -1990,6 +1991,48 @@ describe('useListNavigation (nested)', () => {
     expect(tree.byText('Copy as')).toBe(document.activeElement);
   });
 
+  // MNU-KEY-20 with CMP-KEY-27 (the Dialog audit's F1 follow-up, 2026-12-01): inside a toolbar a menu's popup stops the
+  // composite keys (MenuPopup.tsx:169-173), React's stop, which keeps them from the parent menu's handlers above it. The
+  // port's popup marks them for the composites around it (`dom`'s stopCompositeKeyAt); here a capture listener on the
+  // document marks a keydown inside the submenu's popup before its list handle runs, as the popup module's listener,
+  // attached first, does. The submenu's own handling still runs (the close on ArrowLeft); no key goes on to the parent.
+  it('port: a submenu whose popup marked the composite keys (a menu inside a toolbar) hands neither ArrowRight nor ArrowLeft to its parent menu', async () => {
+    const tree = menuTree(horizontalMenu());
+    const mark = (event: KeyboardEvent) => {
+      const floating = tree.menu('Copy as').floating;
+      if (floating && event.target instanceof Node && floating.contains(event.target)) {
+        stopCompositeKeyAt(event, floating);
+      }
+    };
+    document.addEventListener('keydown', mark, true);
+
+    try {
+      await userClick(tree.byText('Edit'));
+      await flushMicrotasks();
+      await keyboard('ArrowRight');
+      await keyboard('ArrowRight');
+      await keyboard('ArrowRight');
+      await keyboard('ArrowDown'); // opens the Copy as submenu
+      await flushMicrotasks();
+      expect(tree.byText('Text')).toBe(document.activeElement);
+      const parentIndex = tree.root.activeIndex;
+
+      // Unmarked, the parent takes ArrowRight and moves to Share.
+      await keyboard('ArrowRight');
+      expect(tree.byText('Text')).toBe(document.activeElement);
+      expect(tree.menu('Copy as').popup.open).toBe(true);
+      expect(tree.root.activeIndex).toBe(parentIndex);
+
+      // The submenu closes on its close key and returns focus to its trigger; unmarked, the parent then moves to Redo.
+      await keyboard('ArrowLeft');
+      expect(tree.menu('Copy as').popup.open).toBe(false);
+      expect(tree.byText('Copy as')).toBe(document.activeElement);
+      expect(tree.root.activeIndex).toBe(parentIndex);
+    } finally {
+      document.removeEventListener('keydown', mark, true);
+    }
+  });
+
   // CTX-KEY-07 not replicated (ADR 04 Amendments 2026-10-18): ContextMenu's root menu is nested under the context-menu
   // parent, and `keepOpenOnCrossOrientationKey` keeps it open on its cross-orientation close key (CMP-KEY-27).
   it('port: a nested list with keepOpenOnCrossOrientationKey stays open on its cross-orientation close key, which another nested list closes on', async () => {
@@ -2157,6 +2200,34 @@ describe.each([false, true])('list keyboard relay (port, synchronous: %s)', (syn
     expect(bar.items[0]!.getAttribute('tabindex')).toBe('0');
     await flushMicrotasks();
     expect(document.activeElement).toBe(bar.items[0]);
+  });
+
+  // MNU-KEY-20 with MNU-KEY-21 (the Dialog audit's F1 follow-up, 2026-12-01): MenuRoot.tsx:692-699 relays a keydown only
+  // when `!event.isPropagationStopped()`, and inside a toolbar the popup's own stop (MenuPopup.tsx:169-173) runs first. The
+  // port's popup marks the key instead (`dom`'s stopCompositeKeyAt), here from a capture listener on the document, before
+  // the list handle runs, as the popup module's listener, attached first, does: the marked key is not relayed.
+  it('port: a keydown the menu\'s popup marked for the composites around it (a menu inside a toolbar) is not relayed to the bar', async () => {
+    const bar = menubar();
+    const tree = barMenu(bar);
+    const mark = (event: KeyboardEvent) => {
+      const floating = tree.root.floating;
+      if (floating && event.target instanceof Node && floating.contains(event.target)) {
+        stopCompositeKeyAt(event, floating);
+      }
+    };
+    document.addEventListener('keydown', mark, true);
+    cleanups.push(() => document.removeEventListener('keydown', mark, true));
+    const undo = await openFromBar(bar, tree);
+
+    // Unmarked, ArrowRight, no key of the vertical list, moves the bar to View (the first title of this block).
+    const event = keyDown(undo, 'ArrowRight');
+    await flushMicrotasks();
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(bar.items[1]!.getAttribute('tabindex')).toBe('0');
+    expect(bar.items[2]!.getAttribute('tabindex')).toBe('-1');
+    expect(document.activeElement).toBe(undo);
+    expect(bar.fake.reported('OnKeyHandled')).toEqual([]);
   });
 
   it('port: without relayElement a keydown the list does not stop leaves the bar unchanged', async () => {

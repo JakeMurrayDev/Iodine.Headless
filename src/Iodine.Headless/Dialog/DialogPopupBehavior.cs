@@ -112,7 +112,11 @@ internal sealed class DialogPopupBehavior : IAsyncDisposable
 
         // The Dialog audit's F2: the open's initial focus, now that the children have rendered (under a substitute callback
         // too, whose element C# does not hold), before the focus manager's attach below.
-        rendered = true;
+        if (root.Mounted || root.PortalKeepMounted)
+        {
+            rendered = true;
+        }
+
         if (initialPending)
         {
             initialPending = false;
@@ -287,7 +291,13 @@ internal sealed class DialogPopupBehavior : IAsyncDisposable
         // A resolver runs once per open (with the open type; Base UI passes `type || ''`) and once per close (with the type
         // the focus manager classifies); a value follows the parameter. A popup the open creates resolves at its first
         // after-render (OnAfterRenderAsync), once the children's element references are captured; until then the focus
-        // manager is not attached, so the default it holds is never sent.
+        // manager is not attached, so the default it holds is never sent. A popup that unmounts without KeepMounted drops
+        // its children (the portal removes it, and a reopen creates it anew), so its next open waits for them again.
+        if (!root.Mounted && !root.PortalKeepMounted)
+        {
+            rendered = false;
+        }
+
         if (open && !wasOpen && !rendered)
         {
             initialPending = true;

@@ -55,6 +55,49 @@ public sealed class AutocompleteFilteringTests : IDisposable
         Assert.Equal(["İzmir"], cut.FindAll("[role=option]").Select(item => item.TextContent));
     }
 
+    // The audit's AUT F8 (2026-12-01): the `both` row of Base UI's parameterized titles (AutocompleteRoot.test.tsx:1407-1437,
+    // :1802-1833), which filters by the separate filter query (AUT-STR-03's `filterQuery`), with Base UI's items and order.
+    [Fact(DisplayName = "mode=\"both\": uses the locale when applying the default filter")]
+    [Trait("Requirement", "AUT-API-10")]
+    [Trait("Requirement", "AUT-STA-07")]
+    [Trait("Requirement", "AUT-STR-03")]
+    public async Task Both_mode_uses_the_culture_when_applying_the_default_filter()
+    {
+        IRenderedComponent<AutocompleteObjectHost<string>> cut = test.Context.Render<AutocompleteObjectHost<string>>(p => p
+            .Add(x => x.RootParameters, new Dictionary<string, object?>
+            {
+                ["Items"] = (IReadOnlyList<string>)["Isparta", "İzmir"],
+                ["Mode"] = AutocompleteMode.Both,
+                ["DefaultOpen"] = true,
+                ["Culture"] = new CultureInfo("tr"),
+            }));
+
+        await TypeAsync(cut, "i");
+
+        Assert.Equal(["İzmir"], cut.FindAll("[role=option]").Select(item => item.TextContent));
+    }
+
+    [Fact(DisplayName = "mode=\"both\": uses a custom filter instead of the locale-aware default")]
+    [Trait("Requirement", "AUT-API-09")]
+    public async Task Both_mode_uses_a_custom_filter_instead_of_the_default()
+    {
+        Func<string, string, Func<string, string>?, bool> firstLetter = static (item, query, _) =>
+            string.Equals(item[..1], query.ToUpperInvariant(), StringComparison.Ordinal);
+        IRenderedComponent<AutocompleteObjectHost<string>> cut = test.Context.Render<AutocompleteObjectHost<string>>(p => p
+            .Add(x => x.RootParameters, new Dictionary<string, object?>
+            {
+                ["Items"] = (IReadOnlyList<string>)["Isparta", "İzmir"],
+                ["Mode"] = AutocompleteMode.Both,
+                ["DefaultOpen"] = true,
+                ["Culture"] = new CultureInfo("tr"),
+                ["Filter"] = firstLetter,
+            }));
+
+        await TypeAsync(cut, "i");
+
+        Assert.Equal(["Isparta"], cut.FindAll("[role=option]").Select(item => item.TextContent));
+    }
+
     private Task TypeAsync<TItem>(IRenderedComponent<AutocompleteObjectHost<TItem>> cut, string text)
     {
         string json = $$"""{"text":{{System.Text.Json.JsonSerializer.Serialize(text)}},"typed":true,"composing":false,"event":{{ComboboxTestContext.InputEvent}}}""";

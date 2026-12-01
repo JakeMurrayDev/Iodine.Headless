@@ -1,6 +1,7 @@
 @namespace Iodine.Headless.Fixtures.Client.AutocompleteFixtures
 @using Iodine.Headless
 @using Iodine.Headless.Fixtures.Client.ComboboxFixtures
+@using Iodine.Headless.Rendering
 @inherits ComboboxL4FixtureBase
 
 @*
@@ -19,7 +20,10 @@
     - `trigger-validate`: a Field validating on blur around a root with DefaultValue `query` and a Trigger only;
     - `clear` (issue 257, ComboboxClear.test.tsx): a root with DefaultValue `apple`, an Input and a Clear;
     - `inline-always`: an inline root over apple, banana and cherry with AutoHighlight always, KeepHighlight and Open, an Input
-      and a List, and an `outside` button after it.
+      and a List, and an `outside` button after it;
+    - `field-aware-popup` (2026-12-01, the audit's AUT F9; AutocompleteRoot.test.tsx:2212-2256): Base UI's Form (test id
+      `form`) around a Field named `search`, over alpha and alpine, a Trigger (test id `trigger`) showing the Value, the popup's
+      Input rendered as the field-aware `Input` (test id `input`) through its RenderFunction, and a submit button.
     Recorded: `validations` (each value the Field validates), `form-submits` (each submission Base UI's Form hands its
     callback), and the base's open changes. The page counts native submits itself, with a listener on `form`.
 *@
@@ -124,6 +128,28 @@
             </AutocompleteRoot>
             <button type="button" data-testid="outside">outside</button>
             break;
+        case "field-aware-popup":
+            <Form @ref="form" data-testid="form">
+                <FieldRoot Name="search">
+                    <AutocompleteRoot TValue="string" @ref="root" Items="s_alphaAlpine">
+                        <AutocompleteTrigger @ref="trigger" data-testid="trigger"><AutocompleteValue /></AutocompleteTrigger>
+                        <AutocompletePortal>
+                            <AutocompletePositioner>
+                                <AutocompletePopup>
+                                    <AutocompleteInput RenderFunction="@FieldAwareInput" />
+                                    <AutocompleteList TValue="string">
+                                        <ItemContent>
+                                            <AutocompleteItem TValue="string" Value="@context.Value" @key="context.Value">@context.Value</AutocompleteItem>
+                                        </ItemContent>
+                                    </AutocompleteList>
+                                </AutocompletePopup>
+                            </AutocompletePositioner>
+                        </AutocompletePortal>
+                    </AutocompleteRoot>
+                </FieldRoot>
+                <button type="submit">Submit</button>
+            </Form>
+            break;
     }
 </FixtureContainer>
 
@@ -161,6 +187,15 @@
                 </AutocompletePopup>
             </AutocompletePositioner>
         </AutocompletePortal>;
+
+    // Base UI's `render={<Input data-testid="input" />}`: the popup's Input rendered as the field-aware Input.
+    private static readonly RenderFragment<RenderProps<AutocompleteInputState>> FieldAwareInput = props => builder =>
+    {
+        builder.OpenComponent<Input>(0);
+        builder.AddMultipleAttributes(1, props.Attributes);
+        builder.AddAttribute(2, "data-testid", "input");
+        builder.CloseComponent();
+    };
 
     private ValueTask<FieldValidationResult?> Validate(FieldValidationArguments arguments)
     {

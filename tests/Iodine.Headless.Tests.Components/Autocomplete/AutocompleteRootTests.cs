@@ -151,6 +151,23 @@ public sealed class AutocompleteRootTests : IDisposable
         Assert.All(cut.FindAll("[role=option]"), item => Assert.False(item.HasAttribute("aria-selected") && item.GetAttribute("aria-selected") == "true"));
     }
 
+    // The audit's AUT F8 (2026-12-01): AutocompleteRoot.test.tsx:19-24, the Separator with no Root (AUT-STR-05).
+    [Fact(DisplayName = "exposes the orientation attribute rendered by Separator")]
+    [Trait("Requirement", "AUT-STR-05")]
+    [Trait("Requirement", "CMB-DOM-16")]
+    public void Exposes_the_orientation_attribute_rendered_by_Separator()
+    {
+        var cut = test.Context.Render(builder =>
+        {
+            builder.OpenComponent<AutocompleteSeparator>(0);
+            builder.AddComponentParameter(1, nameof(AutocompleteSeparator.Orientation), Orientation.Vertical);
+            builder.CloseComponent();
+        });
+
+        IElement separator = cut.Find("[role=presentation]");
+        Assert.Equal("vertical", separator.GetAttribute(AutocompleteSeparatorDataAttributes.Orientation));
+    }
+
     [Fact(DisplayName = "exposes the listbox separator behavior")]
     [Trait("Requirement", "AUT-STR-05")]
     public void Exposes_the_listbox_separator_behavior()

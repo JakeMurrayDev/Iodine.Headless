@@ -406,6 +406,10 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
 
     private (string Text, ChangeEventDetails Details)? pendingAutofill;
 
+    // CMB-EVT-11's rendered-label fallback (audit F1, 2026-12-01): the List's composite root, whose handle reads the items'
+    // rendered labels (ADR 04 Amendments 2026-11-26); null while no List is rendered.
+    private CompositeRootBehavior? renderedList;
+
     private TValue? observedValue;
 
     private bool observedPresent;
@@ -701,15 +705,45 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
         }
 
         ForceMount();
-        if (!state.HasItems && renderedValues.Length == 0)
+        bool serializedMiss = state.HasItems && FirstSerializedMatch(text) < 0;
+        if (serializedMiss && !State.ForceMounted)
+        {
+            // AriaCombobox.tsx:1679-1687: with items a serialized miss also mounts the list, so the items' rendered labels
+            // (which can differ from the serialized values) can be matched.
+            Write(State with { ForceMounted = true });
+        }
+
+        if (state.HasItems ? serializedMiss && renderedList is null : renderedValues.Length == 0)
         {
             // AriaCombobox.tsx:1677-1689: the match runs once the forced mount has committed (a microtask there); here once
-            // the mounted items have reported their order (SetRenderedValues asks for the boundary).
+            // the mounted items have reported their order (SetRenderedValues asks for the boundary), or, with items, once the
+            // forced List has rendered (SetRenderedList asks for it).
             pendingAutofill = (text, details);
             return;
         }
 
         await MatchAutofillAsync(text, details);
+    }
+
+    /// <summary>Records the rendered List's composite root, whose handle reads the items' rendered labels for autofill.</summary>
+    /// <param name="list">The List's composite root.</param>
+    public void SetRenderedList(CompositeRootBehavior list)
+    {
+        renderedList = list;
+        if (pendingAutofill is not null)
+        {
+            RequestBoundary();
+        }
+    }
+
+    /// <summary>Forgets the List's composite root when that List leaves.</summary>
+    /// <param name="list">The leaving List's composite root.</param>
+    public void ClearRenderedList(CompositeRootBehavior list)
+    {
+        if (ReferenceEquals(renderedList, list))
+        {
+            renderedList = null;
+        }
     }
 
     /// <inheritdoc />
@@ -1365,10 +1399,12 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
     {
         await base.AtBatchBoundaryAsync();
         await ObserveQueryAndOpenAsync();
-        if (pendingAutofill is { } autofill && renderedValues.Length != 0)
+        if (pendingAutofill is { } autofill && (State.HasItems ? renderedList is not null : renderedValues.Length != 0))
         {
             pendingAutofill = null;
-            await MatchAutofillAsync(autofill.Text, autofill.Details);
+
+            // A rendered-label read waits for the List's handle; the rest of the boundary does not wait for it.
+            await MatchAutofillAsync(autofill.Text, autofill.Details, awaitRead: false);
         }
 
         // A handler's own label sync runs after it (RunHandlerAsync): on Server a render inside the handler reaches this boundary
@@ -2113,19 +2149,93 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
         return true;
     }
 
-    private async Task MatchAutofillAsync(string text, ChangeEventDetails details)
+    // CMB-EVT-11 (AriaCombobox.tsx:1655-1673): the first value whose serialized text or label matches decides; with none, the
+    // first rendered label that matches decides, read from the List's handle (audit F1, 2026-12-01; ADR 04 Amendments
+    // 2026-11-26). Either way a null value, or a position with no item, selects nothing (`matchingValue != null`).
+    private Task MatchAutofillAsync(string text, ChangeEventDetails details, bool awaitRead = true)
+    {
+        int index = FirstSerializedMatch(text);
+        if (index >= 0)
+        {
+            ItemSlot<TValue> slot = State.HasItems ? filteredSlots[index] : renderedValues[index];
+            return slot.Present && !ValueNull.IsNull(slot.Value) ? SetSelectedValueAsync(slot.Value, details) : Task.CompletedTask;
+        }
+
+        Task read = MatchRenderedLabelAsync(text, details);
+        if (awaitRead)
+        {
+            return read;
+        }
+
+        _ = ObserveAsync(read);
+        return Task.CompletedTask;
+    }
+
+    private async Task MatchRenderedLabelAsync(string text, ChangeEventDetails details)
+    {
+        if (renderedList is not { } list || await list.ReadLabelsAsync() is not { } rendered)
+        {
+            return;
+        }
+
+        if (TryMatchRenderedLabel(text, rendered, out TValue value))
+        {
+            await SetSelectedValueAsync(value, details);
+        }
+    }
+
+    // findSerializedMatchIndex (AriaCombobox.tsx:1637-1642) over valuesRef: the filtered values with items, else the mounted
+    // items' in rendered order; a position with no item stringifies as the empty text, as `undefined` does there.
+    private int FirstSerializedMatch(string text)
     {
         ReadOnlySpan<ItemSlot<TValue>> registry = State.HasItems ? filteredSlots : renderedValues;
-        foreach (ItemSlot<TValue> slot in registry)
+        for (int i = 0; i < registry.Length; i++)
         {
+            ItemSlot<TValue> slot = registry[i];
             if (slot.Present
-                && (string.Equals(ValueTextOf(slot.Value), text, StringComparison.OrdinalIgnoreCase) || string.Equals(LabelOf(slot.Value), text, StringComparison.OrdinalIgnoreCase))
-                && !ValueNull.IsNull(slot.Value))
+                ? string.Equals(ValueTextOf(slot.Value), text, StringComparison.OrdinalIgnoreCase) || string.Equals(LabelOf(slot.Value), text, StringComparison.OrdinalIgnoreCase)
+                : text.Length == 0)
             {
-                await SetSelectedValueAsync(slot.Value, details);
-                return;
+                return i;
             }
         }
+
+        return -1;
+    }
+
+    // AriaCombobox.tsx:1659-1664: the first rendered label equal to the text case-insensitively decides. Its item's own value
+    // stands for valuesRef at that index (the same value when the List renders its values in order); an item that is gone, has
+    // no value or has a null one selects nothing, as SelectStore.MatchRenderedLabel does.
+    private bool TryMatchRenderedLabel(string text, CompositeListLabels rendered, out TValue value)
+    {
+        int count = Math.Min(rendered.Ids.Count, rendered.Labels.Count);
+        for (int i = 0; i < count; i++)
+        {
+            if (rendered.Labels[i] is not { } label || !string.Equals(label, text, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            // The registered items by id: a List over Items reports no order (ComboboxListBehavior's ReportItems).
+            foreach ((CompositeItemBehavior item, TValue found) in itemValues)
+            {
+                if (string.Equals(item.Registration.Id, rendered.Ids[i], StringComparison.Ordinal))
+                {
+                    if (!ValueNull.IsNull(found))
+                    {
+                        value = found;
+                        return true;
+                    }
+
+                    break;
+                }
+            }
+
+            break;
+        }
+
+        value = default!;
+        return false;
     }
 
     private async Task ObserveAsync(Task task)

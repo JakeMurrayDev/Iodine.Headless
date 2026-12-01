@@ -62,6 +62,9 @@ public sealed class AutocompleteRoot<TValue> : ComponentBase, IAsyncDisposable
 
     private Controlled<string>? text;
 
+    // The DefaultValue of the first parameter set, which every later set passes on (the Autocomplete audit's F12).
+    private string? initialDefaultValue;
+
     // AUT-STA-04, 05: the inline completion's text, "" while none is shown.
     private string overlay = string.Empty;
 
@@ -305,7 +308,11 @@ public sealed class AutocompleteRoot<TValue> : ComponentBase, IAsyncDisposable
         text ??= new Controlled<string>("Autocomplete", "value", Logger);
         bool valueSupplied = parameters.TryGetValue(nameof(Value), out string? value);
         parameters.TryGetValue(nameof(DefaultValue), out string? defaultValue);
-        text.Update(valueSupplied, value ?? string.Empty, true, defaultValue ?? string.Empty);
+
+        // AutocompleteRoot.tsx keeps its text in `React.useState(defaultValue)`, which reads the default once and never warns
+        // about a later one (the Autocomplete audit's F12, 2026-12-01): every set passes the first default.
+        initialDefaultValue ??= defaultValue ?? string.Empty;
+        text.Update(valueSupplied, value ?? string.Empty, true, initialDefaultValue);
         filterSupplied = parameters.TryGetValue<Func<TValue, string, Func<TValue, string>?, bool>?>(nameof(Filter), out _);
         return base.SetParametersAsync(parameters);
     }

@@ -362,6 +362,49 @@ describe('control', () => {
     expect(fake.reported<FormControlReport>('OnControlReport')).toEqual([expect.objectContaining({ type: 'input', value: 'typed' })]);
   });
 
+  // ADR 04 Amendments 2026-11-18 decision 6, widened to the `form` module (Amendments 2026-12-01): every input report
+  // carries the next input revision, which C# echoes as `valueRevision` with the consumer's value.
+  it('stamps each input report with the next input revision', () => {
+    const element = input('<input id="control" value="" />');
+    const { fake } = attachControl(element, { controlled: true, value: '' });
+
+    type(element, 'a');
+    type(element, 'ab');
+
+    expect(fake.reported<FormControlReport>('OnControlReport').map((r) => [r.type, r.value, r.revision])).toEqual([
+      ['input', 'a', 1],
+      ['input', 'ab', 2],
+    ]);
+  });
+
+  it('does not write a controlled value older than the last input it reported', () => {
+    const element = input('<input id="control" value="" />');
+    const { handle } = attachControl(element, { controlled: true, value: '' });
+
+    type(element, 'a');
+    type(element, 'ab');
+    handle.update(controlJson({ controlled: true, value: 'a', valueRevision: 1 }));
+    expect(element.value).toBe('ab');
+
+    handle.update(controlJson({ controlled: true, value: 'ab', valueRevision: 2 }));
+    expect(element.value).toBe('ab');
+
+    // A value the consumer sets with no input since (a programmatic change) is written.
+    handle.update(controlJson({ controlled: true, value: 'reset', valueRevision: 2 }));
+    expect(element.value).toBe('reset');
+  });
+
+  it('writes a rollback even when it is older than the last input', () => {
+    const element = input('<input id="control" value="" />');
+    const { handle } = attachControl(element, { controlled: true, value: '' });
+
+    type(element, 'a');
+    type(element, 'ab');
+    handle.update(controlJson({ controlled: true, value: '', valueRevision: 1, rollback: true }));
+
+    expect(element.value).toBe('');
+  });
+
   // The handover hands over the element's state: a value that differs at attach from the one C# rendered is the user's
   // edit, made before the module listened, and is reported rather than overwritten.
   it('reports an edit made before attach instead of overwriting it', () => {

@@ -1,10 +1,36 @@
 import { type Locator } from '@playwright/test';
-import { test, expect, fixtureUrl, Fixture, type Page, type RenderMode } from './helpers';
+import { test, expect, delayCircuit, fixtureUrl, Fixture, holdCircuit, type Page, type RenderMode } from './helpers';
 
 // docs/components/input.md: Input is Field.Control under another name (INP-STR-04), so its rows run on the field suite at
 // L2 over both parts. The browser clauses the document names: INP-API-07 (the already-focused autofocus control, the
 // prerendered `field-autofocus` page with an Input) and INP-API-08 (the browser's own constraints on an Input in a
 // field), plus the page ADR 13 §1 asks for, `input-showcase`, with an Input outside any field.
+
+declare global {
+  interface Window {
+    valueWrites: string[];
+  }
+}
+
+// Installed before the page's scripts: every value a script writes to the `bound` case's control (the form module's writes;
+// typing goes through no setter).
+function recordValueWrites(): void {
+  window.valueWrites = [];
+  const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!;
+  Object.defineProperty(HTMLInputElement.prototype, 'value', {
+    configurable: true,
+    enumerable: descriptor.enumerable,
+    get(this: HTMLInputElement) {
+      return descriptor.get!.call(this);
+    },
+    set(this: HTMLInputElement, value: string) {
+      if (this.closest('[data-case="bound"]')) {
+        window.valueWrites.push(String(value));
+      }
+      descriptor.set!.call(this, value);
+    },
+  });
+}
 
 async function gotoInput(page: Page, mode: RenderMode, name: string, query = ''): Promise<Locator> {
   await page.goto(`${fixtureUrl(mode, name)}${query}`, { waitUntil: 'commit' });
@@ -38,6 +64,54 @@ test.describe('Input', () => {
     await expect(control).toHaveAttribute('data-invalid', '');
     await expect(control).toHaveAttribute('aria-invalid', 'true');
     await expect(fixture.locator('[data-case="field"] [data-testid="root"]')).toHaveAttribute('data-invalid', '');
+  });
+
+  // FLD-API-15 and ADR 04 Amendments 2026-11-18 decision 6, widened to the `form` module (Amendments 2026-12-01): C#'s
+  // echo of the "a" keystroke is held while the user types "b"; once released, the stale echo is not written over "ab".
+  test('port: keeps a keystroke typed while the echo of the previous one is held', async ({ page, mode }) => {
+    await page.addInitScript(recordValueWrites);
+    const hold = await holdCircuit(page, {
+      armOn: (text) => text.includes('OnControlReport') && text.includes('\\"value\\":\\"a\\"'),
+      // The module's `update` carrying the consumer's value "a", its JSON escaped as `\u0022` inside the invocation.
+      from: (text) => text.includes('BeginInvokeJS') && text.includes('\\u0022value\\u0022:\\u0022a\\u0022'),
+    });
+    const fixture = await gotoInput(page, mode, 'input-showcase');
+    const scope = fixture.locator('[data-case="bound"]');
+    const control = scope.locator('[data-testid="control"]');
+    // The renderer's own write of the first render is not the module's.
+    await page.evaluate(() => {
+      window.valueWrites = [];
+    });
+
+    hold.arm();
+    await control.pressSequentially('a');
+    await expect(scope).toHaveAttribute('data-value', 'a');
+    if (mode === 'server') {
+      await hold.opened();
+    }
+    await control.pressSequentially('b');
+    if (mode === 'server') {
+      await hold.release();
+    }
+
+    await expect(scope).toHaveAttribute('data-value', 'ab');
+    await expect(control).toHaveValue('ab');
+    expect(await page.evaluate(() => window.valueWrites)).toEqual([]);
+  });
+
+  // FLD-API-15 under the revision rule (as above): typing at 40 ms a key over a 75 ms one-way circuit keeps every keystroke
+  // in the element and in the bound value. C#'s echo of a keystroke comes back about 300 ms after it (the report, the render
+  // batch, its acknowledgement and the update), so the typing outlasts several echoes.
+  test('port: keeps every keystroke of fast typing into a bound Input over a slow circuit', async ({ page, mode }) => {
+    await delayCircuit(page, 75);
+    const fixture = await gotoInput(page, mode, 'input-showcase');
+    const scope = fixture.locator('[data-case="bound"]');
+    const control = scope.locator('[data-testid="control"]');
+
+    await control.pressSequentially('abcdefghijklmnopqrstuvwxyz', { delay: 40 });
+
+    await expect(scope).toHaveAttribute('data-value', 'abcdefghijklmnopqrstuvwxyz');
+    await expect(control).toHaveValue('abcdefghijklmnopqrstuvwxyz');
   });
 
   // INP-STR-03, INP-FRM-07 (the port's title): outside a field the Input reports its changes and renders no field state.

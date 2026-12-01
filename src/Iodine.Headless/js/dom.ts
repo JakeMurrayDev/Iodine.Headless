@@ -1367,7 +1367,7 @@ export function cutoutPolygon(rect: { left: number; top: number; right: number; 
 // `data-iodine-cutout`, and one document-level MutationObserver cuts it in the microtask after the batch inserted it,
 // before any hit test and before its positioner's handle attaches; the positioner's own cut then follows each pass.
 const CUTOUT_ATTRIBUTE = 'data-iodine-cutout';
-const cutoutDocuments = new WeakSet<Document>();
+const cutoutObservers = new WeakMap<Document, MutationObserver>();
 
 function cutAtInsertion(backdrop: HTMLElement): void {
   const id = backdrop.getAttribute(CUTOUT_ATTRIBUTE);
@@ -1400,14 +1400,6 @@ function cutInserted(node: Node): void {
   }
 }
 
-function cutRecords(records: readonly MutationRecord[]): void {
-  for (const record of records) {
-    for (const node of record.addedNodes) {
-      cutInserted(node);
-    }
-  }
-}
-
 // Issue 363 (settled by the orchestrator 2026-11-25): the `popup` module installs the observer at its first attach, a round
 // trip after the first popup's render on Server, so a menu trigger's handle installs it as well; the first menu of a page
 // is then cut at insertion too.
@@ -1416,35 +1408,17 @@ function cutRecords(records: readonly MutationRecord[]): void {
  * @param doc The document.
  */
 export function observeBackdropInsertions(doc: Document): void {
-  if (cutoutDocuments.has(doc)) {
+  if (cutoutObservers.has(doc)) {
     return;
   }
-  cutoutDocuments.add(doc);
-  observeDocumentMutations(doc, cutRecords);
-  cutInserted(doc.documentElement);
-}
-
-// Issue 176 (audit F3, 2026-12-01): the backdrop cut and the `popup` module's Viewport attach at insertion share one
-// observer per document (ADR 16: one callback per applied batch, each listener checking only the nodes it looks for).
-const documentListeners = new WeakMap<Document, Set<(records: readonly MutationRecord[]) => void>>();
-
-/**
- * Adds a listener to the document's one `MutationObserver` over its whole tree's child lists, installed with the first
- * listener. A listener added twice is called once.
- * @param doc The document.
- * @param listener Called with each batch of records, in the microtask after the change.
- */
-export function observeDocumentMutations(doc: Document, listener: (records: readonly MutationRecord[]) => void): void {
-  let listeners = documentListeners.get(doc);
-  if (listeners === undefined) {
-    const installed = new Set<(records: readonly MutationRecord[]) => void>();
-    new MutationObserver((records) => {
-      for (const each of installed) {
-        each(records);
+  const observer = new MutationObserver((records) => {
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        cutInserted(node);
       }
-    }).observe(doc.documentElement, { childList: true, subtree: true });
-    documentListeners.set(doc, installed);
-    listeners = installed;
-  }
-  listeners.add(listener);
+    }
+  });
+  observer.observe(doc.documentElement, { childList: true, subtree: true });
+  cutoutObservers.set(doc, observer);
+  cutInserted(doc.documentElement);
 }

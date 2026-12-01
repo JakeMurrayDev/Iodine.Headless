@@ -12,10 +12,11 @@
 //   reported for the C# mirror; the starting-style choreography runs over a frame and the previous container leaves once
 //   the current one's animations finish. Auto-resize measures the popup with the measurement overrides restored and
 //   writes `--popup-width/height` and the anchoring styles on the popup and `--positioner-width/height` on the
-//   positioner, in the `auto-resize` layer of the `dom` style writer. Issue 176 (audit F3, 2026-12-01): the role attaches at
-//   the Viewport's insertion, before C#'s attach: the Viewport names its session in `data-iodine-viewport`, and one
-//   document-level `MutationObserver` (`dom`'s, shared with the backdrop cut) attaches the role in the microtask after the
-//   batch inserted it, so a trigger change in any later batch morphs, as in Base UI's commit. C#'s attach adopts that role.
+//   positioner, in the `auto-resize` layer of the `dom` style writer. Issue 176 (audit F3, 2026-12-01): C# attaches the role
+//   at the Viewport's first after-render, not after the portal's move, and a role in the portal's hidden node measures once
+//   a `ResizeObserver` sees the popup shown. A page's first Viewport is in the page before this module has loaded: the
+//   module attaches its role when it loads, from the session the Viewport names in `data-iodine-viewport`, and C#'s attach
+//   adopts it. The module observes no document.
 // - The Positioner (utils/InternalBackdrop.tsx, utils/useAnchoredPopupScrollLock.ts, internals/useTriggerSwitchTransition.ts;
 //   PSH-ALG-17, PSH-ALG-21, PSH-PTR-05..07): the internal backdrop's `clip-path` cut-out of the active trigger, re-measured
 //   on attach, on update, on each positioning pass (a `MutationObserver` on the positioner's `style`), on scroll and on
@@ -23,7 +24,7 @@
 //   triggers once the positioner's animations finish (POP-ANI-07; C# writes `trigger-change`).
 // - The Popup (POP-KEY-12, DLG-KEY-09): the composite keys' `keydown` is marked at the popup for the composite handlers
 //   around it when the option says so (2026-12-01: a mark, not a native stop; dom's stopCompositeKeyAt).
-import { cutoutPolygon, getCssDimensions, isShadowRoot, observeBackdropInsertions, observeDocumentMutations, ownerDocument, ownerWindow, stopCompositeKeyAt, styleWriter, type Dimensions, type StyleLayer } from './dom';
+import { cutoutPolygon, getCssDimensions, isShadowRoot, observeBackdropInsertions, ownerDocument, ownerWindow, stopCompositeKeyAt, styleWriter, type Dimensions, type StyleLayer } from './dom';
 import { eventInfo, type EventInfo } from './event-info';
 import { getTabbableNearElement, isOutsideEvent } from './focus-manager';
 import { acquireSession, getSession, nameRelayTrigger, releaseSession, type InteractionSession } from './interactions';
@@ -202,26 +203,30 @@ interface RoleHandle {
   dispose(): void;
 }
 
-/** The Viewport's role, which the module can attach at the element's insertion, before C#'s attach adopts it. */
+/** The Viewport's role, which the module can attach when it loads, before C#'s attach adopts it. */
 interface ViewportRole extends RoleHandle {
   /**
-   * Binds the channel of C#'s attach to a role attached at insertion: the role reports from then on, and C#'s options
-   * replace the open state it read from the popup.
+   * Binds the channel of C#'s attach to a role the module attached at its load: the role reports from then on, and C#'s
+   * options replace the open state it read from the popup.
    * @param channel The channel of C#'s twin.
    */
   adopt(channel: TwinChannel): void;
-  /** Measures the popup once the portal shows it, when the role attached while the popup was still hidden. */
-  reveal(): void;
 }
 
 // A symbol on the element, as every module's handle is kept: a repeated attach returns the live handle.
 const attachedHandle = Symbol('iodine.popup.handle');
-// Issue 176: the Viewport role attached at insertion, until C#'s attach adopts it.
-const insertedViewport = Symbol('iodine.popup.insertedViewport');
+// Issue 176: the Viewport role the module attached at its load, until C#'s attach adopts it or its bound ends it.
+const loadedViewport = Symbol('iodine.popup.loadedViewport');
+
+interface LoadedViewport {
+  readonly role: ViewportRole;
+  /** Stops the role's bound (its session's close, its timer) before an adoption or a disposal. */
+  readonly settle: () => void;
+}
 
 interface AttachedElement extends HTMLElement {
   [attachedHandle]?: TwinHandle;
-  [insertedViewport]?: ViewportRole;
+  [loadedViewport]?: LoadedViewport;
 }
 
 /**
@@ -251,14 +256,22 @@ export function attach(
   const options = parseOptions<PopupOptions>(optionsJson);
   const doc = ownerDocument(element);
   observeBackdropInsertions(doc);
-  // Issue 176: the role the module attached at the Viewport's insertion is adopted with what it saw since.
-  const inserted = options.viewport ? element[insertedViewport] : undefined;
-  if (inserted !== undefined) {
-    forgetInsertedViewport(element);
-    inserted.adopt(channel);
+  // Issue 176: the role the module attached at its load is adopted with what it saw since; C#'s attach of the element in
+  // another role ends it.
+  const loaded = element[loadedViewport];
+  let adopted: ViewportRole | undefined;
+  if (loaded !== undefined) {
+    delete element[loadedViewport];
+    loaded.settle();
+    if (options.viewport) {
+      loaded.role.adopt(channel);
+      adopted = loaded.role;
+    } else {
+      loaded.role.dispose();
+    }
   }
   const role: RoleHandle = options.viewport
-    ? (inserted ?? attachViewport(element, options, channel))
+    ? (adopted ?? attachViewport(element, options, channel))
     : options.positioner
       ? attachPositioner(element, options, channel)
       : options.trigger
@@ -283,8 +296,6 @@ export function attach(
     },
   };
   element[attachedHandle] = handle;
-  // After the handle is kept, so the scan of a document whose observer this installs leaves this element to it.
-  observeViewportInsertions(doc);
   return handle;
 }
 
@@ -301,12 +312,15 @@ function findById(node: Node, id: string): Element | null {
 
 function attachViewport(viewport: HTMLElement, initial: PopupOptions, initialChannel: TwinChannel | null): ViewportRole {
   let options: PopupViewportOptions = initial.viewport ?? {};
-  // Issue 176 (audit F3, 2026-12-01): `null` while the role is the one attached at insertion, until C#'s attach adopts it.
+  // Issue 176 (audit F3, 2026-12-01): `null` while the role is the one the module attached at its load, until C#'s attach
+  // adopts it.
   let channel = initialChannel;
   // Whether the next update is the adopting attach's.
   let adopting = false;
-  // Whether a measurement was skipped because the portal still held the popup hidden.
+  // Whether a measurement was skipped because the portal still held the popup hidden; a `ResizeObserver` then waits for
+  // the popup's box.
   let revealPending = false;
+  let revealObserver: ResizeObserver | null = null;
   const doc = ownerDocument(viewport);
   const popup = viewport.parentElement?.closest<HTMLElement>('[data-open],[data-closed]') ?? null;
   const positioner = popup?.parentElement?.closest<HTMLElement>('[data-open],[data-closed]') ?? null;
@@ -474,6 +488,24 @@ function attachViewport(viewport: HTMLElement, initial: PopupOptions, initialCha
     }
   };
 
+  // The popup's first box after a measurement skipped while hidden; jsdom and old engines without the observer measure at the
+  // next update instead.
+  const watchReveal = () => {
+    if (revealObserver !== null || popup === null || typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    const observer = new ResizeObserver(() => {
+      if (disposed || !revealPending || isHiddenByAncestor(popup)) {
+        return;
+      }
+      observer.disconnect();
+      revealObserver = null;
+      measure();
+    });
+    revealObserver = observer;
+    observer.observe(popup);
+  };
+
   // One measurement; its own writes on the positioner are not the positioning handle's, so the side observer drops them.
   const measure = () => {
     measureNow();
@@ -492,10 +524,11 @@ function attachViewport(viewport: HTMLElement, initial: PopupOptions, initialCha
     if (popup === null || positioner === null || popupLayer === null || positionerLayer === null) {
       return;
     }
-    // Issue 176: a role attached at insertion meets the popup in the portal's hidden node; it measures once the move shows it
-    // (`reveal`), as C#'s attach did after the move.
-    revealPending = channel === null && isHiddenByAncestor(popup);
+    // Issue 176: the role attaches before the portal's move, in the portal's hidden node; it measures once the move shows the
+    // popup, as C#'s attach after the move did.
+    revealPending = isHiddenByAncestor(popup);
     if (revealPending) {
+      watchReveal();
       return;
     }
 
@@ -683,8 +716,8 @@ function attachViewport(viewport: HTMLElement, initial: PopupOptions, initialCha
         return;
       }
       if (adopting) {
-        // Issue 176: C#'s attach comes after the portal's move. The role keeps what it saw since the insertion: the trigger,
-        // a running morph, its measurement; it catches up with C#'s options and reports its state.
+        // Issue 176: the role the module attached at its load keeps what it saw since: the trigger, a running morph, its
+        // measurement; it catches up with C#'s options and reports its state.
         adopting = false;
         contentVersion = version;
         process(null, false);
@@ -716,15 +749,12 @@ function attachViewport(viewport: HTMLElement, initial: PopupOptions, initialCha
       channel = adopted;
       adopting = true;
     },
-    reveal() {
-      if (!disposed && revealPending) {
-        measure();
-      }
-    },
     dispose() {
       disposed = true;
       observer.disconnect();
       sideObserver.disconnect();
+      revealObserver?.disconnect();
+      revealObserver = null;
       cleanup?.abort();
       resizeCleanup?.abort();
       choreography.cancel();
@@ -1076,97 +1106,73 @@ function attachTrigger(trigger: HTMLElement, initial: PopupOptions, channel: Twi
 
 
 // ---------------------------------------------------------------------------------------------------------------
-// The Viewport's attach at insertion
+// The Viewport attached at the module's load
 // ---------------------------------------------------------------------------------------------------------------
 
-// Issue 176 (audit F3, 2026-12-01; ADR 01's PSH-ANI-05 row narrowed): C#'s attach comes from `OnAfterRender` after the
-// portal's move, about eight one-way legs after the opening render on Server and 32 to 62 ms on WebAssembly, and a trigger
-// change rendered before it morphed nothing. Base UI's Viewport sees every change from its first commit. The Viewport
-// renders `data-iodine-viewport` with its session token, and the role attaches in the microtask after the batch that
-// inserted it; C#'s attach adopts it. A role that leaves the document before C# adopts it is disposed at the removal's
-// batch (a popup closed before its attach). The observer does not see inside shadow roots or other documents, where the
-// role still attaches from C#.
-const insertedViewports = new Set<AttachedElement>();
-const viewportDocuments = new WeakSet<Document>();
+// Issue 176 (audit F3, 2026-12-01; ADR 04 Amendments 2026-12-01): C# attaches the Viewport's role at its first after-render.
+// On a page's first popup that attach waits for this module's import, which the Viewport starts in the same after-render, so
+// the Viewport is in the page before the module has loaded. When it loads, the module attaches the role to each Viewport
+// already in the page, from the session the Viewport names in `data-iodine-viewport`, once: the module observes no
+// document. C#'s attach adopts that role. A marked element is taken only inside a portal's node and a popup, for a live
+// session one of whose triggers C# renders open, so a copied token outside a popup gets nothing. A role no C# attach
+// adopts ends when its session closes, when C# attaches its element in another role, or after its bound.
 
-function forgetInsertedViewport(element: AttachedElement): void {
-  delete element[insertedViewport];
-  insertedViewports.delete(element);
+/** The longest a role the module attached at its load waits for C#'s attach before it ends. */
+export const INSERTED_VIEWPORT_BOUND_MS = 10_000;
+
+const PORTAL_NODE = 'data-base-ui-portal';
+
+function hasOpenTrigger(session: InteractionSession): boolean {
+  for (const trigger of session.triggerElements?.elements() ?? []) {
+    if (trigger.hasAttribute(POPUP_OPEN)) {
+      return true;
+    }
+  }
+  return session.domReferenceElement?.hasAttribute(POPUP_OPEN) === true;
 }
 
-// A viewport inserted again (the portal moving its node) is shown now: the role measures if it could not before.
-function attachInsertedViewport(element: AttachedElement): void {
-  if (element[attachedHandle] !== undefined) {
-    return;
-  }
-  const inserted = element[insertedViewport];
-  if (inserted !== undefined) {
-    inserted.reveal();
+function attachLoadedViewport(element: AttachedElement): void {
+  if (element[attachedHandle] !== undefined || element[loadedViewport] !== undefined) {
     return;
   }
   const token = element.getAttribute(VIEWPORT_MARKER);
-  if (token === null || token === '') {
+  const session = token === null || token === '' ? undefined : getSession(token);
+  const popup = element.parentElement?.closest('[data-open],[data-closed]') ?? null;
+  const portal = popup?.closest(`[${PORTAL_NODE}]`) ?? null;
+  if (token === null || session === undefined || portal === null || !hasOpenTrigger(session)) {
     return;
   }
   const options: PopupOptions = { sessionToken: token, viewport: {} };
   const role = attachViewport(element, options, null);
-  element[insertedViewport] = role;
-  insertedViewports.add(element);
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const end = () => {
+    if (element[loadedViewport]?.role === role) {
+      delete element[loadedViewport];
+      settle();
+      role.dispose();
+    }
+  };
+  const onOpenChange = (details: { open?: boolean } | undefined) => {
+    if (details?.open === false) {
+      end();
+    }
+  };
+  const settle = () => {
+    session.events.off('openchange', onOpenChange);
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+  element[loadedViewport] = { role, settle };
+  session.events.on('openchange', onOpenChange);
+  timer = setTimeout(end, INSERTED_VIEWPORT_BOUND_MS);
   role.update(options, undefined);
 }
 
-// ADR 16 (the observer sees every insertion on the page): a leaf is checked by its attribute alone, a subtree by one query.
-function visitInsertedViewports(node: Node): void {
-  if (!(node instanceof HTMLElement)) {
-    return;
-  }
-  if (node.hasAttribute(VIEWPORT_MARKER)) {
-    attachInsertedViewport(node);
-  }
-  if (node.firstElementChild !== null) {
-    for (const element of node.querySelectorAll<HTMLElement>(`[${VIEWPORT_MARKER}]`)) {
-      attachInsertedViewport(element);
-    }
-  }
-}
-
-function onDocumentMutations(records: readonly MutationRecord[]): void {
-  let removed = false;
-  for (const record of records) {
-    for (const node of record.addedNodes) {
-      visitInsertedViewports(node);
-    }
-    removed ||= record.removedNodes.length > 0;
-  }
-  if (removed) {
-    for (const element of insertedViewports) {
-      if (!element.isConnected) {
-        const role = element[insertedViewport];
-        forgetInsertedViewport(element);
-        role?.dispose();
-      }
-    }
-  }
-}
-
-/**
- * Attaches the Viewport role at insertion in a document: installs the observer once and attaches the role to the marked
- * Viewports already in it. Called when the module loads, for the page's document, and at each attach, for the part's.
- * @param doc The document.
- */
-export function observeViewportInsertions(doc: Document): void {
-  if (viewportDocuments.has(doc)) {
-    return;
-  }
-  viewportDocuments.add(doc);
-  observeDocumentMutations(doc, onDocumentMutations);
-  for (const element of doc.querySelectorAll<HTMLElement>(`[${VIEWPORT_MARKER}]`)) {
-    attachInsertedViewport(element);
-  }
-}
-
-// The Viewport's part starts this module's import in the render that creates it (issue 176), so the module is in the page
-// when that render's batch inserts the Viewport, and observes from its evaluation.
+// One query when the module loads; nothing after.
 if (typeof document !== 'undefined') {
-  observeViewportInsertions(document);
+  for (const element of document.querySelectorAll<HTMLElement>(`[${VIEWPORT_MARKER}]`)) {
+    attachLoadedViewport(element);
+  }
 }

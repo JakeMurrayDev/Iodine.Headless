@@ -78,8 +78,8 @@ internal static class PopupMarkerAttributes
     /// <summary>Represents the attribute naming the element an internal backdrop leaves uncovered: <c>data-iodine-cutout</c>.</summary>
     public const string Cutout = "data-iodine-cutout";
 
-    // Issue 176 (audit F3, 2026-12-01; ADR 04 Amendments 2026-12-01): the `popup` module attaches the Viewport's role at the
-    // element's insertion, in the microtask after the batch that inserted it, from the session this attribute names.
+    // Issue 176 (audit F3, 2026-12-01; ADR 04 Amendments 2026-12-01): on a page's first popup the `popup` module loads after
+    // the Viewport is in the page, and attaches the Viewport's role from the session this attribute names when it loads.
     /// <summary>Represents the attribute naming the interactions session a popup viewport belongs to: <c>data-iodine-viewport</c>.</summary>
     public const string Viewport = "data-iodine-viewport";
 

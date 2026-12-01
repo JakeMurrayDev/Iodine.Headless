@@ -422,11 +422,11 @@ public sealed class InteractionsBehaviorTests : IDisposable
         Assert.Empty(cut.Instance.Requests);
     }
 
-    // ADR 04 Amendments 2026-12-01 (the effective open state): the module counts a trigger's request in flight until its
-    // commit's relay or until the session names it declined, by the number the module gave it; the answered counter, which
-    // does not say which request moved it, moves for a press only, as before.
+    // ADR 04 Amendments 2026-12-01 (the effective open state): the module counts a trigger's request in flight until the
+    // session answers that it ran it, by the number the module gave it (`ran`, the highest number run so far), whatever came
+    // of it; the answered counter, which does not say which request moved it, moves for a declined press only, as before.
     [Fact]
-    public async Task A_trigger_request_the_consumer_cancels_is_named_in_declined_and_moves_no_answered_counter()
+    public async Task A_trigger_request_the_consumer_cancels_is_answered_with_its_number_and_moves_no_answered_counter()
     {
         int renders = 0;
         IRenderedComponent<TestInteractionsRoot> cut = RenderPopup(onOpenChange: (_, details) => details.Cancel(), classValue: () => renders++);
@@ -435,17 +435,17 @@ public sealed class InteractionsBehaviorTests : IDisposable
         await cut.InvokeAsync(() => host.TriggerTwin.OnRequest($$"""{"open":true,"reason":"trigger-hover","event":{{ClickJson}},"triggerId":"t","request":7}"""));
 
         string update = Assert.Single(host.UpdateOptions);
-        Assert.Contains("\"declined\":7", update, StringComparison.Ordinal);
+        Assert.Contains("\"ran\":7", update, StringComparison.Ordinal);
         Assert.DoesNotContain("\"answered\"", update, StringComparison.Ordinal);
         Assert.Equal(before, renders);
         Assert.False(cut.Instance.Open);
     }
 
     // Menu's touch guard (MenuStore.RunConsumerStepAsync, MNU-STA-05) and Menu's change-of-nothing returns drop a request
-    // without a cancel: the store applied nothing, so the session names it (menubar.spec.ts "ignores a delayed touch click
-    // immediately after focus opens another menu" found it on Server: the dropped press close stayed in flight).
+    // without a cancel; the session answers it all the same (menubar.spec.ts "ignores a delayed touch click immediately after
+    // focus opens another menu" found it on Server: the dropped press close stayed in flight).
     [Fact]
-    public async Task A_trigger_request_or_press_its_store_drops_without_a_cancel_is_named_in_declined_and_moves_no_answered_counter()
+    public async Task A_trigger_request_or_press_its_store_drops_without_a_cancel_is_answered_with_its_number_and_moves_no_answered_counter()
     {
         IRenderedComponent<TestInteractionsRoot> cut = host.Context.Render<TestInteractionsRoot>(p => p
             .Add(x => x.Dismiss, new InteractionsDismissOptions())
@@ -454,29 +454,43 @@ public sealed class InteractionsBehaviorTests : IDisposable
 
         await cut.InvokeAsync(() => host.TriggerTwin.OnRequest($$"""{"open":true,"reason":"trigger-hover","event":{{ClickJson}},"triggerId":"t","request":8}"""));
         string update = Assert.Single(host.UpdateOptions);
-        Assert.Contains("\"declined\":8", update, StringComparison.Ordinal);
+        Assert.Contains("\"ran\":8", update, StringComparison.Ordinal);
         Assert.DoesNotContain("\"answered\"", update, StringComparison.Ordinal);
 
         await cut.InvokeAsync(() => host.TriggerTwin.OnPress($$"""{"open":false,"reason":"trigger-press","triggerId":"t","interactionType":"touch","event":{{ClickJson}},"request":9}"""));
-        Assert.Contains("\"declined\":9", host.UpdateOptions[^1], StringComparison.Ordinal);
+        Assert.Contains("\"ran\":9", host.UpdateOptions[^1], StringComparison.Ordinal);
         Assert.DoesNotContain("\"answered\"", host.UpdateOptions[^1], StringComparison.Ordinal);
         Assert.False(cut.Instance.Open);
     }
 
+    // An accepted request is answered too; the update that answers it carries the state its commit set in the commit path.
     [Fact]
-    [Trait("Coverage", "audit-2026-12-01")]
-    public async Task An_accepted_trigger_request_is_answered_by_its_commit_and_names_nothing_in_declined()
+    public async Task An_accepted_trigger_request_is_answered_with_its_number_beside_its_committed_state()
     {
         IRenderedComponent<TestInteractionsRoot> cut = RenderPopup();
 
         await cut.InvokeAsync(() => host.TriggerTwin.OnRequest($$"""{"open":true,"reason":"trigger-hover","event":{{ClickJson}},"triggerId":"t","request":7}"""));
 
         Assert.True(cut.Instance.Open);
-        Assert.All(host.UpdateOptions, update => Assert.DoesNotContain("\"declined\"", update, StringComparison.Ordinal));
+        Assert.Contains("\"ran\":7", host.UpdateOptions[^1], StringComparison.Ordinal);
+        Assert.Contains("\"open\":true", host.UpdateOptions[^1], StringComparison.Ordinal);
+    }
+
+    // The answer is a high-water mark: an older request answered after a newer one leaves the newer number, so no answer is
+    // lost when two reach the module in one update.
+    [Fact]
+    public async Task The_answer_is_the_highest_number_run_so_far()
+    {
+        IRenderedComponent<TestInteractionsRoot> cut = RenderPopup(onOpenChange: (_, details) => details.Cancel());
+
+        await cut.InvokeAsync(() => host.TriggerTwin.OnRequest($$"""{"open":true,"reason":"trigger-hover","event":{{ClickJson}},"triggerId":"t","request":12}"""));
+        await cut.InvokeAsync(() => host.TriggerTwin.OnRequest($$"""{"open":true,"reason":"trigger-hover","event":{{ClickJson}},"triggerId":"t","request":11}"""));
+
+        Assert.Contains("\"ran\":12", host.UpdateOptions[^1], StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task A_press_the_consumer_cancels_is_named_in_declined_beside_the_answered_counter()
+    public async Task A_press_the_consumer_cancels_is_answered_with_its_number_beside_the_answered_counter()
     {
         IRenderedComponent<TestInteractionsRoot> cut = RenderPopup(onOpenChange: (_, details) => details.Cancel());
 
@@ -484,23 +498,23 @@ public sealed class InteractionsBehaviorTests : IDisposable
 
         string update = Assert.Single(host.UpdateOptions);
         Assert.Contains("\"answered\":1", update, StringComparison.Ordinal);
-        Assert.Contains("\"declined\":3", update, StringComparison.Ordinal);
+        Assert.Contains("\"ran\":3", update, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task A_press_the_consumer_vetoes_is_named_in_declined_on_Server_and_on_WebAssembly()
+    public async Task A_press_the_consumer_vetoes_is_answered_with_its_number_on_Server_and_on_WebAssembly()
     {
         IRenderedComponent<TestInteractionsRoot> cut = RenderPopup(onClick: e => e.PreventPartHandler());
 
         await cut.InvokeAsync(() => host.TriggerTwin.OnPress($$"""{"open":true,"reason":"trigger-press","triggerId":"t","interactionType":"mouse","event":{{ClickJson}},"request":4}"""));
-        Assert.Contains("\"declined\":4", Assert.Single(host.UpdateOptions), StringComparison.Ordinal);
+        Assert.Contains("\"ran\":4", Assert.Single(host.UpdateOptions), StringComparison.Ordinal);
 
         await cut.InvokeAsync(() =>
         {
             host.TriggerTwin.OnPressing("""{"open":true,"reason":"trigger-press","triggerId":"t","interactionType":"mouse","request":5}""");
             return host.TriggerTwin.Decide(InteractionsTwin.PressPoint, ClickJson.Replace("\"detail\":1", "\"detail\":2", StringComparison.Ordinal));
         });
-        Assert.Contains("\"declined\":5", host.UpdateOptions[^1], StringComparison.Ordinal);
+        Assert.Contains("\"ran\":5", host.UpdateOptions[^1], StringComparison.Ordinal);
         Assert.Empty(cut.Instance.Requests);
     }
 

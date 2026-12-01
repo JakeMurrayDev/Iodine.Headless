@@ -1940,8 +1940,16 @@ test.describe('<Tooltip.Trigger /> a press inside the hover open\'s round trip',
     await runFrame(page);
 
     await expect(page.locator('[data-testid="popup"]')).toHaveCount(0);
-    // The press's `click` after its `pointerdown` may close once more on WebAssembly, where the root's reference press is
-    // still on the trigger at the click, on the base too; the open, then the press's close, is what this title asserts.
-    expect((await openChanges(fixture)).slice(0, 2)).toEqual(['true:trigger-hover', 'false:trigger-press']);
+    // Base UI reports the reference press on both the `pointerdown` and the `click` (useDismiss.ts:778-779), and its root keeps
+    // its dismissal mounted while the closing popup stays mounted (TooltipRoot.tsx:137-139). On WebAssembly the commit of the
+    // `pointerdown`'s close can land before the `click`, as in Base UI, so the `click` may close once more there (one extra
+    // `false:trigger-press`, no more); on Server the close is still in flight at the `click`, which sends none.
+    const expected = ['true:trigger-hover', 'false:trigger-press'];
+    const changes = await openChanges(fixture);
+    if (mode === 'wasm' && changes.length === expected.length + 1) {
+      expect(changes).toEqual([...expected, 'false:trigger-press']);
+    } else {
+      expect(changes).toEqual(expected);
+    }
   });
 });

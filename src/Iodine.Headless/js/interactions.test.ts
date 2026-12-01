@@ -4658,6 +4658,74 @@ describe('port: a trigger request in flight (Server)', () => {
     press(second);
     expect(presses(closing)).toEqual([true, false, true]);
   });
+
+  // The review of 2026-12-01: a request C# runs without a relay and without a cancel (a NavigationMenu value it already
+  // holds, a controlled root whose page ignores the value) must not stay in flight: C# answers every request it ran.
+  const press = (target: Element) => target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+  const presses = (popup: PopupHarness) => popup.requests.filter((request) => request.method === 'OnPress').map((request) => request.payload.open);
+
+  it('port: a press C# runs and commits nothing, with no cancel, ends at its answer, so the next press reads the committed state', { tags: ['coverage'] }, () => {
+    const popup = harness({ ignore: true });
+    popup.attachSession();
+    const button = element('button');
+    popup.attachTrigger(button, { trigger: { click: {} } });
+
+    press(button);
+    expect(popup.open).toBe(false);
+    press(button);
+
+    expect(presses(popup)).toEqual([true, true]);
+  });
+
+  // Two answers that reach the session in one update: the earlier one, a canceled reopen's, must still remove its mark.
+  it('port: answers that reach the session in one update end every request they answer, the collapsed reopen an earlier one marked included', () => {
+    const popup = harness({ onOpenChange: (open, details) => (open ? details.cancel() : undefined) });
+    popup.attachSession();
+    const button = element('button');
+    popup.attachTrigger(button, { trigger: { focus: {}, click: {} } });
+    popup.setReference(button);
+    const session = getSession(popup.token)!;
+
+    popup.coalesce(() => {
+      noteCloseRequest(session);
+      button.focus();
+      expect(session.dataRef.current[COLLAPSED_REOPEN_KEY]).toBeDefined();
+      press(button);
+    });
+
+    expect(popup.requests.map((request) => request.payload.request)).toEqual([1, 2]);
+    expect(session.dataRef.current[COLLAPSED_REOPEN_KEY]).toBeUndefined();
+    // Neither request is in flight: the next press opens.
+    press(button);
+    expect(presses(popup)).toEqual([true, true]);
+  });
+
+  // WebAssembly: a consumer callback that awaits commits after the decision returns, so the press stays in flight until C#
+  // answers it.
+  it('port: on WebAssembly a press whose commit comes after its decision stays in flight until C# answers it', () => {
+    const popup = harness({ synchronous: true, commit: false });
+    popup.attachSession();
+    const button = element('button');
+    popup.attachTrigger(button, { trigger: { click: {} } });
+
+    press(button);
+    press(button);
+
+    expect(popup.pressings.map((pressing) => pressing.open)).toEqual([true, false]);
+  });
+
+  it('port: a request whose invocation fails is no longer in flight', { tags: ['coverage'] }, async () => {
+    const popup = harness({ reject: true });
+    popup.attachSession();
+    const button = element('button');
+    popup.attachTrigger(button, { trigger: { click: {} } });
+
+    press(button);
+    await vi.advanceTimersByTimeAsync(0);
+    press(button);
+
+    expect(presses(popup)).toEqual([true, true]);
+  });
 });
 
 describe('useHoverFloatingInteraction', () => {

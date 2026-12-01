@@ -380,8 +380,9 @@ describe('coverage titles', () => {
     expect(verdict.ok).toBe(false);
   });
 
-  it('fail when the layer does not build against the base, or when one never ran', () => {
-    expect(judgeCoverage(['a'], new Map(), { buildFailed: true })).toMatchObject({ red: ['a'], ok: false });
+  // Until 2026-12-01 a coverage title of a layer that does not build against the base failed too; it is now not judged
+  // (ADR 11 Amendments 2026-12-01, "coverage titles that cannot run against the base" below).
+  it('fail when one never ran', () => {
     expect(judgeCoverage(['a'], new Map())).toMatchObject({ notRun: ['a'], ok: false });
   });
 

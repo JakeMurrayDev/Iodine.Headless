@@ -406,6 +406,9 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
 
     private (string Text, ChangeEventDetails Details)? pendingAutofill;
 
+    // An item's value moved at its rendered position since the selection's index was last re-asserted (audit F9).
+    private bool selectedIndexStale;
+
     // CMB-EVT-11's rendered-label fallback (audit F1, 2026-12-01): the List's composite root, whose handle reads the items'
     // rendered labels (ADR 04 Amendments 2026-11-26); null while no List is rendered.
     private CompositeRootBehavior? renderedList;
@@ -1128,7 +1131,23 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
 
         if (changed && renderedPositions.TryGetValue(item, out int position))
         {
+            // Audit F9 (2026-12-01; ADR 16): each item compares only its own value there; one scan after the items of a
+            // render have written theirs (ReassertStaleSelectedIndex) stands for all of them, so a positional list whose
+            // values all moved costs O(n), not n scans.
             renderedValues[position] = new ItemSlot<TValue>(present ? value : default!, present);
+            selectedIndexStale = true;
+        }
+    }
+
+    /// <summary>
+    /// Re-asserts the selection's index once after rendered items changed their values (ComboboxItem.tsx:111-135); called from
+    /// an item's after-render, so the items of one render share one scan.
+    /// </summary>
+    public void ReassertStaleSelectedIndex()
+    {
+        if (selectedIndexStale)
+        {
+            selectedIndexStale = false;
             ReassertSelectedIndex();
         }
     }
@@ -1221,6 +1240,7 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
         renderedValues = values;
 
         SyncSelectedIndex();
+        selectedIndexStale = false;
         ReassertSelectedIndex();
         if (pendingAutofill is not null || pendingHighlight is not null)
         {

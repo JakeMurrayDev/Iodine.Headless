@@ -786,6 +786,7 @@ internal sealed class ComboboxItemBehavior<TValue> : IAsyncDisposable
             return;
         }
 
+        store?.ReassertStaleSelectedIndex();
         context.Set(Selected, context.Index);
         await button.AfterRenderAsync(true, element, id, composite: true);
         await item!.AfterRenderAsync(element);

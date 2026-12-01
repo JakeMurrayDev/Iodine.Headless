@@ -499,10 +499,10 @@ test.describe('item-aligned popup interaction', () => {
   // Issue 252 (M6 track 3; SEL-POS-13, SEL-POS-11; ADR 04 Amendments 2026-11-19): on Server the items' registration reaches the Positioner a round trip
   // after the aligned placement, as an item-map change, and its height clear undid the placement (Base UI's map changes at
   // mount, before its first pass and the placement). The registration's update is held until the page has placed.
-  test('port: keeps the aligned placement when the items register after it, under circuit latency on Server', async ({ page, mode }) => {
-    // Server only: the held message is the circuit's; red-check counts a title's best result across projects, so a
-    // WebAssembly pass would hide the Server red (CI run 44384503026).
-    test.skip(mode !== 'server', 'No circuit message to hold on WebAssembly');
+  // The held message is the circuit's: on WebAssembly the registration lands within the batch and the hold never opens, so
+  // that run guards the kept placement as coverage (ADR 11 Amendments 2026-12-01 judges each project's run on its own; the
+  // skip that kept the Server red counted under the old best-result rule went with it, CI run 44384503026).
+  test('port: keeps the aligned placement when the items register after it, under circuit latency on Server', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
     const hold = await holdCircuit(page, { from: (text) => text.includes('\\u0022itemsRevision\\u0022:1') });
     hold.arm();
     await gotoPopupFixture(page, mode, 'select-nav-aligned', { case: 'edges' });

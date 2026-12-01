@@ -75,7 +75,7 @@ internal sealed class ComboboxRootBehavior<TValue> : IAsyncDisposable
         this.jsRuntime = jsRuntime;
         this.invokeAsync = invokeAsync;
         this.dispatchException = dispatchException;
-        root = new((popupId, token, logger) => new ComboboxStore<TValue>(ComboboxStoreState.Initial(popupId, ids!.Next(), ComboboxSelectionMode.Single), family, token, logger), requestRender);
+        root = new((popupId, token, logger) => new ComboboxStore<TValue>(ComboboxStoreState.Initial(popupId, ids!.Next(), ComboboxSelectionMode.Single), family, token, logger), requestRender, dispatchException);
         content = BuildContent;
         onCommitted = OnCommitted;
     }

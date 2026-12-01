@@ -97,6 +97,13 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>, IConsumerTa
     /// <summary>Gets the revision of the last committed open change.</summary>
     public int OpenChangeRevision => openChangeRevision;
 
+    /// <inheritdoc />
+    ILogger? IConsumerTaskOwner.ConsumerFailureLogger => Logger;
+
+    // Re-review item 4 (ADR 05 Amendments 2026-12-01): set by the root's behavior when it creates the store.
+    /// <summary>Gets or sets the root's <c>DispatchExceptionAsync</c>, which takes the failures of its callbacks' rests.</summary>
+    internal Func<Exception, Task>? RootDispatch { get; set; }
+
     // EVD-ALG-05's open half (createPopupOpenState, popupStoreUtils.ts:189-226): the committed open state of a request.
     /// <summary>Derives the open lifecycle a committed open change writes.</summary>
     /// <param name="state">The current open lifecycle.</param>
@@ -355,8 +362,17 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>, IConsumerTa
     // callback's rest that no part's dispatch observes goes to the earliest part reading this store (its trigger, say),
     // whose error boundary or the renderer then receives it.
     /// <inheritdoc />
-    Task IConsumerTaskOwner.DispatchConsumerFailureAsync(Exception exception) =>
-        FindSubscriberOwner() is { } owner ? owner.DispatchConsumerFailureAsync(exception) : Task.FromException(exception);
+    Task IConsumerTaskOwner.DispatchConsumerFailureAsync(Exception exception)
+    {
+        // Re-review item 4: the root that created the store dispatches; the earliest part reading the store is the fallback
+        // for a store no root owns (a handle's), and with neither the failure is logged (re-review item 3).
+        if (RootDispatch is { } dispatch)
+        {
+            return dispatch(exception);
+        }
+
+        return FindSubscriberOwner() is { } owner ? owner.DispatchConsumerFailureAsync(exception) : Task.FromException(exception);
+    }
 
     /// <summary>Runs the consumer step of a request: the consumer's callback, its cancel, then <see cref="OpenChanged"/>.</summary>
     /// <param name="open">The requested open state.</param>

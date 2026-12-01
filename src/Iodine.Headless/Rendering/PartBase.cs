@@ -1,6 +1,7 @@
 using Iodine.Headless.Store;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.Extensions.Logging;
 
 namespace Iodine.Headless.Rendering;
 
@@ -179,6 +180,9 @@ public abstract class PartBase<TState> : ComponentBase, IComponent, IPartHost, I
     /// <inheritdoc />
     string? IPartHost.HostWrapperTagName => HostWrapperTagName;
 
+    /// <inheritdoc />
+    ILogger? IConsumerTaskOwner.ConsumerFailureLogger => IdGenerator.ConsumerFailureLogger;
+
     // RND-DOM-27
     /// <inheritdoc />
     /// <remarks>Draws the generated id when <see cref="UsesGeneratedId"/> is <see langword="true"/> (drawn in render order) and calls <see cref="SubscribeSelectors"/>; a part that overrides this calls the base.</remarks>
@@ -287,7 +291,7 @@ public abstract class PartBase<TState> : ComponentBase, IComponent, IPartHost, I
         }
         catch (Exception exception)
         {
-            task = DispatchExceptionAsync(exception);
+            task = Task.FromException(exception);
         }
         finally
         {
@@ -296,7 +300,9 @@ public abstract class PartBase<TState> : ComponentBase, IComponent, IPartHost, I
 
         if (rests is not null)
         {
-            return AwaitAndDispatchAsync(task, rests);
+            // Re-review item 2: the handler's failure and the rests' join first and are dispatched once, as one
+            // ConsumerFailures when both fail, because an error boundary disposes this part at the first exception.
+            return AwaitAndDispatchAsync(ConsumerTasks.JoinAsync(new[] { task, rests }));
         }
 
         return task.IsCompletedSuccessfully ? Task.CompletedTask : AwaitAndDispatchAsync(task);
@@ -509,9 +515,4 @@ public abstract class PartBase<TState> : ComponentBase, IComponent, IPartHost, I
         }
     }
 
-    private async Task AwaitAndDispatchAsync(Task task, Task rests)
-    {
-        await AwaitAndDispatchAsync(task);
-        await AwaitAndDispatchAsync(rests);
-    }
 }

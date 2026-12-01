@@ -23,18 +23,25 @@ internal sealed class PopupLifecycleRootBehavior<TStore, TState> : IDisposable
 {
     private readonly Func<string, string, ILogger?, TStore> createStore;
     private readonly Action requestRender;
+    private readonly Func<Exception, Task>? dispatchException;
     private TStore? store;
     private SelectorSubscription<TState>? subscription;
 
     /// <summary>Initializes a new instance of the <see cref="PopupLifecycleRootBehavior{TStore, TState}"/> class.</summary>
     /// <param name="createStore">Creates the family's store from the popup id, the session token and the root's logger.</param>
     /// <param name="requestRender">Asks the root to render, its <c>StateHasChanged</c>.</param>
-    public PopupLifecycleRootBehavior(Func<string, string, ILogger?, TStore> createStore, Action requestRender)
+    /// <param name="dispatchException">
+    /// The root's <c>DispatchExceptionAsync</c>, which takes the failures of its callbacks' rests that no part's dispatch
+    /// observes (ADR 05 Amendments 2026-12-01, re-review item 4); or <see langword="null"/>, when the earliest part reading the
+    /// store takes them.
+    /// </param>
+    public PopupLifecycleRootBehavior(Func<string, string, ILogger?, TStore> createStore, Action requestRender, Func<Exception, Task>? dispatchException = null)
     {
         ArgumentNullException.ThrowIfNull(createStore);
         ArgumentNullException.ThrowIfNull(requestRender);
         this.createStore = createStore;
         this.requestRender = requestRender;
+        this.dispatchException = dispatchException;
     }
 
     /// <summary>Gets the root's store; available from the first parameter set.</summary>
@@ -91,6 +98,7 @@ internal sealed class PopupLifecycleRootBehavior<TStore, TState> : IDisposable
         string popupId = ids.Next();
         string sessionToken = ids.Next();
         store = createStore(popupId, sessionToken, logger);
+        store.RootDispatch = dispatchException;
         store.BoundaryRequested += requestRender;
         subscription = new SelectorSubscription<TState>(store, requestRender);
     }

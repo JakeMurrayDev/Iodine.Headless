@@ -100,7 +100,7 @@ internal sealed class MenuRootBehavior<TPayload> : IAsyncDisposable
         this.platform = platform;
         this.invokeAsync = invokeAsync;
         this.dispatchException = dispatchException;
-        root = new((popupId, token, logger) => new MenuStore<TPayload>(popupId, token, logger: logger, timeProvider: timeProvider), requestRender);
+        root = new((popupId, token, logger) => new MenuStore<TPayload>(popupId, token, logger: logger, timeProvider: timeProvider), requestRender, dispatchException);
         contextCascade = RenderContextCascade;
         listCascade = RenderListCascade;
         storeCascade = root.BuildRenderTree;

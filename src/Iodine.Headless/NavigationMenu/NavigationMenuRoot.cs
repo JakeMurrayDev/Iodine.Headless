@@ -80,7 +80,7 @@ public sealed class NavigationMenuRoot<TValue> : PartBase<NavigationMenuRootStat
     /// <summary>Initializes a new instance of the <see cref="NavigationMenuRoot{TValue}"/> class.</summary>
     public NavigationMenuRoot()
     {
-        behavior = new((popupId, token, logger) => new NavigationMenuStore(popupId, token, logger), StateHasChanged);
+        behavior = new((popupId, token, logger) => new NavigationMenuStore(popupId, token, logger), StateHasChanged, DispatchExceptionAsync);
         behaviorContent = behavior.BuildRenderTree;
     }
 

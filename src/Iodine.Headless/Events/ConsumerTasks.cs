@@ -1,4 +1,5 @@
 using System.Runtime.ExceptionServices;
+using Microsoft.Extensions.Logging;
 
 namespace Iodine.Headless;
 
@@ -22,15 +23,16 @@ namespace Iodine.Headless;
 /// <para>
 /// Outside a scope (a module's decision or report, a timer), a rest goes to the owner of the request: the part that created
 /// the <see cref="Controlled{T}"/>, captured at its construction from <see cref="CurrentOwner"/>, which a part sets while its
-/// parameters are set (<see cref="EnterOwner"/>, review item 2). Its failure is dispatched through the owner's
-/// <c>DispatchExceptionAsync</c>, so its error boundary or the renderer receives it on both render modes. A request whose
-/// state has no owner (one a component that is not a part created) posts the failure to the synchronization context current
-/// at the call (on Server the circuit's, whose unhandled-exception path ends the circuit), and with none leaves it to
-/// <see cref="TaskScheduler.UnobservedTaskException"/>.
+/// parameters are set (<see cref="EnterOwner"/>, review item 2), or the store or root that passed itself. Its failure is
+/// dispatched through the owner's <c>DispatchExceptionAsync</c>, so its error boundary or the renderer receives it on both
+/// render modes. An owner that can no longer dispatch (gone with its subtree or its circuit) has the failure logged as an
+/// unhandled error through its logger, as Base UI's unhandled rejection is reported (re-review item 3). A request whose
+/// state has no owner at all (a <see cref="Controlled{T}"/> a consumer created) posts the failure to the synchronization
+/// context current at the call, and with none leaves it to <see cref="TaskScheduler.UnobservedTaskException"/>.
 /// </para>
 /// <para>The scopes cost nothing until a task is deferred: the list is allocated once per thread, at the first deferral.</para>
 /// </remarks>
-internal static class ConsumerTasks
+internal static partial class ConsumerTasks
 {
     [ThreadStatic]
     private static List<Task>? s_deferred;
@@ -137,7 +139,7 @@ internal static class ConsumerTasks
         }
 
         SynchronizationContext? context = SynchronizationContext.Current;
-        _ = owner is null ? ObserveUnownedAsync(rest, context) : ObserveOwnedAsync(rest, owner, context);
+        _ = owner is null ? ObserveUnownedAsync(rest, context) : ObserveOwnedAsync(rest, owner);
     }
 
     /// <summary>Runs <paramref name="start"/> inside a scope.</summary>
@@ -247,7 +249,7 @@ internal static class ConsumerTasks
     }
 
     // The continuation resumes on the context of the call, the owner's dispatcher (none on WebAssembly).
-    private static async Task ObserveOwnedAsync(Task rest, IConsumerTaskOwner owner, SynchronizationContext? context)
+    private static async Task ObserveOwnedAsync(Task rest, IConsumerTaskOwner owner)
     {
         try
         {
@@ -259,10 +261,15 @@ internal static class ConsumerTasks
             {
                 await owner.DispatchConsumerFailureAsync(exception);
             }
-            catch (Exception) when (context is not null)
+            catch (Exception)
             {
-                // The owner is gone (disposed with its circuit or its subtree): the renderer's own path takes the failure.
-                Post(context, exception);
+                // Re-review item 3: the owner is gone (disposed with its subtree or its circuit), so no boundary of its own
+                // remains; posting to the context would end a live circuit past its other boundaries, and on WebAssembly lose
+                // the failure. It is logged as an unhandled error instead.
+                if (owner.ConsumerFailureLogger is { } logger)
+                {
+                    LogUnhandledFailure(logger, exception);
+                }
             }
         }
     }
@@ -278,6 +285,10 @@ internal static class ConsumerTasks
             Post(context, exception);
         }
     }
+
+    [LoggerMessage(EventId = 2, EventName = "ConsumerCallbackFailed", Level = LogLevel.Error,
+        Message = "Iodine: the asynchronous rest of a consumer callback failed after the component that owns its request was gone.")]
+    private static partial void LogUnhandledFailure(ILogger logger, Exception exception);
 
     private static void Post(SynchronizationContext context, Exception exception)
     {
@@ -300,9 +311,12 @@ internal static class ConsumerTasks
 /// <summary>The component a request's state belongs to, which takes the failures of its consumer callbacks' rests.</summary>
 internal interface IConsumerTaskOwner
 {
+    /// <summary>Gets the logger that records a failure the owner can no longer dispatch, as an unhandled error.</summary>
+    ILogger? ConsumerFailureLogger { get; }
+
     /// <summary>Routes a failure to the owner's error handling: its error boundary, or the renderer.</summary>
     /// <param name="exception">The failure.</param>
-    /// <returns>A task that completes when the failure was dispatched.</returns>
+    /// <returns>A task that completes when the failure was dispatched; it fails when the owner can no longer dispatch.</returns>
     Task DispatchConsumerFailureAsync(Exception exception);
 }
 

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Extensions.Logging;
 
 namespace Iodine.Headless.Rendering;
 
@@ -26,6 +27,11 @@ public sealed class PartIdGenerator
     /// <summary>Gets the scope a <see cref="PartIdScope"/> set for this generator's runtime.</summary>
     /// <value>The scope's prefix, for example <c>w</c>; <see langword="null"/> while no scope is set.</value>
     internal string? Scope { get; private set; }
+
+    // Re-review item 3 (ADR 05 Amendments 2026-12-01): every part injects this scoped service, so it carries the logger a
+    // part's unhandled consumer-callback failures go to, created once per scope by AddIodineHeadless.
+    /// <summary>Gets the logger of consumer-callback failures a part of this scope can no longer dispatch.</summary>
+    internal ILogger? ConsumerFailureLogger { get; init; }
 
     /// <summary>Draws the next id.</summary>
     /// <returns>

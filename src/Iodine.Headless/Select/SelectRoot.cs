@@ -82,7 +82,7 @@ public sealed class SelectRoot<TValue> : ComponentBase, IAsyncDisposable
     /// <summary>Initializes a new instance of the <see cref="SelectRoot{TValue}"/> class.</summary>
     public SelectRoot()
     {
-        behavior = new((popupId, token, logger) => new SelectStore<TValue>(popupId, token, logger), StateHasChanged);
+        behavior = new((popupId, token, logger) => new SelectStore<TValue>(popupId, token, logger), StateHasChanged, DispatchExceptionAsync);
         content = behavior.BuildRenderTree;
         listContent = RenderListContent;
     }

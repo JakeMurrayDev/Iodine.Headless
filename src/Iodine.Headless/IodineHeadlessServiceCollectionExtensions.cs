@@ -1,5 +1,6 @@
 using Iodine.Headless;
 using Iodine.Headless.Rendering;
+using Microsoft.Extensions.Logging;
 
 namespace Microsoft.Extensions.DependencyInjection;
 
@@ -36,7 +37,12 @@ public static class IodineHeadlessServiceCollectionExtensions
     public static IServiceCollection AddIodineHeadless(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.AddScoped<PartIdGenerator>();
+        // Re-review item 3 (ADR 05 Amendments 2026-12-01): the scope's logger of consumer-callback failures a part can no
+        // longer dispatch, carried by the id generator every part injects.
+        services.AddScoped(static provider => new PartIdGenerator
+        {
+            ConsumerFailureLogger = provider.GetService<ILoggerFactory>()?.CreateLogger("Iodine.Headless.ConsumerCallbacks"),
+        });
 
         // ADR 04 Amendments 2026-11-04 (design point 4, settled by the orchestrator 2026-11-04): the platform hints, read
         // once per circuit or runtime.

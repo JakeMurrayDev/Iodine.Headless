@@ -54,7 +54,7 @@ public sealed class PreviewCardRoot<TPayload> : ComponentBase, IAsyncDisposable
     /// <summary>Initializes a new instance of the <see cref="PreviewCardRoot{TPayload}"/> class.</summary>
     public PreviewCardRoot()
     {
-        behavior = new((popupId, token, logger) => new PreviewCardStore<TPayload>(popupId, token, logger: logger), StateHasChanged);
+        behavior = new((popupId, token, logger) => new PreviewCardStore<TPayload>(popupId, token, logger: logger), StateHasChanged, DispatchExceptionAsync);
         storeContent = behavior.BuildRenderTree;
     }
 

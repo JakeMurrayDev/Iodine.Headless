@@ -451,9 +451,9 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
         : base(state, family, sessionToken, logger)
     {
         // CMB-STA-18: the three controlled values under the name `Combobox` (UTL-STA-01..04).
-        valueState = new Controlled<TValue>("Combobox", "selectedValue", logger);
-        valuesState = new Controlled<IReadOnlyList<TValue>>("Combobox", "selectedValue", logger);
-        inputValueState = new Controlled<string>("Combobox", "inputValue", logger);
+        valueState = new Controlled<TValue>("Combobox", "selectedValue", logger, this);
+        valuesState = new Controlled<IReadOnlyList<TValue>>("Combobox", "selectedValue", logger, this);
+        inputValueState = new Controlled<string>("Combobox", "inputValue", logger, this);
     }
 
     private bool Single => State.SelectionMode == ComboboxSelectionMode.Single;

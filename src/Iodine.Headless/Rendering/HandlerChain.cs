@@ -14,7 +14,7 @@ namespace Iodine.Headless.Rendering;
 /// chain is skipped, so only the synchronous part of a handler can veto. A handler that throws, or whose task has already
 /// failed when the call returns, stops the chain the same way: the port reads a task faulted inside the call as a
 /// synchronous throw (an <see langword="async"/> handler that throws before its first <see langword="await"/>), where
-/// Base UI's handler would return a rejected promise and the next handler would still run (RND-EVT-02's dated note). The
+/// Base UI's handler would return a rejected promise and the next handler would still run. The
 /// chain's task completes when every handler's task has, and surfaces every failure, so the renderer receives each.
 /// </para>
 /// <para>

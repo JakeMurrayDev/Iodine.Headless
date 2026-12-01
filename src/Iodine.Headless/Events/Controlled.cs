@@ -19,8 +19,7 @@ namespace Iodine.Headless;
 /// A request runs <c>OnValueChange(args)</c>, stops if the details were canceled, then runs <c>ValueChanged(value)</c> and
 /// commits when uncontrolled; the caller runs the follow-up effects when <see cref="RequestAsync"/> returns
 /// <see langword="true"/>. <see cref="NotifyAsync"/> and <see cref="CommitAsync"/> are the two halves for a request that
-/// continues into a parent. Neither callback is waited for beyond its synchronous part (ADR 04 §3, ADR 05 Amendments
-/// 2026-12-01): a cancel after the callback's first <see langword="await"/> is too late, as in Base UI.
+/// continues into a parent. Neither callback is waited for beyond its synchronous part: a cancel after the callback's first <see langword="await"/> is too late, as in Base UI.
 /// </para>
 /// <para>
 /// Development warnings go to the logger only while the <c>Iodine.Headless.DevelopmentWarnings</c> switch is on; each

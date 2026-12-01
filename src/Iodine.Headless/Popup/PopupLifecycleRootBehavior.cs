@@ -32,7 +32,7 @@ internal sealed class PopupLifecycleRootBehavior<TStore, TState> : IDisposable
     /// <param name="requestRender">Asks the root to render, its <c>StateHasChanged</c>.</param>
     /// <param name="dispatchException">
     /// The root's <c>DispatchExceptionAsync</c>, which takes the failures of its callbacks' rests that no part's dispatch
-    /// observes (ADR 05 Amendments 2026-12-01, re-review item 4); or <see langword="null"/>, when the earliest part reading the
+    /// observes; or <see langword="null"/>, when the earliest part reading the
     /// store takes them.
     /// </param>
     public PopupLifecycleRootBehavior(Func<string, string, ILogger?, TStore> createStore, Action requestRender, Func<Exception, Task>? dispatchException = null)

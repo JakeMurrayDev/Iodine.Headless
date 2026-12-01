@@ -81,6 +81,22 @@ export interface FormSubmitRequest {
   controls: FormControlState[];
 }
 
+/** The state of every control enrolled on a form, answering the form handle's `read`; mirrors `FormControlStates` in C#. */
+export interface FormControlStates {
+  controls: FormControlState[];
+}
+
+/** A form element's handle: the twin handle with the read of its enrolled controls. */
+export interface FormElementTwinHandle extends TwinHandle {
+  /**
+   * Reads every control enrolled on the form as a submission does (FRM-API-05, FFI-FRM-04; audit F2), for a validation no
+   * submission started; a control without an id, which C# cannot find by the state's id, reports a `sync` to its own twin
+   * first.
+   * @returns The `FormControlStates` JSON.
+   */
+  read(): string;
+}
+
 /** C#'s answer to a submission; mirrors `FormSubmitAnswer` in C#. */
 export interface FormSubmitAnswer {
   verdict: 'submit' | 'blocked' | 'handled';
@@ -181,6 +197,8 @@ type HandleHost = HTMLElement & { [liveHandle]?: TwinHandle };
 interface EnrolledControl {
   element: HTMLElement;
   read(): FormControlState;
+  /** Reports the control's current state to its own twin as a `sync`. */
+  sync(): void;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -510,7 +528,7 @@ export function attach(
       ? attachLabel(element, options.label, channel)
       : attachControl(element, options.control ?? {}, channel);
   element[liveHandle] = handle;
-  return {
+  const wrapper: TwinHandle & { read?: () => string } = {
     update: handle.update,
     dispose() {
       if (element[liveHandle] === handle) {
@@ -519,6 +537,10 @@ export function attach(
       handle.dispose();
     },
   };
+  if ('read' in handle) {
+    wrapper.read = (handle as FormElementTwinHandle).read;
+  }
+  return wrapper;
 }
 
 // FLD-EVT-01..07, FLD-FOC-01..04, FLD-KEY-01, FFI-ALG-16, FFI-STA-09, FFI-FOC-05, FFI-EDGE-06/07, FLD-API-15/16.
@@ -662,6 +684,7 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
   const enrollment: EnrolledControl = {
     element,
     read: () => ({ id: element.id, value: valueOf(element), validity: readNativeValidity(element, formById(element, options.formId)) }),
+    sync: () => report('sync', undefined),
   };
   let enrolledToken: string | null = null;
   function withdraw(): void {
@@ -838,13 +861,27 @@ function attachLabel(element: HTMLElement, initial: FormLabelOptions, channel: T
 // M2 track 2). The native submit is always prevented and reported with the state of every enrolled control; C#'s answer
 // re-issues it with requestSubmit(submitter) behind a one-shot pass flag, focuses the first invalid control, or does
 // nothing (design point F1: the answer is the result of the OnSubmitRequest invocation).
-function attachForm(element: HTMLElement, initial: FormSubmitOptions, twinReference: DotNetTwin): TwinHandle {
+function attachForm(element: HTMLElement, initial: FormSubmitOptions, twinReference: DotNetTwin): FormElementTwinHandle {
   let options = initial;
   let pass = false;
   const token = initial.token || null;
   const record = token !== null ? formRecord(token) : null;
   if (record) {
     record.element = element;
+  }
+
+  // FFI-FRM-04: every enrolled control's state, in enrolment order. A read no submission started (audit F2) also has each
+  // control without an id report a `sync`, since C# finds a state by its id; those reports go before the read's answer.
+  function readControls(syncUnkeyed: boolean): FormControlState[] {
+    const states: FormControlState[] = [];
+    for (const control of record?.controls ?? []) {
+      const state = control.read();
+      states.push(state);
+      if (syncUnkeyed && state.id === '') {
+        control.sync();
+      }
+    }
+    return states;
   }
 
   function onSubmit(event: Event): void {
@@ -858,7 +895,7 @@ function attachForm(element: HTMLElement, initial: FormSubmitOptions, twinRefere
     const request: FormSubmitRequest = {
       event: eventInfo(event),
       submitterId: submitter?.id || null,
-      controls: Array.from(record?.controls ?? [], (control) => control.read()),
+      controls: readControls(false),
     };
     twinReference.invokeMethodAsync<string>('OnSubmitRequest', JSON.stringify(request)).then(
       (answerJson) => act(JSON.parse(answerJson) as FormSubmitAnswer, submitter),
@@ -888,6 +925,9 @@ function attachForm(element: HTMLElement, initial: FormSubmitOptions, twinRefere
   element.addEventListener('submit', onSubmit);
 
   return {
+    read() {
+      return JSON.stringify({ controls: readControls(true) } satisfies FormControlStates);
+    },
     update(optionsJson: string) {
       const previous = options;
       options = parseOptions<FormOptions>(optionsJson).submit ?? {};

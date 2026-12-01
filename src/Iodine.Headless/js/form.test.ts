@@ -969,6 +969,29 @@ describe('form submission', () => {
     ]);
   });
 
+  // FRM-API-05, FFI-FRM-04 (audit F2): a validation no submission started reads the controls through the form handle; a
+  // control without an id reports a `sync` to its own twin before the read answers.
+  it('reads every enrolled control through the form handle, and has a control without an id report a sync', () => {
+    document.body.innerHTML = '<form id="form" novalidate><input id="email" required /><input name="hidden" required /></form>';
+    const form = document.querySelector<HTMLFormElement>('#form')!;
+    const email = document.querySelector<HTMLInputElement>('#email')!;
+    const hidden = document.querySelector<HTMLInputElement>('input[name=hidden]')!;
+    const keyed = attachControl(email, { formId: 'form-token' });
+    const unkeyed = attachControl(hidden, { formId: 'form-token', reportEvents: false });
+    const handle = attachForm(form, createSubmitTwin([]).twin) as TwinHandle & { read(): string };
+
+    const states = JSON.parse(handle.read()) as { controls: SubmitRequest['controls'] };
+
+    expect(states.controls).toEqual([
+      expect.objectContaining({ id: 'email', value: '', validity: expect.objectContaining({ valueMissing: true }) }),
+      expect.objectContaining({ id: '', value: '', validity: expect.objectContaining({ valueMissing: true }) }),
+    ]);
+    expect(keyed.fake.reported('OnControlReport')).toHaveLength(0);
+    expect(unkeyed.fake.reported<FormControlReport>('OnControlReport')).toEqual([
+      expect.objectContaining({ type: 'sync', validity: expect.objectContaining({ valueMissing: true }) }),
+    ]);
+  });
+
   // Design point F6 (settled by the orchestrator 2026-10-23): the form is found through the token C# draws and never
   // renders, registered by the form's own attach; whichever of the form and the control attaches first.
   it('compares the form owner with the form registered under the token, whichever attaches first', () => {

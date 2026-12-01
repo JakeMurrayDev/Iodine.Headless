@@ -7,7 +7,7 @@
 | Tests | `field/root/FieldRoot.test.tsx`, `field/root/FieldRoot.react17.test.tsx`, `field/control/FieldControl.test.tsx`, `field/label/FieldLabel.test.tsx`, `field/description/FieldDescription.test.tsx`, `field/error/FieldError.test.tsx`, `field/validity/FieldValidity.test.tsx`, `field/item/FieldItem.test.tsx`, `form/Form.test.tsx`, `fieldset/root/FieldsetRoot.test.tsx`, `fieldset/legend/FieldsetLegend.test.tsx`, `internals/labelable-provider/useLabel.test.tsx`, `utils/useRegisteredLabelId.test.tsx`, `packages/utils/src/getDefaultFormSubmitter.test.ts`, `test/formData.ts` (helper), plus the `Form` / `Field` describe blocks inside every control's test file (cited inline in §6); the fieldset-only titles "sets the native disabled attribute" and "throws a descriptive error when rendered outside <Fieldset.Root>" are mapped in `components/fieldset.md` §13 |
 | Prefix | `FFI` |
 | Status | approved |
-| Revised | 2026-11-26 |
+| Revised | 2026-12-01 |
 | Used by | `components/field.md`, `components/fieldset.md`, `components/form.md`, `components/input.md`, `components/checkbox.md`, `components/checkbox-group.md`, `components/switch.md`, `components/radio.md`, `components/radio-group.md`, `components/select.md`, `components/combobox.md`, `components/autocomplete.md`, `components/slider.md`, `components/number-field.md`, `components/otp-field.md` |
 
 ## 1. Purpose
@@ -139,6 +139,7 @@ The following exported **types** are defined by this mechanism and referenced by
   Source: `field/root/FieldRoot.tsx:56-57,70-86,97`. Test: [L2] `FieldRoot.test.tsx` "controls the dirty state", "does not update controlled dirty state from user input", "controls the touched state", "does not update controlled touched state on blur"; `Form.test.tsx` "does not submit when invalid prop remains true even if validate returns null".
 - **FFI-API-06** — MUST. `Field.Root.actionsRef.current.validate()` validates the field imperatively (FFI-FRM-21). `Form.actionsRef.current.validate(fieldName?)` validates every registered field, or only the first registered field whose `name` equals `fieldName`.
   Source: `field/root/FieldRoot.tsx:149-151`, `form/Form.tsx:86-102`. Test: [L2] `FieldRoot.test.tsx` "validates the field when the `validate` method is called"; `Form.test.tsx` "validates the form when the `validate` method is called", "validates a field when the `validate` method is called with the field name".
+  Port note 2026-12-01 (audit F2, F13; fidelity correction): `Form.ValidateAsync` reads every enrolled control through the form element's handle before it validates, as `FieldRoot.ValidateAsync` refreshes its control (DP6), and starts every field's validation before awaiting any (form.md FRM-API-05's note of this date).
 - **FFI-API-07** — MUST. The values object (`Form.Values`) is built from the field registry in registration order as `{ [entry.name]: entry.getValue() }` for every entry whose `name` is non-empty; values are the controls' typed projections (booleans, numbers, arrays, `null`, strings), not `FormData` strings.
   Source: `form/Form.tsx:128-135`, `field/root/useFieldValidation.ts:293-298`. Test: [L2] `FieldRoot.test.tsx` "receives all form values as the 2nd argument"; `Form.test.tsx` "runs when the form is submitted".
 

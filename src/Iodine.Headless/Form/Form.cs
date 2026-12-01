@@ -218,16 +218,31 @@ public sealed class Form : PartBase<EmptyState>
     /// </remarks>
     public async Task ValidateAsync(string? fieldName = null)
     {
+        // FRM-API-05, FFI-FRM-04 (audit F2): Base UI's validate() reads each control's validity from the DOM, so an untouched
+        // control's native constraints count; the controls' state is read once, through the form element, as a submission
+        // reads it.
+        await ReadControlsAsync().ConfigureAwait(true);
         FieldRegistry registry = scope.Registry;
         if (string.IsNullOrEmpty(fieldName))
         {
+            // Form.tsx:91-99 (audit F13): every field's validation starts before any is awaited.
             string[] ids = [.. registry.Ids];
+            List<Task>? running = null;
             foreach (string id in ids)
             {
                 if (registry.TryGet(id, out FieldRegistryEntry entry))
                 {
-                    await entry.Validate().ConfigureAwait(true);
+                    Task validation = entry.Validate();
+                    if (!validation.IsCompletedSuccessfully)
+                    {
+                        (running ??= []).Add(validation);
+                    }
                 }
+            }
+
+            if (running is not null)
+            {
+                await Task.WhenAll(running).ConfigureAwait(true);
             }
 
             return;
@@ -285,17 +300,7 @@ public sealed class Form : PartBase<EmptyState>
     {
         scope.BeginSubmit();
         FieldRegistry registry = scope.Registry;
-        foreach (FormControlState state in request.Controls)
-        {
-            if (registry.TryGet(state.Id, out FieldRegistryEntry entry) && entry.ApplyState is { } apply)
-            {
-                apply(state.Value, state.Validity);
-            }
-            else if (registry.TryGetInput(state.Id, out FieldValidationInput input))
-            {
-                input.Report(state.Validity);
-            }
-        }
+        ApplyStates(request.Controls);
 
         string[] ids = [.. registry.Ids];
         foreach (string id in ids)
@@ -323,6 +328,39 @@ public sealed class Form : PartBase<EmptyState>
         }
 
         return new FormSubmitAnswer { Verdict = submitArgs.NativeSubmitPrevented ? FormSubmitAnswer.HandledVerdict : FormSubmitAnswer.SubmitVerdict };
+    }
+
+    // FFI-FRM-04, FFI-EDGE-07 (design point F2 of M2 track 2): the state the module read from each control, applied to the
+    // entry or the validation input its id keys before the form validates.
+    private void ApplyStates(IReadOnlyList<FormControlState> controls)
+    {
+        FieldRegistry registry = scope.Registry;
+        foreach (FormControlState state in controls)
+        {
+            if (registry.TryGet(state.Id, out FieldRegistryEntry entry) && entry.ApplyState is { } apply)
+            {
+                apply(state.Value, state.Validity);
+            }
+            else if (registry.TryGetInput(state.Id, out FieldValidationInput input))
+            {
+                input.Report(state.Validity);
+            }
+        }
+    }
+
+    // FRM-API-05 (audit F2): the form element handle's read, the submission's read for a validation no submission started.
+    private async Task ReadControlsAsync()
+    {
+        if (handle is not { } attached)
+        {
+            return;
+        }
+
+        FormControlStates? states = await attached.ReadAsync("read", IodineJsonContext.Default.FormControlStates).ConfigureAwait(true);
+        if (states is not null)
+        {
+            ApplyStates(states.Controls);
+        }
     }
 
     // FFI-FOC-01/02: every invalid entry blocks; those with a control are listed, in registration order. A group's control

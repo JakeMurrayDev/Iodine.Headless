@@ -41,6 +41,7 @@ internal sealed class FieldRootContext : IDisposable, IFieldEntryControl
     private bool initialValueCaptured;
     private bool registeredInvalid;
     private bool valueChangePending;
+    private bool invalidBeforeChange;
     private string? registeredEntryName;
     private int batchDepth;
     private bool pendingNotification;
@@ -364,6 +365,9 @@ internal sealed class FieldRootContext : IDisposable, IFieldEntryControl
     /// <summary>Removes the form's error for the field's name.</summary>
     public void ClearErrors()
     {
+        // FFI-FRM-05 (audit F10): the change's revalidate pass reads the state from before this clear, as Base UI's commit
+        // reads the render-time state.
+        invalidBeforeChange |= State.Valid == false;
         valueChangePending = true;
         form.ClearErrors(Name);
     }
@@ -531,7 +535,14 @@ internal sealed class FieldRootContext : IDisposable, IFieldEntryControl
     }
 
     /// <summary>Records that a change of the control's value reached its validation (audit F4).</summary>
-    internal void SettleValueChange() => valueChangePending = false;
+    /// <returns>Whether the field was invalid when the change cleared its form error (audit F10).</returns>
+    internal bool SettleValueChange()
+    {
+        bool invalid = invalidBeforeChange;
+        invalidBeforeChange = false;
+        valueChangePending = false;
+        return invalid;
+    }
 
     // FFI-ALG-14 `publish`: the registry first, with the external invalid state folded in, then the field's own data.
     /// <summary>Publishes a validation result.</summary>

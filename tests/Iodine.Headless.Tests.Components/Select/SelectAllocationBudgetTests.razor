@@ -96,7 +96,7 @@
         // The module's reports, built once: a move between items 1 and 2.
         await HighlightAsync(cut, 1);
         string[] ids = [.. cut.FindAll("[role=\"option\"]").Take(3).Select(option => option.Id!)];
-        int revision = CompositeHandle.Invocations["update"].Count(update => update.Arguments[0] is string json && json.Contains("\"highlight\":", StringComparison.Ordinal));
+        int revision = OnRenderer(() => CompositeHandle.Invocations["update"].Count(update => update.Arguments[0] is string json && json.Contains("\"highlight\":", StringComparison.Ordinal)));
         string[] reports = [.. new[] { 1, 2 }.Select(index => $$"""{"index":{{index}},"itemId":"{{ids[index]}}","event":{{Key("ArrowDown")}},"revision":{{revision}}}""")];
         CompositeTwin twin = PopupCompositeTwin()!;
         for (int i = 0; i < 20; i++)
@@ -131,5 +131,5 @@
     }
 
     private int Updates() =>
-        SelectHandle.Invocations["update"].Count + CompositeHandle.Invocations["update"].Count + InteractionsHandle.Invocations["update"].Count;
+        OnRenderer(() => SelectHandle.Invocations["update"].Count + CompositeHandle.Invocations["update"].Count + InteractionsHandle.Invocations["update"].Count);
 }

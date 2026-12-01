@@ -89,15 +89,20 @@ describe('<NumberFieldInput /> in the number-field module', () => {
       expect(fake.reported('OnInputChange')).toEqual([]);
     });
 
+    // Since 2026-12-01 (the review of the audit fixes) a step report on Server, which this fake twin is, goes in a task
+    // after the keydown's dispatch, or at once before the field's next report: a blur is the barrier each read follows.
     it('does not step when the keydown default is prevented', () => {
+      const settle = (element: HTMLInputElement) => element.dispatchEvent(new FocusEvent('blur'));
       const unprevented = mount('5');
       const { input, fake } = mount('5', (el) => el.addEventListener('keydown', prevent));
 
       unprevented.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+      settle(unprevented.input);
       expect(unprevented.fake.reported<{ key: string }>('OnKeyStep').map((r) => r.key)).toEqual(['ArrowUp']);
 
       input.focus();
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+      settle(input);
 
       expect(input.value).toBe('5');
       expect(fake.reported('OnKeyStep')).toEqual([]);

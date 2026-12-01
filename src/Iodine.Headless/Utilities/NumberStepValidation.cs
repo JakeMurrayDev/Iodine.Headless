@@ -23,7 +23,10 @@ internal static class NumberStepValidation
     // Number.EPSILON, 2^-52 (not double.Epsilon, the smallest subnormal).
     private const double NumberEpsilon = 2.220446049250313e-16;
 
-    private static readonly CultureInfo s_enUs = CultureInfo.GetCultureInfo("en-US");
+    // validate.ts formats and parses the cleanup under 'en-US'. Under invariant globalization that culture does not exist
+    // (audit finding F2, 2026-12-01): the invariant culture's number format is en-US's for an ungrouped decimal with ASCII
+    // signs, and the cleanup formats and parses under the one culture, so the round trip holds either way.
+    private static readonly CultureInfo s_enUs = NumberCultureData.FindCulture("en-US") ?? CultureInfo.InvariantCulture;
     private static readonly ConcurrentDictionary<NumberFormatOptions, NumberFormatOptions> s_cleanupOptions = new();
 
     // hasNumberFormatRoundingOptions (NUM-STA-10).

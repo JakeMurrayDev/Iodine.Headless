@@ -1,6 +1,7 @@
 import { type Locator } from '@playwright/test';
 import { test, expect, type Page, type RenderMode } from './helpers';
 import { Fixture } from './helpers/navigation';
+import { delayCircuit } from './helpers/circuit';
 
 // The input role's [L4] rows of NumberFieldRoot.test.tsx's wheel, form, hidden-input, paste and key titles (issue 277, 6b;
 // NUM-PTR-07..09, NUM-API-10, NUM-FRM-01..03, NUM-FOC-01/02, NUM-KEY-02..06, NUM-EVT-16, NUM-EDGE-06), on the
@@ -242,8 +243,8 @@ test.describe('Form', () => {
 
     await fixture.getByRole('textbox').focus();
     await page.keyboard.type('50');
-    // Base UI's fireEvent.change updates the hidden input before the click; here C#'s answer does, a leg later.
-    await expect(fixture.locator('input[type=number]')).toHaveValue('50');
+    // Audit finding F7 (2026-12-01): the click follows the typing at a user's pace. Base UI's hidden input changes in the
+    // typing's own commit; here C#'s answer writes it, and a submit that comes first waits for that answer.
     await fixture.getByText('Submit').click();
     await expect(form).toHaveAttribute('data-submitted', '50');
   });
@@ -256,14 +257,13 @@ test.describe('Form', () => {
     await fixture.waitFor({ state: 'attached' });
     await expect(fixture).toHaveAttribute('data-attached', 'true');
     const input = fixture.getByTestId('input');
-    const hidden = fixture.locator('input[type=number]');
 
     await input.focus();
     await expect(fixture.getByTestId('error')).toHaveCount(0);
 
+    // Audit finding F7 (2026-12-01): each click follows the typing at a user's pace (see the title above).
     await input.selectText();
     await page.keyboard.type('0.11');
-    await expect(hidden).toHaveValue('0.11');
     await fixture.getByText('submit').click();
 
     await expect(fixture.getByTestId('error')).toHaveText('step mismatch');
@@ -271,10 +271,40 @@ test.describe('Form', () => {
 
     await input.selectText();
     await page.keyboard.type('0.1');
-    await expect(hidden).toHaveValue('0.1');
     await fixture.getByText('submit').click();
 
     await expect(fixture).toHaveAttribute('data-form-submits', '0.1');
+  });
+
+  // Audit finding F7 (2026-12-01): on Server the hidden input took each keystroke's value a round trip late, and the submit
+  // snapshot read its stale validity, so a step mismatch typed just before Enter submitted. A submit that comes before C#
+  // answered every report of the input now waits for the answer (ADR 01's row). The delay makes the race certain on Server;
+  // WebAssembly answers inside the keystroke's task.
+  test('port: a submit with Enter right after typing validates the typed value, under a 150 ms one-way delay on Server (F7, NUM-FRM-01)', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    if (mode === 'server') {
+      await delayCircuit(page, 150);
+    }
+    await page.goto(`/${mode}/number-field-form?case=b2-step`, { waitUntil: 'commit' });
+    await page.locator(Fixture.started).waitFor({ state: 'attached' });
+    const fixture = page.locator(Fixture.interactive('number-field-form'));
+    await fixture.waitFor({ state: 'attached' });
+    await expect(fixture).toHaveAttribute('data-attached', 'true');
+    const input = fixture.getByTestId('input');
+    await input.focus();
+
+    await input.selectText();
+    await page.keyboard.type('0.11');
+    await page.keyboard.press('Enter');
+
+    await expect(fixture.getByTestId('error')).toHaveText('step mismatch');
+    await expect(fixture).toHaveAttribute('data-form-submits', '');
+
+    await input.selectText();
+    await page.keyboard.type('0.1');
+    await page.keyboard.press('Enter');
+
+    await expect(fixture).toHaveAttribute('data-form-submits', '0.1');
+    await expect(fixture.getByTestId('error')).toHaveCount(0);
   });
 });
 
@@ -407,6 +437,24 @@ test.describe('pasting', () => {
     await expect(input).toHaveValue('');
     await input.blur();
     await expect(input).toHaveValue('');
+  });
+
+  // Audit finding F4 (2026-12-01): the module numbers each paste with a revision; a paste that does not parse changed nothing
+  // in C#, which therefore never echoed it, and the module dropped every later text C# sent (a stepper's, the wheel's, an
+  // external value's) until the next reported interaction.
+  test('port: the visible input follows the steps after a paste that does not parse (F4, NUM-EVT-16)', async ({ page, mode }) => {
+    const { fixture, input } = await gotoInput(page, mode, 'b1-stepper');
+
+    await input.selectText();
+    await paste(page, 'abc');
+    await expect(input).toHaveValue('0');
+
+    const increment = fixture.getByTestId('increment');
+    await increment.click();
+    await increment.click();
+
+    await expect(fixture).toHaveAttribute('data-changes', '1/increment-press 2/increment-press');
+    await expect(input).toHaveValue('2');
   });
 });
 

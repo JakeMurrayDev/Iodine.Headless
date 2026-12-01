@@ -18,6 +18,12 @@ internal static class NumberParser
     private const string MinusSigns = "-−－‒–—﹣";
     private const string PlusSigns = "+＋﹢";
 
+    // NUM-I18N-03's inferred locales, looked up once. Under invariant globalization neither exists (audit finding F2,
+    // 2026-12-01) and the parse falls back to the current culture: the Arabic decimal and group separators and the Han and
+    // Arabic-Indic digits are mapped below whatever the culture, so the number read is the same.
+    private static readonly Lazy<CultureInfo?> s_arabic = new(() => NumberCultureData.FindCulture("ar"));
+    private static readonly Lazy<CultureInfo?> s_chinese = new(() => NumberCultureData.FindCulture("zh"));
+
     [ThreadStatic]
     private static StringBuilder? s_builder;
 
@@ -74,11 +80,11 @@ internal static class NumberParser
         {
             if (ContainsArabicPersianDigit(input))
             {
-                computed = CultureInfo.GetCultureInfo("ar");
+                computed = s_arabic.Value;
             }
             else if (ContainsHan(input))
             {
-                computed = CultureInfo.GetCultureInfo("zh");
+                computed = s_chinese.Value;
             }
         }
 

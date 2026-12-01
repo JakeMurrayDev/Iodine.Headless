@@ -1,4 +1,5 @@
 using System.Globalization;
+using AngleSharp.Dom;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
@@ -67,12 +68,67 @@ public sealed class NumberFieldConsumerVetoTests : IDisposable
         Assert.Equal(2, calls);
     }
 
-    private IRenderedComponent<NumberFieldRoot> Render(string eventName, bool veto)
+    // Audit finding F9 (2026-12-01): on Server no decision is asked, and Blazor's dispatch of the keydown or the blur reaches
+    // C# before the module's report on the one circuit, so the report finds the consumer's verdict and applies nothing.
+    [Fact(DisplayName = "port: on Server a keydown Blazor dispatched before the module's report keeps the report from stepping (F9, NUM-KEY-11)")]
+    [Trait("Requirement", "NUM-KEY-11")]
+    [Trait("Requirement", "NUM-EVT-14")]
+    public async Task On_Server_a_keydown_Blazor_dispatched_first_keeps_the_report_from_stepping()
+    {
+        List<double?> changes = [];
+        IRenderedComponent<NumberFieldRoot> cut = Render("onkeydown", veto: true, changes);
+
+        await cut.InvokeAsync(() => cut.Find("input[type=text]").KeyDown(new KeyboardEventArgs { Key = "ArrowUp" }));
+        await test.KeyAsync(cut, "ArrowUp");
+
+        Assert.Equal(1, calls);
+        Assert.Empty(changes);
+        Assert.Equal(5, cut.Instance.CurrentValue);
+        // The report's revision is echoed with the unchanged text, so the module takes C#'s next text.
+        Assert.Equal("""{"value":"5","revision":1}""", test.NumberFieldOptions[^1]);
+    }
+
+    [Fact(DisplayName = "port: on Server a blur Blazor dispatched before the module's report keeps the report from committing (F9, NUM-EVT-14)")]
+    [Trait("Requirement", "NUM-EVT-14")]
+    public async Task On_Server_a_blur_Blazor_dispatched_first_keeps_the_report_from_committing()
+    {
+        List<double?> commits = [];
+        IRenderedComponent<NumberFieldRoot> cut = Render("onblur", veto: true, commits: commits);
+        await test.ChangeAsync(cut, "7");
+
+        await cut.InvokeAsync(() => cut.Find("input[type=text]").Blur());
+        await test.BlurAsync(cut, "7", revision: 2);
+
+        Assert.Equal(1, calls);
+        Assert.Empty(commits);
+        Assert.Equal("7", test.Text);
+    }
+
+    // The module sends a step report after the keydown's dispatch has ended (the review of the audit fixes, 2026-12-01;
+    // js/number-field.test.ts "the step report on Server"), so Blazor's dispatch of a keydown always comes before its report.
+    // A keydown that sends no report (a digit) leaves its verdict behind, which must not answer the next step key's report.
+    [Fact(DisplayName = "port: on Server a verdict left by a keydown that sent no report does not answer a step key's report (F9, NUM-KEY-11)")]
+    [Trait("Requirement", "NUM-KEY-11")]
+    [Trait("Coverage", "audit-F9")]
+    public async Task On_Server_a_verdict_left_by_a_keydown_that_sent_no_report_does_not_answer_a_step_keys_report()
+    {
+        List<double?> changes = [];
+        IRenderedComponent<NumberFieldRoot> cut = Render("onkeydown", veto: true, changes, vetoOnlyFirst: true);
+        IElement input = cut.Find("input[type=text]");
+
+        await cut.InvokeAsync(() => input.KeyDown(new KeyboardEventArgs { Key = "5" }));
+        await test.KeyAsync(cut, "ArrowUp");
+
+        Assert.Equal(1, calls);
+        Assert.Equal([6d], changes);
+    }
+
+    private IRenderedComponent<NumberFieldRoot> Render(string eventName, bool veto, List<double?>? changes = null, bool vetoOnlyFirst = false, List<double?>? commits = null)
     {
         Action<EventArgs> handler = e =>
         {
             calls++;
-            if (veto)
+            if (veto && (!vetoOnlyFirst || calls == 1))
             {
                 e.PreventPartHandler();
             }
@@ -91,6 +147,8 @@ public sealed class NumberFieldConsumerVetoTests : IDisposable
         return test.Context.Render<NumberFieldRoot>(p => p
             .Add(x => x.Culture, CultureInfo.GetCultureInfo("en-US"))
             .Add(x => x.DefaultValue, 5)
+            .Add(x => x.OnValueChange, (ValueChangeEventArgs<double?> e) => changes?.Add(e.Value))
+            .Add(x => x.OnValueCommitted, (ValueCommittedEventArgs<double?> e) => commits?.Add(e.Value))
             .Add(x => x.ChildContent, parts));
     }
 }

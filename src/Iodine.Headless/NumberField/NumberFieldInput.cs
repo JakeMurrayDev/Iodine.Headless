@@ -15,8 +15,8 @@ namespace Iodine.Headless;
 //   attach (C# → JS, design point 7 (a)): C# renders the first text, then sends the text with the echoed revision. Focus and
 //   blur reach the root as the module's reports (ADR 04 Amendments 2026-10-18 item 1). The consumer's `onfocus` and `onblur`
 //   are declined and run by the part: on WebAssembly inside the `input-focus` / `input-blur` decision, where
-//   PreventPartHandler() stops the report; on Server from the part's own handler, a round trip after the module reported
-//   (ADR 01's C#-origin veto row).
+//   PreventPartHandler() stops the report; on Server from the part's own handler, whose dispatch reaches C# before the
+//   module's report, which then applies nothing (TakeVerdict; ADR 01 Amendments 2026-12-01, audit finding F9).
 // - 6b's input role: the module's keydown gate runs over the allowed set and locale symbols this part sends (decision 7 (a),
 //   NUM-KEY-07/09); its key steps, edits, pastes, wheel steps and the hidden input's autofill reach the root as reports
 //   (NUM-KEY-01/02, NUM-EVT-15/16, NUM-PTR-07, NUM-FRM-05). The consumer's `onkeydown`, `onpaste` and `oninput` are declined
@@ -48,6 +48,7 @@ public sealed class NumberFieldInput : PartBase<NumberFieldInputState>
     private TwinHandle<NumberFieldOptions>? handle;
     private NumberFieldOptions? sentOptions;
     private NumberFieldInputOptions? sentInput;
+    private string? sentHidden;
     private string? renderedValue;
     private AttributeValue consumerFocus;
     private AttributeValue consumerBlur;
@@ -74,13 +75,36 @@ public sealed class NumberFieldInput : PartBase<NumberFieldInputState>
         stateChanged = StateHasChanged;
         onFocus = CreateHandler<FocusEventArgs>("onfocus", e => RunConsumerAsync(e, consumerFocus, focusMarker));
         onBlur = CreateHandler<FocusEventArgs>("onblur", e => RunConsumerAsync(e, consumerBlur, blurMarker));
-        focused = snapshot => _ = InvokeAsync(() => context!.Root.HandleInputFocus());
-        blurred = report => _ = InvokeAsync(() => context!.Root.HandleInputBlurAsync(report.Text, report.Revision, report.Event));
-        keyStepped = report => _ = InvokeAsync(() => context!.Root.HandleKeyStepAsync(report.Key, report.Text, report.Revision, report.Event));
-        changed = report => _ = InvokeAsync(() => context!.Root.HandleInputChangeAsync(report.Text, report.Revision, report.Event));
-        pasted = report => _ = InvokeAsync(() => context!.Root.HandleInputPasteAsync(report.Text, report.Revision, report.Event));
-        wheelStepped = report => _ = InvokeAsync(() => context!.Root.HandleWheelStepAsync(report.Direction, report.Event));
-        autofilled = report => _ = InvokeAsync(() => context!.Root.HandleAutofillAsync(report.Value, report.Event));
+        // Audit findings F5 and F6: every report runs through the root's queue, one at a time, its exception to the renderer;
+        // a report with a revision has it echoed whatever path its handler takes (F4). Audit finding F9: the consumer's
+        // verdict on the focus, the blur and the key is taken when the report arrives, before the queue.
+        focused = snapshot =>
+        {
+            bool vetoed = TakeVerdict(focusMarker, consumerFocus, null);
+            context!.Root.Report(() =>
+            {
+                if (!vetoed)
+                {
+                    context.Root.HandleInputFocus();
+                }
+
+                return Task.CompletedTask;
+            });
+        };
+        blurred = report =>
+        {
+            bool vetoed = TakeVerdict(blurMarker, consumerBlur, null);
+            context!.Root.Report(report.Revision, () => vetoed ? Task.CompletedTask : context.Root.HandleInputBlurAsync(report.Text, report.Revision, report.Event));
+        };
+        keyStepped = report =>
+        {
+            bool vetoed = TakeVerdict(keyMarker, consumerKeyDown, report.Key);
+            context!.Root.Report(report.Revision, () => vetoed ? Task.CompletedTask : context.Root.HandleKeyStepAsync(report.Key, report.Text, report.Revision, report.Event));
+        };
+        changed = report => context!.Root.Report(report.Revision, () => context.Root.HandleInputChangeAsync(report.Text, report.Revision, report.Event, report.Rejected));
+        pasted = report => context!.Root.Report(report.Revision, () => context.Root.HandleInputPasteAsync(report.Text, report.Revision, report.Event));
+        wheelStepped = report => context!.Root.Report(report.Revision, () => context.Root.HandleWheelStepAsync(report.Direction, report.Event, report.Revision));
+        autofilled = report => context!.Root.Report(() => context.Root.HandleAutofillAsync(report.Value, report.Event));
     }
 
     [Inject]
@@ -205,6 +229,7 @@ public sealed class NumberFieldInput : PartBase<NumberFieldInputState>
         bool wheel = root.AllowWheelScrub && !disabled && !readOnly;
         bool hasMin = root.Min.HasValue;
         bool hasMax = root.Max.HasValue;
+        string hidden = root.SerializedValue;
         bool gateChanged = sentInput is not { } gate
             || !ReferenceEquals(gate.Allowed, allowed)
             || gate.Min != hasMin
@@ -216,12 +241,13 @@ public sealed class NumberFieldInput : PartBase<NumberFieldInputState>
         {
             twin ??= CreateTwin();
             sentInput = InputOptions(root, allowed, hasMin, hasMax, wheel, disabled, readOnly);
-            sentOptions = new NumberFieldOptions { Value = text, Revision = revision, Input = sentInput };
+            sentHidden = hidden;
+            sentOptions = new NumberFieldOptions { Value = text, Revision = revision, Input = sentInput, Hidden = hidden };
             TwinReferences? references = null;
-            if (root.HiddenInput is { } hidden)
+            if (root.HiddenInput is { } hiddenInput)
             {
                 references = new TwinReferences();
-                references.Add(hidden);
+                references.Add(hiddenInput);
             }
 
             handle = await twin.AttachAsync(element, sentOptions, references);
@@ -230,12 +256,15 @@ public sealed class NumberFieldInput : PartBase<NumberFieldInputState>
         }
 
         // Compared before constructing, so an unchanged render allocates no options record.
-        if (!gateChanged && sentOptions is { } sent && string.Equals(sent.Value, text, StringComparison.Ordinal) && sent.Revision == revision)
+        bool echoes = sentOptions is not { } sent || sent.Revision != revision;
+        if (!gateChanged && !echoes && string.Equals(sentOptions!.Value, text, StringComparison.Ordinal))
         {
             return;
         }
 
-        // ADR 16 rule 7: the input part goes only with an update that changes it; the module keeps the last one.
+        // ADR 16 rule 7: the input part goes only with an update that changes it, and the hidden value only with one that
+        // answers a report and changes it (a held submit waits for such an answer, audit finding F7, so a stepper's update
+        // stays small); the module keeps the last ones.
         NumberFieldInputOptions? input = null;
         if (gateChanged)
         {
@@ -243,7 +272,14 @@ public sealed class NumberFieldInput : PartBase<NumberFieldInputState>
             input = sentInput;
         }
 
-        sentOptions = new NumberFieldOptions { Value = text, Revision = revision, Input = input };
+        string? hiddenUpdate = null;
+        if (echoes && !string.Equals(sentHidden, hidden, StringComparison.Ordinal))
+        {
+            sentHidden = hidden;
+            hiddenUpdate = hidden;
+        }
+
+        sentOptions = new NumberFieldOptions { Value = text, Revision = revision, Input = input, Hidden = hiddenUpdate };
         await handle.UpdateAsync(sentOptions);
     }
 
@@ -398,8 +434,11 @@ public sealed class NumberFieldInput : PartBase<NumberFieldInputState>
     // onkeydown (document, bubble) and onfocus and onblur (document, capture) before the module decides (the keydown at the
     // input's root node, focus and blur in the target phase): its run left the verdict, which the decision takes. On
     // WebAssembly both happen inside the one browser dispatch, and Blazor's run of the next such event replaces the verdict.
+    // A keydown's verdict is taken only for the same key (audit finding F9): a key the module never decides on (a digit) leaves
+    // Blazor's verdict behind, which must not answer the next step key's decision.
     private DecisionPolicy Decide(EventSnapshot snapshot, AttributeValue consumer, ConsumerMarker marker)
     {
+        marker.Asked = true;
         if (!consumer.IsHandler)
         {
             return DecisionPolicy.Run;
@@ -408,7 +447,10 @@ public sealed class NumberFieldInput : PartBase<NumberFieldInputState>
         if (marker.Ran)
         {
             marker.Ran = false;
-            return marker.RanPrevented ? DecisionPolicy.Stop : DecisionPolicy.Run;
+            if (!string.Equals(snapshot.Type, "keydown", StringComparison.Ordinal) || string.Equals(marker.RanKey, snapshot.Key, StringComparison.Ordinal))
+            {
+                return marker.RanPrevented ? DecisionPolicy.Stop : DecisionPolicy.Run;
+            }
         }
 
         EventArgs args = snapshot.Type switch
@@ -484,9 +526,33 @@ public sealed class NumberFieldInput : PartBase<NumberFieldInputState>
         {
             marker.Ran = true;
             marker.RanPrevented = e.PartHandlerPrevented();
+            marker.RanKey = (e as KeyboardEventArgs)?.Key;
         }
 
         return task;
+    }
+
+    // Audit finding F9 (2026-12-01): the consumer's verdict for a report. On WebAssembly the decision took it inside the
+    // dispatch, and a vetoed event sent no report. On Server the decision falls back to run without asking, and Blazor's
+    // dispatch of the same event reaches C# first on the one circuit (ADR 04's first verification item): onfocus and onblur
+    // from the document in the capture phase, before the module's listener on the input; and the module sends a step report
+    // after the keydown's dispatch has ended (js/number-field.ts), so after Blazor's listener whenever it was added. A verdict
+    // left by an event that sent no report (a digit, a key a listener prevented) is replaced by the next event's dispatch,
+    // which comes before its report, and a keydown's is taken only for the same key.
+    private static bool TakeVerdict(ConsumerMarker marker, AttributeValue consumer, string? key)
+    {
+        if (marker.Asked)
+        {
+            marker.Asked = false;
+            return false;
+        }
+
+        bool vetoed = marker.Ran
+            && consumer.IsHandler
+            && (key is null || string.Equals(marker.RanKey, key, StringComparison.Ordinal))
+            && marker.RanPrevented;
+        marker.Ran = false;
+        return vetoed;
     }
 
     // Whether the decision or Blazor's dispatch ran a declined consumer handler for the event in flight.
@@ -496,8 +562,14 @@ public sealed class NumberFieldInput : PartBase<NumberFieldInputState>
 
         public bool Decided { get; set; }
 
+        // The decision was asked for the event in flight (WebAssembly): it took the verdict, so its report carries none.
+        public bool Asked { get; set; }
+
         public bool Ran { get; set; }
 
         public bool RanPrevented { get; set; }
+
+        // The key of the keydown Blazor's dispatch ran the consumer for; null for the other events.
+        public string? RanKey { get; set; }
     }
 }

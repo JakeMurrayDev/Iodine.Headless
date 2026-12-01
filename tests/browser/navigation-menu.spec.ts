@@ -2340,22 +2340,37 @@ test.describe('Server relaxations', () => {
   // F2: Base UI's hover hook is enabled from the commit that mounts the Positioner (NavigationMenuTrigger.tsx:129-130), so a
   // leave right after a hover open closes the menu. Here the Trigger's after-render sent no hover role while the
   // Positioner and the Viewport had not registered yet, and on Server the role came back a round trip later: a leave in
-  // between found no listener. The trigger's `aria-controls` came with the render that registered them, so the leave goes
-  // as soon as it shows. WebAssembly sent both inside one dispatch.
+  // between found no listener. The window is made certain by holding the page's render acknowledgements from the open's own
+  // on (the open's first acknowledgement goes, so the after-render that sent no role runs; every later one is held, so the
+  // after-render that would send it back never does): the leave must close the menu inside that window. A delay of the
+  // circuit alone passed on the old order on every run (6 of 6), the role's return closing the menu once it came back.
+  // WebAssembly sent both inside one dispatch.
   test('port: a pointer that leaves right after a hover open closes the menu, under circuit latency on Server', async ({ page, mode }) => {
     test.skip(mode !== 'server', 'the round trip without the hover role exists on Server only');
-    await delayCircuit(page, 2 * DELAY);
-    const fixture = await gotoMenu(page, mode);
-    await hoverTrigger(page, 1);
-    await page.clock.runFor(OPEN_DELAY + 10);
-    await page.waitForFunction(() => document.querySelector('[data-testid="trigger-1"]')?.hasAttribute('aria-controls') === true, undefined, { polling: 'raf' });
+    const gates = await gatePageMessages(page, [/OnRenderCompleted/], { armed: false });
+    try {
+      const fixture = await gotoMenu(page, mode);
+      await hoverTrigger(page, 1);
+      await page.clock.runFor(OPEN_DELAY + 10);
+      await expect(trigger(page, 1)).toHaveAttribute('aria-expanded', 'true');
+      gates.arm(0);
+      await expect(trigger(page, 1)).toHaveAttribute('aria-controls', /.+/);
+      // The after-render that sent no hover role went out with the one that registered the Popup; a pause on the test's own
+      // clock lets that update land, so the leave comes after the role went away and not before it.
+      await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      await new Promise((resolve) => setTimeout(resolve, 300));
 
-    await leaveMenu(page);
-    await page.clock.runFor(CLOSE_DELAY + 10);
+      await leaveMenu(page);
+      await page.clock.runFor(CLOSE_DELAY + 10);
 
-    await expect(page.getByTestId('popup-root')).toHaveCount(0);
-    await settle(fixture);
-    expect(await valueChanges(fixture)).toEqual(['item-1:trigger-hover', 'null:trigger-hover']);
+      await expect(trigger(page, 1)).toHaveAttribute('aria-expanded', 'false');
+      gates.releaseAll();
+      await expect(page.getByTestId('popup-root')).toHaveCount(0);
+      await settle(fixture);
+      expect(await valueChanges(fixture)).toEqual(['item-1:trigger-hover', 'null:trigger-hover']);
+    } finally {
+      gates.releaseAll();
+    }
   });
 
   // F3: Base UI enables the dismissal and names the Popup in the active Trigger's `aria-controls` in the commit that mounts

@@ -634,7 +634,9 @@ describe.each([false, true])('the activation (synchronous: %s)', (synchronous) =
 
   // The audit's F5 (2026-12-01): C# holds the Trigger's interactions options from a click activation invoked inside the
   // click's dispatch until the module reports the dispatch's end, from a 0 ms timer, after every listener of the click.
-  it("marks a click activation invoked inside its dispatch, and reports the dispatch's end from a later task", async () => {
+  // Red on the base for the WebAssembly run only (nothing marked or released the activation's dispatch); the Server run pins
+  // that nothing is held there, so it is a coverage title (ADR 11 Amendments 2026-11-19).
+  it("marks a click activation invoked inside its dispatch, and reports the dispatch's end from a later task", { tags: synchronous ? [] : ['coverage'] }, async () => {
     const rendered = renderMenu({ synchronous, open: 'item-1' });
     await settle();
     let endsAtClickRole = -1;
@@ -659,12 +661,18 @@ describe.each([false, true])('the activation (synchronous: %s)', (synchronous) =
   // The review of the audit's F5: C# set its hold when the activation reached it, so the dispatch's end is reported even
   // when the synchronous invocation throws after that (or the pass after it does); otherwise the Trigger's click-role
   // options would stay frozen until the next click activation.
-  it("reports the dispatch's end of a click activation whose synchronous invocation throws", async () => {
-    if (!synchronous) {
-      return;
-    }
+  // On Server the activation is a report C# runs after the dispatch, so no invocation of the module's own throws and nothing
+  // is held: that run pins it and is a coverage title; the WebAssembly run is red on the base.
+  it("reports the dispatch's end of a click activation whose synchronous invocation throws", { tags: synchronous ? [] : ['coverage'] }, async () => {
     const rendered = renderMenu({ synchronous, open: 'item-1' });
     await settle();
+    if (!synchronous) {
+      click(rendered.item('item-2').trigger);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(rendered.twin.reported<ActivationReport>(ACTIVATE_REPORT)).toHaveLength(1);
+      expect(rendered.dispatchEnds).toBe(0);
+      return;
+    }
     rendered.onActivate = () => {
       throw new Error('The activation threw.');
     };

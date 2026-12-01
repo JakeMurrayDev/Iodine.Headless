@@ -321,6 +321,26 @@ public sealed class NumberFieldRootTypingTests : IDisposable
         Assert.Empty(commits);
     }
 
+    // Restored 2026-12-01 (audit finding F1): NumberField's value is not its text, so a canceled clear keeps the typed text
+    // and stores nothing, as Base UI does (NumberFieldRoot.tsx:251-257). Beside Base UI's assertion, the port reads the
+    // stored value and the hidden input's value, which a stored canceled clear would empty.
+    [Fact(DisplayName = "does not commit a canceled clear on blur")]
+    [Trait("Requirement", "NUM-EVT-04")]
+    [Trait("Requirement", "NUM-EVT-08")]
+    public async Task Does_not_commit_a_canceled_clear_on_blur()
+    {
+        Render(p => p.Add(x => x.DefaultValue, 5), cancel: true);
+        await test.FocusAsync(root!);
+
+        await test.ChangeAsync(root!, "");
+        await test.BlurAsync(root!, "", revision: 1);
+
+        Assert.Empty(commits);
+        Assert.Equal(5, root!.Instance.CurrentValue);
+        Assert.Equal("5", test.FormOptions[^1].Value);
+        Assert.Equal(string.Empty, test.Text);
+    }
+
     // Base UI's App keeps the value in useState and sets it from onValueChange: the stepper host's controlled mode.
     [Fact(DisplayName = "prevents the raw value from going below the `min` prop")]
     [Trait("Requirement", "NUM-API-05")]

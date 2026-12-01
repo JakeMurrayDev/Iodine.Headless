@@ -159,7 +159,7 @@ public sealed class DrawerStackGestureTests : IDisposable
         IRenderedComponent<IComponent> inside = test.Context.Render(SnapDrawer(viewport: true, _ => { }));
         inside.WaitForAssertion(() => Assert.Equal(2, Attaches("popup").Count));
         string insideOptions = Options(Attaches("popup")[1]);
-        Assert.Contains("\"outsideViewport\":false", insideOptions, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"outsideViewport\"", insideOptions, StringComparison.Ordinal);
         Assert.DoesNotContain("\"snapPoints\"", insideOptions, StringComparison.Ordinal);
     }
 

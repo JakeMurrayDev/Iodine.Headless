@@ -232,22 +232,24 @@ describe('drawer module: the popup role (DrawerPopup.tsx)', () => {
 
   // DRW-STA-10 (a), (b) (DrawerPopup.test.tsx "keeps the last measured popup height while nested content stretches it"): a
   // measurement runs when the popup mounts and when a nested drawer opens or closes (DrawerPopup.tsx:217-242).
+  // Rule (b)'s re-report of the unchanged 100 is not sent (the audit of 2026-12-01, F6: Base UI's setter discards it), so
+  // the reports were [100, 100] and [100, 100, 150] before; the heights the root holds are the same.
   it('port: keeps the last measured popup height while nested content stretches it', () => {
     const { reports, resize, update } = popupRole();
     update({ hasNestedDrawer: true, frontmostHeight: 200, nestedOpenDrawerCount: 1 });
-    expect(reports()).toEqual([100, 100]);
+    expect(reports()).toEqual([100]);
 
     resize(200);
     update({ nestedOpenDrawerCount: 0 });
-    expect(reports()).toEqual([100, 100]);
+    expect(reports()).toEqual([100]);
 
     resize(100);
     update({ hasNestedDrawer: false, frontmostHeight: 100, nestedOpenDrawerCount: 1 });
-    expect(reports()).toEqual([100, 100]);
+    expect(reports()).toEqual([100]);
 
     resize(150);
     update({ nestedOpenDrawerCount: 0 });
-    expect(reports()).toEqual([100, 100, 150]);
+    expect(reports()).toEqual([100, 150]);
   });
 
   // DRW-STA-10: an unmounted popup reports 0 each time it re-runs, and never measures.

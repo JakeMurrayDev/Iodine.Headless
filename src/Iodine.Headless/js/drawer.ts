@@ -114,6 +114,9 @@ export interface DrawerOptions extends TwinOptions {
   hasNestedDrawer?: boolean;
   /** The popup role: whether the popup is animating out. */
   ending?: boolean;
+  // DRW-DOM-11 without a Viewport (the audit of 2026-12-01, F9).
+  /** The popup role: whether no Viewport renders the popup, so the role declares the snap point offset itself. */
+  outsideViewport?: boolean;
   /** The swipe-area role: whether swiping to open is disabled. */
   disabled?: boolean;
   /** The swipe-area role: the token of the Root's interactions session, whose outside-press gate the gesture closes. */
@@ -288,6 +291,93 @@ export function resolveActiveSnapPointOffset(
     }
   }
   return closest.offset;
+}
+
+// The inputs of a resolution besides the popup height (useDrawerSnapPoints.ts:92-103): the Viewport's height, or the
+// document element's without one, and the root font size, 16 until a finite one is read.
+interface SnapMeasurements {
+  viewportHeight: number;
+  rootFontSize: number;
+}
+
+function measureSnapViewport(viewport: HTMLElement | null, fallback: Element | null): SnapMeasurements {
+  const html = ownerDocument(viewport ?? fallback).documentElement;
+  const fontSize = Number.parseFloat(ownerWindow(html).getComputedStyle(html).fontSize);
+  return {
+    viewportHeight: viewport ? viewport.offsetHeight : html.clientHeight,
+    rootFontSize: Number.isFinite(fontSize) ? fontSize : 16,
+  };
+}
+
+/** A drawer's resolved snap points, the active snap offset and, with two or more, the snap range and resting progress. */
+interface SnapState {
+  popupHeight: number;
+  resolved: SnapPointEntry[];
+  activeOffset: number | null;
+  range: { minOffset: number; range: number } | null;
+  resting: number | null;
+}
+
+const NO_SNAP_STATE: SnapState = { popupHeight: 0, resolved: [], activeOffset: null, range: null, resting: null };
+
+// DRW-STA-06, STA-07 and STA-17 from the measurements and the popup height.
+function computeSnapState(
+  values: ReadonlyArray<number | string>,
+  active: number | string | null,
+  vertical: boolean,
+  { viewportHeight, rootFontSize }: SnapMeasurements,
+  popupHeight: number,
+): SnapState {
+  const resolved = resolveSnapPoints(values, viewportHeight, popupHeight, rootFontSize);
+  const activeOffset = resolveActiveSnapPointOffset(active, resolved, viewportHeight, popupHeight, rootFontSize);
+  let range: SnapState['range'] = null;
+  if (values.length >= 2 && resolved.length >= 2 && vertical) {
+    const offsets = resolved.map((entry) => entry.offset).sort((a, b) => a - b);
+    range = { minOffset: offsets[0]!, range: offsets[1]! - offsets[0]! };
+  }
+  const resting = range && activeOffset !== null ? clamp((activeOffset - range.minOffset) / range.range, 0, 1) : null;
+  return { popupHeight, resolved, activeOffset, range, resting };
+}
+
+// DRW-DOM-11: the variable's value, negated for an upward drawer.
+function snapOffsetValue(offset: number, direction: SwipeDirection): string {
+  return `${direction === 'up' && offset !== 0 ? -offset : offset}px`;
+}
+
+// DRW-STA-10's root `popupHeight`, which Base UI's snap points are resolved from (useDrawerSnapPoints.ts:85, DrawerRoot.tsx
+// :59): the height the Popup's own handle last reported under rules (a)-(c), keyed by the popup element, so the Viewport
+// handle reads it in the browser, with no round trip, and hears when it changes (the audit of 2026-12-01, F3).
+interface MeasuredHeightChannel {
+  /** The last reported height, or `undefined` while no popup role measures the element. */
+  get(): number | undefined;
+  set(height: number | undefined): void;
+  subscribe(listener: () => void): () => void;
+}
+
+const measuredHeights = new WeakMap<Element, MeasuredHeightChannel>();
+
+function measuredHeight(popup: Element): MeasuredHeightChannel {
+  let channel = measuredHeights.get(popup);
+  if (!channel) {
+    let value: number | undefined;
+    const listeners = new Set<() => void>();
+    channel = {
+      get: () => value,
+      set(height) {
+        if (height === value) {
+          return;
+        }
+        value = height;
+        notifyAll(listeners);
+      },
+      subscribe(listener) {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    measuredHeights.set(popup, channel);
+  }
+  return channel;
 }
 
 // DRW-STA-09, DRW-DOM-12's snap point exception (useDrawerSnapPoints.ts:21-28): past fully open, the movement is damped.
@@ -1167,6 +1257,10 @@ function attachPopup(popup: HTMLElement | null, initial: DrawerOptions, twin: Re
   band?.absorbForeignWrites();
   const layer = band ? band.layer('component') : null;
   const channel = popup ? nestedSwipeProgress(popup) : null;
+  const heights = popup ? measuredHeight(popup) : null;
+  // DRW-DOM-11 without a Viewport: the measurements Base UI takes on mount (useDrawerSnapPoints.ts:89-116, with no
+  // observer when no Viewport is registered), taken again on each update.
+  let snapMeasurements: SnapMeasurements | null = null;
   // DRW-DOM-09's same commit: C# renders `data-nested-drawer-open` before the nested drawer's presence (DRW-STA-12) reaches
   // this handle, and an open nested drawer is a present one, so the attribute counts as presence in its own microtask.
   let nestedOpenMarked = popup?.hasAttribute(NESTED_DRAWER_OPEN) ?? false;
@@ -1194,10 +1288,27 @@ function attachPopup(popup: HTMLElement | null, initial: DrawerOptions, twin: Re
       layer?.remove(DRAWER_HEIGHT);
     }
   };
+  // DRW-DOM-11 without a Viewport (DrawerPopup.tsx:326-331,379-380): the popup declares the offset of the active snap point
+  // from its own measured height, as Base UI's Popup does from its Root's (the audit of 2026-12-01, F9).
+  const syncSnapOffset = () => {
+    if (!options.outsideViewport || !layer) {
+      return;
+    }
+    const values = options.snapPoints ?? [];
+    const vertical = options.swipeDirection === 'up' || options.swipeDirection === 'down';
+    let offset = 0;
+    if (values.length > 0 && vertical) {
+      snapMeasurements ??= measureSnapViewport(null, popup);
+      offset = computeSnapState(values, options.activeSnapPoint ?? null, vertical, snapMeasurements, shownHeight).activeOffset ?? 0;
+    }
+    layer.set(SNAP_POINT_OFFSET, snapOffsetValue(offset, options.swipeDirection));
+  };
   const report = (height: number) => {
     shownHeight = height;
+    heights?.set(height);
     twin.report('OnPopupHeightChange', { height });
     syncHeight();
+    syncSnapOffset();
   };
   const measure = () => {
     if (disposed || !popup || !options.mounted) {
@@ -1209,7 +1320,13 @@ function attachPopup(popup: HTMLElement | null, initial: DrawerOptions, twin: Re
       return;
     }
     if (lastHeight > 0 && options.hasNestedDrawer) {
-      report(lastHeight);
+      // Rule (b) re-reports the last height, which Base UI's state setter discards when it is unchanged; the port's
+      // report crosses interop, so an unchanged one is not sent (the audit of 2026-12-01, F6).
+      if (shownHeight !== lastHeight) {
+        report(lastHeight);
+      } else {
+        syncHeight();
+      }
       return;
     }
     if (height !== lastHeight) {
@@ -1298,6 +1415,8 @@ function attachPopup(popup: HTMLElement | null, initial: DrawerOptions, twin: Re
         syncMeasurement();
       }
       syncHeight();
+      snapMeasurements = null;
+      syncSnapOffset();
       syncWatcher();
     },
     dispose() {
@@ -1309,8 +1428,12 @@ function attachPopup(popup: HTMLElement | null, initial: DrawerOptions, twin: Re
       stopResize?.();
       markObserver?.disconnect();
       unsubscribe?.();
+      heights?.set(undefined);
       layer?.set(SWIPE_PROGRESS, '0');
       layer?.remove(DRAWER_HEIGHT);
+      if (options.outsideViewport) {
+        layer?.remove(SNAP_POINT_OFFSET);
+      }
     },
   };
 }
@@ -2106,34 +2229,60 @@ function attachViewport(
   // DRW-API-02: snap points apply to a vertical drawer with a non-empty list.
   const snapValues = (): Array<number | string> => options.snapPoints ?? [];
   const usesSnapPoints = () => snapValues().length > 0 && scrollAxis() === 'vertical';
-  // The viewport and root font size as Base UI measures them (useDrawerSnapPoints.ts:92-103).
-  const measureSnap = () => {
-    const html = ownerDocument(viewport ?? popup).documentElement;
-    const fontSize = Number.parseFloat(getComputedStyle(html).fontSize);
-    return {
-      viewportHeight: viewport ? viewport.offsetHeight : html.clientHeight,
-      popupHeight: popup?.offsetHeight ?? 0,
-      rootFontSize: Number.isFinite(fontSize) ? fontSize : 16,
-    };
-  };
   const activeSnapValue = (): number | string | null => {
     if (pendingSnap) {
       return pendingSnap.index === null ? null : (snapValues()[pendingSnap.index] ?? null);
     }
     return options.activeSnapPoint ?? null;
   };
-  const snapState = () => {
-    const { viewportHeight, popupHeight, rootFontSize } = measureSnap();
-    const resolved = resolveSnapPoints(snapValues(), viewportHeight, popupHeight, rootFontSize);
-    const activeOffset = resolveActiveSnapPointOffset(activeSnapValue(), resolved, viewportHeight, popupHeight, rootFontSize);
-    // DRW-STA-17.
-    let range: { minOffset: number; range: number } | null = null;
-    if (snapValues().length >= 2 && resolved.length >= 2 && scrollAxis() === 'vertical') {
-      const offsets = resolved.map((entry) => entry.offset).sort((a, b) => a - b);
-      range = { minOffset: offsets[0]!, range: offsets[1]! - offsets[0]! };
+  // The audit of 2026-12-01 (F1, F3, F5): Base UI measures the Viewport and the root font size in a layout effect and on
+  // the Viewport's ResizeObserver, takes the popup height from its Root, and memoizes the resolution
+  // (useDrawerSnapPoints.ts:89-161), so a drag reads memoized values (DrawerViewport.tsx:398-425). The handle keeps the
+  // measurements and the resolved state until something they depend on changes: an update, the Viewport's resize, the
+  // Popup's reported height, the popup element, or the snap point a release shows.
+  let snapMeasurements: SnapMeasurements | null = null;
+  let snapCache: SnapState | null = null;
+  const invalidateSnap = (remeasure: boolean) => {
+    snapCache = null;
+    if (remeasure) {
+      snapMeasurements = null;
     }
-    const resting = range && activeOffset !== null ? clamp((activeOffset - range.minOffset) / range.range, 0, 1) : null;
-    return { popupHeight, resolved, activeOffset, range, resting };
+  };
+  const snapState = (): SnapState => {
+    if (snapCache) {
+      return snapCache;
+    }
+    if (snapValues().length === 0) {
+      return NO_SNAP_STATE;
+    }
+    snapMeasurements ??= measureSnapViewport(viewport, popup);
+    // DRW-STA-10: the height the Popup's handle reported; the element's own until that handle has measured it.
+    const popupHeight = (popup ? measuredHeight(popup).get() : undefined) ?? popup?.offsetHeight ?? 0;
+    snapCache = computeSnapState(snapValues(), activeSnapValue(), scrollAxis() === 'vertical', snapMeasurements, popupHeight);
+    return snapCache;
+  };
+  // DRW-STA-08: the Viewport's ResizeObserver, kept while snap points apply.
+  let stopViewportResize: (() => void) | null = null;
+  // DRW-STA-10: the Popup's reported height, heard while the handle writes on that popup.
+  let stopPopupHeight: (() => void) | null = null;
+  const onPopupMeasured = () => {
+    invalidateSnap(false);
+    if (snapValues().length > 0) {
+      refreshSnap();
+    }
+  };
+  const onViewportResize = () => {
+    invalidateSnap(true);
+    refreshSnap();
+  };
+  const syncViewportObserver = () => {
+    const wanted = !disposed && viewport !== null && usesSnapPoints();
+    if (wanted && stopViewportResize === null) {
+      stopViewportResize = observeResize(viewport!, onViewportResize);
+    } else if (!wanted && stopViewportResize !== null) {
+      stopViewportResize();
+      stopViewportResize = null;
+    }
   };
 
   const readReferences = (refs: TwinReferences, refCaptures?: TwinCaptures) => {
@@ -2154,6 +2303,9 @@ function attachViewport(
       const writer = popup ? styleWriter(popup) : null;
       writer?.absorbForeignWrites();
       popupBand = writer ? ownedLayer(writer.layer('component')) : null;
+      stopPopupHeight?.();
+      stopPopupHeight = popup ? measuredHeight(popup).subscribe(onPopupMeasured) : null;
+      invalidateSnap(true);
     }
     if (nextBackdrop !== backdrop) {
       backdrop = nextBackdrop;
@@ -2233,7 +2385,7 @@ function attachViewport(
   const refreshSnap = () => {
     const { activeOffset, range, resting } = snapState();
     const offset = usesSnapPoints() && activeOffset !== null ? activeOffset : 0;
-    popupBand?.set(SNAP_POINT_OFFSET, `${options.swipeDirection === 'up' && offset !== 0 ? -offset : offset}px`);
+    popupBand?.set(SNAP_POINT_OFFSET, snapOffsetValue(offset, options.swipeDirection));
     // DrawerViewport.tsx:823-841: without notifying the parent.
     if (!swiping && range) {
       applySwipeProgress(!options.open || options.nested ? 0 : (resting ?? 0));
@@ -2258,6 +2410,7 @@ function attachViewport(
   const reportSnapPoint = (index: number | null, event: PointerEvent | TouchEvent) => {
     snapRequestCount += 1;
     pendingSnap = { request: snapRequestCount, index };
+    invalidateSnap(false);
     twin.report('OnSnapPointRequest', { request: snapRequestCount, index, event: eventInfo(event) });
   };
 
@@ -2754,6 +2907,7 @@ function attachViewport(
   if (options.hasParent && !options.open) {
     publishNestedProgress(0);
   }
+  syncViewportObserver();
   refreshSnap();
 
   return {
@@ -2763,11 +2917,15 @@ function attachViewport(
       }
       const previous = options;
       options = parseOptions<DrawerOptions>(nextJson);
+      // C#'s state is the snap points, the active one and the request answers: the state is resolved again, and the
+      // Viewport and root font size measured again, as before the cache.
+      invalidateSnap(true);
       if (nextReferences !== undefined) {
         readReferences(nextReferences, nextCaptures);
       }
       tracker.setOptions(trackerOptions());
       syncTouchMoveListener();
+      syncViewportObserver();
       if ((options.provider ?? null) !== (providerToken ?? null)) {
         provider?.set({ swipeProgress: 0, frontmostHeight: 0 });
         releaseVisualState(providerToken);
@@ -2801,6 +2959,7 @@ function attachViewport(
       // C#'s answer to a snap point request: from here its own active snap point stands, so a canceled one rolls back.
       if (pendingSnap && (options.answeredSnap ?? 0) >= pendingSnap.request) {
         pendingSnap = null;
+        invalidateSnap(false);
       }
       refreshSnap();
       keyboard.sync(options);
@@ -2818,6 +2977,9 @@ function attachViewport(
       viewport?.removeEventListener('touchend', onTouchEnd);
       viewport?.removeEventListener('touchcancel', onTouchEnd);
       syncTouchMoveListener();
+      syncViewportObserver();
+      stopPopupHeight?.();
+      stopPopupHeight = null;
       keyboard.dispose();
       // DRW-ANI-05 (DrawerViewport.tsx:869-885).
       provider?.set({ swipeProgress: 0, frontmostHeight: 0 });

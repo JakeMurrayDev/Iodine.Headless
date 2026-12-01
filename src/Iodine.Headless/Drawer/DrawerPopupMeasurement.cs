@@ -9,7 +9,9 @@ namespace Iodine.Headless;
 // `--drawer-height` (DOM-09) and nested `--drawer-swipe-progress` (DOM-14). Base UI's Popup measures itself whether or not a
 // Viewport renders it, so the handle is the Popup's, not the Viewport's. The Popup also reports to its parent drawer: its
 // Root's frontmost height while open, 0 once closed or gone (STA-11), and its presence, open or animating out (STA-12),
-// after each render (Base UI's layout effects, DrawerPopup.tsx:271-294).
+// after each render (Base UI's layout effects, DrawerPopup.tsx:271-294). Without a Viewport the handle also declares
+// `--drawer-snap-point-offset` (DOM-11) from the root's snap settings, which the Viewport's handle declares otherwise (the
+// audit of 2026-12-01, F9).
 /// <summary>The Popup's drawer handle and its reports to the enclosing drawer.</summary>
 internal sealed class DrawerPopupMeasurement : IAsyncDisposable
 {
@@ -19,6 +21,7 @@ internal sealed class DrawerPopupMeasurement : IAsyncDisposable
     private readonly IDisposable rootSubscription;
     private readonly IDisposable drawerSubscription;
     private readonly Func<Func<Task>, Task> invokeAsync;
+    private readonly bool outsideViewport;
     private TwinHandle<DrawerOptions>? handle;
     private Task<TwinHandle<DrawerOptions>>? attaching;
     private DrawerOptions? sent;
@@ -32,11 +35,15 @@ internal sealed class DrawerPopupMeasurement : IAsyncDisposable
     /// <param name="root">The drawer's dialog store.</param>
     /// <param name="drawer">The drawer's own state.</param>
     /// <param name="invokeAsync">The part's dispatcher.</param>
-    public DrawerPopupMeasurement(IJSRuntime jsRuntime, IDialogRootContext root, DrawerRootContext drawer, Func<Func<Task>, Task> invokeAsync)
+    /// <param name="outsideViewport">
+    /// Whether no viewport renders the popup, so its handle declares the snap point offset from the root's snap settings.
+    /// </param>
+    public DrawerPopupMeasurement(IJSRuntime jsRuntime, IDialogRootContext root, DrawerRootContext drawer, Func<Func<Task>, Task> invokeAsync, bool outsideViewport)
     {
         this.root = root;
         this.drawer = drawer;
         this.invokeAsync = invokeAsync;
+        this.outsideViewport = outsideViewport;
         twin = new DrawerTwin(jsRuntime);
         twin.PopupHeightChanged += height => _ = invokeAsync(() =>
         {
@@ -48,7 +55,11 @@ internal sealed class DrawerPopupMeasurement : IAsyncDisposable
         rootSubscription = root.Subscribe(
             DialogFields.Open | DialogFields.Mounted | DialogFields.TransitionStatus | DialogFields.NestedOpenDrawerCount | DialogFields.NestedOpenDialogCount,
             SyncLater);
-        drawerSubscription = drawer.Subscribe(DrawerFields.HasNestedDrawer | DrawerFields.FrontmostHeight, SyncLater);
+        // DRW-DOM-11: without a viewport the handle also needs the snap settings; inside one, the viewport's handle declares
+        // the offset, and a snap point change sends nothing here (ADR 16).
+        drawerSubscription = drawer.Subscribe(
+            DrawerFields.HasNestedDrawer | DrawerFields.FrontmostHeight | (outsideViewport ? DrawerFields.Settings : DrawerFields.None),
+            SyncLater);
     }
 
     /// <inheritdoc />
@@ -100,9 +111,13 @@ internal sealed class DrawerPopupMeasurement : IAsyncDisposable
         }
 
         bool ending = root.TransitionStatus == TransitionStatus.Ending;
+        string direction = outsideViewport ? SwipeDirectionLiterals.ToLiteral(drawer.SwipeDirection) : "down";
         if (sent is { } last && last.Open == root.Open && last.Mounted == root.Mounted && last.HasNestedDrawer == drawer.HasNestedDrawer
             && last.Ending == ending && last.FrontmostHeight == drawer.FrontmostHeight && last.NestedOpenDrawerCount == root.NestedOpenDrawerCount
-            && last.NestedOpenDialogCount == root.NestedOpenDialogCount)
+            && last.NestedOpenDialogCount == root.NestedOpenDialogCount
+            && (!outsideViewport
+                || (ReferenceEquals(last.SnapPoints, drawer.SnapPoints) && Nullable.Equals(last.ActiveSnapPoint, drawer.ActiveSnapPoint)
+                    && string.Equals(last.SwipeDirection, direction, StringComparison.Ordinal))))
         {
             // ADR 16: an unchanged render sends nothing and allocates nothing here.
             return;
@@ -118,6 +133,10 @@ internal sealed class DrawerPopupMeasurement : IAsyncDisposable
             FrontmostHeight = drawer.FrontmostHeight,
             NestedOpenDrawerCount = root.NestedOpenDrawerCount,
             NestedOpenDialogCount = root.NestedOpenDialogCount,
+            OutsideViewport = outsideViewport,
+            SnapPoints = outsideViewport ? drawer.SnapPoints : null,
+            ActiveSnapPoint = outsideViewport ? drawer.ActiveSnapPoint : null,
+            SwipeDirection = direction,
         };
         sent = options;
         if (handle is null)

@@ -231,7 +231,8 @@ public sealed class DrawerPopup : PartBase<DrawerPopupState>
         }
 
         behavior = new DialogPopupBehavior("Drawer", JSRuntime, Logger, StateHasChanged, InvokeAsync, DispatchExceptionAsync);
-        measurement = new DrawerPopupMeasurement(JSRuntime, Context, Drawer, InvokeAsync);
+        // DRW-DOM-11: without a viewport the popup's own handle declares the snap point offset (the audit of 2026-12-01, F9).
+        measurement = new DrawerPopupMeasurement(JSRuntime, Context, Drawer, InvokeAsync, outsideViewport: Viewport is null);
         base.OnInitialized();
     }
 

@@ -134,9 +134,14 @@ export function attach(
   // What the module shows: the committed value C# sent last, or the value an optimistic act wrote ahead of it.
   let value = options.value;
   // The revision rule (ADR 04 Amendments 2026-11-18, decision 6): every edit report carries the next revision, and an
-  // update older than the last act is ignored unless it rolls back (design point 4 (a)).
+  // update older than the last act is ignored unless it rolls back (design point 4 (a)). An act is an edit that changed the
+  // page before C# answered: an optimistic write, or text the browser wrote into a slot. A stopped key or a prevented paste
+  // is none, so the answers to earlier edits keep arriving while such presses continue (the Tabs, ScrollArea and OtpField
+  // audit of 2026-12-01, F1). `lastEdit` is the last report C# will answer: a focus request first carried by an update older
+  // than it answers an earlier edit, and the later edit decides focus instead (audit F3).
   let revision = options.revision;
   let lastAct = options.revision;
+  let lastEdit = options.revision;
   let appliedFocus = options.focus?.revision ?? 0;
   let appliedSubmit = options.submitRevision;
   let focusedIndex = -1;
@@ -239,15 +244,20 @@ export function attach(
     options = next;
     slotPattern = compilePattern(next.slotPattern);
     syncTrackers();
+    // OTP-FOC-10 (OTPFieldRoot.tsx:207-215): the queued focus, judged once, by the first update that carries it. A request
+    // stays in C#'s options until the next one, so it rides along on later updates; judged there, a request whose own update
+    // was ignored as stale would move focus after the user's newer act (audit F3).
+    const focus = next.focus && next.focus.revision > appliedFocus ? next.focus : null;
+    if (focus) {
+      appliedFocus = focus.revision;
+    }
     if (next.revision >= lastAct || next.rollback === true) {
       value = next.value;
       lastAct = Math.max(lastAct, next.revision);
       writeSlots();
       writeTabStops();
-      // OTP-FOC-10 (OTPFieldRoot.tsx:207-215): the queued focus, once per revision.
-      if (next.focus && next.focus.revision > appliedFocus) {
-        appliedFocus = next.focus.revision;
-        focusInput(next.focus.index);
+      if (focus && (next.rollback === true || next.revision >= lastEdit)) {
+        focusInput(focus.index);
       }
     }
     if (!initial && next.submitRevision > appliedSubmit) {
@@ -261,16 +271,21 @@ export function attach(
   // edit is reported. Returns whether the edit ran.
   const edit = (index: number, kind: OtpFieldEditKind, raw: string, event: Event, advanced: boolean): boolean => {
     const previousAct = lastAct;
+    const previousEdit = lastEdit;
     revision += 1;
-    lastAct = revision;
+    lastEdit = revision;
+    if (advanced || kind === 'input') {
+      lastAct = revision;
+    }
     const report: OtpFieldEditReport = { index, kind, raw, advanced, revision, event: eventInfo(event) };
     if (twin.synchronous) {
       twinReference.invokeMethod<void>('OnEditHandover', JSON.stringify(report));
       if (decide(twin, EDIT_POINT, event, 'run') === 'run') {
         return true;
       }
-      // A vetoed edit reaches no request, so C# never echoes its revision: the last act is the one before it.
+      // A vetoed edit reaches no request, so C# never echoes its revision: the last act and edit are the ones before it.
       lastAct = previousAct;
+      lastEdit = previousEdit;
       return false;
     }
     decide(twin, EDIT_POINT, event, 'run');
@@ -295,6 +310,11 @@ export function attach(
     }
     if (optimistic) {
       focusInput(Math.min(index + 1, lastIndex()));
+    } else if (kind === 'input' && index === lastIndex() && listenRoot.activeElement === slot) {
+      // OTPFieldInput.tsx:134-141: after the commit Base UI focuses and selects slot min(i + n, last), which for the last slot
+      // is the slot itself, so a further key replaces its text. Without the optimistic advance that commit is a round trip
+      // away; the module selects the slot now, as the answer would (audit F7).
+      selectAll(slot);
     }
   };
 
@@ -433,7 +453,23 @@ export function attach(
       return;
     }
     if (event.key === 'Backspace') {
-      editKey('backspace');
+      // OTPFieldInput.tsx:298-303: the previous slot's character when this slot is empty. Under variant (ii) the deletion and
+      // the focus move are the module's own, before C# answers, as typing's are (decision 6 (a); audit F1): a press inside
+      // the round trip acts on what the press before it left, and a canceled one is rolled back by the update.
+      const target = Math.max(first, index - 1);
+      const deleteIndex = slotValue(index) === '' ? target : index;
+      const optimistic = options.optimistic === true && !twin.synchronous && deleteIndex < value.length;
+      if (optimistic) {
+        value = value.slice(0, deleteIndex) + value.slice(deleteIndex + 1);
+      }
+      if (!edit(index, 'backspace', '', event, optimistic)) {
+        return;
+      }
+      stopEvent(event);
+      if (optimistic) {
+        writeSlots();
+        focusInput(target);
+      }
     }
   };
 

@@ -23,6 +23,7 @@ internal sealed class NumberFormatter
     private static readonly int[] s_roundingIncrements = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000];
     private static readonly string[] s_compactSuffixes = [string.Empty, "K", "M", "B", "T"];
     private static readonly ConcurrentDictionary<(string Culture, NumberFormatOptions? Options), NumberFormatter> s_cache = new();
+    private static readonly ConcurrentDictionary<string, CultureInfo?> s_predefined = new(StringComparer.Ordinal);
 
     [ThreadStatic]
     private static CultureInfo? s_lastCulture;
@@ -210,8 +211,11 @@ internal sealed class NumberFormatter
     /// <summary>Gets the culture the formatter formats under.</summary>
     public CultureInfo Culture => culture;
 
-    // UTL-I18N-06/07: one instance per (culture name, options), the stringified locale and the options compared by value; the
-    // thread's last pair is kept by reference, so a part that formats again with the same instances does no lookup.
+    // UTL-I18N-06/07: one instance per (culture, options), the stringified locale and the options compared by value; the
+    // thread's last pair is kept by reference, so a part that formats again with the same instances does no lookup. Audit
+    // finding F10 (2026-12-01): a culture is its name only when it is the runtime's predefined instance of that name; any
+    // other instance (a customised clone, a culture with the user's overrides, a new CultureInfo) is its name and the number
+    // format data the formatter reads, so equal data shares one formatter and other data never takes the name's.
     /// <summary>Gets the formatter of a culture and a set of options.</summary>
     /// <param name="culture">The culture, or <see langword="null"/> for <see cref="CultureInfo.CurrentCulture"/>.</param>
     /// <param name="options">The options, or <see langword="null"/> for the defaults.</param>
@@ -225,7 +229,7 @@ internal sealed class NumberFormatter
             return s_last;
         }
 
-        NumberFormatter formatter = s_cache.GetOrAdd((culture.Name, options), static (key, culture) => new NumberFormatter(culture, key.Options), culture);
+        NumberFormatter formatter = s_cache.GetOrAdd((CultureKey(culture), options), static (key, culture) => new NumberFormatter(culture, key.Options), culture);
         s_lastCulture = culture;
         s_lastOptions = options;
         s_last = formatter;
@@ -317,6 +321,36 @@ internal sealed class NumberFormatter
 
         unitParts = [.. units];
         return unitParts;
+    }
+
+    // The key a culture's formatters are cached under: the name for the runtime's predefined instance of the name, else the
+    // name and the number format data the formatter reads (NumberCultureData reads the rest from the name).
+    private static string CultureKey(CultureInfo culture)
+    {
+        string name = culture.Name;
+        if (ReferenceEquals(culture, CultureInfo.InvariantCulture) || ReferenceEquals(culture, s_predefined.GetOrAdd(name, NumberCultureData.FindCulture)))
+        {
+            return name;
+        }
+
+        NumberFormatInfo info = culture.NumberFormat;
+        return string.Join(
+            '\u001F',
+            name,
+            info.NumberDecimalSeparator,
+            info.NumberGroupSeparator,
+            string.Join(',', info.NumberGroupSizes),
+            info.NegativeSign,
+            info.PositiveSign,
+            info.PercentSymbol,
+            info.CurrencySymbol,
+            info.NumberNegativePattern.ToString(CultureInfo.InvariantCulture),
+            info.PercentPositivePattern.ToString(CultureInfo.InvariantCulture),
+            info.PercentNegativePattern.ToString(CultureInfo.InvariantCulture),
+            info.CurrencyPositivePattern.ToString(CultureInfo.InvariantCulture),
+            info.CurrencyNegativePattern.ToString(CultureInfo.InvariantCulture),
+            ((int)info.DigitSubstitution).ToString(CultureInfo.InvariantCulture),
+            string.Concat(info.NativeDigits));
     }
 
     private static int Range(int? value, int minimum, int maximum, int fallback, string name)

@@ -82,6 +82,13 @@ internal static class NumberCultureData
     /// <returns>The symbol, code or name.</returns>
     public static string CurrencyText(CultureInfo culture, string code, NumberFormatCurrencyDisplay display)
     {
+        // The culture's own symbol is its NumberFormatInfo's, which a customised culture of the same name may change (audit
+        // finding F10), so it is read from the instance; the cache keeps the texts that come from other cultures' data.
+        if (display == NumberFormatCurrencyDisplay.Symbol && OwnCurrency(culture) == code)
+        {
+            return culture.NumberFormat.CurrencySymbol;
+        }
+
         return s_currencyTexts.GetOrAdd((culture.Name, code, display), static (key, culture) => ResolveCurrencyText(culture, key.Code, key.Display), culture);
     }
 

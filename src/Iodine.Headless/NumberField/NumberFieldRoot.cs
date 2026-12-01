@@ -891,7 +891,17 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
             return;
         }
 
+        double? before = CurrentValue;
         await SetValueAsync(value, new NumberFieldChangeEventDetails(EventReason.None, null, snapshot)).ConfigureAwait(true);
+
+        // A canceled or clamped autofill that left the stored value as it was renders nothing, so the hidden input would keep
+        // the browser's number (audit finding F12); a changed value reaches it with the render.
+        double? stored = CurrentValue;
+        if (SameValue(stored, before) && !SameValue(stored, value))
+        {
+            fieldHalf!.RestoreHiddenValue();
+        }
+
         fieldHalf!.ClearErrors();
 
         // NumberFieldRoot.tsx:519: validate the stored (clamped) value, or the autofilled one when nothing was stored.
@@ -1022,6 +1032,8 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
     }
 
     private static string Serialize(double? number) => number is double n ? NumberSerializer.Serialize(n) : string.Empty;
+
+    private static bool SameValue(double? left, double? right) => left.HasValue == right.HasValue && Equality.StrictEquals(left, right);
 
     private async Task ReadPlatformAsync()
     {

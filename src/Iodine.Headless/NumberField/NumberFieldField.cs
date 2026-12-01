@@ -227,6 +227,16 @@ internal sealed class NumberFieldField : IDisposable
         fieldScope.SetDirty(!Store.Equality.StrictEquals(validated, initial));
     }
 
+    // NUM-FRM-05 (audit finding F12, 2026-12-01): the browser wrote an autofilled number into the hidden input, and React puts
+    // a controlled input's value back after a change that did not store it. The options go again with a new revision, so
+    // the `form` module writes the stored value back; inside a field the change validation's refresh does the same.
+    /// <summary>Sends the hidden input's options again, so the <c>form</c> module writes the stored value back.</summary>
+    public void RestoreHiddenValue()
+    {
+        revision++;
+        SendOptions();
+    }
+
     // FFI-FRM-26 through the form scope (NumberFieldRoot.tsx:518, the clearErrors of the autofill path and NUM-FRM-08).
     /// <summary>Clears the form's error for the number field's name.</summary>
     public void ClearErrors()

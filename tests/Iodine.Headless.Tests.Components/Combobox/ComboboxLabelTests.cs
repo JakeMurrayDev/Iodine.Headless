@@ -208,7 +208,7 @@ public sealed class ComboboxLabelTests : IDisposable
     private string LabelOptions()
     {
         string? options = null;
-        foreach (JSRuntimeInvocation attach in test.Form.Invocations["attach"])
+        foreach (JSRuntimeInvocation attach in test.Snap(test.Form, "attach"))
         {
             if (attach.Arguments[1] is string json && json.Contains("\"label\":", StringComparison.Ordinal))
             {
@@ -216,7 +216,7 @@ public sealed class ComboboxLabelTests : IDisposable
             }
         }
 
-        foreach (JSRuntimeInvocation update in test.FormHandle.Invocations["update"])
+        foreach (JSRuntimeInvocation update in test.Snap(test.FormHandle, "update"))
         {
             if (update.Arguments[0] is string json && json.Contains("\"label\":", StringComparison.Ordinal))
             {

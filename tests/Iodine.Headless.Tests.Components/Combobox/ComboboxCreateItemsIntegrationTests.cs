@@ -236,12 +236,12 @@ public sealed class ComboboxCreateItemsIntegrationTests : IDisposable
         IRenderedComponent<ComboboxTypedHarness<int>> cut = Render<int>(new() { ["Items"] = items }, p => p.Add(x => x.WithTrigger, true));
         await cut.PressTriggerAsync(test);
         Assert.True(cut.Instance.Root!.Store.IsOpen);
-        int updates = test.CompositeHandle.Invocations["update"].Count;
+        int updates = test.Snap(test.CompositeHandle, "update").Length;
 
         await cut.TypeAsync(test, "user 1");
         await cut.TypeAsync(test, "user 12");
 
-        Assert.DoesNotContain(test.CompositeHandle.Invocations["update"].Skip(updates), update => update.Arguments[0] is string json && json.Contains("\"labels\":[", StringComparison.Ordinal));
+        Assert.DoesNotContain(test.Snap(test.CompositeHandle, "update").Skip(updates), update => update.Arguments[0] is string json && json.Contains("\"labels\":[", StringComparison.Ordinal));
     }
 
     // createItems.test.tsx (2026-11-30, M6 lane B, issue 467): an external grouped result of source items is a grouped
@@ -976,7 +976,7 @@ public sealed class ComboboxCreateItemsIntegrationTests : IDisposable
     private string LastListNavigationOptions()
     {
         string last = string.Empty;
-        foreach (JSRuntimeInvocation attach in test.Composite.Invocations["attach"])
+        foreach (JSRuntimeInvocation attach in test.Snap(test.Composite, "attach"))
         {
             if (attach.Arguments[1] is string json && json.Contains("\"virtual\":true", StringComparison.Ordinal))
             {
@@ -984,7 +984,7 @@ public sealed class ComboboxCreateItemsIntegrationTests : IDisposable
             }
         }
 
-        foreach (JSRuntimeInvocation update in test.CompositeHandle.Invocations["update"])
+        foreach (JSRuntimeInvocation update in test.Snap(test.CompositeHandle, "update"))
         {
             if (update.Arguments[0] is string json && json.Contains("\"virtual\":true", StringComparison.Ordinal))
             {

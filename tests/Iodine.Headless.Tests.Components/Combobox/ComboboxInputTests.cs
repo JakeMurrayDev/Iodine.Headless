@@ -70,7 +70,7 @@ public sealed class ComboboxInputTests : IDisposable
             .Add(x => x.Extra, (RenderFragment)Extra));
         Assert.Contains("\"decidesKeyDown\":true", test.LastOptions(ComboboxTwin.InputPart), StringComparison.Ordinal);
         ComboboxTwin input = test.TwinOf(ComboboxTwin.InputPart);
-        JSRuntimeInvocation attach = test.Composite.Invocations["attach"].Last(invocation => invocation.Arguments[1] is string json && json.Contains("\"reference\":{}", StringComparison.Ordinal));
+        JSRuntimeInvocation attach = test.Snap(test.Composite, "attach").Last(invocation => invocation.Arguments[1] is string json && json.Contains("\"reference\":{}", StringComparison.Ordinal));
         CompositeTwin reference = ((DotNetObjectReference<CompositeTwin>)attach.Arguments[2]!).Value;
         string home = ComboboxTestContext.Event(ComboboxTestContext.Key("Home"), "keydown", 2);
         string end = ComboboxTestContext.Event(ComboboxTestContext.Key("End"), "keydown", 3);
@@ -254,12 +254,12 @@ public sealed class ComboboxInputTests : IDisposable
         await cut.InvokeAsync(() => twin.OnInputChange(Report("a", 1)));
         await cut.InvokeAsync(() => twin.OnInputChange(Report("ab", 2)));
         Assert.Equal("ab", cut.Instance.Root!.Store.State.InputValue);
-        int updates = test.ComboboxHandle.Invocations["update"].Count;
+        int updates = test.Snap(test.ComboboxHandle, "update").Length;
 
         await cut.InvokeAsync(gate.SetResult);
 
         Assert.Equal("ab", cut.Instance.Root!.Store.State.InputValue);
-        Assert.DoesNotContain(test.ComboboxHandle.Invocations["update"].Skip(updates), update => update.Arguments[0] is string json && json.Contains("\"value\":\"a\"", StringComparison.Ordinal));
+        Assert.DoesNotContain(test.Snap(test.ComboboxHandle, "update").Skip(updates), update => update.Arguments[0] is string json && json.Contains("\"value\":\"a\"", StringComparison.Ordinal));
     }
 
     // The independent review of the Autocomplete audit's F3 (2026-12-01): the Escape a module reports while a typed open is in

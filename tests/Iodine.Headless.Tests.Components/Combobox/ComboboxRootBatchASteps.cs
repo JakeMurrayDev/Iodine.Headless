@@ -129,7 +129,7 @@ internal static class ComboboxRootBatchASteps
     public static Task ReportOrderAsync(this IRenderedComponent<ComboboxRootBatchAHost> cut, ComboboxTestContext test)
     {
         string ids = string.Join(",", cut.FindAll("[role=option]").Select(option => System.Text.Json.JsonSerializer.Serialize(option.Id)));
-        JSRuntimeInvocation attach = test.Composite.Invocations["attach"].Last(invocation => invocation.Arguments[1] is string json && json.Contains("\"reportItems\":true", StringComparison.Ordinal));
+        JSRuntimeInvocation attach = test.Snap(test.Composite, "attach").Last(invocation => invocation.Arguments[1] is string json && json.Contains("\"reportItems\":true", StringComparison.Ordinal));
         CompositeTwin twin = ((DotNetObjectReference<CompositeTwin>)attach.Arguments[2]!).Value;
         return cut.InvokeAsync(() => twin.OnItemsChange("{\"ids\":[" + ids + "]}"));
     }
@@ -186,7 +186,7 @@ internal static class ComboboxRootBatchASteps
     public static Task AutofillAsync<TComponent>(this IRenderedComponent<TComponent> cut, ComboboxTestContext test, string text)
         where TComponent : Microsoft.AspNetCore.Components.IComponent
     {
-        JSRuntimeInvocation attach = test.Form.Invocations["attach"].Last(invocation => invocation.Arguments[1] is string json && json.Contains("\"reportAutofill\":true", StringComparison.Ordinal));
+        JSRuntimeInvocation attach = test.Snap(test.Form, "attach").Last(invocation => invocation.Arguments[1] is string json && json.Contains("\"reportAutofill\":true", StringComparison.Ordinal));
         FormTwin twin = ((DotNetObjectReference<FormTwin>)attach.Arguments[2]!).Value;
         string payload = $$"""{"text":{{System.Text.Json.JsonSerializer.Serialize(text)}},"defaultPrevented":false,"event":{{ComboboxTestContext.InputEvent}}}""";
         return cut.InvokeAsync(() => twin.OnAutofill(payload));
@@ -230,7 +230,7 @@ internal static class ComboboxRootBatchASteps
     public static List<string> ListHandleOptions(this ComboboxTestContext test)
     {
         List<string> options = [];
-        foreach (JSRuntimeInvocation attach in test.Composite.Invocations["attach"])
+        foreach (JSRuntimeInvocation attach in test.Snap(test.Composite, "attach"))
         {
             if (attach.Arguments[1] is string json)
             {
@@ -238,7 +238,7 @@ internal static class ComboboxRootBatchASteps
             }
         }
 
-        foreach (JSRuntimeInvocation update in test.CompositeHandle.Invocations["update"])
+        foreach (JSRuntimeInvocation update in test.Snap(test.CompositeHandle, "update"))
         {
             if (update.Arguments[0] is string json)
             {
@@ -273,14 +273,14 @@ internal static class ComboboxRootBatchASteps
 
     private static CompositeTwin ListNavigationTwin(ComboboxTestContext test)
     {
-        JSRuntimeInvocation attach = test.Composite.Invocations["attach"].Last(invocation => invocation.Arguments[1] is string options && options.Contains("\"virtual\":true", StringComparison.Ordinal));
+        JSRuntimeInvocation attach = test.Snap(test.Composite, "attach").Last(invocation => invocation.Arguments[1] is string options && options.Contains("\"virtual\":true", StringComparison.Ordinal));
         return ((DotNetObjectReference<CompositeTwin>)attach.Arguments[2]!).Value;
     }
 
     private static Task RequestThroughTriggerAsync(IRenderedComponent<ComboboxRootBatchAHost> cut, ComboboxTestContext test, string id, string reason)
     {
         string marker = "\"triggerId\":\"" + id + "\"";
-        JSRuntimeInvocation attach = test.Interactions.Invocations["attach"].Last(invocation => invocation.Arguments[1] is string json && json.Contains(marker, StringComparison.Ordinal));
+        JSRuntimeInvocation attach = test.Snap(test.Interactions, "attach").Last(invocation => invocation.Arguments[1] is string json && json.Contains(marker, StringComparison.Ordinal));
         InteractionsTwin twin = ((DotNetObjectReference<InteractionsTwin>)attach.Arguments[2]!).Value;
         return cut.InvokeAsync(() => twin.OnRequest($$"""{"open":true,"reason":"{{reason}}","event":{{ComboboxTestContext.Click}},"triggerId":"{{id}}"}"""));
     }

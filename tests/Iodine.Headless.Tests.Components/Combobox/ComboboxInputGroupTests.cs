@@ -137,14 +137,14 @@ public sealed class ComboboxInputGroupTests : IDisposable
         IElement group = Render(new() { ["Disabled"] = true }).Find("[data-testid=group]");
 
         Assert.True(group.HasAttribute("data-disabled"));
-        string options = (string)test.Combobox.Invocations["attach"].Last(attach => attach.Arguments[1] is string json && json.Contains("\"part\":\"input-group\"", StringComparison.Ordinal)).Arguments[1]!;
+        string options = (string)test.Snap(test.Combobox, "attach").Last(attach => attach.Arguments[1] is string json && json.Contains("\"part\":\"input-group\"", StringComparison.Ordinal)).Arguments[1]!;
         Assert.Contains("\"disabled\":true", options, StringComparison.Ordinal);
     }
 
     private List<string> SessionOptions()
     {
         List<string> options = [];
-        foreach (JSRuntimeInvocation attach in test.Interactions.Invocations["attach"])
+        foreach (JSRuntimeInvocation attach in test.Snap(test.Interactions, "attach"))
         {
             if (attach.Arguments[0] is null && attach.Arguments[1] is string json)
             {
@@ -152,7 +152,7 @@ public sealed class ComboboxInputGroupTests : IDisposable
             }
         }
 
-        foreach (JSRuntimeInvocation update in test.InteractionsHandle.Invocations["update"])
+        foreach (JSRuntimeInvocation update in test.Snap(test.InteractionsHandle, "update"))
         {
             if (update.Arguments[0] is string json)
             {

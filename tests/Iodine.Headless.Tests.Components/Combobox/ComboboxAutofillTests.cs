@@ -71,7 +71,7 @@ public sealed class ComboboxAutofillTests : IDisposable
         await AutofillAsync(cut, "canada");
 
         Assert.Empty(cut.Instance.ValueChanges);
-        Assert.Empty(test.CompositeHandle.Invocations["labels"]);
+        Assert.Empty(test.Snap(test.CompositeHandle, "labels"));
     }
 
     // ComboboxRoot.test.tsx: object items with itemToStringLabel and itemToStringValue; an autofill with the value's form text
@@ -159,7 +159,7 @@ public sealed class ComboboxAutofillTests : IDisposable
 
     private Task AutofillAsync(IRenderedComponent<ComboboxHarness> cut, string text, bool prevented = false)
     {
-        JSRuntimeInvocation attach = test.Form.Invocations["attach"].Last(invocation => invocation.Arguments[1] is string json && json.Contains("\"reportAutofill\":true", StringComparison.Ordinal));
+        JSRuntimeInvocation attach = test.Snap(test.Form, "attach").Last(invocation => invocation.Arguments[1] is string json && json.Contains("\"reportAutofill\":true", StringComparison.Ordinal));
         FormTwin twin = ((DotNetObjectReference<FormTwin>)attach.Arguments[2]!).Value;
         string payload = $$"""{"text":{{System.Text.Json.JsonSerializer.Serialize(text)}},"defaultPrevented":{{(prevented ? "true" : "false")}},"event":{{ComboboxTestContext.InputEvent}}}""";
         return cut.InvokeAsync(() => twin.OnAutofill(payload));

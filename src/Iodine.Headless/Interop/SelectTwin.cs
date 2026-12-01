@@ -6,7 +6,8 @@ namespace Iodine.Headless.Interop;
 // (`activate` on the `select` twin, chosen by the user 2026-11-03): the module places the popup over the trigger, grows it
 // as the list scrolls, runs the scroll arrows, the trigger's release check and the items' press-and-release gates, and
 // classifies each item click. One twin per part: the Positioner's handle (placement, the window resize, the items'
-// activation delegated from it), each scroll arrow's, the Trigger's.
+// activation delegated from it), each scroll arrow's, the Trigger's. A scroll arrow's highlight clear is the popup list's
+// own, in the `composite` module (the Select audit's F1, 2026-12-01), so the arrows report nothing.
 // - `activate` (fallback run): on WebAssembly the module hands the item over (OnActivating) and asks the point inside the
 //   click's dispatch, so the item's declined consumer `onclick` runs there and its PreventPartHandler() stops the
 //   activation, the drag release's synthetic click included (SEL-PTR-11); on Server it reports the activation and the
@@ -47,9 +48,6 @@ internal sealed class SelectTwin(IJSRuntime jsRuntime)
 
     /// <summary>Occurs when aligned placement placed the popup.</summary>
     public event Action? Placed;
-
-    /// <summary>Occurs when the pointer moved over a scroll arrow, which clears the highlight.</summary>
-    public event Action? HighlightCleared;
 
     /// <summary>Occurs when the press that opened the popup was released away from the trigger and the popup.</summary>
     public event Action<EventSnapshot>? OpenCanceled;
@@ -100,10 +98,6 @@ internal sealed class SelectTwin(IJSRuntime jsRuntime)
     /// <summary>Receives the end of an aligned placement.</summary>
     [JSInvokable]
     public void OnPlaced() => Placed?.Invoke();
-
-    /// <summary>Receives a pointer movement over a scroll arrow.</summary>
-    [JSInvokable]
-    public void OnClearHighlight() => HighlightCleared?.Invoke();
 
     /// <summary>Receives the release of the opening press away from the trigger and the popup.</summary>
     /// <param name="eventJson">The JSON of the <c>mouseup</c>'s <see cref="EventSnapshot"/>.</param>

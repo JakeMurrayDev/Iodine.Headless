@@ -271,6 +271,23 @@ test.describe('<Select.Item />', () => {
     await expect(fixture).toHaveAttribute('data-value-changes', '');
   });
 
+  // The Select audit's F8 (2026-12-01; SEL-PTR-08): Base UI merges the consumer's onClick ahead of the item's own
+  // (SelectItem.tsx:170-193, mergeProps right to left), so it runs on every click of an enabled item, a click the item then
+  // ignores included. The ignored click is the title above's generic virtual click on an unhighlighted item.
+  test('port: runs the consumer onClick for a click the item ignores', async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'select-press-item', { defaultOpen: true, hover: false, placeholder: '', clickItems: 'two' });
+    const item = option(page, 'two');
+    await expect(item).toBeVisible();
+    await expect(item).not.toHaveAttribute('data-highlighted');
+
+    await item.evaluate((element) => element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 })));
+    await settle(fixture);
+
+    await expect(fixture).toHaveAttribute('data-item-clicks', 'two');
+    await expect(page.getByTestId('value')).toHaveText('');
+    await expect(fixture).toHaveAttribute('data-value-changes', '');
+  });
+
   // SEL-FOC-02. Base UI's `fireEvent.click` on the trigger and `user.click` on the item are real clicks.
   test('should focus the selected item upon opening the popup', async ({ page, mode }) => {
     await gotoPopupFixture(page, mode, 'select-press-item', { items: 'one|two|three' });

@@ -3,6 +3,7 @@
 @using System.Text.Json
 @using AngleSharp.Dom
 @using Bunit
+@using Iodine.Headless.Interop
 @using Microsoft.Extensions.DependencyInjection
 @using Microsoft.Extensions.Time.Testing
 @using Microsoft.JSInterop
@@ -411,6 +412,208 @@
         Assert.All(options, option => Assert.False(option.HasAttribute("data-selected")));
         Assert.Empty(changes);
     }
+
+    // The Select audit's F5 (2026-12-01; the orchestrator's decision: reproduce Base UI). Base UI's value registry keeps its
+    // length when its items unmount (`delete values[index]`, SelectItem.tsx:72-78), so an emptied list is a map change from a
+    // non-empty map whose value is no longer found (SelectPositioner.tsx:141-175): the value resets to null.
+    [Fact(DisplayName = "port: resets the value to null when every item is removed")]
+    [Trait("Requirement", "SEL-STA-12")]
+    [Trait("Requirement", "SEL-STA-14")]
+    [Trait("Requirement", "SEL-EVT-02")]
+    public async Task Resets_the_value_to_null_when_every_item_is_removed()
+    {
+        string[] items = ["a", "b"];
+        List<ValueChangeEventArgs<string>> changes = [];
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="string" DefaultValue="@("a")" OnValueChange="changes.Add">
+            <SelectTrigger data-testid="trigger">
+                <SelectValue>
+                    <Placeholder>Pick one</Placeholder>
+                </SelectValue>
+            </SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner>
+                    <SelectPopup>
+                        @foreach (string item in items)
+                        {
+                            <SelectItem @key="item" Value="@item">@item</SelectItem>
+                        }
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+
+        await ClickTriggerAsync(cut);
+        Assert.True(IsSelected(cut, "a"));
+
+        // The consumer empties the list while it loads new options.
+        items = [];
+        await RefreshAsync(cut);
+        await PublishOrderAsync(cut);
+
+        ValueChangeEventArgs<string> change = Assert.Single(changes);
+        Assert.Null(change.Value);
+        Assert.Equal(EventReason.None, change.Details.Reason);
+        Assert.Contains("Pick one", cut.Find("[data-testid=\"trigger\"]").TextContent, StringComparison.Ordinal);
+        Assert.Null(StoreOf<string>(cut).State.SelectedIndex);
+    }
+
+    [Fact(DisplayName = "port: removes every selection when every item is removed in multiple mode")]
+    [Trait("Requirement", "SEL-STA-13")]
+    [Trait("Requirement", "SEL-STA-14")]
+    [Trait("Requirement", "SEL-EVT-02")]
+    public async Task Removes_every_selection_when_every_item_is_removed_in_multiple_mode()
+    {
+        string[] items = ["a", "b", "c"];
+        List<ValueChangeEventArgs<IReadOnlyList<string>>> changes = [];
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="string" Multiple="true" DefaultValues="@(new[] { "a", "c" })" OnValuesChange="changes.Add">
+            <SelectTrigger data-testid="trigger">
+                <SelectValue />
+            </SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner>
+                    <SelectPopup>
+                        @foreach (string item in items)
+                        {
+                            <SelectItem @key="item" Value="@item">@item</SelectItem>
+                        }
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+
+        await ClickTriggerAsync(cut);
+        Assert.True(IsSelected(cut, "a"));
+
+        items = [];
+        await RefreshAsync(cut);
+        await PublishOrderAsync(cut);
+
+        ValueChangeEventArgs<IReadOnlyList<string>> change = Assert.Single(changes);
+        Assert.Empty(change.Value);
+        Assert.Equal(EventReason.None, change.Details.Reason);
+        Assert.Empty(StoreOf<string>(cut).Values);
+        Assert.Null(StoreOf<string>(cut).State.SelectedIndex);
+    }
+
+    // The review of the Select audit's F5 fix (2026-12-01): on Server the composite module's order report of the old items
+    // can arrive after the batch that replaced every item; C# joins it to the items it still has, none, so it reads as an
+    // empty list. Base UI's map never holds that state: it changes from the old items to the new ones in one commit
+    // (SelectPositioner.tsx:141-175, prevSize 2). So the stale empty report resets nothing, and the report of the new items
+    // reconciles against them as a change from a non-empty map.
+    [Fact(DisplayName = "port: a stale empty order report resets nothing, and the report of the new items reconciles against them")]
+    [Trait("Requirement", "SEL-STA-12")]
+    [Trait("Requirement", "SEL-STA-14")]
+    public async Task A_stale_empty_order_report_resets_nothing_and_the_report_of_the_new_items_reconciles_against_them()
+    {
+        (string Key, string Value)[] items = [("k1", "a"), ("k2", "b")];
+        List<ValueChangeEventArgs<string>> changes = [];
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="string" DefaultValue="@("a")" OnValueChange="changes.Add">
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner>
+                    <SelectPopup>
+                        @foreach ((string Key, string Value) item in items)
+                        {
+                            <SelectItem @key="item.Key" Value="@item.Value">@item.Value</SelectItem>
+                        }
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+        await ClickTriggerAsync(cut);
+        string stale = StaleOrderJson(cut);
+
+        // Every item is replaced by a new one, and the value is among none of them.
+        items = [("k3", "c"), ("k4", "d")];
+        await RefreshAsync(cut);
+        await cut.InvokeAsync(() => PopupCompositeTwin()!.OnItemsChange(stale));
+        Assert.Empty(changes);
+
+        await PublishOrderAsync(cut);
+
+        ValueChangeEventArgs<string> change = Assert.Single(changes);
+        Assert.Null(change.Value);
+        Assert.Equal(EventReason.None, change.Details.Reason);
+    }
+
+    // The same stale report when the new items still hold the value: nothing changes. Coverage: the base never reconciled an
+    // empty report; a planted fault that lets the stale report reconcile resets the value here.
+    [Fact(DisplayName = "port: a stale empty order report keeps a value the new items still hold")]
+    [Trait("Requirement", "SEL-STA-12")]
+    [Trait("Requirement", "SEL-STA-14")]
+    [Trait("Coverage", "audit-2026-12-01-select-F5")]
+    public async Task A_stale_empty_order_report_keeps_a_value_the_new_items_still_hold()
+    {
+        (string Key, string Value)[] items = [("k1", "a"), ("k2", "b")];
+        List<ValueChangeEventArgs<string>> changes = [];
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="string" DefaultValue="@("a")" OnValueChange="changes.Add">
+            <SelectTrigger data-testid="trigger"><SelectValue /></SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner>
+                    <SelectPopup>
+                        @foreach ((string Key, string Value) item in items)
+                        {
+                            <SelectItem @key="item.Key" Value="@item.Value">@item.Value</SelectItem>
+                        }
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+        await ClickTriggerAsync(cut);
+        string stale = StaleOrderJson(cut);
+
+        // Re-keyed items: new item instances (new ids) with the same values.
+        items = [("k3", "a"), ("k4", "b")];
+        await RefreshAsync(cut);
+        await cut.InvokeAsync(() => PopupCompositeTwin()!.OnItemsChange(stale));
+        await PublishOrderAsync(cut);
+
+        Assert.Empty(changes);
+        Assert.True(IsSelected(cut, "a"));
+        Assert.Contains("a", cut.Find("[data-testid=\"trigger\"]").TextContent, StringComparison.Ordinal);
+    }
+
+    // The review of the Select audit's F5 fix (2026-12-01): a popup that closes without a force-mount (opened by default, the
+    // trigger never focused) unmounts its list; Base UI's registry unmounts with it and reports no empty map, so the value
+    // stays. The popup's list handle goes with the popup, so its late report reaches no store. Coverage: the base never
+    // reconciled an empty report; a planted fault that keeps the popup's handlers subscribed after its disposal resets the
+    // value here.
+    [Fact(DisplayName = "port: closing a popup that unmounts its list keeps the value")]
+    [Trait("Requirement", "SEL-STA-12")]
+    [Trait("Requirement", "SEL-STA-14")]
+    [Trait("Coverage", "audit-2026-12-01-select-F5")]
+    public async Task Closing_a_popup_that_unmounts_its_list_keeps_the_value()
+    {
+        List<ValueChangeEventArgs<string>> changes = [];
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="string" DefaultOpen="true" DefaultValue="@("a")" OnValueChange="changes.Add">
+            <SelectTrigger data-testid="trigger"><SelectValue /></SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner>
+                    <SelectPopup>
+                        <SelectItem Value="@("a")">a</SelectItem>
+                        <SelectItem Value="@("b")">b</SelectItem>
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+        await PublishOrderAsync(cut);
+        CompositeTwin twin = PopupCompositeTwin()!;
+
+        await CloseAsync<string>(cut);
+        Assert.Empty(cut.FindAll("[role=\"option\"]"));
+
+        // The module's report of its now empty list, which reaches C# after the popup left.
+        await cut.InvokeAsync(() => twin.OnItemsChange(EmptyOrderJson));
+
+        Assert.Empty(changes);
+        Assert.Contains("a", cut.Find("[data-testid=\"trigger\"]").TextContent, StringComparison.Ordinal);
+    }
+
+    private const string EmptyOrderJson = "{\"ids\":[]}";
+
+    // The `composite` module's order report of the options rendered now, sent before a batch replaces them.
+    private static string StaleOrderJson(IRenderedComponent<SelectHost> cut) =>
+        "{\"ids\":[" + string.Join(',', cut.FindAll("[role=\"option\"]").Select(option => "\"" + option.Id + "\"")) + "]}";
 
     [Fact(DisplayName = "commits typeahead on a closed trigger when items are provided")]
     [Trait("Requirement", "SEL-STA-09")]

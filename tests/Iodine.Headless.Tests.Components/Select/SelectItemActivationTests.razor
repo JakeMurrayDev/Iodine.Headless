@@ -1,0 +1,59 @@
+@namespace Iodine.Headless.Tests.Components
+@inherits SelectTestBase
+@using Bunit
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.Extensions.DependencyInjection
+@using Microsoft.Extensions.Time.Testing
+@*
+    The Select audit's F4 (2026-12-01; SEL-PTR-08, SEL-PTR-12, SEL-EVT-04) at L2, beside its L4 title in select.spec.ts:
+    Base UI's Positioner is inert from the commit that closes the popup (SelectPositioner.tsx:132), so no click reaches an
+    item of the closed popup, and its consumer onClick does not run. On Server the close reaches the browser a round trip
+    after the click that closed it, so a click in that window is reported to C# after the close; the store activates nothing
+    then. An item of a closed popup still exists while the trigger's focus force-mounted the list (SEL-STA-09).
+*@
+
+@code {
+    // The trigger's onfocus force-mounts the list 0 ms later (SEL-STA-09); the timer runs under this clock.
+    private readonly FakeTimeProvider clock = new();
+
+    public SelectItemActivationTests()
+    {
+        Services.AddSingleton<TimeProvider>(clock);
+    }
+
+    [Fact(DisplayName = "port: a click reported on an item of the closed, force-mounted popup runs neither the consumer onclick nor the commit")]
+    [Trait("Requirement", "SEL-PTR-12")]
+    [Trait("Requirement", "SEL-EVT-04")]
+    public async Task A_click_reported_on_an_item_of_the_closed_popup_runs_neither_the_consumer_onclick_nor_the_commit()
+    {
+        int clicks = 0;
+        List<string?> changes = [];
+        Dictionary<string, object> attributes = new()
+        {
+            ["onclick"] = EventCallback.Factory.Create<MouseEventArgs>(this, () => clicks++),
+        };
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="string" OnValueChange="e => changes.Add(e.Value)">
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner AlignItemWithTrigger="false">
+                    <SelectPopup>
+                        <SelectItem Value="@("a")" @attributes="attributes">a</SelectItem>
+                        <SelectItem Value="@("b")">b</SelectItem>
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+        await cut.InvokeAsync(() => Trigger(cut).Focus());
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        await cut.InvokeAsync(() => { });
+        await OpenAsync(cut);
+        await CloseAsync<string>(cut);
+        Assert.Equal("false", Trigger(cut).GetAttribute("aria-expanded"));
+        Assert.Equal(2, cut.FindAll("[role=\"option\"]").Count);
+
+        await ClickOptionAsync(cut, "a");
+
+        Assert.Equal(0, clicks);
+        Assert.Empty(changes);
+    }
+}

@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   attach,
+  clearListHighlight,
   highlightListEdge,
   highlightListItem,
   holdListKey,
@@ -3355,6 +3356,31 @@ describe('highlightListEdge (port)', () => {
 
     await waitFor(() => {
       expect(descendantOf(harness.reference)).toBe(null);
+    });
+  });
+
+  // The Select audit's F1 (2026-12-01; ADR 04 Amendments 2026-12-01): the `select` module's scroll arrows clear the highlight
+  // as Base UI's `store.set('activeIndex', null)` does (SelectScrollArrow.tsx:91, 99). The effect that follows keeps the
+  // navigation cursor while an item is selected (useListNavigation.ts:427-438), so the next key moves on from the cleared
+  // item, where highlightListEdge's clear (the filter's, which navigates to -1) starts over from the first.
+  it('port: clearListHighlight clears and reports the highlight, keeping the cursor while an item is selected', async () => {
+    const harness = app({ reference: 'input', list: { virtual: true, selectedIndex: 0 }, session: { open: true } });
+    harness.reference.focus();
+    highlightListItem(harness.reference, harness.item(1), new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+    await waitFor(() => {
+      expect(descendantOf(harness.reference)).toBe(harness.item(1).id);
+    });
+
+    expect(clearListHighlight(menu(harness), new MouseEvent('mousemove'))).toBe(true);
+
+    expect(highlighted(harness.item(1))).toBe(false);
+    await waitFor(() => {
+      expect(harness.highlights.at(-1)?.index ?? null).toBe(null);
+    });
+    expect(clearListHighlight(menu(harness), undefined)).toBe(false);
+    keyDown(harness.reference, 'ArrowDown');
+    await waitFor(() => {
+      expect(descendantOf(harness.reference)).toBe(harness.item(2).id);
     });
   });
 

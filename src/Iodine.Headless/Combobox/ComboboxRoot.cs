@@ -50,8 +50,16 @@ public sealed class ComboboxRoot<TValue> : ComponentBase, IAsyncDisposable
 
     private bool filterSupplied;
 
+    private bool cultureSeeded;
+
+    private bool disposed;
+
     [Inject]
     private PartIdGenerator IdGenerator { get; set; } = null!;
+
+    // The audit's AUT F10 (2026-12-01): the browser's culture, which the default filter uses while Culture is not set.
+    [Inject]
+    private BrowserCulture BrowserCulture { get; set; } = null!;
 
     [Inject]
     private ILogger<ComboboxRoot<TValue>> Logger { get; set; } = null!;
@@ -200,9 +208,14 @@ public sealed class ComboboxRoot<TValue> : ComponentBase, IAsyncDisposable
     [Parameter]
     public Func<TValue, string, Func<TValue, string>?, bool>? Filter { get; set; }
 
-    // CMB-API-15
+    // CMB-API-15; the audit's AUT F10 (2026-12-01; ADR 01's row "UTL-I18N-08 (the browser's locale as the default culture)")
     /// <summary>Gets or sets the culture of the default filter.</summary>
-    /// <value><see langword="null"/>, the default, for <see cref="CultureInfo.CurrentCulture"/>.</value>
+    /// <value>
+    /// <see langword="null"/>, the default, for the culture of the browser's default locale, which the library reads once
+    /// per circuit or WebAssembly application after the first interactive render. Until then, and where the runtime has no
+    /// data for that locale, the filter uses <see cref="CultureInfo.CurrentCulture"/>, which on Blazor Server is the
+    /// circuit's culture; the list is filtered again when the browser's culture arrives, and the typed text is kept.
+    /// </value>
     [Parameter]
     public CultureInfo? Culture { get; set; }
 
@@ -367,17 +380,47 @@ public sealed class ComboboxRoot<TValue> : ComponentBase, IAsyncDisposable
         inputs.IsItemEqualToValue = IsItemEqualToValue;
         inputs.ItemHighlighted = OnItemHighlighted.HasDelegate ? highlighted ??= InvokeHighlightedAsync : null;
         inputs.ChildContent = ChildContent;
+        if (!cultureSeeded)
+        {
+            cultureSeeded = true;
+            Behavior.Store.SetDefaultCulture(BrowserCulture.Reported);
+        }
+
         Behavior.ApplyParameters(inputs, FloatingParent, Field, FormScope, EditContext, Direction?.Direction == TextDirection.Rtl);
+        if (!inputs.FilterSupplied)
+        {
+            BrowserCulture.ReportDegradedFilter(Logger, Culture ?? BrowserCulture.Current);
+        }
     }
 
     /// <inheritdoc />
     protected override void BuildRenderTree(RenderTreeBuilder builder) => Behavior.BuildRenderTree(builder);
 
     /// <inheritdoc />
-    protected override Task OnAfterRenderAsync(bool firstRender) => Behavior.OnAfterRenderAsync();
+    protected override Task OnAfterRenderAsync(bool firstRender)
+    {
+        // The audit's AUT F10: the browser's culture, read from the first interactive after-render, which a prerender never
+        // runs; the default filter filters again under it, and the text stays.
+        if (firstRender)
+        {
+            _ = BrowserCulture.ApplyWhenReportedAsync(JSRuntime, InvokeAsync, culture =>
+            {
+                if (!disposed)
+                {
+                    Behavior.Store.SetDefaultCulture(culture);
+                }
+            });
+        }
+
+        return Behavior.OnAfterRenderAsync();
+    }
 
     /// <inheritdoc />
-    public ValueTask DisposeAsync() => behavior?.DisposeAsync() ?? ValueTask.CompletedTask;
+    public ValueTask DisposeAsync()
+    {
+        disposed = true;
+        return behavior?.DisposeAsync() ?? ValueTask.CompletedTask;
+    }
 
     // CMB-API-36: actionsRef.close().
     /// <summary>Closes the popup, with the reason <see cref="EventReason.ImperativeAction"/>.</summary>

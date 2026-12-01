@@ -39,6 +39,7 @@ import {
   ownerWindow,
   platform,
   probeImage,
+  readDefaultLocale,
   valueToPercent,
   type DomOptions,
   type ImageLoadingStatus,
@@ -79,6 +80,21 @@ function defineSizes(element: HTMLElement, sizes: Partial<Record<'offsetWidth' |
     Object.defineProperty(element, name, { configurable: true, value });
   }
 }
+
+// 2026-12-01 (the audit's AUT F10 and NUM F3): the locale Base UI's undefined `locale` resolves to, which BrowserCulture reads.
+describe('readDefaultLocale', () => {
+  it("port: returns the locale Intl uses when none is given", () => {
+    expect(readDefaultLocale()).toBe(new Intl.NumberFormat().resolvedOptions().locale);
+  });
+
+  it("port: falls back to the navigator's language when Intl cannot answer, and to an empty string", () => {
+    const throwing = { NumberFormat: function NumberFormat() { throw new RangeError('no default locale'); } } as unknown as Pick<typeof Intl, 'NumberFormat'>;
+
+    expect(readDefaultLocale(throwing, { language: 'tr-TR' })).toBe('tr-TR');
+    expect(readDefaultLocale(null, { language: 'cs-CZ' })).toBe('cs-CZ');
+    expect(readDefaultLocale(null, null)).toBe('');
+  });
+});
 
 describe('platform', () => {
   const data = (userAgent: string, platformString: string, maxTouchPoints = 0) => ({ userAgent, platform: platformString, maxTouchPoints });

@@ -28,6 +28,33 @@ export { markRuntime, resetRuntimeMarks } from './twin';
 const noop = (): void => {};
 
 // ---------------------------------------------------------------------------------------------------------------
+// The browser's default locale (2026-12-01, the audit's AUT F10 and NUM F3; ADR 01's row "UTL-I18N-08 (the browser's
+// locale as the default culture)")
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * Reads the locale `Intl` uses when none is given, which is Base UI's `locale` left undefined: the collator of the list
+ * filters and NumberField's formatter. C#'s `BrowserCulture` reads it once per circuit or runtime.
+ * @param intl The `Intl` object, `null` for none; the page's outside the tests.
+ * @param nav The `navigator`, the fallback when `Intl` cannot answer, `null` for none; the page's outside the tests.
+ * @returns The locale's BCP 47 tag, or `''` when neither knows one.
+ */
+export function readDefaultLocale(
+  intl: Pick<typeof Intl, 'NumberFormat'> | null = typeof Intl === 'undefined' ? null : Intl,
+  nav: Pick<Navigator, 'language'> | null = typeof navigator === 'undefined' ? null : navigator,
+): string {
+  try {
+    const locale = intl === null ? '' : new intl.NumberFormat().resolvedOptions().locale;
+    if (locale) {
+      return locale;
+    }
+  } catch {
+    // An Intl without its default locale: the navigator's language stands in.
+  }
+  return nav?.language ?? '';
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Owner and shadow-DOM helpers (UTL-DOM-18..22)
 // ---------------------------------------------------------------------------------------------------------------
 

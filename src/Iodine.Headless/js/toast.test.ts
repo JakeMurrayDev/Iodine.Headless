@@ -842,6 +842,57 @@ describe('the viewport', () => {
     expect(document.activeElement).toBe(button);
   });
 
+  // Audit F2 and F8 (2026-12-01): the guards C# renders out of the tab order become tabbable in F6's own handler, and a
+  // module without a previous focus (a viewport created again after an F6) keeps the ones C# rendered tabbable out of it.
+  function renderGuards(element: HTMLElement, tabIndex: number): HTMLElement[] {
+    const guards = [0, 1, 2].map(() => {
+      const guard = document.createElement('span');
+      guard.tabIndex = tabIndex;
+      guard.setAttribute('data-base-ui-focus-guard', '');
+      return guard;
+    });
+    element.before(guards[0]!);
+    element.prepend(guards[1]!);
+    element.append(guards[2]!);
+    return guards;
+  }
+
+  it('port: F6 makes the guards tabbable in its own handler, before any update (TST-DOM-04, audit F2)', () => {
+    const element = document.createElement('div');
+    element.tabIndex = -1;
+    document.body.append(element);
+    const guards = renderGuards(element, -1);
+    const fake = createFakeTwin();
+    handles.push(attach(element, options({ part: 'viewport', empty: false, hovering: false, focused: false, hasEnding: false }), fake.twin));
+    expect(guards.map((guard) => guard.getAttribute('tabindex'))).toEqual(['-1', '-1', '-1']);
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F6', cancelable: true }));
+
+    expect(guards.map((guard) => guard.getAttribute('tabindex'))).toEqual(['0', '0', '0']);
+    expect(fake.reported<ToastReport>('OnReport').map((report) => report.kind)).toEqual(['f6']);
+  });
+
+  it('port: a module with no previous focus keeps the guards out of the tab order until its F6 (TST-FOC-13, audit F8)', () => {
+    const element = document.createElement('div');
+    element.tabIndex = -1;
+    document.body.append(element);
+    const guards = renderGuards(element, 0);
+    const fake = createFakeTwin();
+    const current: Partial<ToastOptions> = { part: 'viewport', empty: false, hovering: false, focused: false, hasEnding: false };
+    const handle = attach(element, options(current), fake.twin);
+    handles.push(handle);
+    expect(guards.map((guard) => guard.getAttribute('tabindex'))).toEqual(['-1', '-1', '-1']);
+
+    // A render that sets them tabbable again (another viewport's F6) is answered by the update that follows it.
+    guards.forEach((guard) => guard.setAttribute('tabindex', '0'));
+    handle.update(options(current));
+    expect(guards.map((guard) => guard.getAttribute('tabindex'))).toEqual(['-1', '-1', '-1']);
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F6', cancelable: true }));
+    handle.update(options(current));
+    expect(guards.map((guard) => guard.getAttribute('tabindex'))).toEqual(['0', '0', '0']);
+  });
+
   // PR 385's verifier nit (issue 316's follow-up): a viewport moved into a same-origin iframe has its guards in the frame's
   // realm, where `instanceof HTMLElement` of the host window is false.
   it('port: an inner guard inside a same-origin iframe moves focus to the first focusable toast', () => {

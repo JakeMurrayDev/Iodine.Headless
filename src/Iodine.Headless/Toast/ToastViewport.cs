@@ -40,7 +40,9 @@ public static class ToastViewportCssVars
 // (ADR 16 rule 6). Its handle reports hover, focus, F6, the window's focus and touches outside, which the store applies;
 // it is sent the store's flags, the first focusable toast's element and each close's focus hand-off (DP3 (i), chosen by
 // the user 2026-11-19). C# renders the three focus guards (TST-DOM-04, the shared renderer of DP3 (a)) while the list is
-// non-empty and F6 has recorded the previous focus; the module routes their focus.
+// non-empty, out of the tab order until this viewport's module has recorded the previous focus at F6; the module makes
+// them tabbable in its F6 handler, F6's own event as Base UI's guards render in F6's state update, and routes their focus
+// (audit F2). The previous focus is the module's, so a viewport created again starts without one (audit F8).
 // The toast list is a template parameter beside the base's ChildContent: PartBase already declares
 // `ChildContent : RenderFragment?`, so a `RenderFragment<…>` of that name throws at the first render (M6 track 9a, the DP5
 // fact, pending the user).
@@ -60,7 +62,8 @@ public sealed class ToastViewport<TData> : PartBase<ToastViewportState>
     private readonly Action onHandOff;
     private ToastProviderContext<TData>? provider;
     private ToastPartHandle? handle;
-    private StoreSelection<ToastStoreState<TData>, bool>? guarded;
+    private ElementReference? syncedElement;
+    private bool previousFocusRecorded;
     private RenderFragment? innerContent;
     private int appliedRevision;
     private bool disposed;
@@ -203,7 +206,6 @@ public sealed class ToastViewport<TData> : PartBase<ToastViewportState>
         toasts = subscription.Select(ToastSelectors<TData>.Toasts);
         expanded = subscription.Select(ToastSelectors<TData>.Expanded);
         focused = subscription.Select(ToastSelectors<TData>.Focused);
-        guarded = subscription.Select(ToastSelectors<TData>.Guarded);
     }
 
     /// <inheritdoc />
@@ -229,9 +231,9 @@ public sealed class ToastViewport<TData> : PartBase<ToastViewportState>
     /// <inheritdoc />
     protected override void BuildBeforeElement(RenderTreeBuilder builder)
     {
-        if (guarded!.Value)
+        if (toasts!.Value.Count > 0)
         {
-            FocusGuard.Render(builder);
+            FocusGuard.Render(builder, tabbable: previousFocusRecorded);
         }
     }
 
@@ -309,16 +311,16 @@ public sealed class ToastViewport<TData> : PartBase<ToastViewportState>
     // TST-DOM-04: the guards as the host's first and last children, the consumer's content between them.
     private void RenderGuardedContent(RenderTreeBuilder builder)
     {
-        bool withGuards = guarded!.Value;
+        bool withGuards = toasts!.Value.Count > 0;
         if (withGuards)
         {
-            FocusGuard.Render(builder);
+            FocusGuard.Render(builder, tabbable: previousFocusRecorded);
         }
 
         builder.AddContent(1, innerContent);
         if (withGuards)
         {
-            FocusGuard.Render(builder);
+            FocusGuard.Render(builder, tabbable: previousFocusRecorded);
         }
     }
 
@@ -330,14 +332,38 @@ public sealed class ToastViewport<TData> : PartBase<ToastViewportState>
             return Task.CompletedTask;
         }
 
-        provider!.Store.ApplyViewportReport(report.Kind, report.Resume == true);
+        // TST-FOC-01, TST-FOC-13 (audit F2): the module recorded the previous focus and made the guards tabbable at F6; C#
+        // renders them so from now on. A store write that does not change the focused flag renders nothing, so the render
+        // is asked for then.
+        ToastStore<TData> store = provider!.Store;
+        bool rerender = false;
+        if (report.Kind == "f6" && !previousFocusRecorded)
+        {
+            previousFocusRecorded = true;
+            rerender = store.State.Focused;
+        }
+
+        store.ApplyViewportReport(report.Kind, report.Resume == true);
+        if (rerender)
+        {
+            StateHasChanged();
+        }
+
         appliedRevision = Math.Max(appliedRevision, report.Revision);
-        provider.Store.OnReportApplied(report.Kind);
+        store.OnReportApplied(report.Kind);
         return SyncAsync();
     }
 
     private Task SyncAsync()
     {
+        // TST-FOC-13 (audit F8): a new element is a new module, with no previous focus; its attach keeps the guards out of
+        // the tab order, and C# renders them so from now on.
+        if (!ToastPartHandle.SameElement(Element, syncedElement))
+        {
+            syncedElement = Element;
+            previousFocusRecorded = false;
+        }
+
         ToastStore<TData> store = provider!.Store;
         ToastStoreState<TData> current = store.State;
         List<ElementReference> references = [];

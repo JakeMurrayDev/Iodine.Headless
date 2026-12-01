@@ -112,7 +112,9 @@ test.describe('Toast.Viewport', () => {
     await expect(page.getByTestId('viewport')).toBeFocused();
     await expect.poll(async () => recorded(fixture, 'data-reports')).toContain('f6');
 
+    // The viewport created again is rendered (its generation), with its guards.
     await page.getByTestId('remount-viewport').click();
+    await expect(page.getByTestId('viewport')).toHaveAttribute('data-generation', '1');
     await expect(page.locator('[data-base-ui-focus-guard]')).toHaveCount(3);
     await page.locator('[data-sync-button]').focus();
     await page.keyboard.press('Tab');

@@ -18,7 +18,6 @@ internal sealed record ToastHandOff(int Revision, string? TargetId);
 /// <param name="IsWindowFocused">Whether the browser window has focus.</param>
 /// <param name="Timeout">The provider's auto-dismiss delay in milliseconds.</param>
 /// <param name="Limit">The provider's limit of toasts shown at once.</param>
-/// <param name="HasPreviousFocus">Whether F6 has recorded the element focused before it, which the focus guards return to.</param>
 [StoreState]
 internal sealed partial record ToastStoreState<TData>(
     ToastList<TData> Toasts,
@@ -26,8 +25,7 @@ internal sealed partial record ToastStoreState<TData>(
     bool Focused,
     bool IsWindowFocused,
     double Timeout,
-    int Limit,
-    bool HasPreviousFocus = false)
+    int Limit)
     : IStoreState<ToastStoreState<TData>>;
 
 // TST §4.1, the selectors of store.ts:86-97. Named selectors are static readonly fields (UTL-STA-17).
@@ -46,9 +44,6 @@ internal static class ToastSelectors<TData>
     public static readonly Func<ToastStoreState<TData>, string, int> ToastVisibleIndex = static (state, id) => state.Toasts.VisibleIndex(id);
 
     public static readonly Func<ToastStoreState<TData>, bool> Focused = static state => state.Focused;
-
-    // TST-DOM-04, TST-FOC-13: the guards exist while the list is non-empty and F6 has recorded the previous focus.
-    public static readonly Func<ToastStoreState<TData>, bool> Guarded = static state => state.Toasts.Count > 0 && state.HasPreviousFocus;
 
     // TST-PTR-03: a toast is ending, which defers the collapse of a pointer leaving.
     public static readonly Func<ToastStoreState<TData>, bool> HasEnding = static state => state.Toasts.HasEnding;
@@ -388,9 +383,8 @@ internal sealed class ToastStore<TData> : ComponentStore<ToastStoreState<TData>>
                 ResumeUnlessExpandedOrOutOfFocus();
                 break;
 
-            // TST-KEY-01, TST-FOC-01, TST-FOC-13.
+            // TST-KEY-01, TST-FOC-01, TST-FOC-13: the previous focus is the viewport module's (audit F2, F8).
             case "f6":
-                Update(static (state, _) => state with { HasPreviousFocus = true }, true);
                 PauseTimers();
                 SetFocused(true);
                 break;

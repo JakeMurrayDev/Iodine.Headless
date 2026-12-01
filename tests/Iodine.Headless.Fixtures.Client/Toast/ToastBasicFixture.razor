@@ -33,7 +33,7 @@
         <button type="button" data-testid="add" @onclick="Add">add</button>
     }
     <ToastProvider TData="NoPayload" @ref="Provider" Timeout="@timeout" Limit="@(limit ?? 3)">
-        <ToastViewport @key="viewportGeneration" @ref="Viewport" data-testid="viewport" style="position: fixed; right: 16px; bottom: 16px; width: 300px">
+        <ToastViewport @key="viewportGeneration" @ref="Viewport" data-testid="viewport" data-generation="@viewportGeneration" style="position: fixed; right: 16px; bottom: 16px; width: 300px">
             <ToastsContent Context="toasts">
                 @if (shown)
                 {

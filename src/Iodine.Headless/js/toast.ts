@@ -1,8 +1,8 @@
 // The `toast` component module (ADR 04 §1; its scope in ADR 04 Amendments 2026-11-18, the `toast` cell; the 9b design
 // points of 2026-11-19, chosen by the user): Toast's own swipe gesture and its movement styles, the Root's measurement and
 // the Content observers, the Viewport's hover, focus, F6, window and touch listeners, the routing of the focus guards C#
-// renders, and the focus hand-off C# computes at close. One `ToastTwin` per part, three part literals (DP1 (a)); the
-// contract is docs/components/toast.md (§5.2, §6, §9). Transcribed from Base UI v1.9.0: toast/root/ToastRoot.tsx,
+// renders (tabbable from F6 on, audit F2), and the focus hand-off C# computes at close. One `ToastTwin` per part, three
+// part literals (DP1 (a)); the contract is docs/components/toast.md (§5.2, §6, §9). Transcribed from Base UI v1.9.0: toast/root/ToastRoot.tsx,
 // toast/viewport/ToastViewport.tsx, toast/content/ToastContent.tsx and the focus half of toast/store.ts.
 //
 // The store, its timers and every derived flag are C#'s (ADR 01 decision 4; the M6 plan's decision 19 (a)): the module
@@ -343,6 +343,21 @@ function attachViewport(
     previousFocus?.focus({ preventScroll: true });
   }
 
+  // TST-DOM-04, TST-FOC-13 (audit F2, F8): C# renders the three guards while the list is non-empty; they are in the tab
+  // order while this module holds the previous focus, which F6 records (Base UI renders them in F6's own state update) and
+  // nothing clears. A module attached to a viewport created again has none, so its guards stay out of the tab order.
+  function syncGuards(): void {
+    if (options.empty) {
+      return;
+    }
+    const tabIndex = previousFocus ? '0' : '-1';
+    for (const guard of [viewport.previousElementSibling, viewport.firstElementChild, viewport.lastElementChild]) {
+      if (isGuard(guard) && guard.getAttribute('tabindex') !== tabIndex) {
+        guard.setAttribute('tabindex', tabIndex);
+      }
+    }
+  }
+
   // TST-PTR-02..04 (flushMouseLeave, ToastViewport.tsx:136-151).
   function flushMouseLeave(): void {
     if (options.hasEnding || touchActive || !markedReadyForMouseLeave) {
@@ -447,6 +462,7 @@ function attachViewport(
     }
     event.preventDefault();
     previousFocus = activeElement(doc) as HTMLElement | null;
+    syncGuards();
     // The viewport's own focus event finds the stack focused already, so the F6 is one report.
     view.focused = true;
     viewport.focus({ preventScroll: true });
@@ -564,6 +580,7 @@ function attachViewport(
   viewport.addEventListener('pointerup', onPointerEnd);
   viewport.addEventListener('pointercancel', onPointerEnd);
   syncGlobalListeners();
+  syncGuards();
 
   return {
     update(optionsJson, nextReferences, nextCaptures) {
@@ -581,6 +598,7 @@ function attachViewport(
         view.focused = next.focused ?? false;
       }
       syncGlobalListeners();
+      syncGuards();
       // TST-PTR-03: the effect on `hasTransitioningToasts` (ToastViewport.tsx:151).
       if (endingChanged) {
         flushMouseLeave();

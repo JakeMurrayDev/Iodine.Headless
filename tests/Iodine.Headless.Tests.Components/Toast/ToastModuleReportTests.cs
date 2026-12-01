@@ -163,6 +163,32 @@ public sealed class ToastModuleReportTests : IDisposable
         Assert.True(store.AreTimersPaused);
     }
 
+    // Audit F2 and F8 (2026-12-01): the guards exist while the list is non-empty, out of the tab order until the viewport's
+    // module reports F6 (the module makes them tabbable in F6's own handler); a viewport created again starts without one.
+    [Fact(DisplayName = "port: the focus guards render out of the tab order while toasts exist, and in it once the viewport reports F6")]
+    [Trait("Requirement", "TST-DOM-04")]
+    [Trait("Requirement", "TST-FOC-13")]
+    public void The_focus_guards_render_out_of_the_tab_order_while_toasts_exist_and_in_it_once_the_viewport_reports_F6()
+    {
+        IRenderedComponent<ToastHost> cut = test.RenderHost();
+        Assert.Empty(cut.FindAll("[data-base-ui-focus-guard]"));
+
+        test.Run(cut, () => test.Manager.Add(new ToastObject { Id = "t" }));
+        Assert.Equal(["-1", "-1", "-1"], cut.FindAll("[data-base-ui-focus-guard]").Select(guard => guard.GetAttribute("tabindex")));
+
+        ToastTwin twin = cut.FindComponent<ToastViewport<NoPayload>>().Instance.Twin!;
+        test.Run(cut, () => twin.OnReport("""{"revision":1,"kind":"f6"}"""));
+        Assert.Equal(["0", "0", "0"], cut.FindAll("[data-base-ui-focus-guard]").Select(guard => guard.GetAttribute("tabindex")));
+
+        // A second F6 while already focused changes nothing, and the guards stay tabbable through an empty list.
+        test.Run(cut, () => twin.OnReport("""{"revision":2,"kind":"f6"}"""));
+        test.Run(cut, () => test.Manager.Close("t"));
+        test.Run(cut, () => cut.FindComponent<ToastProvider<NoPayload>>().Instance.Store.RemoveToast("t"));
+        Assert.Empty(cut.FindAll("[data-base-ui-focus-guard]"));
+        test.Run(cut, () => test.Manager.Add(new ToastObject { Id = "u" }));
+        Assert.Equal(["0", "0", "0"], cut.FindAll("[data-base-ui-focus-guard]").Select(guard => guard.GetAttribute("tabindex")));
+    }
+
     [Fact(DisplayName = "port: a close computes the focus hand-off before the store notifies, a timer's close included (TST §16 Q6)")]
     [Trait("Requirement", "TST-FOC-07")]
     [Trait("Requirement", "TST-FOC-08")]

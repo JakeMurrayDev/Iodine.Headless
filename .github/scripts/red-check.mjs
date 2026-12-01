@@ -285,15 +285,18 @@ export function judge(added, outcomes, { buildFailed = false, failedFiles = [] }
  * Coverage ports (ADR 11 Amendments 2026-11-19): titles for behaviour the base branch already has. They run against the
  * base like any added test, but they must pass there: one that is red there proves a change the pull request makes, so
  * its marker would hide that change, and the check fails. Their red is shown in the pull request with a planted fault.
+ * One that cannot run against the base, its project not building there or its vitest file not loading, is not judged
+ * (ADR 11 Amendments 2026-12-01, PR 474): it is listed apart, and it is judged whenever its project builds.
  * @param {string[]} coverage the added coverage titles of one layer
  * @param {Map<string, string>} outcomes what running them against the base branch's src/ produced
- * @param {{ buildFailed?: boolean }} [options]
+ * @param {{ buildFailed?: boolean, failedFiles?: string[] }} [options]
  */
-export function judgeCoverage(coverage, outcomes, { buildFailed = false } = {}) {
-  const verdict = { passed: [], red: [], skipped: [], notRun: [], ok: true };
+export function judgeCoverage(coverage, outcomes, { buildFailed = false, failedFiles = [] } = {}) {
+  const verdict = { passed: [], red: [], skipped: [], notRun: [], unjudged: [], ok: true };
   for (const name of coverage) {
-    const outcome = buildFailed ? 'failed' : outcomes.get(name);
-    if (outcome === 'passed') verdict.passed.push(name);
+    const outcome = buildFailed ? undefined : outcomes.get(name);
+    if (buildFailed || (outcome === undefined && failedFiles.includes(name.split('::')[0] ?? ''))) verdict.unjudged.push(name);
+    else if (outcome === 'passed') verdict.passed.push(name);
     else if (outcome === 'failed') verdict.red.push(name);
     else if (outcome === 'skipped') verdict.skipped.push(name);
     else verdict.notRun.push(name);
@@ -362,6 +365,13 @@ export function summarize(layers) {
       }
       if (coverageVerdict.notRun.length > 0) {
         lines.push('', `**${layer}: these coverage titles did not run against the base branch's src/:**`, names(coverageVerdict.notRun));
+      }
+      if ((coverageVerdict.unjudged ?? []).length > 0) {
+        lines.push(
+          '',
+          `${layer}: these coverage titles are not judged (the project does not build against the base), or their test file does not load there; they are judged whenever they can run:`,
+          names(coverageVerdict.unjudged),
+        );
       }
     }
   }
@@ -526,7 +536,7 @@ function main() {
         outcomes = split.outcomes;
       }
       if (result.added.length > 0) result.verdict = judge(result.added, outcomes, { buildFailed, failedFiles });
-      if (result.coverage.length > 0) result.coverageVerdict = judgeCoverage(result.coverage, outcomes, { buildFailed });
+      if (result.coverage.length > 0) result.coverageVerdict = judgeCoverage(result.coverage, outcomes, { buildFailed, failedFiles });
     }
   }
 

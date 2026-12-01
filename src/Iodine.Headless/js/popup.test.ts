@@ -21,9 +21,26 @@ const session = vi.hoisted(() => ({
       this.listeners.delete(listener);
     };
   },
+  // The session's event bus: the open change a commit relays (`openchange`).
+  handlers: new Map<string, Set<(data: unknown) => void>>(),
+  events: {
+    on(event: string, handler: (data: unknown) => void) {
+      const all = session.handlers.get(event) ?? new Set();
+      all.add(handler);
+      session.handlers.set(event, all);
+    },
+    off(event: string, handler: (data: unknown) => void) {
+      session.handlers.get(event)?.delete(handler);
+    },
+    emit(event: string, data?: unknown) {
+      for (const handler of [...(session.handlers.get(event) ?? [])]) {
+        handler(data);
+      }
+    },
+  },
 }));
 vi.mock('./interactions', () => ({
-  getSession: (token: string) => ({ token }),
+  getSession: (token: string) => (token === session.token ? session : { token }),
   acquireSession: () => {
     session.references += 1;
     return session;
@@ -592,10 +609,46 @@ describe.each([false, true])('the viewport (synchronous: %s)', (synchronous) => 
   });
 });
 
-// Issue 176 (audit F3, 2026-12-01; PSH-ANI-05): the Viewport names its session in `data-iodine-viewport`, and the module
-// attaches its role in the microtask after the batch that inserted it, before C#'s attach from `OnAfterRender`, which adopts
-// it. The module observes the test document from its import, as it does the page's.
-describe('the viewport attached at insertion', () => {
+// Issue 176 (audit F3, 2026-12-01; PSH-ANI-05; ADR 04 Amendments 2026-12-01): C# attaches the Viewport's role at its first
+// after-render, without waiting for the portal's move, and a role in the portal's hidden node measures once the popup is
+// shown. A page's first Viewport is in the page before the module has loaded: the module attaches it when it loads, from
+// the session its `data-iodine-viewport` names, and C#'s attach adopts that role. The module observes no document.
+describe('the viewport attached before the portal\'s move', () => {
+  const resizeObservers: { callback: ResizeObserverCallback; targets: Element[]; connected: boolean }[] = [];
+
+  beforeEach(() => {
+    resizeObservers.length = 0;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        private readonly entry: { callback: ResizeObserverCallback; targets: Element[]; connected: boolean };
+        constructor(callback: ResizeObserverCallback) {
+          this.entry = { callback, targets: [], connected: true };
+          resizeObservers.push(this.entry);
+        }
+        observe(target: Element) {
+          this.entry.targets.push(target);
+        }
+        unobserve() {}
+        disconnect() {
+          this.entry.connected = false;
+        }
+      },
+    );
+  });
+
+  afterEach(() => {
+    session.handlers.clear();
+    vi.useRealTimers();
+  });
+
+  /** Runs the resize observations a layout would deliver once a hidden popup is shown. */
+  function deliverResizes(): void {
+    for (const observer of resizeObservers.filter((entry) => entry.connected)) {
+      observer.callback([], observer as unknown as ResizeObserver);
+    }
+  }
+
   /** What C#'s opening batch inserts: the portal's node over the positioner, the popup and the marked viewport. */
   function renderInsertedViewport(hidden: boolean): RenderedViewport & { node: HTMLElement } {
     const triggers = [withRect(document.createElement('button'), 0, 0, 100, 50), withRect(document.createElement('button'), 200, 100, 100, 50)];
@@ -624,11 +677,34 @@ describe('the viewport attached at insertion', () => {
     return { node, positioner, popup, viewport, triggers, size };
   }
 
-  it('port: a trigger change rendered before C#\'s attach morphs, and the attach adopts the morph and reports it', async () => {
+  /** The module as a page loads it for its first popup, with the opening batch already applied. */
+  async function loadModule(): Promise<typeof import('./popup')> {
+    vi.resetModules();
+    return import('./popup');
+  }
+
+  it('port: C#\'s attach inside the portal\'s hidden node measures once the portal\'s move shows the popup', () => {
+    const rendered = renderInsertedViewport(true);
+    activate(rendered, 0);
+    document.body.appendChild(rendered.node);
+    attachTo(rendered.viewport, openViewport, createFakeTwin());
+    expect(rendered.positioner.style.getPropertyValue('--positioner-width')).toBe('');
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    container.appendChild(rendered.node);
+    rendered.node.style.display = '';
+    deliverResizes();
+
+    expect(rendered.positioner.style.getPropertyValue('--positioner-width')).toBe('120px');
+    expect(rendered.positioner.style.getPropertyValue('--positioner-height')).toBe('40px');
+  });
+
+  it('port: a viewport in the page when the module loads morphs a trigger change rendered before C#\'s attach, which adopts it', async () => {
     const rendered = renderInsertedViewport(false);
     activate(rendered, 0);
     document.body.appendChild(rendered.node);
-    await settle();
+    const module = await loadModule();
     expect(rendered.positioner.style.getPropertyValue('--positioner-width')).toBe('120px');
 
     activate(rendered, 1);
@@ -637,49 +713,65 @@ describe('the viewport attached at insertion', () => {
 
     const previous = rendered.viewport.firstElementChild as HTMLElement;
     expect(previous.hasAttribute('data-previous')).toBe(true);
-    expect(previous.hasAttribute('inert')).toBe(true);
     expect(previous.textContent).toBe('One');
     expect(rendered.viewport.lastElementChild).toBe(next);
     expect(rendered.viewport.getAttribute('data-activation-direction')).toBe('right down');
-    expect(rendered.viewport.hasAttribute('data-transitioning')).toBe(true);
 
     const twin = createFakeTwin();
-    attachTo(rendered.viewport, openViewport, twin);
+    handles.push(module.attach(rendered.viewport, JSON.stringify(openViewport), twin.twin));
     expect(rendered.viewport.querySelectorAll('[data-previous]')).toHaveLength(1);
-    expect(twin.reported<PopupViewportReport>(VIEWPORT_REPORT)).toEqual([{ activationDirection: 'right down', transitioning: true }]);
+    expect(twin.reported<PopupViewportReport>(module.VIEWPORT_REPORT)).toEqual([{ activationDirection: 'right down', transitioning: true }]);
   });
 
-  it('port: a viewport inserted in the portal\'s hidden node measures once the portal\'s move shows it', async () => {
-    const rendered = renderInsertedViewport(true);
-    activate(rendered, 0);
-    document.body.appendChild(rendered.node);
-    await settle();
-    expect(rendered.positioner.style.getPropertyValue('--positioner-width')).toBe('');
-
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    container.appendChild(rendered.node);
-    rendered.node.style.display = '';
-    await settle();
-
-    expect(rendered.positioner.style.getPropertyValue('--positioner-width')).toBe('120px');
-    expect(rendered.positioner.style.getPropertyValue('--positioner-height')).toBe('40px');
-  });
-
-  it('port: a role attached at insertion is disposed when its viewport leaves before C#\'s attach', async () => {
+  it('port: a role the module attached at its load ends when C# attaches the element in another role, when the session closes, or after its bound', async () => {
     const references = session.references;
-    const rendered = renderInsertedViewport(false);
-    activate(rendered, 0);
-    document.body.appendChild(rendered.node);
-    await settle();
+
+    // C#'s attach of the element names no viewport: the role the load attached is disposed.
+    const first = renderInsertedViewport(false);
+    activate(first, 0);
+    document.body.appendChild(first.node);
+    let module = await loadModule();
     expect(session.references).toBe(references + 1);
-    expect(session.listeners.size).toBe(1);
-
-    rendered.node.remove();
-    await settle();
-
+    handles.push(module.attach(first.viewport, JSON.stringify({ sessionToken: 'session', popup: {} }), createFakeTwin().twin));
     expect(session.references).toBe(references);
     expect(session.listeners.size).toBe(0);
+    document.body.replaceChildren();
+
+    // The session closes before C#'s attach.
+    const second = renderInsertedViewport(false);
+    activate(second, 0);
+    document.body.appendChild(second.node);
+    module = await loadModule();
+    expect(session.references).toBe(references + 1);
+    session.events.emit('openchange', { open: false, reason: 'outside-press' });
+    expect(session.references).toBe(references);
+    document.body.replaceChildren();
+
+    // No attach comes at all: the role ends after its bound.
+    vi.useFakeTimers();
+    const third = renderInsertedViewport(false);
+    activate(third, 0);
+    document.body.appendChild(third.node);
+    module = await loadModule();
+    expect(session.references).toBe(references + 1);
+    vi.advanceTimersByTime(module.INSERTED_VIEWPORT_BOUND_MS);
+    expect(session.references).toBe(references);
+    expect(session.listeners.size).toBe(0);
+  });
+
+  it('port: a marked element outside a portal\'s popup, or naming a session whose trigger is not open, gets no role at the module\'s load', async () => {
+    const references = session.references;
+    const outside = document.createElement('div');
+    outside.setAttribute('data-iodine-viewport', 'session');
+    outside.appendChild(current('Spoofed'));
+    document.body.appendChild(outside);
+    const closed = renderInsertedViewport(false);
+    document.body.appendChild(closed.node);
+
+    await loadModule();
+
+    expect(session.references).toBe(references);
+    expect(closed.positioner.style.getPropertyValue('--positioner-width')).toBe('');
   });
 });
 

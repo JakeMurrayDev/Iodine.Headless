@@ -1025,6 +1025,33 @@ describe('size', () => {
     expect(getPopupSizeVars(popup, positioner)).toEqual({ popupWidth: 'auto', popupHeight: 'auto', positionerWidth: '250px', positionerHeight: '220px' });
   });
 
+  // The audit's F9 (2026-12-01): on Server the open's batch can show the Trigger active and the Popup attached and started
+  // before the Content's portal handle moves it into the Viewport, a round trip later. Base UI's portal places the Content
+  // at the commit, so its first size pass measures it; the module's pass measured the empty Popup and nothing measured
+  // again when the Content arrived.
+  it('port: measures the open Content that moves into the Viewport after the popup has started', async () => {
+    globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+    const rendered = renderMenu();
+    const popup = rendered.popup!;
+    const positioner = rendered.positioner!;
+    let moved = false;
+    mockOffsetSize(popup, () => (moved ? { width: 300, height: 200 } : { width: 0, height: 0 }));
+    popup.setAttribute('data-starting-style', '');
+    rendered.commit('item-1');
+    const content = rendered.item('item-1').content!;
+    const target = content.parentElement!;
+    content.remove();
+    await flushMicrotasks();
+    popup.removeAttribute('data-starting-style');
+    await settle();
+
+    moved = true;
+    target.appendChild(content);
+    await settle();
+
+    expect(getPopupSizeVars(popup, positioner)).toEqual({ popupWidth: 'auto', popupHeight: 'auto', positionerWidth: '300px', positionerHeight: '200px' });
+  });
+
   it('does not animate popup sizing when kept nested default content first moves into the portal', async () => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
     const rendered = renderMenu({ keepMounted: true });
@@ -1199,6 +1226,22 @@ describe('the List', () => {
     keyDown(rendered.item('item-1').trigger, 'PageDown');
     expect(outer.mock.calls.map(([event]) => (event as KeyboardEvent).key)).toEqual(['PageDown']);
     document.body.removeEventListener('keydown', outer);
+  });
+});
+
+describe('the document listeners', () => {
+  // The audit's F11 (2026-12-01): the routing of the Viewport's guards before its handle attaches is the menu's, so a
+  // document `focusin` listener is added once per menu, where each Trigger added its own.
+  it('port: adds one document focusin listener per menu, however many Triggers it has', async () => {
+    const added = vi.spyOn(document, 'addEventListener');
+    try {
+      renderMenu({ values: ['item-1', 'item-2', 'item-3'] });
+      await settle();
+
+      expect(added.mock.calls.filter(([type]) => type === 'focusin')).toHaveLength(1);
+    } finally {
+      added.mockRestore();
+    }
   });
 });
 

@@ -17,12 +17,11 @@ namespace Iodine.Headless;
 /// Add a <see cref="MenuInput"/> to the popup and place the items in a <see cref="MenuList"/>. A plain submenu inside a
 /// filterable menu stays plain; wrap each searchable submenu in its own provider.
 /// </remarks>
-public sealed class MenuFilterProvider : ComponentBase, IDisposable
+public sealed class MenuFilterProvider : ComponentBase
 {
     private MenuFilterProviderContext? context;
     private bool filterSupplied;
     private bool valueSupplied;
-    private bool disposed;
 
     [Inject]
     private ILogger<MenuFilterProvider> Logger { get; set; } = null!;
@@ -128,9 +127,10 @@ public sealed class MenuFilterProvider : ComponentBase, IDisposable
         // runs; the default filter filters again under it, and the query stays.
         if (firstRender)
         {
+            // A provider removed meanwhile notifies no one: its menu's subscriptions went with it.
             _ = BrowserCulture.ApplyWhenReportedAsync(JSRuntime, InvokeAsync, culture =>
             {
-                if (!disposed && Culture is null)
+                if (Culture is null)
                 {
                     context?.SetCulture(culture);
                 }
@@ -149,9 +149,6 @@ public sealed class MenuFilterProvider : ComponentBase, IDisposable
         builder.AddComponentParameter(3, nameof(CascadingValue<MenuFilterProviderContext>.ChildContent), ChildContent);
         builder.CloseComponent();
     }
-
-    /// <inheritdoc />
-    public void Dispose() => disposed = true;
 }
 
 // MNU-STR-14 (MenuRoot.tsx:768-783, MenuSubmenuRoot.tsx:22-32): what the provider cascades, IsFixed. The MenuRoot or

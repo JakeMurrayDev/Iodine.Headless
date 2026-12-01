@@ -532,6 +532,11 @@ internal static class OwnershipRegistry
         new("toast", "Root", "data-starting-style", Writer.CsharpToJs, "ToastRootState.TransitionStatus"),
         new("toast", "Root", "data-ending-style", Writer.CsharpToJs, "ToastRootState.TransitionStatus"),
         new("toast", "Root", "--toast-swipe-movement-x", Writer.Js),
+        // The Toast audit, F4 (2026-12-01): inside a viewport, C# renders the stack variables until the Root's attach and
+        // the module writes them from then on, from the viewport's update.
+        new("toast", "Root", "--toast-index", Writer.CsharpToJs),
+        new("toast", "Root", "--toast-offset-y", Writer.CsharpToJs),
+        new("toast", "Root", "--toast-height", Writer.CsharpToJs),
         new("toast", "Root", "transition", Writer.Js),
         new("toast", "Root", "transform", Writer.Js),
         // The Positioner and Arrow (M6 track 9b; toast.md §5.7, the Tooltip precedent; DP4 (a) of the Toast track, chosen

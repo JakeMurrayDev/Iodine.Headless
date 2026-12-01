@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Bunit;
+using Microsoft.AspNetCore.Components;
 
 // The namespace is the project's root: a namespace named after the family would hide the parts' types.
 namespace Iodine.Headless.Tests.Components;
@@ -58,17 +59,20 @@ public sealed class ToastStackBatchTests : IDisposable
         Measure(cut, "newer", 30);
         test.Run(cut, () => test.Manager.Close("newer"));
 
-        // List order newer (ending: its DOM index, height 0), older (visible 0, under the ending toast's 0 px).
-        JsonElement stacks = LastViewportOptions().GetProperty("stacks");
-        Assert.Equal(2, stacks.GetArrayLength());
-        (int Index, double OffsetY, double? Height)[] entries =
-        [
-            .. stacks.EnumerateArray().Select(entry => (
+        // List order newer (ending: its DOM index, height 0, so no --toast-height), older (visible 0, under 0 px). Each entry
+        // names its root by its index among the update's references.
+        (JsonElement options, object?[] references) = LastViewportUpdate();
+        Dictionary<string, string> ids = cut.FindComponents<ToastRoot<NoPayload>>().ToDictionary(root => root.Instance.Element!.Value.Id, root => root.Instance.Toast.Id);
+        Dictionary<string, (int Index, double OffsetY, double? Height)> entries = options.GetProperty("stacks").EnumerateArray().ToDictionary(
+            entry => ids[((ElementReference)references[entry.GetProperty("rootRef").GetInt32()]!).Id],
+            entry => (
                 entry.GetProperty("index").GetInt32(),
                 entry.GetProperty("offsetY").GetDouble(),
-                entry.TryGetProperty("height", out JsonElement height) && height.ValueKind == JsonValueKind.Number ? height.GetDouble() : (double?)null)),
-        ];
-        Assert.Equal([(0, 0d, (double?)null), (0, 0d, 40d)], entries);
+                entry.TryGetProperty("height", out JsonElement height) ? height.GetDouble() : (double?)null));
+
+        Assert.Equal(2, entries.Count);
+        Assert.Equal((0, 0d, (double?)null), entries["newer"]);
+        Assert.Equal((0, 0d, (double?)40d), entries["older"]);
     }
 
     // The root's measurement report, as the module sends it at the attach; a revision above any the root applied.
@@ -86,12 +90,11 @@ public sealed class ToastStackBatchTests : IDisposable
                 && (json.Contains("\"part\":\"root\"", StringComparison.Ordinal) || json.Contains("\"part\":\"viewport\"", StringComparison.Ordinal)))
             .Select(invocation => (string)invocation.Arguments[0]!)];
 
-    private JsonElement LastViewportOptions()
+    // The options and the references of the viewport's last update.
+    private (JsonElement Options, object?[] References) LastViewportUpdate()
     {
-        string json = test.Context.JSInterop.Invocations
-            .Where(invocation => invocation.Identifier is "update" or "attach")
-            .Select(invocation => invocation.Arguments.OfType<string>().FirstOrDefault(argument => argument.Contains("\"part\":\"viewport\"", StringComparison.Ordinal)))
-            .Last(argument => argument is not null)!;
-        return JsonDocument.Parse(json).RootElement;
+        JSRuntimeInvocation update = test.Context.JSInterop.Invocations.Last(invocation => invocation.Identifier == "update"
+            && invocation.Arguments.Count > 1 && invocation.Arguments[0] is string json && json.Contains("\"part\":\"viewport\"", StringComparison.Ordinal));
+        return (JsonDocument.Parse((string)update.Arguments[0]!).RootElement, (object?[])update.Arguments[1]!);
     }
 }

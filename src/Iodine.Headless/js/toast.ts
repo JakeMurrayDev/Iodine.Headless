@@ -70,6 +70,9 @@ const SWIPE_DIRECTION_ATTRIBUTE = 'data-swipe-direction';
 const ENDING_STYLE_ATTRIBUTE = 'data-ending-style';
 const MOVEMENT_X = '--toast-swipe-movement-x';
 const MOVEMENT_Y = '--toast-swipe-movement-y';
+const STACK_INDEX = '--toast-index';
+const STACK_OFFSET_Y = '--toast-offset-y';
+const STACK_HEIGHT = '--toast-height';
 
 // ADR 04 Amendments 2026-11-18, the bands paragraph (decision 5 as revised, chosen by the user): Base UI passes the drag
 // styles through the Root's merged `style` prop, where the consumer's wins (ToastRoot.tsx:445-459,476-482), and writes the
@@ -82,6 +85,21 @@ const NOOP = () => {};
 // ---------------------------------------------------------------------------------------------------------------
 // Options and reports
 // ---------------------------------------------------------------------------------------------------------------
+
+// Audit F4 (2026-12-01; ADR 16): the stack variables of a viewport's roots travel in its one update (TST-DOM-10..12).
+/** One root's stack variables; mirrors `ToastStackOptions` in C#. */
+export interface ToastStackEntry {
+  /** The index, among the viewport's references, of the root's element; absent in a root's own options. */
+  rootRef?: number | null;
+  /** `--toast-index`. */
+  index: number;
+  /** `--toast-offset-y`, in pixels. */
+  offsetY: number;
+  /** `--toast-height`, in pixels; absent when it is not set. */
+  height?: number | null;
+  /** The root's number of these values, increasing with each change: the newest wins, whatever order they arrive in. */
+  revision: number;
+}
 
 /** The part a handle serves; mirrors the part literals of `ToastTwin` in C#. */
 export type ToastPart = 'viewport' | 'root' | 'content';
@@ -125,6 +143,10 @@ export interface ToastOptions extends TwinOptions {
   lifecycle?: number;
   /** Content: the index, among the references, of its Root's element. */
   rootRef?: number | null;
+  /** Root inside a viewport: its stack variables at the attach; later ones arrive in the viewport's `stacks`. */
+  stack?: ToastStackEntry | null;
+  /** Viewport: the stack variables of every root inside it. */
+  stacks?: ToastStackEntry[] | null;
 }
 
 /** What a Viewport reports; C# applies each to the store. */
@@ -248,6 +270,50 @@ function takeOver(element: HTMLElement, style: string | null | undefined): void 
     element.style.cssText = '';
   }
   styleWriter(element).setConsumer(style ?? null);
+}
+
+// Audit F4: a root's newest stack variables, kept on its element so that the viewport's update and the root's own attach
+// meet whatever order they arrive in, and written in the band under the consumer's style once the root's handle has taken
+// the style over (Base UI merges them into the Root's `style` ahead of the consumer's, ToastRoot.tsx:476-482).
+const rootStack = Symbol('iodine.toast.stack');
+
+interface StackedRoot extends HTMLElement {
+  [rootStack]?: ToastStackEntry;
+}
+
+function writeStack(root: HTMLElement, entry: ToastStackEntry): void {
+  const band = styleWriter(root).layer(DRAG_BAND);
+  band.set(STACK_INDEX, String(entry.index));
+  band.set(STACK_OFFSET_Y, `${entry.offsetY}px`);
+  if (entry.height === null || entry.height === undefined) {
+    band.remove(STACK_HEIGHT);
+  } else {
+    band.set(STACK_HEIGHT, `${entry.height}px`);
+  }
+}
+
+function applyStack(root: HTMLElement, entry: ToastStackEntry): void {
+  const held = root as StackedRoot;
+  const current = held[rootStack];
+  if (current && current.revision > entry.revision) {
+    return;
+  }
+  held[rootStack] = entry;
+  if ((root as unknown as Record<symbol, boolean>)[takenOver]) {
+    writeStack(root, entry);
+  }
+}
+
+function applyStacks(entries: ToastStackEntry[] | null | undefined, references: TwinReferences, captures: TwinCaptures): void {
+  if (!entries) {
+    return;
+  }
+  for (const entry of entries) {
+    const root = resolveReference<HTMLElement>(references, entry.rootRef, captures);
+    if (root) {
+      applyStack(root, entry);
+    }
+  }
 }
 
 // PR 385's verifier nit: `isHTMLElement` also recognises a guard of a same-origin iframe's realm (issue 316).
@@ -581,6 +647,7 @@ function attachViewport(
   viewport.addEventListener('pointercancel', onPointerEnd);
   syncGlobalListeners();
   syncGuards();
+  applyStacks(options.stacks, references, captures);
 
   return {
     update(optionsJson, nextReferences, nextCaptures) {
@@ -592,6 +659,7 @@ function attachViewport(
       options = next;
       references = nextReferences;
       captures = nextCaptures;
+      applyStacks(next.stacks, references, captures);
       // The store's flags replace the optimistic view only once C# has applied every report sent.
       if ((next.revision ?? 0) >= revision) {
         view.hovering = next.hovering ?? false;
@@ -665,6 +733,14 @@ function attachRoot(root: HTMLElement, initial: ToastOptions, channel: TwinChann
   takeOver(root, options.style);
   const dragBand: StyleLayer = styleWriter(root).layer(DRAG_BAND);
   const measurementBand: StyleLayer = styleWriter(root).layer(MEASUREMENT_BAND);
+  // Audit F4: the stack variables of the attach, or newer ones the viewport sent before it.
+  if (options.stack) {
+    applyStack(root, options.stack);
+  }
+  const heldStack = (root as StackedRoot)[rootStack];
+  if (heldStack) {
+    writeStack(root, heldStack);
+  }
 
   function report(kind: ToastRootReportKind, extra?: Partial<ToastReport>): void {
     revision++;
@@ -974,6 +1050,7 @@ function attachRoot(root: HTMLElement, initial: ToastOptions, channel: TwinChann
       }
       dragBand.clear();
       measurementBand.clear();
+      delete (root as StackedRoot)[rootStack];
     },
   };
 }

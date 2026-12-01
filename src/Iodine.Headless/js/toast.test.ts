@@ -12,6 +12,7 @@ import {
   dismissDirection,
   type ToastOptions,
   type ToastReport,
+  type ToastStackEntry,
 } from './toast';
 import type { TwinHandle } from './twin';
 import { createFakeTwin, type FakeTwin } from './test-support/fake-twin';
@@ -569,6 +570,60 @@ describe('the revision rule', () => {
     expect(root.element.style.getPropertyValue('--toast-swipe-movement-x')).toBe('0px');
     expect(root.element.style.transform).toBe('');
     expect(root.reports().at(-1)).toEqual(expect.objectContaining({ kind: 'height', lifecycle: 1 }));
+  });
+});
+
+// Audit F4 (2026-12-01): a viewport's roots receive their stack variables in its one update, written in the band under the
+// consumer's style; each root numbers its values, so the newest wins whatever order they arrive in.
+describe('the stack variables', () => {
+  function attachViewportWith(entries: ToastStackEntry[], references: HTMLElement[]): TwinHandle {
+    const element = document.createElement('div');
+    document.body.append(element);
+    const handle = attach(element, options({ part: 'viewport', empty: false, stacks: entries }), createFakeTwin().twin, references);
+    handles.push(handle);
+    return handle;
+  }
+
+  it('port: a root writes its attach values, and the viewport update writes newer ones and ignores older ones', () => {
+    const root = attachRoot({ style: 'color: red', stack: { index: 0, offsetY: 0, revision: 1 } });
+    expect(root.element.style.getPropertyValue('--toast-index')).toBe('0');
+    expect(root.element.style.getPropertyValue('--toast-offset-y')).toBe('0px');
+    expect(root.element.style.getPropertyValue('--toast-height')).toBe('');
+
+    const viewport = attachViewportWith([{ rootRef: 0, index: 1, offsetY: 40, height: 30, revision: 2 }], [root.element]);
+    expect(root.element.style.getPropertyValue('--toast-index')).toBe('1');
+    expect(root.element.style.getPropertyValue('--toast-offset-y')).toBe('40px');
+    expect(root.element.style.getPropertyValue('--toast-height')).toBe('30px');
+    expect(root.element.style.color).toBe('red');
+
+    viewport.update(options({ part: 'viewport', empty: false, stacks: [{ rootRef: 0, index: 5, offsetY: 90, revision: 1 }] }), [root.element]);
+    expect(root.element.style.getPropertyValue('--toast-index')).toBe('1');
+
+    viewport.update(options({ part: 'viewport', empty: false, stacks: [{ rootRef: 0, index: 2, offsetY: 70, height: null, revision: 3 }] }), [root.element]);
+    expect(root.element.style.getPropertyValue('--toast-index')).toBe('2');
+    expect(root.element.style.getPropertyValue('--toast-height')).toBe('');
+  });
+
+  it('port: values the viewport sent before the root attached are kept for it when they are newer than its own', () => {
+    const element = document.createElement('div');
+    document.body.append(element);
+    element.setAttribute('style', '--toast-index: 0; --toast-offset-y: 0px');
+    attachViewportWith([{ rootRef: 0, index: 3, offsetY: 120, revision: 4 }], [element]);
+    // Not yet taken over: the element keeps the style C# rendered.
+    expect(element.style.getPropertyValue('--toast-index')).toBe('0');
+
+    attachRoot({ stack: { index: 1, offsetY: 40, revision: 2 } }, element);
+
+    expect(element.style.getPropertyValue('--toast-index')).toBe('3');
+    expect(element.style.getPropertyValue('--toast-offset-y')).toBe('120px');
+  });
+
+  it("port: the consumer's style wins over the stack variables, as Base UI merges it after them", () => {
+    const root = attachRoot({ style: '--toast-index: 7', stack: { index: 0, offsetY: 0, revision: 1 } });
+    attachViewportWith([{ rootRef: 0, index: 1, offsetY: 40, revision: 2 }], [root.element]);
+
+    expect(root.element.style.getPropertyValue('--toast-index')).toBe('7');
+    expect(root.element.style.getPropertyValue('--toast-offset-y')).toBe('40px');
   });
 });
 

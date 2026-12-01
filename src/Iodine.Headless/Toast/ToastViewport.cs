@@ -42,7 +42,8 @@ public static class ToastViewportCssVars
 // the user 2026-11-19). C# renders the three focus guards (TST-DOM-04, the shared renderer of DP3 (a)) while the list is
 // non-empty, out of the tab order until this viewport's module has recorded the previous focus at F6; the module makes
 // them tabbable in its F6 handler, F6's own event as Base UI's guards render in F6's state update, and routes their focus
-// (audit F2). The previous focus is the module's, so a viewport created again starts without one (audit F8).
+// (audit F2). The previous focus is the module's, so a viewport created again starts without one (audit F8). The roots
+// inside it send their stack variables through its one update (audit F4, the ToastViewportStack it cascades).
 // The toast list is a template parameter beside the base's ChildContent: PartBase already declares
 // `ChildContent : RenderFragment?`, so a `RenderFragment<…>` of that name throws at the first render (M6 track 9a, the DP5
 // fact, pending the user).
@@ -60,10 +61,18 @@ public sealed class ToastViewport<TData> : PartBase<ToastViewportState>
     private readonly RenderFragment guardedContent;
     private readonly Action<ToastReport> onReport;
     private readonly Action onHandOff;
+    private readonly ToastViewportStack stack;
     private ToastProviderContext<TData>? provider;
     private ToastPartHandle? handle;
     private ElementReference? syncedElement;
     private bool previousFocusRecorded;
+    private bool synced;
+    private ElementReference[]? references;
+    private ElementReference? referencedFocus;
+    private ElementReference? referencedHandOff;
+    private int? focusRef;
+    private int? handOffRef;
+    private ToastHandOffOptions? handOffOptions;
     private RenderFragment? innerContent;
     private int appliedRevision;
     private bool disposed;
@@ -82,6 +91,7 @@ public sealed class ToastViewport<TData> : PartBase<ToastViewportState>
         guardedContent = RenderGuardedContent;
         onReport = report => _ = InvokeAsync(() => ApplyReport(report));
         onHandOff = () => _ = disposed ? Task.CompletedTask : SyncAsync();
+        stack = new ToastViewportStack(() => disposed || !synced ? Task.CompletedTask : SyncAsync());
     }
 
     [Inject]
@@ -174,6 +184,7 @@ public sealed class ToastViewport<TData> : PartBase<ToastViewportState>
         await PopupPortalContext.WhenMoved(Portal);
         if (!disposed)
         {
+            synced = true;
             await SyncAsync();
         }
     }
@@ -317,7 +328,12 @@ public sealed class ToastViewport<TData> : PartBase<ToastViewportState>
             FocusGuard.Render(builder, tabbable: previousFocusRecorded);
         }
 
-        builder.AddContent(1, innerContent);
+        // Audit F4: the roots inside send their stack variables through this viewport's update.
+        builder.OpenComponent<CascadingValue<ToastViewportStack>>(1);
+        builder.AddComponentParameter(2, nameof(CascadingValue<ToastViewportStack>.Value), stack);
+        builder.AddComponentParameter(3, nameof(CascadingValue<ToastViewportStack>.IsFixed), true);
+        builder.AddComponentParameter(4, nameof(CascadingValue<ToastViewportStack>.ChildContent), innerContent);
+        builder.CloseComponent();
         if (withGuards)
         {
             FocusGuard.Render(builder, tabbable: previousFocusRecorded);
@@ -366,11 +382,32 @@ public sealed class ToastViewport<TData> : PartBase<ToastViewportState>
 
         ToastStore<TData> store = provider!.Store;
         ToastStoreState<TData> current = store.State;
-        List<ElementReference> references = [];
-        int? focusTarget = ToastPartHandle.Reference(references, store.ElementOf(store.FirstFocusableToast()));
-        ToastHandOffOptions? handOff = store.HandOff is { } request
-            ? new ToastHandOffOptions(request.Revision, request.TargetId is null, ToastPartHandle.Reference(references, store.ElementOf(request.TargetId)))
-            : null;
+
+        // Audit F4: the roots' stack variables, then the first focusable toast and the hand-off target, which are roots too.
+        // The references are built again only when one of them changed, so a hover allocates no list.
+        bool stackChanged = stack.Refresh();
+        ElementReference? focusElement = store.ElementOf(store.FirstFocusableToast());
+        ToastHandOff? request = store.HandOff;
+        ElementReference? handOffElement = request is null ? null : store.ElementOf(request.TargetId);
+        if (stackChanged || references is null || !ToastPartHandle.SameElement(focusElement, referencedFocus) || !ToastPartHandle.SameElement(handOffElement, referencedHandOff))
+        {
+            List<ElementReference> list = [.. stack.Elements];
+            focusRef = ToastPartHandle.Reference(list, focusElement);
+            handOffRef = ToastPartHandle.Reference(list, handOffElement);
+            references = [.. list];
+            referencedFocus = focusElement;
+            referencedHandOff = handOffElement;
+        }
+
+        if (request is null)
+        {
+            handOffOptions = null;
+        }
+        else if (handOffOptions is not { } sent || sent.Revision != request.Revision || sent.TargetRef != handOffRef)
+        {
+            handOffOptions = new ToastHandOffOptions(request.Revision, request.TargetId is null, handOffRef);
+        }
+
         ToastOptions options = new()
         {
             Part = ToastTwin.ViewportPart,
@@ -379,9 +416,10 @@ public sealed class ToastViewport<TData> : PartBase<ToastViewportState>
             Hovering = current.Hovering,
             Focused = current.Focused,
             HasEnding = current.Toasts.HasEnding,
-            FocusTargetRef = focusTarget,
-            HandOff = handOff,
+            FocusTargetRef = focusRef,
+            HandOff = handOffOptions,
+            Stacks = stack.Entries.Count > 0 ? stack.Entries : null,
         };
-        return handle!.SyncAsync(Element, options, [.. references]);
+        return handle!.SyncAsync(Element, options, references);
     }
 }

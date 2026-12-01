@@ -107,6 +107,8 @@ export function createPopupHarness(options: HarnessOptions = {}): PopupHarness {
   let sessionOptions: InteractionsOptions = {};
   let stash: Record<string, unknown> | null = null;
   let answered = 0;
+  // ADR 04 Amendments 2026-12-01: the number of the last trigger request the store declined, as C#'s session sends it.
+  let declined = 0;
   let answering = true;
   let batching = false;
   let batchClose: { revision: number; reason: string } | null = null;
@@ -119,7 +121,7 @@ export function createPopupHarness(options: HarnessOptions = {}): PopupHarness {
       ...sessionOptions,
       sessionToken: token,
       relay,
-      session: { ...sessionOptions.session, open, activeTriggerId, ...(answered > 0 ? { answered } : {}) },
+      session: { ...sessionOptions.session, open, activeTriggerId, ...(answered > 0 ? { answered } : {}), ...(declined > 0 ? { declined } : {}) },
     };
     sessionHandle?.update(JSON.stringify(sessionOptions));
   };
@@ -142,6 +144,13 @@ export function createPopupHarness(options: HarnessOptions = {}): PopupHarness {
     return record;
   };
 
+  // ADR 04 Amendments 2026-12-01: a trigger's request carries its number, which C# names when its store declines it.
+  const declineRequest = (payload: Record<string, unknown>) => {
+    if (typeof payload.request === 'number') {
+      declined = payload.request;
+    }
+  };
+
   // The popup store's open-change sequence (ADR 05 §2): the consumer first, a cancel honoured, then the write and the relay.
   const commit = (payload: Record<string, unknown>): HarnessChangeDetails => {
     const next = payload.open === true;
@@ -153,6 +162,7 @@ export function createPopupHarness(options: HarnessOptions = {}): PopupHarness {
       // a commit that has not arrived yet.
       if (answering && options.commit !== false) {
         answered += 1;
+        declineRequest(payload);
         sendSession();
       }
       return change;
@@ -238,6 +248,11 @@ export function createPopupHarness(options: HarnessOptions = {}): PopupHarness {
       } else if (methodName === 'OnPress') {
         if (options.onTriggerClick?.(payload.event as EventInfo) !== false) {
           commit({ ...payload, reason: (payload.reason as string | undefined) ?? 'trigger-press' });
+        } else if (answering) {
+          // C# answers a press the consumer vetoed (InteractionsTriggerBehavior.AnswerDeclinedAsync).
+          answered += 1;
+          declineRequest(payload);
+          sendSession();
         }
       }
       return Promise.resolve(undefined as T);

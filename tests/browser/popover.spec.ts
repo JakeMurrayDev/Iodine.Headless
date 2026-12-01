@@ -2327,3 +2327,40 @@ for (const [variant, name] of [['contained', 'contained triggers'], ['detached',
     });
   });
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The effective open state (ADR 04 Amendments 2026-12-01; audit 2026-12-01, composite F1): on Server a press's request
+// reaches C# a round trip before its commit comes back. Base UI's next press reads the state the first press set
+// (useClick.ts:94-122), so a double click inside the round trip toggles twice.
+// ---------------------------------------------------------------------------------------------------------------------
+
+test.describe('<Popover.Trigger /> presses inside the round trip', () => {
+  test('port: a double click on the trigger of a closed popover opens and closes it, under circuit latency on Server', async ({ page, mode }) => {
+    test.skip(mode !== 'server', 'the press is in flight for a circuit round trip on Server only');
+    await delayCircuit(page, 150);
+    const fixture = await gotoPopupFixture(page, mode, 'popover-root', {});
+    const trigger = page.getByTestId('trigger');
+
+    await trigger.dblclick();
+    await settle(fixture);
+
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(await openChanges(fixture)).toEqual(['true:trigger-press', 'false:trigger-press']);
+  });
+
+  test('port: a double click on the trigger of an open popover closes and reopens it, under circuit latency on Server', async ({ page, mode }) => {
+    test.skip(mode !== 'server', 'the press is in flight for a circuit round trip on Server only');
+    await delayCircuit(page, 150);
+    const fixture = await gotoPopupFixture(page, mode, 'popover-root', {});
+    const trigger = page.getByTestId('trigger');
+    await trigger.click();
+    await expect(page.getByTestId('popover-popup')).toBeVisible();
+    await settle(fixture);
+
+    await trigger.dblclick();
+    await settle(fixture);
+
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(await openChanges(fixture)).toEqual(['true:trigger-press', 'false:trigger-press', 'true:trigger-press']);
+  });
+});

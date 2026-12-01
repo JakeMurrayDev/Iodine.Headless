@@ -1870,3 +1870,30 @@ test.describe('Server relaxations (tooltip.md §9)', () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The effective open state (ADR 04 Amendments 2026-12-01; audit 2026-12-01, popover-tooltip F1): on Server the rest
+// timer's open request reaches C# a round trip before its commit comes back. Base UI's tooltip is open from that
+// `setOpen`, so a press on the trigger inside the window is a press on an open tooltip (TIP-PTR-11), never a press that
+// the open then outlives.
+// ---------------------------------------------------------------------------------------------------------------------
+
+test.describe('<Tooltip.Trigger /> a press inside the hover open\'s round trip', () => {
+  test('port: a press on the trigger while its hover open is in flight closes the tooltip with trigger-press, under circuit latency on Server', async ({ page, mode }) => {
+    test.skip(mode !== 'server', 'the open is in flight for a circuit round trip on Server only');
+    await delayCircuit(page, 150);
+    const fixture = await gotoPopupFixture(page, mode, 'tooltip-root', { case: 'contained', delay: 100 });
+    const trigger = page.locator('[data-testid="trigger"]');
+    await freezeClock(page);
+
+    await trigger.hover();
+    // The rest timer fires and the trigger sends its open; the press follows inside the round trip.
+    await page.clock.runFor(100);
+    await clickInPlace(page);
+    await settle(fixture);
+    await runFrame(page);
+
+    await expect(page.locator('[data-testid="popup"]')).toHaveCount(0);
+    expect(await openChanges(fixture)).toEqual(['true:trigger-hover', 'false:trigger-press']);
+  });
+});

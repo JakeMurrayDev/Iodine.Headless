@@ -642,6 +642,11 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
     private async Task EscapeAsync(ComboboxRequest request)
     {
         ComboboxStore root = Store;
+
+        // The independent review (2026-12-01): the module reported the Escape after the typed change, so it is decided after
+        // that change's handler, which may still be awaiting a consumer callback before its open request. WhenAny: the
+        // handler's own observer reports its exception.
+        await Task.WhenAny(root.InputChangeSettled);
         if (request.PendingOpen && root.IsOpen)
         {
             await root.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.EscapeKey, request.Event));

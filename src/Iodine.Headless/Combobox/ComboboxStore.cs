@@ -55,6 +55,12 @@ internal abstract class ComboboxStore : PopupLifecycleStore<ComboboxStoreState>,
     /// <summary>Gets the typeahead the trigger runs on the closed list, or <see langword="null"/> while it is off.</summary>
     public abstract CompositeTypeaheadOptions? TriggerTypeahead { get; }
 
+    /// <summary>
+    /// Gets the number of the last input report C# had received when it last committed the input text, which the input's
+    /// writer compares with its newest report (the Combobox audit's F4, 2026-12-01).
+    /// </summary>
+    public abstract int InputAck { get; }
+
     /// <summary>Gets a value indicating whether pressing the input opens the popup.</summary>
     public abstract bool OpenOnInputClick { get; }
 
@@ -411,6 +417,9 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
     // The number of the last input report received, which every committed text acknowledges (InputAck; audit F4).
     private int inputSeq;
 
+    // inputSeq when the input text was last committed (a new InputRevision).
+    private int inputAck;
+
     // An item's value moved at its rendered position since the selection's index was last re-asserted (audit F9).
     private bool selectedIndexStale;
 
@@ -525,6 +534,9 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
             return derivedTypeahead;
         }
     }
+
+    /// <inheritdoc />
+    public override int InputAck => inputAck;
 
     /// <inheritdoc />
     public override bool OpenOnInputClick => inputs.OpenOnInputClick;
@@ -686,7 +698,7 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
     }
 
     /// <inheritdoc />
-    public override async Task HandleInputChangeAsync(string text, bool typed, bool composing, EventSnapshot @event, int seq = 0, bool compositionEnd = false)
+    public override Task HandleInputChangeAsync(string text, bool typed, bool composing, EventSnapshot @event, int seq = 0, bool compositionEnd = false)
     {
         // The Combobox audit's F4 (2026-12-01): every commit from here on acknowledges this report, so the input's writer
         // knows the committed text answers it.
@@ -694,14 +706,10 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
 
         // ComboboxInput.tsx:230-238 (the Combobox audit's F7, 2026-12-01): a composition's end only writes the text, as typed
         // input; onChange's follow-ups (the single clear, the open, the highlight's clear) belong to the `input` events.
-        if (compositionEnd)
-        {
-            await RunHandlerAsync(() => SetInputValueAsync(text, CreateDetails(EventReason.InputChange, @event), typed: true));
-            return;
-        }
-
         // Base UI's post-commit effects run after the whole handler, its highlight clear included (ComboboxInput.tsx:311-316).
-        await RunHandlerAsync(() => HandleInputChangeCoreAsync(text, typed, composing, @event));
+        return compositionEnd
+            ? RunHandlerAsync(() => SetInputValueAsync(text, CreateDetails(EventReason.InputChange, @event), typed: true))
+            : RunHandlerAsync(() => HandleInputChangeCoreAsync(text, typed, composing, @event));
     }
 
     // ComboboxClear.tsx:100-128: the text and the value, each with its own details, then no highlight with the click, all in
@@ -1071,13 +1079,16 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
             {
                 InputValue = text,
                 InputRevision = textChanged ? state.InputRevision + 1 : state.InputRevision,
-                InputAck = textChanged ? inputSeq : state.InputAck,
                 HasSelectedValue = ComputeHasSelectedValue(next.SelectionMode),
             };
         }
 
         keptTypedText = null;
         inputParametersApplied = true;
+        if (textChanged)
+        {
+            inputAck = inputSeq;
+        }
 
         Write(state);
         RefreshDerivation(State);
@@ -1326,7 +1337,8 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
             else if (typed)
             {
                 // A controlled text the consumer kept: the input's handle writes it over the typed edit.
-                Write(State with { InputRevision = State.InputRevision + 1, InputAck = inputSeq });
+                inputAck = inputSeq;
+                Write(State with { InputRevision = State.InputRevision + 1 });
                 NotifyInputValueCommitted();
             }
 
@@ -1780,7 +1792,8 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
         bool controlledTyped = typed && inputValueState.IsControlled;
         if (!string.Equals(committed, State.InputValue, StringComparison.Ordinal) || inputValueState.IsControlled && !controlledTyped)
         {
-            Write(State with { InputValue = committed, InputRevision = State.InputRevision + 1, InputAck = inputSeq });
+            inputAck = inputSeq;
+            Write(State with { InputValue = committed, InputRevision = State.InputRevision + 1 });
             RefreshDerivation(State);
         }
         else if (controlledTyped && !string.Equals(committed, text, StringComparison.Ordinal))
@@ -1789,7 +1802,8 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
             // is written over the edit now; otherwise the render decides (ApplyInputs).
             if (inputParametersApplied || !inputs.OnInputValueChange.HasDelegate && !inputs.InputValueChanged.HasDelegate)
             {
-                Write(State with { InputRevision = State.InputRevision + 1, InputAck = inputSeq });
+                inputAck = inputSeq;
+                Write(State with { InputRevision = State.InputRevision + 1 });
             }
             else
             {

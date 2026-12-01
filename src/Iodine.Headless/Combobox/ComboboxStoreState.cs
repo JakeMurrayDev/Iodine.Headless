@@ -26,10 +26,6 @@ namespace Iodine.Headless;
 /// <param name="ForceMounted">Whether the list is mounted while closed for typeahead or autofill.</param>
 /// <param name="InputValue">The committed input text.</param>
 /// <param name="InputRevision">A counter raised by every committed input write, the input <c>value</c> writer's revision.</param>
-/// <param name="InputAck">
-/// The number of the last input report C# had processed when it committed <paramref name="InputValue"/>, which the writer
-/// compares with its newest report (the Combobox audit's F4, 2026-12-01).
-/// </param>
 /// <param name="HasSelectedValue">Whether a value is selected (single) or at least one is (multiple).</param>
 /// <param name="HasItems">Whether the root was given items.</param>
 /// <param name="FilteredCount">The number of filtered items when the root was given items.</param>
@@ -57,7 +53,6 @@ internal sealed partial record ComboboxStoreState(
     bool ForceMounted,
     string InputValue,
     int InputRevision,
-    int InputAck,
     bool HasSelectedValue,
     bool HasItems,
     int FilteredCount,
@@ -126,7 +121,6 @@ internal sealed partial record ComboboxStoreState(
         ForceMounted: false,
         InputValue: string.Empty,
         InputRevision: 0,
-        InputAck: 0,
         HasSelectedValue: false,
         HasItems: false,
         FilteredCount: 0,

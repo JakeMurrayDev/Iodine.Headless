@@ -470,7 +470,7 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
             PopupId = state.ElementIds.Popup,
             Value = state.InputValue,
             ValueRevision = state.InputRevision,
-            InputAck = state.InputAck,
+            InputAck = root.InputAck,
             Open = state.Lifecycle.EffectiveOpen,
             Mounted = state.Lifecycle.Mounted,
             Rtl = Rtl,

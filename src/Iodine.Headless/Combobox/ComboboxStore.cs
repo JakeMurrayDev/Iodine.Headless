@@ -997,7 +997,6 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
     {
         ArgumentNullException.ThrowIfNull(next);
         bool firstSet = !initialized;
-        ComboboxRootInputs<TValue> previous = inputs;
         inputs = next;
 
         // AUT-STA-09 (AutocompleteRoot.tsx:107-125, AriaCombobox.tsx:283; design point 1 (i) of M5 track 11, settled by the
@@ -1111,14 +1110,12 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
         lastItems = next.Items;
         lastGroups = next.ItemGroups;
         lastSelectedLabel = selectedLabel;
+        // An accessor change is seen through the selected label it computes (`useValueChanged(selectedLabelString)`); the
+        // roots pass one mutable inputs object, so a comparison of its delegates with the previous set's never differed, and
+        // the filtered labels' own source check is DerivationKey's (issue 470). The Autocomplete audit's observation, 2026-12-01.
         if (!firstSet && (itemsChanged || labelChanged))
         {
             itemsLabelSyncPending = true;
-        }
-
-        if (!ReferenceEquals(previous.ItemToStringLabel, next.ItemToStringLabel) && !firstSet)
-        {
-            labelSynced = false;
         }
 
         if (!firstSet)

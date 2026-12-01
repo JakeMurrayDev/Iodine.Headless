@@ -5,8 +5,8 @@
 // `handleInputFocus`, `requestSubmit`). C# owns normalization and distribution: the module reports each edit once and
 // writes the slot values C# answers.
 import { decide } from './decide';
-import { contains, ownerWindow, platform, selectAll, trackComposition, writeTextValue } from './dom';
-import type { CompositionTracker } from './dom';
+import { contains, ownerWindow, platform as runtimePlatform, selectAll, trackComposition, writeTextValue } from './dom';
+import type { CompositionTracker, Platform } from './dom';
 import { eventInfo } from './event-info';
 import type { EventInfo } from './event-info';
 import { createTwinChannel, parseOptions, resolveElement } from './twin';
@@ -93,20 +93,15 @@ export interface OtpFieldPasteUnreadableReport {
   index: number;
 }
 
-// OTP-KEY-22, OTP-KEY-23: Android commits every change during a composition.
-/** A platform test seam for the Android composition path. */
-export interface OtpFieldEnvironment {
-  android: boolean;
-}
-
-let environment: OtpFieldEnvironment = { android: platform.os.android };
-
 /**
- * Replaces the platform flags the module reads; test-only.
- * @param next The flags, or `undefined` to restore the detected ones.
+ * Creates the `attach` entry for a platform, so the L3 titles inject Android's flags (OTP-KEY-22, OTP-KEY-23: Android commits
+ * every change during a composition). The `combobox` module's seam; the Tabs, ScrollArea and OtpField audit of 2026-12-01, F8.
+ * @param platform The platform flags the handle reads.
+ * @returns The `attach` function.
  */
-export function setEnvironmentForTesting(next: OtpFieldEnvironment | undefined): void {
-  environment = next ?? { android: platform.os.android };
+export function createAttach(platform: Platform): typeof attach {
+  return (elementOrId, optionsJson, twinReference, references, captures) =>
+    attachWith(platform, elementOrId, optionsJson, twinReference, references, captures);
 }
 
 /**
@@ -114,11 +109,22 @@ export function setEnvironmentForTesting(next: OtpFieldEnvironment | undefined):
  * @param elementOrId The root element, or its id.
  * @param optionsJson The JSON of the options.
  * @param twinReference The root's twin.
- * @param _references Unused.
+ * @param references Unused.
  * @param captures The capture id of a root rendered by a substitute.
  * @returns The handle.
  */
 export function attach(
+  elementOrId: Element | string | null,
+  optionsJson: string,
+  twinReference: DotNetTwin,
+  references?: TwinReferences,
+  captures?: TwinCaptures,
+): TwinHandle {
+  return attachWith(runtimePlatform, elementOrId, optionsJson, twinReference, references, captures);
+}
+
+function attachWith(
+  platform: Platform,
   elementOrId: Element | string | null,
   optionsJson: string,
   twinReference: DotNetTwin,
@@ -169,7 +175,7 @@ export function attach(
   // the slot (the capture listener runs first), but an update that arrives inside the commit's decision, or in the
   // microtasks after it, must rewrite them. A slot leaves the set on its next `compositionstart`.
   const ended = new Set<HTMLInputElement>();
-  const composing = (slot: HTMLInputElement) => !ended.has(slot) && !environment.android && trackers.get(slot)?.composing() === true;
+  const composing = (slot: HTMLInputElement) => !ended.has(slot) && !platform.os.android && trackers.get(slot)?.composing() === true;
 
   const syncTrackers = () => {
     const current = new Set(slots());

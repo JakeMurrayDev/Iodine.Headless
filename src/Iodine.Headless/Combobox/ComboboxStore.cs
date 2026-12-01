@@ -500,6 +500,14 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
                 return s_renderedTypeahead;
             }
 
+            // Audit F5 (2026-12-01; ADR 16): the typeahead is enabled only while closed (ComboboxTrigger.tsx:112, `!open`), and
+            // Base UI builds the derived labels at the trigger's focus or press, never while filtering. So no labels are built
+            // or sent while open, and the close's flush sends the current ones once.
+            if (IsOpen)
+            {
+                return null;
+            }
+
             string?[] labels = Labels();
             if (derivedTypeahead is null || !ReferenceEquals(derivedTypeahead.Labels, labels))
             {

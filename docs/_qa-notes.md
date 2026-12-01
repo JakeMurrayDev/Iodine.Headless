@@ -244,4 +244,4 @@ Base UI v1.9.0 run in Chromium through its own vitest browser mode, from a copy 
 ## 2026-12-01, the Dialog audit's fix phase (F1, F2)
 
 - F1 (fidelity: DLG-KEY-09, POP-KEY-12, MNU-KEY-20, SEL-KEY-14, TLB-KEY-15, DRW-KEY-01): the popups' composite-key stop was a native `stopPropagation`, where Base UI's is React's and hides the key from the handlers above the popup only. Now a mark the composite roots read (ADR 04 Amendments 2026-12-01); three L4 titles that observed the stop through a plain listener above the popup observe a toolbar's navigation instead.
-
+- F2 (fidelity: PSH-FOC-02/03, DLG-API-20, POP-FOC-03): `InitialFocusResolver` ran before the children of a popup the open creates had rendered, where Base UI calls `initialFocus` after the commit; it now runs at the popup's first after-render. The suite's ref titles ran on an id; they run on a real `@ref` field, and the value form's Blazor limit (an `ElementReference` is captured by the render that creates the element) is documented, warned and pinned by a port title.

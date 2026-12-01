@@ -123,6 +123,9 @@ public sealed class PopoverPopup : PartBase<PopoverPopupState>
     private bool announcedRetain;
     private bool disposed;
     private bool initialResolved;
+    // Whether the popup has rendered once, and so its children's element references are captured (the Dialog audit's F2).
+    private bool rendered;
+    private bool warnedUncaptured;
     private FocusTargetValue? resolvedInitial;
     private EventSnapshot? finalResolvedFor;
     private FocusTargetValue? resolvedFinal;
@@ -161,7 +164,9 @@ public sealed class PopoverPopup : PartBase<PopoverPopupState>
     /// <summary>Gets or sets where focus moves when the popover opens.</summary>
     /// <value>
     /// <see langword="false"/> to move no focus, <see langword="true"/> for the default, an element or an element's id;
-    /// <see langword="null"/>, the default, for the popup itself after a touch open, else its first tabbable element.
+    /// <see langword="null"/>, the default, for the popup itself after a touch open, else its first tabbable element. An
+    /// element is the reference its <c>@ref</c> field held when this popup was rendered, so name an element inside the popup
+    /// by its id or through <see cref="InitialFocusResolver"/>.
     /// </value>
     [Parameter]
     public FocusTargetValue? InitialFocus { get; set; }
@@ -169,7 +174,9 @@ public sealed class PopoverPopup : PartBase<PopoverPopupState>
     /// <summary>Gets or sets a function that chooses where focus moves when the popover opens, from how it was opened.</summary>
     /// <value>
     /// A function of the open interaction type that returns the target, <see langword="true"/> for the default, or
-    /// <see langword="null"/> to move no focus; it wins over <see cref="InitialFocus"/>. The default is <see langword="null"/>.
+    /// <see langword="null"/> to move no focus; it wins over <see cref="InitialFocus"/>. It is called once per open, after
+    /// the popup's content has rendered, so it can return an element inside the popup through its <c>@ref</c> field. The
+    /// default is <see langword="null"/>.
     /// </value>
     [Parameter]
     public Func<InteractionType, FocusTargetValue?>? InitialFocusResolver { get; set; }
@@ -291,6 +298,7 @@ public sealed class PopoverPopup : PartBase<PopoverPopupState>
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         PopoverRootContext root = RootContext!;
+        rendered = true;
         if (Element is { } element)
         {
             root.SetPopupElement(element, RenderedId);
@@ -305,7 +313,8 @@ public sealed class PopoverPopup : PartBase<PopoverPopupState>
             // POP-KEY-12 (PopoverPopup.tsx:96-100): inside a toolbar the composite keys stop at the popup.
             Task moduleSync = module!.SyncAsync(element, ToolbarContext is null ? s_freeKeys : s_stoppedKeys);
 
-            // The inputs again after the render, for a target it created (the popup itself after a touch open).
+            // The inputs again after the render, for a target it created (the popup itself after a touch open, an element
+            // InitialFocusResolver returns from the popup's children).
             focus!.SetInputs(FocusInputs(modal!.Value != PopoverModalKind.NonModal && closeParts.HasClosePart));
             await focus.AfterRenderAsync(element, Id);
             await moduleSync;
@@ -556,7 +565,10 @@ public sealed class PopoverPopup : PartBase<PopoverPopupState>
 
     // ADR 08 Amendments 2026-10-28: the resolver wins; its `null` moves no focus, `true` is the default target. Base UI
     // calls it once per open, as the focus manager opens (FloatingFocusManager's initial focus), so the result is kept
-    // until the popover closes.
+    // until the popover closes. The Dialog audit's F2 (2026-12-01): Base UI calls it after the open's commit, when the
+    // popup's children and their references exist (FloatingFocusManager.tsx:680-725), so a popup the open creates calls it
+    // at its first after-render, before the focus manager's attach; the render before holds the default, which an
+    // unattached focus manager never sends. A popup rendered before the open (kept mounted) calls it in the open's render.
     private FocusTargetValue? ResolveInitialFocus(InteractionType type)
     {
         if (InitialFocusResolver is { } resolver)
@@ -569,8 +581,13 @@ public sealed class PopoverPopup : PartBase<PopoverPopupState>
 
             if (!initialResolved)
             {
+                if (!rendered)
+                {
+                    return default(FocusTargetValue?);
+                }
+
                 initialResolved = true;
-                resolvedInitial = resolver(type) ?? new FocusTargetValue(false);
+                resolvedInitial = WarnUncaptured(resolver(type) ?? new FocusTargetValue(false), nameof(InitialFocusResolver));
             }
 
             return resolvedInitial;
@@ -578,7 +595,7 @@ public sealed class PopoverPopup : PartBase<PopoverPopupState>
 
         if (InitialFocus is { } value)
         {
-            return value;
+            return open!.Value && rendered ? WarnUncaptured(value, nameof(InitialFocus)) : value;
         }
 
         return type == InteractionType.Touch && Element is { } popup ? new FocusTargetValue(popup) : default(FocusTargetValue?);
@@ -606,6 +623,21 @@ public sealed class PopoverPopup : PartBase<PopoverPopupState>
         }
 
         return FinalFocus;
+    }
+
+    // PSH-FOC-02's port note of 2026-12-01: an element reference names nothing until the render that creates the element has
+    // captured it, so the focus manager takes the default target. Its usual cause is an InitialFocus value naming an element
+    // inside the popup, read when the parent rendered the popup, before the popup's children existed.
+    private FocusTargetValue? WarnUncaptured(FocusTargetValue? target, string parameter)
+    {
+        if (DevelopmentWarnings.IsEnabled && !warnedUncaptured && RootContext!.Logger is { } logger && target is { } value
+            && value.TryGetValue(out ElementReference element) && element.Id is null)
+        {
+            warnedUncaptured = true;
+            DevelopmentWarnings.Write(logger, $"Iodine: `PopoverPopup`'s `{parameter}` names an element that was not rendered yet, so focus moves to the default target. An element reference is set by the render that creates the element: name an element inside the popup through `InitialFocusResolver`, which runs after the popup's children render, or by its id.");
+        }
+
+        return target;
     }
 
     private void WarnBothFocusForms()

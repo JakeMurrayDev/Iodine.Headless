@@ -54,6 +54,7 @@ internal sealed class MenuSubmenuTriggerBehavior : IAsyncDisposable
     private IReadOnlyDictionary<string, object>? openAttributes;
     private IReadOnlyDictionary<string, object>? openAttributesSource;
     private bool registeredOpen;
+    private bool registeredTabStop;
     private bool registeredFilteredOut;
     private MenuFilterItemSlot? filterSlot;
     private bool disposed;
@@ -105,6 +106,11 @@ internal sealed class MenuSubmenuTriggerBehavior : IAsyncDisposable
 
     // Blazor's unmatched-attribute dictionary compares names ignoring case, so `tabIndex` is found too.
     private bool HasConsumerTabIndex => consumerAttributes?.ContainsKey("tabindex") == true;
+
+    // MenuSubmenuTrigger.tsx:244 (`parentVirtualFocus || !(open || highlighted) ? -1 : 0`; MNU-KEY-15, MNU-STA-22): a
+    // filterable parent keeps real focus on its input, so its open submenu's trigger stays out of the tab order (the Menu
+    // audit's F2, 2026-12-01).
+    private bool TabStopWhileOpen => Open && !HasConsumerTabIndex && submenu?.Parent.Menu?.Filter is null;
 
     /// <summary>Gets a value indicating whether the trigger ignores user interaction.</summary>
     public bool Disabled => parameters.Item.Disabled || (submenu?.State.Disabled ?? false) || (parentDisabled?.Value ?? false);
@@ -210,7 +216,8 @@ internal sealed class MenuSubmenuTriggerBehavior : IAsyncDisposable
     /// <param name="element">The trigger's element, or <see langword="null"/>.</param>
     /// <param name="parameters">The trigger's parameters.</param>
     /// <param name="attributes">The consumer's attributes.</param>
-    public void Apply(string? id, ElementReference? element, in MenuSubmenuTriggerParameters parameters, IReadOnlyDictionary<string, object>? attributes)
+    /// <param name="children">The part's <c>ChildContent</c>, else its <c>Render</c> fragment, whose text stands in for a filtered-out trigger's.</param>
+    public void Apply(string? id, ElementReference? element, in MenuSubmenuTriggerParameters parameters, IReadOnlyDictionary<string, object>? attributes, RenderFragment? children = null)
     {
         this.parameters = parameters;
         this.id = id;
@@ -218,6 +225,7 @@ internal sealed class MenuSubmenuTriggerBehavior : IAsyncDisposable
         MenuStore<NoPayload> store = submenu!.Store;
         trigger!.Apply(store, null, id, element, false, default, MenuParts.MissingSubmenuRoot(familyName).Message);
         bool disabled = Disabled;
+        filterSlot?.ApplyChildren(children);
         filterSlot?.Apply(parameters.Item.Label, id);
         Register();
         item!.SetConsumerAttributes(attributes);
@@ -256,9 +264,11 @@ internal sealed class MenuSubmenuTriggerBehavior : IAsyncDisposable
             attributes.Remove("aria-expanded");
         }
 
+        // MNU-ARIA-13 (MenuSubmenuTrigger.tsx:66, 241): the submenu's popup, list or not; only Menu.Trigger names a list
+        // (MenuStore.ts:100-104's `triggerControlsId`). The Menu audit's F6, 2026-12-01.
         if (open && menu.State.PopupId is { } controls)
         {
-            attributes.Set("aria-controls", string.IsNullOrEmpty(menu.State.ListElementId) ? controls : menu.State.ListElementId);
+            attributes.Set("aria-controls", controls);
         }
         else
         {
@@ -270,7 +280,7 @@ internal sealed class MenuSubmenuTriggerBehavior : IAsyncDisposable
         interactions.AddAttributes(attributes);
         reference.AddAttributes(attributes, id);
         item!.AddAttributes(attributes);
-        if (registeredOpen && !HasConsumerTabIndex)
+        if (registeredTabStop)
         {
             attributes.Set("tabindex", "0");
         }
@@ -365,10 +375,11 @@ internal sealed class MenuSubmenuTriggerBehavior : IAsyncDisposable
         return store.RequestOpenAsync(request.Open, request.Details);
     }
 
-    // MenuSubmenuTrigger.tsx:244 (MNU-KEY-15): `tabIndex: !(open || highlighted) ? -1 : 0`. While its submenu is open the
-    // trigger owns `tabindex="0"`, registered as a consumer value is so the list's roving write leaves it: the blur that
-    // moves focus into the submenu clears the parent's highlight (MenuSubmenuTrigger.tsx:254-258). A consumer's own
-    // `tabindex` wins, as it does on every item.
+    // MenuSubmenuTrigger.tsx:244 (MNU-KEY-15): `tabIndex: parentVirtualFocus || !(open || highlighted) ? -1 : 0`. While its
+    // submenu is open the trigger of a plain parent owns `tabindex="0"`, registered as a consumer value is so the list's
+    // roving write leaves it: the blur that moves focus into the submenu clears the parent's highlight
+    // (MenuSubmenuTrigger.tsx:254-258). A filterable parent's trigger keeps the list's -1 (TabStopWhileOpen). A consumer's
+    // own `tabindex` wins, as it does on every item.
     private void Register()
     {
         // MNU-STA-15: a filtered-out trigger leaves the parent's composite list and item ids until it matches again.
@@ -381,8 +392,9 @@ internal sealed class MenuSubmenuTriggerBehavior : IAsyncDisposable
         }
 
         registeredOpen = Open;
+        registeredTabStop = TabStopWhileOpen;
         IReadOnlyDictionary<string, object>? registered = consumerAttributes;
-        if (registeredOpen && !HasConsumerTabIndex)
+        if (registeredTabStop)
         {
             if (openAttributes is null || !ReferenceEquals(openAttributesSource, consumerAttributes))
             {

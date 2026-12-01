@@ -145,6 +145,8 @@ internal sealed class MenubarContext : IMenuParentContext, IFloatingNodeContext
         else
         {
             openMenus.Remove(menu);
+
+            // Menubar.tsx:112-117 (MBR-STA-03): any other reason, an absent one (reported as `none`) included, leaves menu mode.
             if (reason is not (EventReason.SiblingOpen or EventReason.ListNavigation))
             {
                 SetFlag(menu, false);

@@ -369,10 +369,9 @@ internal sealed class MenuRootBehavior<TPayload> : IAsyncDisposable
 
         AutoHighlightValue autoHighlight = filter.AutoHighlight;
         navigation.Virtual = true;
-        navigation.Nested = parent.Kind == MenuParentKind.Menubar;
+        ApplyFilterParentOptions(navigation, root.Store.State.Parent);
         navigation.AllowEscape = parameters.LoopFocus && !autoHighlight.IsEnabled;
         navigation.TriggerOrientation = "vertical";
-        navigation.OpenOnArrowKeyDown = parent.Kind is not (MenuParentKind.ContextMenu or MenuParentKind.Menu);
         navigation.ResetOnPointerLeave = !autoHighlight.IsAlways;
         navigation.SetTypeahead(false, TypeaheadResetMs, "element");
 
@@ -386,8 +385,10 @@ internal sealed class MenuRootBehavior<TPayload> : IAsyncDisposable
         navigation.FloatingActiveDescendant = false;
     }
 
-    // The list's parent-dependent options, from the store's parent (MenuRoot.tsx:516-568).
-    private static void ApplyParentToList(ListNavigationBehavior navigation, MenuParent effective)
+    // The list's parent-dependent options, from the store's parent (MenuRoot.tsx:516-568). A filterable menu's two that
+    // depend on its virtual focus come last, on this path too: the parent observation that starts at the first parameter
+    // set runs it after SetListOptions (the Menu audit's F5, 2026-12-01).
+    private void ApplyParentToList(ListNavigationBehavior navigation, MenuParent effective)
     {
         navigation.Nested = effective.Kind is not null;
         navigation.ParentOrientation = effective.Kind == MenuParentKind.Menubar
@@ -396,6 +397,18 @@ internal sealed class MenuRootBehavior<TPayload> : IAsyncDisposable
         navigation.OpenOnArrowKeyDown = effective.Kind != MenuParentKind.ContextMenu;
         navigation.KeepOpenOnCrossOrientationKey = effective.Context?.KeepOpenOnCrossOrientationKey ?? false;
         navigation.RelayTarget = RelayTargetOf(effective);
+        if (context?.Filter is not null)
+        {
+            ApplyFilterParentOptions(navigation, effective);
+        }
+    }
+
+    // MenuRoot.tsx:521 (`nested: parent.type === 'menubar' || (!virtualFocus && parent.type !== undefined)`) and :540
+    // (`openOnArrowKeyDown: parent.type !== 'context-menu' && !(virtualFocus && isSubmenu)`) under virtual focus.
+    private static void ApplyFilterParentOptions(ListNavigationBehavior navigation, MenuParent effective)
+    {
+        navigation.Nested = effective.Kind == MenuParentKind.Menubar;
+        navigation.OpenOnArrowKeyDown = effective.Kind is not (MenuParentKind.ContextMenu or MenuParentKind.Menu);
     }
 
     // MenuTrigger.tsx:95-108: a menubar parent forwarded by the trigger holding the popup brings the bar's floating node, so

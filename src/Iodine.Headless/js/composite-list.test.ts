@@ -2955,6 +2955,21 @@ describe('list navigation rows without a Base UI title (port)', () => {
     expect(second.highlights.at(-1)).toMatchObject({ index: 1, revision: 1, event: null });
   });
 
+  // 2026-12-01 (`menu.filter.spec.ts`'s autoHighlight "always" title, 5 of 20 on WebAssembly): a C# highlight request the
+  // reference applies before the floating handle attaches is reported naming no item; once the floating handle has
+  // published its items, the highlight is reported again with its item, so OnItemHighlighted hears it.
+  it('port: a highlight committed before the floating handle attached is reported with its item once the items are published', async () => {
+    const harness = app({ session: { open: false } });
+    harness.update({ highlight: { index: 0, revision: 1 } });
+    expect(harness.highlights.at(-1)).toMatchObject({ index: 0, itemId: null });
+
+    harness.setOpen(true);
+
+    await waitFor(() => {
+      expect(harness.highlights.at(-1)).toMatchObject({ index: 0, itemId: harness.item(0).id });
+    });
+  });
+
   // Issue 267: on Server an item the DOM no longer has stays registered until its handle's dispose arrives. A C# highlight
   // request in that window names an index of the items C# rendered, which no longer include it, so it highlights and focuses
   // the item at that index among the connected ones, never the detached element, and the report names the same item.

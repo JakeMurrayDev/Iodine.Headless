@@ -1,5 +1,6 @@
 using AngleSharp.Dom;
 using Bunit;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 
 // Family tests use the project's root namespace (tests/Iodine.Headless.Tests.Components/CONTEXT.md).
@@ -111,6 +112,93 @@ public sealed class MenuItemTests : BunitContext
 
         Assert.Equal((0, 0, 0), (cut.Instance.KeyDowns, cut.Instance.KeyUps, cut.Instance.Clicks));
         Assert.Empty(cut.Instance.OpenChanges);
+    }
+
+    // MNU-PTR-15, MNU-DIS-07 (useMenuItemCommonProps.ts:103; MenuPositioner.tsx:261): Base UI closes the tree inside the
+    // click and the closed Positioner is inert, so no later click reaches an item. On Server a second click the browser
+    // already sent reaches the still-mounted item after C#'s close (the Menu audit's F1, 2026-12-01).
+    [Fact(DisplayName = "port: a click on an item of a menu an earlier click closed runs neither the consumer's handler nor a second close")]
+    [Trait("Requirement", "MNU-PTR-15")]
+    [Trait("Requirement", "MNU-DIS-07")]
+    public void A_click_after_the_close_is_ignored()
+    {
+        IRenderedComponent<MenuItemHost> cut = Render<MenuItemHost>();
+
+        Item(cut).Click(new MouseEventArgs { Detail = 1 });
+        Assert.Equal("false", cut.Find("[data-testid=trigger]").GetAttribute("aria-expanded"));
+        Item(cut).Click(new MouseEventArgs { Detail = 2 });
+
+        Assert.Equal(1, cut.Instance.Clicks);
+        Assert.Equal(["False:ItemPress"], cut.Instance.OpenChanges);
+    }
+
+    // useMenuItemCommonProps.ts:100-106 with mergeProps: Base UI calls the consumer's onClick and closes the tree in the same
+    // click, whether or not the handler returns a promise; only its synchronous part can veto (ADR 04 §3). A second click
+    // then finds the menu closed. The review of 2026-12-01: the port had awaited the consumer's whole task before the close.
+    [Fact(DisplayName = "port: an item whose consumer handler awaits closes the menu without waiting for it, and a second click finds it closed")]
+    [Trait("Requirement", "MNU-PTR-15")]
+    [Trait("Requirement", "MNU-DIS-07")]
+    public async Task An_awaiting_consumer_handler_does_not_hold_the_close()
+    {
+        TaskCompletionSource pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        IRenderedComponent<MenuItemHost> cut = Render<MenuItemHost>(p => p.Add(x => x.PendingClick, pending));
+
+        Task first = Item(cut).ClickAsync(new MouseEventArgs { Detail = 1 });
+        Assert.Same(first, await Task.WhenAny(first, Task.Delay(TimeSpan.FromSeconds(2), Xunit.TestContext.Current.CancellationToken)));
+        Assert.False(pending.Task.IsCompleted);
+        Assert.Equal("false", cut.Find("[data-testid=trigger]").GetAttribute("aria-expanded"));
+        Assert.Equal(["False:ItemPress"], cut.Instance.OpenChanges);
+
+        await Item(cut).ClickAsync(new MouseEventArgs { Detail = 2 });
+        await cut.InvokeAsync(pending.SetResult);
+
+        Assert.Equal(1, cut.Instance.Clicks);
+        Assert.Equal(["False:ItemPress"], cut.Instance.OpenChanges);
+    }
+
+    // A consumer handler that never completes (a dialog left open) must not hold the tree: another item's press runs at once,
+    // as it does in Base UI, where nothing awaits the first handler.
+    [Fact(DisplayName = "port: an awaiting consumer handler of one item does not hold another item's activation")]
+    [Trait("Requirement", "MNU-PTR-15")]
+    [Trait("Coverage", "review-2026-12-01-menu-activation")]
+    public async Task An_awaiting_consumer_handler_does_not_hold_another_item()
+    {
+        TaskCompletionSource never = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        IRenderedComponent<MenuItemHost> cut = Render<MenuItemHost>(p => p
+            .Add(x => x.PendingClick, never)
+            .Add(x => x.CloseOnClick, false)
+            .Add(x => x.WithSecond, true)
+            .Add(x => x.SecondCloseOnClick, false));
+
+        _ = Item(cut).ClickAsync(new MouseEventArgs { Detail = 1 });
+        Task second = cut.Find("#second").ClickAsync(new MouseEventArgs { Detail = 1 });
+
+        Assert.Same(second, await Task.WhenAny(second, Task.Delay(TimeSpan.FromSeconds(2), Xunit.TestContext.Current.CancellationToken)));
+        Assert.Equal((1, 1), (cut.Instance.Clicks, cut.Instance.SecondClicks));
+    }
+
+    // Base UI's disabled item ignores the click (useButton's handler returns at once); a click the port queued behind an earlier
+    // activation is judged when it runs, so an item disabled meanwhile does not activate.
+    [Fact(DisplayName = "port: an item disabled while its click waits for an earlier activation does not activate")]
+    [Trait("Requirement", "MNU-PTR-15")]
+    [Trait("Requirement", "MNU-API-35")]
+    public async Task An_item_disabled_while_queued_does_not_activate()
+    {
+        TaskCompletionSource pendingChange = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        IRenderedComponent<MenuItemHost> cut = Render<MenuItemHost>(p => p
+            .Add(x => x.WithSecond, true)
+            .Add(x => x.CancelClose, true)
+            .Add(x => x.PendingOpenChange, pendingChange));
+
+        // The first item's close waits in the Root's OnOpenChange, which cancels it; the second item's click is queued.
+        Task first = Item(cut).ClickAsync(new MouseEventArgs { Detail = 1 });
+        Task second = cut.Find("#second").ClickAsync(new MouseEventArgs { Detail = 1 });
+        cut.Render(p => p.Add(x => x.SecondDisabled, true));
+        await cut.InvokeAsync(pendingChange.SetResult);
+        await Task.WhenAll(first, second);
+
+        Assert.Equal("true", cut.Find("[data-testid=trigger]").GetAttribute("aria-expanded"));
+        Assert.Equal(["False:ItemPress"], cut.Instance.OpenChanges);
     }
 
     private static IElement Item(IRenderedComponent<MenuItemHost> cut) => cut.Find("#item");

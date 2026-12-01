@@ -1,0 +1,29 @@
+@namespace Iodine.Headless.Tests.Components
+@* MenuFilterRoot.test.tsx's "renders the trigger as often as a plain menu on mount" tree: a closed plain menu and a closed
+   filterable one, each trigger rendered through a render function that counts its passes. *@
+<MenuRoot TPayload="NoPayload">
+    <MenuTrigger TPayload="NoPayload" RenderFunction="CountPlain">Plain</MenuTrigger>
+</MenuRoot>
+<MenuFilterProvider>
+    <MenuRoot TPayload="NoPayload">
+        <MenuTrigger TPayload="NoPayload" RenderFunction="CountFilterable">Filterable</MenuTrigger>
+    </MenuRoot>
+</MenuFilterProvider>
+
+@code {
+    public int PlainPasses { get; private set; }
+
+    public int FilterablePasses { get; private set; }
+
+    private RenderFragment CountPlain(RenderProps<MenuTriggerState> props)
+    {
+        PlainPasses++;
+        return @<button @attributes="props.Attributes">@props.ChildContent</button>;
+    }
+
+    private RenderFragment CountFilterable(RenderProps<MenuTriggerState> props)
+    {
+        FilterablePasses++;
+        return @<button @attributes="props.Attributes">@props.ChildContent</button>;
+    }
+}

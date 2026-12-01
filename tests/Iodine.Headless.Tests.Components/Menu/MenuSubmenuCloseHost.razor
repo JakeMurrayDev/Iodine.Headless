@@ -1,0 +1,49 @@
+@namespace Iodine.Headless.Tests.Components
+@* A menu open from the start whose popup holds a submenu ("More", open from the start, its popup holding the item `Copy`).
+   The submenu's open-change requests are recorded in `SubmenuChanges`; `AsyncHandler` makes its handler yield before it
+   returns, as a consumer awaiting work would. `Mounted` false unmounts the submenu. *@
+<MenuRoot TPayload="NoPayload" DefaultOpen="true">
+    <MenuTrigger TPayload="NoPayload">Actions</MenuTrigger>
+    <MenuPortal>
+        <MenuPositioner>
+            <MenuPopup>
+                <MenuItem>Rename</MenuItem>
+                @if (Mounted)
+                {
+                    <MenuSubmenuRoot DefaultOpen="SubmenuOpen" OnOpenChange="OnSubmenuOpenChange">
+                        <MenuSubmenuTrigger>More</MenuSubmenuTrigger>
+                        <MenuPortal>
+                            <MenuPositioner>
+                                <MenuPopup>
+                                    <MenuItem data-testid="copy">Copy</MenuItem>
+                                </MenuPopup>
+                            </MenuPositioner>
+                        </MenuPortal>
+                    </MenuSubmenuRoot>
+                }
+            </MenuPopup>
+        </MenuPositioner>
+    </MenuPortal>
+</MenuRoot>
+
+@code {
+    [Parameter]
+    public bool AsyncHandler { get; set; }
+
+    [Parameter]
+    public bool Mounted { get; set; } = true;
+
+    [Parameter]
+    public bool SubmenuOpen { get; set; } = true;
+
+    public List<OpenChangeEventDetails> SubmenuChanges { get; } = [];
+
+    private async Task OnSubmenuOpenChange(ValueChangeEventArgs<bool> args)
+    {
+        SubmenuChanges.Add((OpenChangeEventDetails)args.Details);
+        if (AsyncHandler)
+        {
+            await Task.Yield();
+        }
+    }
+}

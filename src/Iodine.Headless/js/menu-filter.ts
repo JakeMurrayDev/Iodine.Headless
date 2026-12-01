@@ -1116,10 +1116,13 @@ function attachPopup(popup: HTMLElement, initial: MenuFilterOptions, channel: Tw
     }
   };
 
-  // MenuFilterList.tsx:43-73 (MNU-KEY-32): a plain submenu that closes on this menu's main-axis key returns focus to the
-  // input and lets the key through, and this menu moves on from its trigger, keeping the trigger highlighted where the
-  // step would escape the list. The port's nested popup hands the key to this menu's list, which steps from its own
-  // place; once the dispatch is over, a step that escaped is given back to the trigger.
+  // MenuFilterList.tsx:43-73 (MNU-KEY-32; the Menu audit's F9, 2026-12-01): a plain submenu that closes on this menu's
+  // main-axis key returns focus to the input and lets the key through, and this menu moves on from its trigger in the same
+  // dispatch, keeping the key from its own list navigation, which lost its place while the submenu held focus; a step that
+  // would escape the list moves nothing (moveHighlightFrom.ts), and the submenu's return gives the trigger the highlight
+  // back. The nested list's close focuses its return element, this input, inside its keydown (composite.ts) and then hands
+  // the key to this menu's list: the input's focus in that dispatch is where this menu steps from the trigger and marks the
+  // key as handled, so the hand-over moves nothing.
   const onDocumentKeyDown = (event: KeyboardEvent): void => {
     const owner = ownerOf();
     // The key's own target, inside a shadow root the nested popup is portaled into (the document sees its host).
@@ -1135,18 +1138,23 @@ function attachPopup(popup: HTMLElement, initial: MenuFilterOptions, channel: Tw
     if (trigger === null) {
       return;
     }
-    // A plain submenu's real focus cleared this menu's highlight (useVirtualFocusParentHandoff.ts:57-62); when its close
-    // key is this menu's main-axis key, this menu steps on from the trigger, so the trigger takes the highlight back first.
     const nestedMenu = target.closest('[role="menu"]');
     const nestedOrientation = nestedMenu?.getAttribute('aria-orientation') === 'horizontal' ? 'horizontal' : 'vertical';
-    if (isCrossOrientationCloseKey(event.key, nestedOrientation, owner.options().rtl === true, false) && !owner.input.hasAttribute('aria-activedescendant')) {
-      highlightListItem(owner.input, trigger, event);
+    if (isTypeable(target) || !isCrossOrientationCloseKey(event.key, nestedOrientation, owner.options().rtl === true, false)) {
+      return;
     }
-    setTimeout(() => {
-      if (!disposed && popup.ownerDocument.activeElement === owner.input && !owner.input.getAttribute('aria-activedescendant')) {
-        highlightListItem(owner.input, trigger, event);
+    const input = owner.input;
+    const onReturnFocus = (): void => {
+      input.removeEventListener('focus', onReturnFocus, true);
+      if (disposed) {
+        return;
       }
-    }, 0);
+      skipListNavigation(event);
+      moveListHighlightFrom(input, trigger, event);
+    };
+    input.addEventListener('focus', onReturnFocus, true);
+    // The hand-back comes inside this key's dispatch or not at all; the timer only drops a listener no focus came for.
+    setTimeout(() => input.removeEventListener('focus', onReturnFocus, true), 0);
   };
 
   // MenuFilterSubmenuRoot.tsx:76-90 (MNU-KEY-29, KEY-33): an Escape that closes a filterable submenu returns focus to the

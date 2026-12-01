@@ -81,6 +81,25 @@ public sealed class MenuStoreTests
         Assert.Equal(MenuInstantType.Click, store.State.InstantType);
     }
 
+    // popupStoreUtils.ts:586-594 with MenuRoot.tsx's unmount callback (`allowMouseEnter` only): Base UI's Menu keeps
+    // `lastOpenChangeReason` across the unmount; only Popover resets its reason (PopoverRoot.tsx:61). A Positioner that later
+    // tells a menubar of the menu's state carries it (MenuPositioner.tsx:218-227; the ContextMenu and Menubar audit's F2,
+    // 2026-12-01).
+    [Fact(DisplayName = "port: the last open-change reason outlives the unmount")]
+    [Trait("Requirement", "MNU-STA-01")]
+    [Trait("Requirement", "MBR-STA-03")]
+    public async Task The_last_reason_outlives_the_unmount()
+    {
+        MenuStore<NoPayload> store = Store();
+        Assert.True(await store.RequestOpenAsync(true, new OpenChangeEventDetails(EventReason.TriggerPress, Click(1))));
+        Assert.True(await store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.EscapeKey, KeyDown("Escape"))));
+
+        await store.CompleteTransitionAsync(false);
+
+        Assert.False(store.State.Popup.Mounted);
+        Assert.Equal(EventReason.EscapeKey, store.State.OpenChangeReason);
+    }
+
     [Fact(DisplayName = "port: a close requested while closed is dropped before the consumer's callback")]
     [Trait("Requirement", "MNU-STA-01")]
     [Trait("Requirement", "MNU-EVT-01")]

@@ -247,14 +247,14 @@ test.describe('filterable menu initial highlight', () => {
     await expect(item(page, 'Rename')).toHaveAttribute('data-highlighted', '');
   });
 
+  // The test-forensics audit's F4 (2026-12-01): 80ea177c had added waits for the input's handle and the opening's
+  // completion before the typing, after "Del" read "Dl" on Server; 86f3eaff fixed the stale value write-back the same day
+  // (menu-filter.ts, the input's echo), so the title types as soon as the input has focus again, as Base UI's does.
   test('clears the initial highlight when typing and permits an empty result', async ({ page, mode }) => {
-    const fixture = await open(page, mode);
+    await open(page, mode);
     await trigger(page).focus();
     await page.keyboard.press('Enter');
     await expect(input(page)).toBeFocused();
-    // The typing reaches the filter once the input's handle is attached, and lands in the input once the opening settled.
-    await expect(fixture).toHaveAttribute('data-input-attached', 'true');
-    await expect(fixture).toHaveAttribute('data-open-completes', /(^| )true( |$)/);
 
     await page.keyboard.type('Del');
     await expect(input(page)).toHaveValue('Del');
@@ -269,6 +269,22 @@ test.describe('filterable menu initial highlight', () => {
     await expect(input(page)).not.toHaveAttribute('aria-activedescendant');
     await expect(page.getByText('No actions found.')).toBeVisible();
     await expect(input(page)).toBeFocused();
+  });
+
+  // The test-forensics audit's F4 (2026-12-01): the keys typed right after the keyboard open reaches the input, while the
+  // input's handle attaches and C#'s echoes of the earlier letters are still on the slow circuit, all land in order.
+  test('port: keys typed as soon as the input has focus all land, in order, under circuit latency', { tag: '@coverage' }, async ({ page, mode }) => {
+    await delayCircuit(page, 40);
+    await open(page, mode);
+    await trigger(page).focus();
+    await page.keyboard.press('Enter');
+    await expect(input(page)).toBeFocused();
+
+    await page.keyboard.type('Del');
+
+    await expect(input(page)).toHaveValue('Del');
+    await expect(item(page, 'Rename')).toHaveCount(0);
+    await expect(input(page)).toHaveValue('Del');
   });
 
   // Base UI's it.each over mouse, touch and pen; the mouse row, the one that focuses the input.

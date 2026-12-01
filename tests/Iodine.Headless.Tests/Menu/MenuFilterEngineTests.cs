@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.AspNetCore.Components;
 
 // Family tests use the project's root namespace (a test namespace is never named like a part).
 namespace Iodine.Headless.Tests;
@@ -255,6 +256,32 @@ public sealed class MenuFilterEngineTests
         engine.Recompute(Pass("apr"));
 
         Assert.Equal((1, 0, 1), (appleRenders, apricotRenders, bananaRenders));
+    }
+
+    // MNU-STA-17 (useFilterDropdownItem.ts:13-25, `childrenText`; the Menu audit's F3, 2026-12-01): a filtered-out item's
+    // children are read without rendering them; text and markup concatenate, a component counts through its ChildContent,
+    // attributes and other parameters count as nothing.
+    [Fact(DisplayName = "port: a hidden item's children read as Base UI's childrenText: text and markup, components through their child content")]
+    [Trait("Requirement", "MNU-STA-17")]
+    [Trait("Requirement", "MNU-EDGE-09")]
+    public void A_hidden_items_children_read_as_childrens_text()
+    {
+        RenderFragment inner = builder => builder.AddContent(0, "name");
+        RenderFragment children = builder =>
+        {
+            builder.AddContent(0, "Re");
+            builder.OpenComponent<Microsoft.AspNetCore.Components.Web.PageTitle>(1);
+            builder.AddComponentParameter(2, "ChildContent", inner);
+            builder.CloseComponent();
+            builder.AddMarkupContent(3, "<span title=\"x\"> &amp; more</span>");
+            builder.OpenElement(4, "b");
+            builder.AddAttribute(5, "aria-label", "ignored");
+            builder.AddContent(6, 2);
+            builder.CloseElement();
+        };
+
+        Assert.Equal("Rename & more2", MenuChildrenText.Read(children));
+        Assert.Equal("", MenuChildrenText.Read(null));
     }
 
     private static MenuFilterItem Register(MenuFilterEngine engine, string? text)

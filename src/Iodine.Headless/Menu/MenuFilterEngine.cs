@@ -839,6 +839,10 @@ internal sealed class MenuFilterRootContext
 
 // The filter half of an item part's behaviour (MenuItemBehavior, MenuSubmenuTriggerBehavior): its registration with the
 // menu's filter by Label (design point 2 (b′); the rendered text comes through the List's handle) and its visibility.
+// MNU-STA-17, MNU-EDGE-09 (useFilterDropdownItem.ts:99-118, 151-160; the Menu audit's F3, 2026-12-01, which withdrew
+// deviation (i)): a filtered-out item renders no element, so its children's text stands in, read without rendering them
+// (MenuChildrenText). As in Base UI, the cached text wins unless the children changed: their text is read when the item
+// is hidden and at each later parameter set while it stays hidden, and a change re-matches the item.
 /// <summary>Represents one item's registration with its menu's filter.</summary>
 internal sealed class MenuFilterItemSlot : IDisposable
 {
@@ -847,6 +851,8 @@ internal sealed class MenuFilterItemSlot : IDisposable
     private readonly MenuFilterItem item;
     private IDisposable? registration;
     private MenuFilterGroupContext.Member? member;
+    private RenderFragment? children;
+    private string? hiddenChildrenText;
 
     /// <summary>Initializes a new instance of the <see cref="MenuFilterItemSlot"/> class.</summary>
     /// <param name="filter">The menu's filter.</param>
@@ -858,6 +864,7 @@ internal sealed class MenuFilterItemSlot : IDisposable
         this.group = group;
         item = new MenuFilterItem(() =>
         {
+            ReadHiddenChildren();
             member?.Changed();
             changed();
         });
@@ -900,6 +907,42 @@ internal sealed class MenuFilterItemSlot : IDisposable
         }
     }
 
+    /// <summary>Applies the item's children, whose text stands in for a filtered-out item's (MNU-STA-17).</summary>
+    /// <param name="children">The part's <c>ChildContent</c>, else its <c>Render</c> fragment, or <see langword="null"/>.</param>
+    public void ApplyChildren(RenderFragment? children)
+    {
+        // useFilterDropdownItem.ts:151-160 re-reads only when the children changed identity (an effect's dependency); the same
+        // fragment again is no change.
+        if (ReferenceEquals(children, this.children))
+        {
+            return;
+        }
+
+        this.children = children;
+        if (hiddenChildrenText is not { } previous)
+        {
+            return;
+        }
+
+        string text = MenuChildrenText.Read(children);
+        if (string.Equals(text, previous, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        hiddenChildrenText = text;
+        if (!string.Equals(item.Text, text, StringComparison.Ordinal))
+        {
+            item.Text = text;
+            filter.ItemChanged(item);
+        }
+    }
+
     /// <summary>Recomputes the menu's visible set when it changed; called after the item's render.</summary>
     public void Flush() => filter.Flush();
+
+    // The children's text as the item hides (the baseline a later change is told by); nothing is read while it is visible,
+    // where the List's handle reports what it renders, nor for an item with a Label.
+    private void ReadHiddenChildren() =>
+        hiddenChildrenText = item.Visible || item.Label is not null ? null : MenuChildrenText.Read(children);
 }

@@ -4290,6 +4290,10 @@ function attachList(
     registry.flush();
     derived = deriveDisabled();
     state.floating = floatingPart;
+    // The first publication ran before the list's floating handle was this one, so a highlight a C# request committed
+    // through a handle that attached first (the reference, on WebAssembly) was reported naming no item; reported again,
+    // it names its item now (2026-12-01: `menu.filter.spec.ts`'s autoHighlight "always" title, 5 of 20 on WebAssembly).
+    reportHighlight(state, handle, undefined);
   }
   applyHighlightRequest(state, handle);
   if (registry) {

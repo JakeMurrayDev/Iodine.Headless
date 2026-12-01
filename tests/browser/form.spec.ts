@@ -1,5 +1,5 @@
 import { type Locator } from '@playwright/test';
-import { test, expect, fixtureUrl, Fixture, type Page, type RenderMode } from './helpers';
+import { test, expect, fixtureUrl, Fixture, holdCircuit, type Page, type RenderMode } from './helpers';
 
 // The [L4] rows of docs/components/form.md that render only Form and Field parts (PR 2 of M2, issue 78), those that
 // render Field.Error (PR 1c), and the relaxation of FRM-EVT-01 asserted on both render modes: the form module prevents
@@ -86,6 +86,36 @@ test.describe('Form', () => {
       { prevented: true, submitter: 'second-submitter' },
       { prevented: false, submitter: 'second-submitter' },
     ]);
+  });
+
+  // FRM-EVT-01, FFI-EVT-01 (the field and form audit's F5): Base UI submits inside the submit event, so the browser posts
+  // what was validated. C#'s answer is held while the user types into the field; the re-issued submission must then post a
+  // value C# validated, so the module asks again instead of re-issuing over a changed control.
+  test('port: a re-issued submission posts only values C# validated', async ({ page, mode }) => {
+    const hold = await holdCircuit(page, {
+      armOn: (text) => text.includes('OnSubmitRequest'),
+      // C#'s answer to the request, the verdict's JSON escaped as `\u0022` inside the invocation's result.
+      from: (text) => text.includes('\\u0022verdict\\u0022'),
+    });
+    const fixture = await gotoForm(page, mode, 'form-submit');
+    const scope = fixture.locator('[data-case="onsubmit"]');
+    const email = scope.getByTestId('email');
+    const recorded = await recordFormData(scope.locator('[data-testid="form"]'));
+
+    hold.arm();
+    await scope.locator('#first-submitter').click();
+    if (mode === 'server') {
+      await hold.opened();
+    }
+    await email.press('End');
+    await email.pressSequentially('!');
+    if (mode === 'server') {
+      await hold.release();
+    }
+
+    await expect.poll(async () => (await recorded()).filter((record) => !record.prevented).length).toBe(1);
+    const posted = (await recorded()).find((record) => !record.prevented)!.entries.find(([key]) => key === 'email')![1];
+    await expect(scope).toHaveAttribute('data-validated', posted);
   });
 
   test('does not re-issue the submission when OnSubmit calls PreventNativeSubmit', async ({ page, mode }) => {

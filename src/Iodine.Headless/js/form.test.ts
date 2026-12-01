@@ -1097,6 +1097,58 @@ describe('form submission', () => {
     expect(terms.checked).toBe(true);
   });
 
+  // Gaps C and D of the re-review of the two phases: the module puts back only a state it can write exactly. A number
+  // input with bad input shows text its value ("") does not hold, a control composing text (IME) is mid-edit, and a file
+  // input's value cannot be written; such a control is posted as the browser holds it, and nothing is written into it.
+  it.each([
+    ['a number input with bad input', 'number', '5', (field: HTMLInputElement, show: (value: string) => void) => {
+      Object.defineProperty(field, 'validity', { configurable: true, value: { ...field.validity, badInput: true, valid: false } });
+      show('');
+    }],
+    ['a control composing text', 'text', 'a', (field: HTMLInputElement, show: (value: string) => void) => {
+      field.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+      show('ab');
+    }],
+    ['a file input', 'file', '', (_: HTMLInputElement, show: (value: string) => void) => {
+      show('C:\\fakepath\\a.txt');
+    }],
+  ] as const)('writes nothing into %s that changed while OnSubmit ran', async (_, type, initial, change) => {
+    document.body.innerHTML = `<form id="form"><input id="field" name="field" type="${type}" /><button id="send" type="submit">Send</button></form>`;
+    const form = document.querySelector<HTMLFormElement>('#form')!;
+    const field = document.querySelector<HTMLInputElement>('#field')!;
+    // The value the browser shows, and every write the module makes, through the element's own `value`.
+    let shown: string = initial;
+    const writes: string[] = [];
+    Object.defineProperty(field, 'value', {
+      configurable: true,
+      get: () => shown,
+      set: (value: string) => {
+        writes.push(value);
+        shown = value;
+      },
+    });
+    attachControl(field, { formId: 'form-token' });
+    const last = deferred<SubmitAnswer>();
+    const { twin, calls, settled } = createPhasedTwin([{ verdict: 'proceed' }, last.promise]);
+    attachForm(form, twin);
+    const seen = recordSubmits(form);
+    writes.length = 0;
+
+    document.querySelector<HTMLButtonElement>('#send')!.click();
+    await settled();
+    expect(calls.map((call) => call.method)).toEqual(['OnSubmitRequest', 'OnSubmitCommit']);
+    change(field, (value) => {
+      shown = value;
+    });
+    const changed = shown;
+    last.resolve({ verdict: 'submit' });
+    await settled();
+
+    expect(seen.filter((record) => !record.defaultPrevented)).toHaveLength(1);
+    expect(writes).toEqual([]);
+    expect(shown).toBe(changed);
+  });
+
   // Audit F8: a rejected request is logged unless the circuit is gone.
   it('logs a rejected submission request, unless the circuit is gone', async () => {
     document.body.innerHTML = '<form id="form"><button id="send" type="submit">Send</button></form>';

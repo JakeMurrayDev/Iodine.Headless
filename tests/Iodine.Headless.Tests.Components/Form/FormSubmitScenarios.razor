@@ -84,6 +84,13 @@
             }
         </Form>
         break;
+    case SubmitScenario.Checkbox:
+        <Form OnSubmit="Submitted">
+            <FieldRoot Name="terms">
+                <CheckboxRoot Checked="Checked" CheckedChanged="_ => { }" data-testid="terms" />
+            </FieldRoot>
+        </Form>
+        break;
     case SubmitScenario.Boundary:
         <ErrorBoundary>
             <ChildContent>
@@ -114,6 +121,7 @@
         Callbacks,
         Boundary,
         Refresh,
+        Checkbox,
     }
 
     [Parameter]

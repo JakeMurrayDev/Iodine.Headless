@@ -258,10 +258,17 @@ internal sealed class FormModuleStandIn(FieldTestContext host)
         public FormSubmitAnswer Commit<TComponent>(IRenderedComponent<TComponent> cut, string? submitterId = null)
             where TComponent : IComponent
         {
+            return StartCommit(cut, submitterId).GetAwaiter().GetResult();
+        }
+
+        /// <summary>The module's commit, whose answer the title awaits itself (a commit run as a request can wait on a refresh).</summary>
+        public async Task<FormSubmitAnswer> StartCommit<TComponent>(IRenderedComponent<TComponent> cut, string? submitterId = null)
+            where TComponent : IComponent
+        {
             string json = JsonSerializer.Serialize(SubmitRequest(submitterId, []), IodineJsonContext.Default.FormSubmitRequest);
             System.Reflection.MethodInfo commit = typeof(FormTwin).GetMethod("OnSubmitCommit")
                 ?? throw new InvalidOperationException("FormTwin has no OnSubmitCommit: the submission has one phase.");
-            string answer = cut.InvokeAsync(() => (Task<string>)commit.Invoke(Twin, [json])!).GetAwaiter().GetResult();
+            string answer = await cut.InvokeAsync(() => (Task<string>)commit.Invoke(Twin, [json])!);
             return JsonSerializer.Deserialize(answer, IodineJsonContext.Default.FormSubmitAnswer)!;
         }
 

@@ -372,6 +372,50 @@ public sealed class FormSubmitTests : IDisposable
         Assert.Equal("Bob", Assert.Single(cut.Instance.Submits).Values["name"]);
     }
 
+    // FRM-EVT-01, FRM-EVT-02 (the re-review of the two phases, gap A): a checkbox's change clears the form's error and
+    // waits for its hidden input's refresh before it reaches validation, while its C# value has already changed. A commit
+    // in that window must not run the callbacks; it validates the field's new value instead.
+    [Fact(DisplayName = "port: a commit while a field's change waits for its refresh runs no callback")]
+    [Trait("Requirement", "FRM-EVT-01")]
+    [Trait("Requirement", "FRM-EVT-02")]
+    public async Task A_commit_while_a_fields_change_waits_for_its_refresh_runs_no_callback()
+    {
+        host.UseServerRuntime();
+        IRenderedComponent<FormSubmitScenarios> cut = Render(Scenario.Checkbox, p => p.Add(x => x.Checked, false));
+        host.Module.Settle(cut);
+        Assert.Equal("proceed", host.Module.FormElement.SubmitAll(cut).Verdict);
+
+        cut.Render(p => p.Add(x => x.Checked, true));
+        Task<FormSubmitAnswer> committing = host.Module.FormElement.StartCommit(cut);
+        host.Module.Settle(cut);
+
+        FormSubmitAnswer answer = await committing.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
+        Assert.Equal("proceed", answer.Verdict);
+        Assert.Empty(cut.Instance.Submits);
+        Assert.Equal(FormSubmitAnswer.SubmitVerdict, host.Module.FormElement.Commit(cut).Verdict);
+        Assert.Equal(true, Assert.Single(cut.Instance.Submits).Values["terms"]);
+    }
+
+    // FRM-EVT-01, FRM-EVT-02 (the re-review of the two phases, gap B): errors the form receives between a request that
+    // passed and its commit (a server's answer to an earlier submission) make the commit validate again, which they block.
+    [Fact(DisplayName = "port: a commit after the form's errors changed since its request runs no callback")]
+    [Trait("Requirement", "FRM-EVT-01")]
+    [Trait("Requirement", "FRM-EVT-02")]
+    public void A_commit_after_the_forms_errors_changed_since_its_request_runs_no_callback()
+    {
+        host.UseServerRuntime();
+        List<FormSubmitEventArgs> submits = [];
+        EventCallback<FormSubmitEventArgs> onSubmit = EventCallback.Factory.Create<FormSubmitEventArgs>(this, submits.Add);
+        IRenderedComponent<FormSubmitScenarios> cut = Render(Scenario.Callbacks, p => p.Add(x => x.OnSubmit, onSubmit));
+        host.Module.Settle(cut);
+        Assert.Equal("proceed", Submit(cut, Read(cut, "email", "a@b.co"), Read(cut, "name", "Ada")).Verdict);
+
+        cut.Render(p => p.Add(x => x.Errors, new FormErrors { ["email"] = "Taken" }));
+
+        Assert.Equal(FormSubmitAnswer.BlockedVerdict, host.Module.FormElement.Commit(cut).Verdict);
+        Assert.Empty(submits);
+    }
+
     // FFI-FRM-04, FFI-EVT-01 (the review of the field and form audit, item 2): on Server a submission waits for the refresh
     // of a control whose value C# holds ahead of its element (audit F4). A control that unmounts meanwhile never answers its
     // refresh; the submission must still answer.

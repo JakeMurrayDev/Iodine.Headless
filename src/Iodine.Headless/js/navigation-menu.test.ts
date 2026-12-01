@@ -656,6 +656,31 @@ describe.each([false, true])('the activation (synchronous: %s)', (synchronous) =
     expect(rendered.dispatchEnds).toBe(synchronous ? 1 : 0);
   });
 
+  // The review of the audit's F5: C# set its hold when the activation reached it, so the dispatch's end is reported even
+  // when the synchronous invocation throws after that (or the pass after it does); otherwise the Trigger's click-role
+  // options would stay frozen until the next click activation.
+  it("reports the dispatch's end of a click activation whose synchronous invocation throws", async () => {
+    if (!synchronous) {
+      return;
+    }
+    const rendered = renderMenu({ synchronous, open: 'item-1' });
+    await settle();
+    rendered.onActivate = () => {
+      throw new Error('The activation threw.');
+    };
+    const swallow = (event: ErrorEvent) => event.preventDefault();
+    window.addEventListener('error', swallow);
+    try {
+      click(rendered.item('item-2').trigger);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    } finally {
+      window.removeEventListener('error', swallow);
+    }
+
+    expect(rendered.activations).toHaveLength(1);
+    expect(rendered.dispatchEnds).toBe(1);
+  });
+
   it('requests a click switch with trigger-press and nothing for a closed menu', async () => {
     const rendered = renderMenu({ synchronous });
     await settle();

@@ -3098,8 +3098,12 @@ test.describe('<Drawer.Root /> and <Drawer.Viewport /> snap point resets and res
 // The attach order of the Popup's two handle sets (M6 track 8b slice 5, issue 279, added 2026-11-21, chosen by the user
 // 2026-11-21; the standing rule of CI run 40461905812): the Popup's own `drawer` handle starts beside the Dialog popup
 // behaviour's handles, not behind them, so a nested drawer's height reaches its parent while js/popup.js (the behaviour's
-// Popup role, which js/drawer.js does not import) is still loading, and the Popup role's stopped arrow keys follow once
-// the module arrives. Behind the behaviour (the order before the change), the frontmost height stays unset while stalled.
+// Popup role, which js/drawer.js does not import) is still loading, and the Popup role's key stop follows once the module
+// arrives. Behind the behaviour (the order before the change), the frontmost height stays unset while stalled.
+// 2026-12-01 (DLG-KEY-09's note of that date, the Dialog audit's F1): the key stop is a mark for the composite roots
+// around the popup, which no longer ends the native event at the popup, so the title reads the Popup role's attach from
+// the fixture (`data-child-popup-attached`, the popup's handles, the Popup role among them) where it read an ArrowDown
+// that stopped reaching the document.
 test.describe('<Drawer.Popup /> attach order', () => {
   async function stall(page: Page, module: string): Promise<{ hits: () => number; release: () => Promise<void> }> {
     const held: Route[] = [];
@@ -3121,29 +3125,20 @@ test.describe('<Drawer.Popup /> attach order', () => {
     };
   }
 
-  test('port: with js/popup.js stalled a nested drawer open from the start reports its height to its parent, and its popup stops the arrow keys once the module arrives', async ({ page, mode }) => {
+  test("port: with js/popup.js stalled a nested drawer open from the start reports its height to its parent, and its popup's key stop attaches once the module arrives", async ({ page, mode }) => {
     const stalled = await stall(page, 'popup');
     await page.goto(`${fixtureUrl(mode, 'drawer-stack')}?case=nested`, { waitUntil: 'commit' });
     await page.locator(Fixture.started).waitFor({ state: 'attached' });
     await expect.poll(stalled.hits).toBeGreaterThan(0);
+    const container = page.locator(Fixture.container('drawer-stack'));
     const parent = page.getByTestId('parent-popup');
-    const child = page.getByTestId('child-popup');
-    // Whether an ArrowDown dispatched on the nested popup bubbles past it to the document.
-    const arrowBubbles = () => child.evaluate((element) => {
-      let reached = false;
-      const listener = () => (reached = true);
-      document.addEventListener('keydown', listener);
-      element.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
-      document.removeEventListener('keydown', listener);
-      return reached;
-    });
 
     await expect.poll(() => styleOf(parent, '--drawer-frontmost-height')).toBe('200px');
-    expect(await arrowBubbles()).toBe(true);
+    await expect(container).toHaveAttribute('data-child-popup-attached', 'false');
 
     await stalled.release();
-    await expect.poll(arrowBubbles).toBe(false);
-    await expect(page.locator(Fixture.container('drawer-stack'))).toHaveAttribute('data-attached', 'true');
+    await expect(container).toHaveAttribute('data-child-popup-attached', 'true');
+    await expect(container).toHaveAttribute('data-attached', 'true');
     expect(await styleOf(parent, '--drawer-frontmost-height')).toBe('200px');
   });
 });

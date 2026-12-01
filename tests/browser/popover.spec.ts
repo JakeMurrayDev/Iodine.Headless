@@ -524,6 +524,20 @@ test.describe('<Popover.Trigger /> hover', () => {
     await expect(trigger).not.toHaveAttribute('data-pressed');
   });
 
+  // Audit 2026-12-01 (popover-tooltip F8): POP-DOM-01, POP-PTR-04 (popover.md §16 item 8: the title is historical; it
+  // asserts that `data-popup-open` is present). With `delay=0` the hover opens on the entry, and Base UI's `trigger.click()`
+  // is a click with no press before it, inside the patient-click window, so the popover sticks.
+  test('should not have the data-popup-open and data-pressed attributes when open by click when `openOnHover=true` and `delay=0`', { tag: '@coverage' }, async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'popover-hover', { delay: 0 });
+    const trigger = page.getByTestId('trigger-1');
+
+    await trigger.hover();
+    await trigger.evaluate((element) => (element as HTMLElement).click());
+    await settle(fixture);
+
+    await expect(trigger).toHaveAttribute('data-popup-open');
+  });
+
   test('should toggle closed with Enter or Space when rendering a <div>', async ({ page, mode }) => {
     await gotoPopupFixture(page, mode, 'popover-hover', { openOnHover: false, nativeButton: false });
     const trigger = page.getByTestId('trigger-1');

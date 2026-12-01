@@ -804,6 +804,47 @@ test.describe('nested tooltips', () => {
     await expect(byTestId(page, 'outer-popup')).toHaveCount(0);
   });
 
+  // TooltipRoot.test.tsx:2334 (TIP-PTR-21; audit 2026-12-01, popover-tooltip F4). Base UI gives the inner trigger (a `div`)
+  // an open shadow root and dispatches a composed `mouseover` from inside it. Here the inner trigger is a `span`
+  // (`depth=3`), which can host a shadow root, and Base UI's sequence is dispatched in the page (the precedent of
+  // 0fac3589): a real pointer enters the host itself first, whose own marker the lookup finds without leaving any shadow
+  // tree. Its `fireEvent.mouseEnter` and `pointerEnter` are the native events; Testing Library's added `mouseover` and
+  // `pointerover` serve React's synthetic enter events, which the port's native listeners do not use.
+  test('should not open the outer tooltip when hovering over a nested trigger inside a shadow root', { tag: '@coverage' }, async ({ page, mode }) => {
+    const fixture = await open(page, mode, { depth: 3 });
+    await freezeClock(page);
+
+    await page.evaluate(() => {
+      const outerTrigger = document.querySelector('[data-testid="outer-trigger"]') as HTMLElement;
+      const innerTrigger = document.querySelector('[data-testid="inner-trigger"]') as HTMLElement;
+      const innerShadowTarget = document.createElement('span');
+      innerShadowTarget.textContent = 'Inner shadow target';
+      innerTrigger.attachShadow({ mode: 'open' }).append(innerShadowTarget);
+      const pointer = (target: Element, type: string, init: PointerEventInit = {}) =>
+        target.dispatchEvent(new PointerEvent(type, { bubbles: type !== 'pointerenter', composed: true, pointerType: 'mouse', ...init }));
+      const mouse = (target: Element, type: string, init: MouseEventInit = {}) =>
+        target.dispatchEvent(new MouseEvent(type, { bubbles: type !== 'mouseenter', composed: true, ...init }));
+
+      // Hover the outer trigger first so the outer tooltip starts its open delay.
+      pointer(outerTrigger, 'pointerdown');
+      pointer(outerTrigger, 'pointerenter', { clientX: 10, clientY: 10 });
+      mouse(outerTrigger, 'mouseenter');
+      mouse(outerTrigger, 'mousemove', { clientX: 10, clientY: 10 });
+
+      // Move onto a target inside the inner trigger's shadow root before the delay expires. The composed mouseover bubbles
+      // to the outer trigger, and the target traversal walks out of the shadow tree to find the marker on the inner trigger.
+      pointer(innerTrigger, 'pointerenter', { clientX: 50, clientY: 10 });
+      mouse(innerTrigger, 'mouseenter');
+      mouse(innerShadowTarget, 'mouseover', { clientX: 50, clientY: 10 });
+      mouse(innerTrigger, 'mousemove', { clientX: 50, clientY: 10 });
+    });
+    await page.clock.runFor(OPEN_DELAY);
+    await settle(fixture);
+
+    await expect(byTestId(page, 'outer-popup')).toHaveCount(0);
+    expect(await openChanges(fixture)).toEqual([]);
+  });
+
   test('should open the outer tooltip when moving from a nested trigger to the parent area with zero delay', async ({ page, mode }) => {
     const fixture = await open(page, mode, { outerDelay: 0 });
     await moveTo(page, 'inner-trigger');
@@ -1030,14 +1071,16 @@ test.describe('nested tooltips', () => {
     await expect(byTestId(page, 'outer-popup')).toBeVisible();
   });
 
-  // Listed open (TIP-PTR-20, tooltip.md's dated note 2026-10-28): the real pointer reaching the parent area also moves
-  // over it, which starts the hover hook's rest timer (useHoverReferenceInteraction.ts:426-497; Tooltip's `restMs` is the
-  // open delay). That timer's open is not gated by the open state while the popup has no active trigger
-  // (`isOverInactiveTrigger` is true for no reference), so Base UI's own code announces the outside-opened tooltip again
-  // in a browser; Base UI's title fires no `mousemove` on the parent area. The local reopen's own `!open` guard has no
-  // title: an L3 one would pass against `main`, which ADR 11 §3's red check refuses.
+  // Listed open (TIP-PTR-20, tooltip.md's dated notes 2026-10-28 and 2026-12-01). Base UI's own event sequence
+  // (TooltipRoot.test.tsx:1735-1751) fires `mouseMove` on the inner trigger, and it bubbles to the outer trigger's hover
+  // prop bag, which starts the rest timer (useHoverReferenceInteraction.ts:426-497; Tooltip's `restMs` is the open delay)
+  // with `isOverInactive` captured true: a closed tooltip has no active trigger. When the timer fires after the outside
+  // open, `(!latestOpen || isOverInactive)` holds and the hook calls `setOpen(true)` again (:477-483). Replayed against the
+  // transcribed hook at L3 (audit 2026-12-01, popover-tooltip F3), the sequence re-announces; no gate in Base UI's source
+  // explains its title's pass, and its suite's dependencies are not installed to run it. A real pointer does the same. The
+  // local reopen's own `!open` guards are covered at L3 ("port: the local reopen is not scheduled for an open tooltip, ...").
   test('should not re-announce an open outer tooltip when the pending reopen fires', async ({ page, mode }) => {
-    test.skip(true, 'TIP-PTR-20: the real move over the parent area starts the hover rest timer, which Base UI does not gate');
+    test.skip(true, "TIP-PTR-20: Base UI's sequence starts the hover rest timer through the bubbled mousemove, which the transcribed hook does not gate; the gate behind Base UI's pass is not found");
     const fixture = await open(page, mode, { providerDelay: 100, innerDelay: 1000, outerControlled: true });
     await freezeClock(page);
     await moveTo(page, 'inner-trigger');

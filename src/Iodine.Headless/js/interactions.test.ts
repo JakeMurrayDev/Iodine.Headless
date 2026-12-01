@@ -4393,6 +4393,30 @@ describe('useHoverReferenceInteraction', () => {
       expect(popup.open).toBe(true);
     });
 
+    // TIP-PTR-19, TIP-PTR-20 (TooltipTrigger.tsx:186-200; audit 2026-12-01, popover-tooltip F3): the local reopen is
+    // scheduled only while the tooltip is not open, and it is a no-op when the tooltip was opened by other means before it
+    // fires, so the consumer hears no second open. No move is made, so only the local reopen could open.
+    it('port: the local reopen is not scheduled for an open tooltip, and one opened from outside before it fires stays unannounced', { tags: ['coverage'] }, async () => {
+      const { popup, outer, label, nested } = nestedTriggers({ restMs: 100 });
+      hoverPointer(outer, 'pointerenter', 'mouse');
+      hoverMouse(outer, 'mouseenter');
+
+      // Scheduled, then the tooltip opens from outside (a controlled `open`) before the reopen is due.
+      hoverMouse(nested, 'mouseover');
+      hoverMouse(label, 'mouseover');
+      popup.setOpen(true, 'none', outer.id);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(popup.requests).toEqual([]);
+
+      // Not scheduled while open: closed from outside after the move back, nothing reopens it.
+      hoverMouse(nested, 'mouseover');
+      hoverMouse(label, 'mouseover');
+      popup.setOpen(false, 'none');
+      await vi.advanceTimersByTimeAsync(100);
+      expect(popup.requests).toEqual([]);
+      expect(popup.open).toBe(false);
+    });
+
     it('port: a mouseleave of the outer trigger cancels the scheduled reopen and clears the nested state', async () => {
       const { popup, outer, label, nested } = nestedTriggers({ restMs: 100 });
 
@@ -4457,6 +4481,29 @@ describe('useHoverReferenceInteraction', () => {
       expect(popup.open).toBe(true);
       await vi.advanceTimersByTimeAsync(1);
       expect(popup.open).toBe(false);
+    });
+
+    // TooltipRoot.test.tsx:2405 (TIP-PTR-21; audit 2026-12-01, popover-tooltip F4). Base UI's `fireEvent.mouseEnter` also
+    // fires a `mouseover`, which reaches the outer trigger from itself, not a nested one.
+    it('falls back to the event target when the composed path is empty', { tags: ['coverage'] }, async () => {
+      const { popup, outer, nested } = nestedTriggers({ restMs: 100 });
+
+      // Start the outer open delay so only nested trigger detection keeps it closed.
+      hoverPointer(outer, 'pointerdown', 'mouse');
+      hoverPointer(outer, 'pointerenter', 'mouse');
+      hoverMouse(outer, 'mouseenter');
+      hoverMouse(outer, 'mouseover');
+      hoverMouse(outer, 'mousemove');
+
+      // `composedPath()` is empty once an event has finished dispatching.
+      const mouseOverEvent = new MouseEvent('mouseover', { bubbles: true, composed: true });
+      Object.defineProperty(mouseOverEvent, 'composedPath', { value: () => [] });
+      nested.dispatchEvent(mouseOverEvent);
+
+      await vi.advanceTimersByTimeAsync(100);
+
+      expect(popup.open).toBe(false);
+      expect(popup.requests).toEqual([]);
     });
 
     // Tooltip's nested triggers: an outer trigger (with the marker C# renders) holding a label and a nested trigger.

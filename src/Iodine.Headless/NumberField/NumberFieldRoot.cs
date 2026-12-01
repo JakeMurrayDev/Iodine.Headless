@@ -78,6 +78,7 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
     private Task reports = Task.CompletedTask;
     private int refreshedRevision;
     private string serializedValue = string.Empty;
+    private bool disposed;
     private NumberFieldRootState? state;
     private RenderFragment? cascade;
     private RenderFragment? cascadedContent;
@@ -104,6 +105,11 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
 
     [Inject]
     private PlatformFlags Platform { get; set; } = null!;
+
+    // The audit's NUM F3 (2026-12-01, the integration of the audit branches; shared-utilities.md §10 item 14): the
+    // browser's culture, which the root formats and parses under while Culture is not set.
+    [Inject]
+    private BrowserCulture BrowserCulture { get; set; } = null!;
 
     [CascadingParameter]
     private FieldRootContext? FieldContext { get; set; }
@@ -226,8 +232,11 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
     // NUM-API-12, NUM-I18N-03
     /// <summary>Gets or sets the culture the value is formatted and parsed under.</summary>
     /// <value>
-    /// The culture, or <see langword="null"/>, the default, for <see cref="CultureInfo.CurrentCulture"/>; with
-    /// <see langword="null"/>, typed Arabic-Indic or Persian digits are also read as Arabic and Han numerals as Chinese.
+    /// The culture, or <see langword="null"/>, the default, for the browser's default locale, which is read once per circuit
+    /// or application after the first interactive render (<see cref="CultureInfo.CurrentCulture"/> until then, and in a
+    /// prerender); with <see langword="null"/>, typed Arabic-Indic or Persian digits are also read as Arabic and Han numerals
+    /// as Chinese. An app on Server that chooses its language itself sets it, for example to
+    /// <see cref="CultureInfo.CurrentUICulture"/>.
     /// </value>
     [Parameter]
     public CultureInfo? Culture { get; set; }
@@ -325,7 +334,11 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
     internal string InputMode => Platform.Ios == true ? (MinWithDefault >= 0 ? DecimalInputMode : TextInputMode) : NumericInputMode;
 
     /// <summary>Gets the formatter of the current culture and format.</summary>
-    internal NumberFormatter Formatter => formatter ??= NumberFormatter.Get(Culture, Format);
+    internal NumberFormatter Formatter => formatter ??= NumberFormatter.Get(EffectiveCulture, Format);
+
+    // NUM-API-12 (the audit's NUM F3, 2026-12-01): Base UI's `locale` left undefined is the browser's default locale.
+    /// <summary>Gets the culture the root formats under: <see cref="Culture"/>, else the browser's once read, else <see langword="null"/> for the current culture.</summary>
+    internal CultureInfo? EffectiveCulture => Culture ?? BrowserCulture.Reported;
 
     // NUM §14 "sync allowed": typing and pasting clear it; blur and every step set it again.
     /// <summary>Gets or sets a value indicating whether the display text follows the value.</summary>
@@ -387,7 +400,7 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
-        formatter = NumberFormatter.Get(Culture, Format);
+        formatter = NumberFormatter.Get(EffectiveCulture, Format);
         fieldHalf!.SetParameters(Name, Disabled, FormScope, CascadedEditContext, ValueExpression);
 
         // Design point 11 (b), chosen by the user 2026-11-19 (NUM-STA-06): a parameter set re-derives the text only when what
@@ -424,6 +437,13 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
             _ = ReadPlatformAsync();
         }
 
+        // The audit's NUM F3 (2026-12-01): the browser's culture, read from the first interactive after-render, which a
+        // prerender never runs; the text is formatted again under it unless the user is typing.
+        if (firstRender)
+        {
+            _ = ReadBrowserCultureAsync();
+        }
+
         double? current = CurrentValue;
         await fieldHalf!.AfterRenderAsync(InputId, mountedInputs > 0, hiddenInput, BoxedValue(), valueVersion, serializedValue, current.HasValue);
         if (!hiddenValueHandedOver && fieldHalf.TwinAttached.IsCompleted)
@@ -437,6 +457,7 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
     {
         if (disposing)
         {
+            disposed = true;
             fieldHalf?.Dispose();
         }
 
@@ -649,7 +670,7 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
 
         // NumberFieldInput.tsx:175-178 returns without a render, so the text stays as typed until a later render re-derives
         // it (inside a field, the touched and focused flags render at once, as Base UI's field context does).
-        if (NumberParser.Parse(text, Culture, Format) is not double parsed)
+        if (ParseText(text) is not double parsed)
         {
             return;
         }
@@ -708,7 +729,7 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
         bool allowMinus = MinWithDefault < 0 || AllowOutOfRange;
         if (!ReferenceEquals(current, allowedFor) || allowMinus != allowedMinus || allowedCharacters is null)
         {
-            allowedCharacters = NumberInputCharacters.Allowed(Culture, Format, allowMinus);
+            allowedCharacters = NumberInputCharacters.Allowed(EffectiveCulture, Format, allowMinus);
             allowedFor = current;
             allowedMinus = allowMinus;
         }
@@ -746,7 +767,7 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
             return;
         }
 
-        double? currentValue = hadManualInput ? NumberParser.Parse(text, Culture, Format) : null;
+        double? currentValue = hadManualInput ? ParseText(text) : null;
         AllowInputSync = true;
         bool changed;
         if (isStepKey)
@@ -812,7 +833,7 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
         }
 
         SetInputValue(text);
-        if (NumberParser.Parse(text, Culture, Format) is double parsed)
+        if (ParseText(text) is double parsed)
         {
             await SetValueAsync(parsed, new NumberFieldChangeEventDetails(EventReason.InputChange, null, snapshot)).ConfigureAwait(true);
         }
@@ -831,7 +852,7 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
         // Audit finding F4: the paste's revision is echoed whatever happens to it, or the module, a revision ahead, drops
         // every later text C# sends; a paste that does not parse changes nothing and the text stays as it was.
         echoedRevision = Math.Max(echoedRevision, revision);
-        if (EffectiveDisabled || ReadOnly || NumberParser.Parse(text, Culture, Format) is not double parsed)
+        if (EffectiveDisabled || ReadOnly || ParseText(text) is not double parsed)
         {
             Refresh();
             return;
@@ -932,6 +953,12 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
         fieldHalf.ValidateChange(validated is double number ? number : null);
 #pragma warning restore IOD2005
     }
+
+    // NUM-I18N-02, NUM-I18N-03: no Culture infers Arabic or Chinese from the digits, else parses under the browser's locale.
+    /// <summary>Parses a text of the visible input under the root's culture and format.</summary>
+    /// <param name="text">The text.</param>
+    /// <returns>The number, or <see langword="null"/> when the text is not a finite number.</returns>
+    internal double? ParseText(string text) => NumberParser.Parse(text, Culture, Format, BrowserCulture.Reported);
 
     /// <summary>Sets the text the visible input shows.</summary>
     /// <param name="text">The text.</param>
@@ -1101,6 +1128,34 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
         {
             await InvokeAsync(context.Notify).ConfigureAwait(true);
         }
+    }
+
+    // The audit's NUM F3 (2026-12-01; shared-utilities.md §10 item 14): once the browser's culture is read, a root with no
+    // Culture formats under it as a new Culture parameter does: the formatter is resolved again, the input's allowed
+    // characters and separators are sent again, and the text is re-derived only while it follows the value (NUM-STA-06), so
+    // a text the user is typing stays as typed.
+    private async Task ReadBrowserCultureAsync()
+    {
+        Task applying = BrowserCulture.ApplyWhenReportedAsync(JSRuntime, InvokeAsync, ApplyBrowserCulture);
+        try
+        {
+            await applying.ConfigureAwait(true);
+        }
+        catch (Exception exception) when (!applying.IsCanceled && !disposed)
+        {
+            await DispatchExceptionAsync(exception).ConfigureAwait(true);
+        }
+    }
+
+    private void ApplyBrowserCulture(CultureInfo culture)
+    {
+        if (disposed || Culture is not null)
+        {
+            return;
+        }
+
+        formatter = NumberFormatter.Get(culture, Format);
+        Refresh();
     }
 
     // The chain of Report. Each run routes its handler's exception to the renderer, and a fault of the run before (the

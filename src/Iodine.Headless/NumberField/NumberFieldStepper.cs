@@ -187,7 +187,7 @@ internal sealed class NumberFieldStepper : IDisposable
             return;
         }
 
-        double? parsed = Utilities.NumberParser.Parse(root.InputValue, root.Culture, root.Format);
+        double? parsed = root.ParseText(root.InputValue);
         if (parsed is not null)
         {
             NumberFieldChangeEventDetails details = new(Reason, null, snapshot);

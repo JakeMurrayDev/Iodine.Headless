@@ -45,11 +45,15 @@ internal static class NumberParser
     /// <param name="text">The text.</param>
     /// <param name="culture">
     /// The culture, or <see langword="null"/> to infer Arabic from Arabic-Indic or Persian digits and Chinese from Han numerals,
-    /// else to use <see cref="CultureInfo.CurrentCulture"/>.
+    /// else to use <paramref name="defaultCulture"/>.
     /// </param>
     /// <param name="options">The options the text was formatted with, or <see langword="null"/>.</param>
+    /// <param name="defaultCulture">
+    /// The default locale when <paramref name="culture"/> is <see langword="null"/> and nothing is inferred (the browser's,
+    /// once read), or <see langword="null"/> for <see cref="CultureInfo.CurrentCulture"/>.
+    /// </param>
     /// <returns>The number, or <see langword="null"/> when the text is not a finite number.</returns>
-    public static double? Parse(string text, CultureInfo? culture = null, NumberFormatOptions? options = null)
+    public static double? Parse(string text, CultureInfo? culture = null, NumberFormatOptions? options = null, CultureInfo? defaultCulture = null)
     {
         string input = Trim(RemoveFormatControls(text));
         input = NormalizeSigns(input);
@@ -86,6 +90,10 @@ internal static class NumberParser
             {
                 computed = s_chinese.Value;
             }
+
+            // parse.ts's `locale` left undefined is the browser's default locale (NUM-API-12; the integration of the audit
+            // branches, 2026-12-01): the caller's default culture, else the current culture (NumberFormatter.Get's null).
+            computed ??= defaultCulture;
         }
 
         NumberFormatter formatter = NumberFormatter.Get(computed, options);

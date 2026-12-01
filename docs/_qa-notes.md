@@ -332,3 +332,9 @@ Base UI v1.9.0 run in Chromium through its own vitest browser mode, from a copy 
 - New ADR 01 rows: "UTL-I18N-08 (the browser's locale as the default culture)" and "AUT-PTR-03 (the submission of an item press)"; AUT §9 now lists the inline-completion row it had omitted.
 - Coverage: the `both` rows of AUT-API-09/10's titles and AUT-STR-05's separator title were cited and never ported (now L2); AUT-PTR-02's native-FormData title is back at L4.
 - Seen on the way, not fixed (Form's contract): a consumer's native `submit` listener on the port's Form sees two events per submission, the one the `form` module prevents and the one it re-issues (FRM-EVT-01); on WebAssembly both land at once.
+
+## 2026-12-01, the integration of the audit branches (`claude/audit-integration`)
+
+- The sixteen audit branches merged in one branch; their sections above keep their own words, ordered by merge. What the combination needed beyond the merges:
+- Fidelity correction, number-field.md NUM-API-12 and NUM-I18N-03 (the audit's NUM F3, which the locale branch's `BrowserCulture` left to NumberField's track): a root with no `Culture` formats and parses under the browser's locale on Server too. Dated notes on NUM-API-12, NUM-I18N-03 and the §9 relaxation; shared-utilities.md §10 item 14's sub-bullet; ADR 01's row "UTL-I18N-08 (the browser's locale as the default culture)" and Amendments 2026-12-01.
+

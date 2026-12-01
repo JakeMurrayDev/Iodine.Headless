@@ -17,8 +17,9 @@ namespace Iodine.Headless;
 // resources, and the one RequestLocalization sets from the same Accept-Language as the browser's Intl locale. A part that
 // rendered under the fallback filters or formats again once the culture arrives, without touching a typed text.
 // Also the once-per-session development warning of a default filter that cannot use the search collation (invariant
-// globalization), the ToggleDevelopmentLog precedent. Wired: ComboboxRoot and AutocompleteRoot (ComboboxStore.SetDefaultCulture)
-// and a filterable menu's root (MenuRootBehavior.ApplyFilter, MenuFilterRootContext.RefreshCulture).
+// globalization), the ToggleDevelopmentLog precedent. Wired: ComboboxRoot and AutocompleteRoot (ComboboxStore.SetDefaultCulture),
+// a filterable menu's root (MenuRootBehavior.ApplyFilter, MenuFilterRootContext.RefreshCulture) and, from the integration of
+// the audit branches (2026-12-01), NumberFieldRoot (its formatter, parses and allowed characters).
 // Hardened 2026-12-01 (the review of the audit branch): the tag is the client's, so only a tag of at most 35 characters that
 // names one of the runtime's own cultures maps (a hostile circuit cannot grow the process's culture caches), and a read
 // that times out, is canceled or fails in the module is not kept, so the next part's first after-render reads again.

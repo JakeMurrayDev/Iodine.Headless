@@ -51,6 +51,7 @@ internal sealed class MenuItemBehavior : IDisposable
     private readonly string familyName;
     private readonly string partName;
     private readonly Action requestRender;
+    private readonly Func<Exception, Task> dispatchException;
     private readonly EventCallback onClick;
     private readonly EventCallback onKeyDown;
     private readonly ButtonBehavior button;
@@ -91,6 +92,7 @@ internal sealed class MenuItemBehavior : IDisposable
     {
         this.familyName = familyName;
         this.requestRender = requestRender;
+        this.dispatchException = dispatchException;
         this.onClick = onClick;
         this.onKeyDown = onKeyDown;
         partName = familyName + kind switch
@@ -220,9 +222,12 @@ internal sealed class MenuItemBehavior : IDisposable
     // MNU-PTR-15, MNU-DIS-07 (the Menu audit's F1, 2026-12-01): Base UI's events are serial and its `item-press` close is
     // synchronous (useMenuItemCommonProps.ts:103), and the closed Positioner is inert (MenuPositioner.tsx:261), so no click
     // after an item press reaches an item of the tree. On Server a second click (a double click, a second Enter) the browser
-    // sent before C#'s close landed reaches the still-mounted item, and a click arrives while an earlier activation awaits the
-    // consumer. Each activation therefore waits for the one before it in the tree, and does nothing, the consumer's handler
-    // included (declined by ForwardsConsumerHandler, run here), once its menu is no longer open.
+    // sent before C#'s close landed reaches the still-mounted item. Each activation therefore runs after the part's work of
+    // the one before it in the tree (its toggle and close, which can await the Root's OnOpenChange), and does nothing, the
+    // consumer's handler included (declined by ForwardsConsumerHandler, run here), once its item is disabled or its menu no
+    // longer open. The consumer's handler is called, not awaited: mergeProps never awaits it and only its synchronous part
+    // vetoes (ADR 04 §3), so an `onclick` awaiting a dialog neither holds the close nor the tree (the review of 2026-12-01);
+    // a fault of its asynchronous part reaches the part's exception dispatch.
     /// <summary>Handles the item's <c>click</c>: the consumer's handler, the activation work and the tree's close.</summary>
     /// <param name="args">The click.</param>
     /// <returns>A task that completes when the activation has run.</returns>
@@ -254,18 +259,28 @@ internal sealed class MenuItemBehavior : IDisposable
     {
         if (!previous.IsCompleted)
         {
-            // The earlier activation's fault is its own click's; this one only waits for it to end.
-            await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+            // The earlier activation's fault is its own click's; this one only waits for it to end. WhenAny never throws,
+            // and the plain await resumes on the renderer's context, where ItemActivation is read and written.
+            await Task.WhenAny(previous);
         }
 
-        if (!root!.State.Open)
+        if (Disabled || !root!.State.Open)
         {
             return;
         }
 
-        // The consumer's `onclick`, ahead of the part's work as the render pipeline's chain runs it (RND-EVT-02); its
-        // PreventBaseUIHandler() keeps the menu open.
-        await button.HandleClickAsync(args);
+        // The consumer's `onclick`, ahead of the part's work as the render pipeline's chain runs it (RND-EVT-02); the veto its
+        // synchronous part sets (PreventBaseUIHandler()) keeps the menu open.
+        Task consumer = button.HandleClickAsync(args);
+        if (consumer.IsFaulted)
+        {
+            await consumer;
+        }
+        else if (!consumer.IsCompleted)
+        {
+            _ = ObserveConsumerAsync(consumer);
+        }
+
         if (args.PartHandlerPrevented())
         {
             return;
@@ -281,6 +296,20 @@ internal sealed class MenuItemBehavior : IDisposable
         if (parameters.CloseOnClick)
         {
             await root!.CloseTreeAsync(EventReason.ItemPress, snapshot);
+        }
+    }
+
+    // The asynchronous part of the consumer's `onclick`, which nothing waits for: its fault goes to the part, as the renderer
+    // would report it.
+    private async Task ObserveConsumerAsync(Task consumer)
+    {
+        try
+        {
+            await consumer;
+        }
+        catch (Exception exception) when (!consumer.IsCanceled)
+        {
+            await dispatchException(exception);
         }
     }
 

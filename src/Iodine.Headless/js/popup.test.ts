@@ -583,6 +583,97 @@ describe.each([false, true])('the viewport (synchronous: %s)', (synchronous) => 
   });
 });
 
+// Issue 176 (audit F3, 2026-12-01; PSH-ANI-05): the Viewport names its session in `data-iodine-viewport`, and the module
+// attaches its role in the microtask after the batch that inserted it, before C#'s attach from `OnAfterRender`, which adopts
+// it. The module observes the test document from its import, as it does the page's.
+describe('the viewport attached at insertion', () => {
+  /** What C#'s opening batch inserts: the portal's node over the positioner, the popup and the marked viewport. */
+  function renderInsertedViewport(hidden: boolean): RenderedViewport & { node: HTMLElement } {
+    const triggers = [withRect(document.createElement('button'), 0, 0, 100, 50), withRect(document.createElement('button'), 200, 100, 100, 50)];
+    for (const trigger of triggers) {
+      document.body.appendChild(trigger);
+    }
+    const node = document.createElement('div');
+    node.setAttribute('data-base-ui-portal', '');
+    if (hidden) {
+      node.style.display = 'none';
+    }
+    const positioner = document.createElement('div');
+    positioner.setAttribute('data-open', '');
+    positioner.setAttribute('data-side', 'bottom');
+    const popup = document.createElement('div');
+    popup.id = 'popup';
+    popup.setAttribute('data-open', '');
+    const viewport = document.createElement('div');
+    viewport.setAttribute('data-iodine-viewport', 'session');
+    viewport.appendChild(current('One'));
+    popup.appendChild(viewport);
+    positioner.appendChild(popup);
+    node.appendChild(positioner);
+    const size = { width: 120, height: 40 };
+    withSize(popup, size);
+    return { node, positioner, popup, viewport, triggers, size };
+  }
+
+  it('port: a trigger change rendered before C#\'s attach morphs, and the attach adopts the morph and reports it', async () => {
+    const rendered = renderInsertedViewport(false);
+    activate(rendered, 0);
+    document.body.appendChild(rendered.node);
+    await settle();
+    expect(rendered.positioner.style.getPropertyValue('--positioner-width')).toBe('120px');
+
+    activate(rendered, 1);
+    const next = remount(rendered, 'Two');
+    await settle();
+
+    const previous = rendered.viewport.firstElementChild as HTMLElement;
+    expect(previous.hasAttribute('data-previous')).toBe(true);
+    expect(previous.hasAttribute('inert')).toBe(true);
+    expect(previous.textContent).toBe('One');
+    expect(rendered.viewport.lastElementChild).toBe(next);
+    expect(rendered.viewport.getAttribute('data-activation-direction')).toBe('right down');
+    expect(rendered.viewport.hasAttribute('data-transitioning')).toBe(true);
+
+    const twin = createFakeTwin();
+    attachTo(rendered.viewport, openViewport, twin);
+    expect(rendered.viewport.querySelectorAll('[data-previous]')).toHaveLength(1);
+    expect(twin.reported<PopupViewportReport>(VIEWPORT_REPORT)).toEqual([{ activationDirection: 'right down', transitioning: true }]);
+  });
+
+  it('port: a viewport inserted in the portal\'s hidden node measures once the portal\'s move shows it', async () => {
+    const rendered = renderInsertedViewport(true);
+    activate(rendered, 0);
+    document.body.appendChild(rendered.node);
+    await settle();
+    expect(rendered.positioner.style.getPropertyValue('--positioner-width')).toBe('');
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    container.appendChild(rendered.node);
+    rendered.node.style.display = '';
+    await settle();
+
+    expect(rendered.positioner.style.getPropertyValue('--positioner-width')).toBe('120px');
+    expect(rendered.positioner.style.getPropertyValue('--positioner-height')).toBe('40px');
+  });
+
+  it('port: a role attached at insertion is disposed when its viewport leaves before C#\'s attach', async () => {
+    const references = session.references;
+    const rendered = renderInsertedViewport(false);
+    activate(rendered, 0);
+    document.body.appendChild(rendered.node);
+    await settle();
+    expect(session.references).toBe(references + 1);
+    expect(session.listeners.size).toBe(1);
+
+    rendered.node.remove();
+    await settle();
+
+    expect(session.references).toBe(references);
+    expect(session.listeners.size).toBe(0);
+  });
+});
+
 describe('auto-resize', () => {
   it('port: the first measurement sizes the positioner, leaves the popup at auto, and restores every override', () => {
     const rendered = renderViewport();

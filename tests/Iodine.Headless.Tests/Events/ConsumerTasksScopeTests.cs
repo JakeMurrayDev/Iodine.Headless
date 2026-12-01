@@ -25,7 +25,7 @@ public sealed class ConsumerTasksScopeTests
         await circuitA.InvokeAsync(() =>
         {
             threadA = Environment.CurrentManagedThreadId;
-            int mark = ConsumerTasks.Open();
+            ConsumerTasks.ScopeMark mark = ConsumerTasks.Open();
             _ = circuitB.InvokeAsync(() =>
             {
                 threadB = Environment.CurrentManagedThreadId;
@@ -55,10 +55,10 @@ public sealed class ConsumerTasksScopeTests
 
         await circuitA.InvokeAsync(() =>
         {
-            int mark = ConsumerTasks.Open();
+            ConsumerTasks.ScopeMark mark = ConsumerTasks.Open();
             _ = circuitB.InvokeAsync(() =>
             {
-                int inner = ConsumerTasks.Open();
+                ConsumerTasks.ScopeMark inner = ConsumerTasks.Open();
                 ConsumerTasks.Defer(restOfB.Task);
                 collectedByB = ConsumerTasks.Close(inner);
             });

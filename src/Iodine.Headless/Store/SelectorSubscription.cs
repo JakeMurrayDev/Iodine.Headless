@@ -39,6 +39,9 @@ public sealed class SelectorSubscription<TState> : IDisposable
         store.AddSubscription(this);
     }
 
+    /// <summary>Gets the part whose render this subscription drives, or <see langword="null"/> when its callback is not a part's.</summary>
+    internal IConsumerTaskOwner? Owner => onSelectionChanged.Target as IConsumerTaskOwner;
+
     // The infrastructure audit's F13: the subscription's slot in its store's list, so the store removes it in O(1).
     /// <summary>Gets or sets the index of this subscription in its store's list, or -1 when it is not in it.</summary>
     internal int StoreIndex { get; set; } = -1;

@@ -1,4 +1,3 @@
-using System.Runtime.ExceptionServices;
 using Microsoft.AspNetCore.Components;
 
 namespace Iodine.Headless.Rendering;
@@ -13,8 +12,10 @@ namespace Iodine.Headless.Rendering;
 /// chain never waits for a handler's task before the next handler. After each call, if the argument is an
 /// <see cref="EventArgs"/> on which <see cref="EventArgsVetoExtensions.PreventPartHandler"/> was called, the rest of the
 /// chain is skipped, so only the synchronous part of a handler can veto. A handler that throws, or whose task has already
-/// failed when the call returns, stops the chain the same way. The chain's task completes when every handler's task has,
-/// and surfaces the first failure in chain order, so the renderer still receives it.
+/// failed when the call returns, stops the chain the same way: the port reads a task faulted inside the call as a
+/// synchronous throw (an <see langword="async"/> handler that throws before its first <see langword="await"/>), where
+/// Base UI's handler would return a rejected promise and the next handler would still run (RND-EVT-02's dated note). The
+/// chain's task completes when every handler's task has, and surfaces every failure, so the renderer receives each.
 /// </para>
 /// <para>
 /// When the argument is the shared <see cref="EventArgs.Empty"/> instance, which Blazor delivers for every handler typed
@@ -171,38 +172,8 @@ internal static class HandlerChain
         return JoinAsync(first, second, third);
     }
 
-    // Every task is awaited, so none is left unobserved; the first failure in chain order surfaces. The awaits keep the
-    // caller's context (audit F2): on Server that is the renderer's, which the handlers' state writes need.
-    private static async Task JoinAsync(Task first, Task second, Task third)
-    {
-        ExceptionDispatchInfo? failure = null;
-        try
-        {
-            await first;
-        }
-        catch (Exception exception)
-        {
-            failure = ExceptionDispatchInfo.Capture(exception);
-        }
-
-        try
-        {
-            await second;
-        }
-        catch (Exception exception)
-        {
-            failure ??= ExceptionDispatchInfo.Capture(exception);
-        }
-
-        try
-        {
-            await third;
-        }
-        catch (Exception exception)
-        {
-            failure ??= ExceptionDispatchInfo.Capture(exception);
-        }
-
-        failure?.Throw();
-    }
+    // Every task is awaited in chain order, so none is left unobserved, and every failure surfaces: one as itself, several
+    // as one ConsumerFailures that PartBase dispatches failure by failure (review item 4). The awaits keep the caller's
+    // context (audit F2): on Server that is the renderer's, which the handlers' state writes need.
+    private static Task JoinAsync(Task first, Task second, Task third) => ConsumerTasks.JoinAsync(new[] { first, second, third });
 }

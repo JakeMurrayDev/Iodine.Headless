@@ -199,10 +199,12 @@ public sealed class AsyncConsumerHandlerTests : BunitContext
         pending.SetResult();
         await click;
 
-        cut.WaitForAssertion(() => Assert.Equal(2, cut.Instance.Errors.Count), TimeSpan.FromSeconds(5));
+        // One dispatch: an error boundary disposes its subtree at the first exception, so both failures travel together.
+        cut.WaitForAssertion(() => Assert.Single(cut.Instance.Errors), TimeSpan.FromSeconds(5));
+        AggregateException both = Assert.IsAssignableFrom<AggregateException>(cut.Instance.Errors[0]);
         Assert.Equal(
             ["The consumer's rest failed on purpose.", "SampleRoot click failed on purpose."],
-            cut.Instance.Errors.Select(error => error.Message));
+            both.InnerExceptions.Select(error => error.Message));
     }
 
     private sealed class Receiver : IHandleEvent

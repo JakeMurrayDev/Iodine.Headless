@@ -21,7 +21,7 @@ namespace Iodine.Headless;
 //   boundary (ADR 01 decision 3's amendment; ADR 16 Amendments 2026-10-27, design point 8) as PopupStore had them.
 /// <summary>Holds the open lifecycle of one popup and runs its open-change sequence, its transitions and its unmount.</summary>
 /// <typeparam name="TState">The type of the store record.</typeparam>
-internal class PopupLifecycleStore<TState> : ComponentStore<TState>
+internal class PopupLifecycleStore<TState> : ComponentStore<TState>, IConsumerTaskOwner
     where TState : class, IStoreState<TState>, IPopupLifecycleState<TState>
 {
     private readonly Controlled<bool> openState;
@@ -52,7 +52,9 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>
         SessionToken = sessionToken;
         IsInert = inert;
         Logger = logger;
-        openState = new Controlled<bool>(componentName, "open", logger);
+        // Review item 2 (ADR 05 Amendments 2026-12-01): a popup root is not a part, so the store owns its open state's
+        // requests and routes a callback rest's failure through the earliest part that reads it.
+        openState = new Controlled<bool>(componentName, "open", logger, this);
         announceUnmountPrevention = () => RaiseUnmountPreventionChanging(true);
     }
 
@@ -172,36 +174,14 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>
             details.UnmountPreventionCalled = announceUnmountPrevention;
         }
 
-        // ADR 05 Amendments 2026-12-01 (ADR 04 §3 applied to change callbacks): the consumer's callback is waited for only up
-        // to its synchronous part, so a cancel after its first await is too late and the commit below does not wait for its
-        // rest. A change started outside a part's event dispatch (a module's report, an imperative call) observes that rest
-        // itself, after the commit, so its failure still reaches whoever dispatches this request's failures.
-        bool ownScope = !ConsumerTasks.InScope;
-        int mark = ownScope ? ConsumerTasks.Open() : 0;
-        Task? rests = null;
+        // ADR 05 Amendments 2026-12-01 (ADR 04 §3 applied to change callbacks; review item 3): the consumer step returns as
+        // soon as the callback's synchronous part has, so a cancel after its first await is too late, and the request
+        // returns at its commit. The callback's rest is observed by the part's dispatch that started the request, or by the
+        // owner of the open state, never by this request's task: a caller's follow-ups do not wait for it.
         bool applied;
         try
         {
-            Task<bool> step;
-            try
-            {
-                step = RunConsumerStepAsync(open, details);
-            }
-            finally
-            {
-                if (ownScope)
-                {
-                    rests = ConsumerTasks.Close(mark);
-                }
-            }
-
-            applied = await step;
-        }
-        catch when (rests is not null)
-        {
-            // The request failed: the rests it left are observed on their own.
-            ConsumerTasks.Defer(rests);
-            throw;
+            applied = await RunConsumerStepAsync(open, details);
         }
         finally
         {
@@ -219,18 +199,12 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>
             {
                 RaiseUnmountPreventionChanging(false);
             }
-        }
-        else
-        {
-            CommitOpenChange(open, details);
+
+            return false;
         }
 
-        if (rests is not null)
-        {
-            await rests;
-        }
-
-        return applied;
+        CommitOpenChange(open, details);
+        return true;
     }
 
     /// <summary>Closes the popup with the reason <c>imperative-action</c> and no trigger, as Base UI's <c>actionsRef.close()</c> does.</summary>
@@ -376,6 +350,13 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>
 
         return RunPendingUnmountAsync();
     }
+
+    // Review item 2 (ADR 05 Amendments 2026-12-01): a popup root is a component, not a part, so the failure of an open
+    // callback's rest that no part's dispatch observes goes to the earliest part reading this store (its trigger, say),
+    // whose error boundary or the renderer then receives it.
+    /// <inheritdoc />
+    Task IConsumerTaskOwner.DispatchConsumerFailureAsync(Exception exception) =>
+        FindSubscriberOwner() is { } owner ? owner.DispatchConsumerFailureAsync(exception) : Task.FromException(exception);
 
     /// <summary>Runs the consumer step of a request: the consumer's callback, its cancel, then <see cref="OpenChanged"/>.</summary>
     /// <param name="open">The requested open state.</param>

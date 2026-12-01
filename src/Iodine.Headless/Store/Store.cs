@@ -281,6 +281,23 @@ public class Store<TState>
         CompactIfSparse();
     }
 
+    // Review item 2 (ADR 05 Amendments 2026-12-01): a store a component that is not a part created (a popup root) routes the
+    // failures of its consumer callbacks' rests through the earliest part that reads it and is still mounted.
+    /// <summary>Finds the earliest live selector subscription whose owner is a part.</summary>
+    /// <returns>That part, or <see langword="null"/> when no part reads the store.</returns>
+    internal IConsumerTaskOwner? FindSubscriberOwner()
+    {
+        for (int i = 0; i < subscriptions.Count; i++)
+        {
+            if (subscriptions[i]?.Owner is { } owner)
+            {
+                return owner;
+            }
+        }
+
+        return null;
+    }
+
     private void Write(TState next)
     {
         if (!ReferenceEquals(next, state) && !TState.ShallowEquals(state, next))

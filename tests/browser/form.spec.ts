@@ -1,4 +1,4 @@
-import { type Locator } from '@playwright/test';
+import { type Locator, type Route } from '@playwright/test';
 import { test, expect, fixtureUrl, Fixture, holdCircuit, type Page, type RenderMode } from './helpers';
 
 // The [L4] rows of docs/components/form.md that render only Form and Field parts (PR 2 of M2, issue 78), those that
@@ -116,6 +116,33 @@ test.describe('Form', () => {
     await expect.poll(async () => (await recorded()).filter((record) => !record.prevented).length).toBe(1);
     const posted = (await recorded()).find((record) => !record.prevented)!.entries.find(([key]) => key === 'email')![1];
     await expect(scope).toHaveAttribute('data-validated', posted);
+  });
+
+  // FRM-EVT-01, FRM-DOM-01 (the field and form audit's F6): before the form module attaches, the prerendered form (with
+  // `novalidate`) is live HTML. The runtime is held (the circuit's negotiation on Server, the runtime's WebAssembly binaries
+  // on WebAssembly) while blazor.web.js and the initializers load; Enter must not submit the form natively, which would
+  // navigate to `?name=Ada` with no validation at all.
+  test('port: a prerendered form is not submitted natively before the form module attaches', async ({ page, mode }) => {
+    const held: Route[] = [];
+    await page.route(mode === 'server' ? /\/_blazor\/negotiate/ : /\/_framework\/.*\.wasm(\?|$)/, (route) => {
+      held.push(route);
+    });
+    await page.addInitScript(() => {
+      window.addEventListener('submit', (event) => sessionStorage.setItem('form-prerender-submit', event.defaultPrevented ? 'prevented' : 'submitted'));
+    });
+    await page.goto(fixtureUrl(mode, 'form-prerender'), { waitUntil: 'commit' });
+    await page.locator(Fixture.started).waitFor({ state: 'attached' });
+    const url = page.url();
+    const name = page.getByTestId('name');
+
+    await name.fill('Ada');
+    await name.press('Enter');
+
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem('form-prerender-submit'))).not.toBeNull();
+    expect(await page.evaluate(() => sessionStorage.getItem('form-prerender-submit'))).toBe('prevented');
+    expect(page.url()).toBe(url);
+    await expect(page.locator(Fixture.interactive('form-prerender'))).toHaveCount(0);
+    expect(held.length).toBeGreaterThan(0);
   });
 
   test('does not re-issue the submission when OnSubmit calls PreventNativeSubmit', async ({ page, mode }) => {

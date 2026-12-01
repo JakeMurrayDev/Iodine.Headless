@@ -160,6 +160,7 @@ public static class FixtureCatalog
         ["form-errors"] = new(typeof(FormErrorsFixture)),
         ["form-registration"] = new(typeof(FormRegistrationFixture)),
         ["form-actions"] = new(typeof(FormActionsFixture)),
+        ["form-prerender"] = new(typeof(FormPrerenderFixture), Prerender: true),
         ["switch-basic"] = new(typeof(SwitchBasicFixture)),
         ["switch-labels"] = new(typeof(SwitchLabelsFixture)),
         ["switch-form"] = new(typeof(SwitchFormFixture)),

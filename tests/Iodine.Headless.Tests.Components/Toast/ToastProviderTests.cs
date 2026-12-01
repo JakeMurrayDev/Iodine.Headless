@@ -271,6 +271,34 @@ public sealed class ToastProviderTests : IDisposable
         Assert.Equal("second", cut.FindAll("[data-testid=title]")[0].TextContent);
     }
 
+    // Audit F9 (2026-12-01): a manager call made off the renderer's context runs in the task InvokeAsync returns, which no
+    // one observed, so a throwing updater was lost on Server while the same call on the context threw to its caller.
+    [Fact(DisplayName = "port: an exception from an update made off the renderer's context reaches the error boundary")]
+    [Trait("Requirement", "TST-API-07")]
+    [Trait("Requirement", "TST-STA-08")]
+    public async Task An_exception_from_an_update_made_off_the_renderers_context_reaches_the_error_boundary()
+    {
+        IRenderedComponent<ToastErrorBoundaryHost> cut = test.Context.Render<ToastErrorBoundaryHost>();
+        test.Run(cut, () => test.Manager.Add(new ToastObject { Id = "a", Title = "title" }));
+
+        await Task.Run(() => test.Manager.Update("a", _ => throw new InvalidOperationException("the updater failed")), Xunit.TestContext.Current.CancellationToken);
+
+        cut.WaitForAssertion(() => Assert.Equal("the updater failed", cut.Find("[data-testid=error]").TextContent));
+    }
+
+    [Fact(DisplayName = "port: an exception from an OnClose that a timer runs off the renderer's context reaches the error boundary")]
+    [Trait("Requirement", "TST-EVT-01")]
+    [Trait("Requirement", "TST-STA-28")]
+    public async Task An_exception_from_an_OnClose_that_a_timer_runs_off_the_renderers_context_reaches_the_error_boundary()
+    {
+        IRenderedComponent<ToastErrorBoundaryHost> cut = test.Context.Render<ToastErrorBoundaryHost>();
+        test.Run(cut, () => test.Manager.Add(new ToastObject { Id = "a", Timeout = 100, OnClose = () => throw new InvalidOperationException("OnClose failed") }));
+
+        await Task.Run(() => test.Clock.Advance(TimeSpan.FromMilliseconds(100)), Xunit.TestContext.Current.CancellationToken);
+
+        cut.WaitForAssertion(() => Assert.Equal("OnClose failed", cut.Find("[data-testid=error]").TextContent));
+    }
+
     [Fact(DisplayName = "increments updateKey when updating a toast")]
     [Trait("Requirement", "TST-EVT-11")]
     public void Increments_updateKey_when_updating_a_toast()

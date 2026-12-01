@@ -24,9 +24,12 @@ detachedTriggersConformanceTests({
   ariaExpanded: true,
   throwOnMissingTrigger: true,
   close: true,
+  // Audit 2026-12-01 (popover-tooltip F7): the reason was stale (M4 track 4 landed the focus manager). The test-only host
+  // composes none (FixturePopupRoot), so the title's last step, focus back on the opener (PSH-FOC-06), cannot hold here;
+  // the families run it unskipped: popover.spec.ts, dialog.spec.ts and alert-dialog.spec.ts.
   open: {
     'allows controlling the open state and active trigger programmatically':
-      'PSH-FOC (focus returns to the opener after the close): open to M4 track 4, the focus manager',
+      'PSH-FOC-06 (focus returns to the opener after the close): the test-only host composes no focus manager; the title runs on Popover, Dialog and AlertDialog',
   },
 });
 

@@ -77,11 +77,12 @@ internal sealed class NavigationMenuTestContext : IDisposable
         return cut.InvokeAsync(() => twin.OnPress(json));
     }
 
-    /// <summary>Hovers a trigger as the module reports a hover open or leave.</summary>
-    public Task HoverAsync(IRenderedComponent<NavigationMenuHarness> cut, string testId, bool open)
+    /// <summary>Hovers a trigger as the module reports a hover open or leave, with the number the module gave it (0 for none).</summary>
+    public Task HoverAsync(IRenderedComponent<NavigationMenuHarness> cut, string testId, bool open, int request = 0)
     {
         string triggerId = IdOf(cut, testId);
-        string json = $$"""{"open":{{(open ? "true" : "false")}},"reason":"trigger-hover","event":{{MouseEnter}},"triggerId":"{{triggerId}}"}""";
+        string number = request == 0 ? string.Empty : ",\"request\":" + request;
+        string json = $$"""{"open":{{(open ? "true" : "false")}},"reason":"trigger-hover","event":{{MouseEnter}},"triggerId":"{{triggerId}}"{{number}}}""";
         InteractionsTwin twin = TriggerTwin(triggerId);
         return cut.InvokeAsync(() => twin.OnRequest(json));
     }
@@ -94,11 +95,12 @@ internal sealed class NavigationMenuTestContext : IDisposable
         return cut.InvokeAsync(() => twin.OnRequest(json));
     }
 
-    /// <summary>Reports a trigger's activation as the <c>navigation-menu</c> module does.</summary>
-    public static Task ActivateAsync(IRenderedComponent<NavigationMenuHarness> cut, string testId, string? reason, string? direction = null, string eventJson = MouseEnter)
+    /// <summary>Reports a trigger's activation as the <c>navigation-menu</c> module does; <paramref name="dispatching"/> as it invokes a click's on WebAssembly, inside the click's dispatch.</summary>
+    public static Task ActivateAsync(IRenderedComponent<NavigationMenuHarness> cut, string testId, string? reason, string? direction = null, string eventJson = MouseEnter, bool dispatching = false)
     {
         NavigationMenuTwin twin = TriggerOf(cut, testId).ModuleTwin;
-        string json = $$"""{"reason":{{Literal(reason)}},"direction":{{Literal(direction)}},"event":{{eventJson}}}""";
+        string extra = dispatching ? ",\"dispatching\":true" : string.Empty;
+        string json = $$"""{"reason":{{Literal(reason)}},"direction":{{Literal(direction)}},"event":{{eventJson}}{{extra}}}""";
         return cut.InvokeAsync(() => twin.OnActivate(json));
     }
 

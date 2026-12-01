@@ -7,8 +7,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   attach,
+  clearListHighlight,
   highlightListEdge,
   highlightListItem,
+  holdListKey,
   LEAVE_POINT,
   LIST_HIGHLIGHT_REPORT,
   moveListHighlightFrom,
@@ -19,6 +21,7 @@ import {
   type CompositeListTwinHandle,
   type CompositeOptions,
 } from './composite';
+import { stopCompositeKeyAt } from './dom';
 import { enqueueFocus, resetFocusManagerState } from './focus-manager';
 import { attach as attachInteractions, COLLAPSED_REOPEN_KEY, type CollapsedReopen, getSession, resetInteractionsForTest } from './interactions';
 import { resetFrameScheduler } from './transitions';
@@ -1990,6 +1993,48 @@ describe('useListNavigation (nested)', () => {
     expect(tree.byText('Copy as')).toBe(document.activeElement);
   });
 
+  // MNU-KEY-20 with CMP-KEY-27 (the Dialog audit's F1 follow-up, 2026-12-01): inside a toolbar a menu's popup stops the
+  // composite keys (MenuPopup.tsx:169-173), React's stop, which keeps them from the parent menu's handlers above it. The
+  // port's popup marks them for the composites around it (`dom`'s stopCompositeKeyAt); here a capture listener on the
+  // document marks a keydown inside the submenu's popup before its list handle runs, as the popup module's listener,
+  // attached first, does. The submenu's own handling still runs (the close on ArrowLeft); no key goes on to the parent.
+  it('port: a submenu whose popup marked the composite keys (a menu inside a toolbar) hands neither ArrowRight nor ArrowLeft to its parent menu', async () => {
+    const tree = menuTree(horizontalMenu());
+    const mark = (event: KeyboardEvent) => {
+      const floating = tree.menu('Copy as').floating;
+      if (floating && event.target instanceof Node && floating.contains(event.target)) {
+        stopCompositeKeyAt(event, floating);
+      }
+    };
+    document.addEventListener('keydown', mark, true);
+
+    try {
+      await userClick(tree.byText('Edit'));
+      await flushMicrotasks();
+      await keyboard('ArrowRight');
+      await keyboard('ArrowRight');
+      await keyboard('ArrowRight');
+      await keyboard('ArrowDown'); // opens the Copy as submenu
+      await flushMicrotasks();
+      expect(tree.byText('Text')).toBe(document.activeElement);
+      const parentIndex = tree.root.activeIndex;
+
+      // Unmarked, the parent takes ArrowRight and moves to Share.
+      await keyboard('ArrowRight');
+      expect(tree.byText('Text')).toBe(document.activeElement);
+      expect(tree.menu('Copy as').popup.open).toBe(true);
+      expect(tree.root.activeIndex).toBe(parentIndex);
+
+      // The submenu closes on its close key and returns focus to its trigger; unmarked, the parent then moves to Redo.
+      await keyboard('ArrowLeft');
+      expect(tree.menu('Copy as').popup.open).toBe(false);
+      expect(tree.byText('Copy as')).toBe(document.activeElement);
+      expect(tree.root.activeIndex).toBe(parentIndex);
+    } finally {
+      document.removeEventListener('keydown', mark, true);
+    }
+  });
+
   // CTX-KEY-07 not replicated (ADR 04 Amendments 2026-10-18): ContextMenu's root menu is nested under the context-menu
   // parent, and `keepOpenOnCrossOrientationKey` keeps it open on its cross-orientation close key (CMP-KEY-27).
   it('port: a nested list with keepOpenOnCrossOrientationKey stays open on its cross-orientation close key, which another nested list closes on', async () => {
@@ -2157,6 +2202,34 @@ describe.each([false, true])('list keyboard relay (port, synchronous: %s)', (syn
     expect(bar.items[0]!.getAttribute('tabindex')).toBe('0');
     await flushMicrotasks();
     expect(document.activeElement).toBe(bar.items[0]);
+  });
+
+  // MNU-KEY-20 with MNU-KEY-21 (the Dialog audit's F1 follow-up, 2026-12-01): MenuRoot.tsx:692-699 relays a keydown only
+  // when `!event.isPropagationStopped()`, and inside a toolbar the popup's own stop (MenuPopup.tsx:169-173) runs first. The
+  // port's popup marks the key instead (`dom`'s stopCompositeKeyAt), here from a capture listener on the document, before
+  // the list handle runs, as the popup module's listener, attached first, does: the marked key is not relayed.
+  it('port: a keydown the menu\'s popup marked for the composites around it (a menu inside a toolbar) is not relayed to the bar', async () => {
+    const bar = menubar();
+    const tree = barMenu(bar);
+    const mark = (event: KeyboardEvent) => {
+      const floating = tree.root.floating;
+      if (floating && event.target instanceof Node && floating.contains(event.target)) {
+        stopCompositeKeyAt(event, floating);
+      }
+    };
+    document.addEventListener('keydown', mark, true);
+    cleanups.push(() => document.removeEventListener('keydown', mark, true));
+    const undo = await openFromBar(bar, tree);
+
+    // Unmarked, ArrowRight, no key of the vertical list, moves the bar to View (the first title of this block).
+    const event = keyDown(undo, 'ArrowRight');
+    await flushMicrotasks();
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(bar.items[1]!.getAttribute('tabindex')).toBe('0');
+    expect(bar.items[2]!.getAttribute('tabindex')).toBe('-1');
+    expect(document.activeElement).toBe(undo);
+    expect(bar.fake.reported('OnKeyHandled')).toEqual([]);
   });
 
   it('port: without relayElement a keydown the list does not stop leaves the bar unchanged', async () => {
@@ -2602,25 +2675,26 @@ describe('useListNavigation (WebKit)', () => {
 // Port titles for CMP rows with `Test: none` (M5 track 1, issue 159; the M2 "none (port L3)" precedent), positive first.
 describe('list navigation rows without a Base UI title (port)', () => {
   // `:45`/`:63` (settled by the orchestrator 2026-11-11, option (a)): on Server the floating list attaches a round trip after
-  // the open, so a navigation key pressed meanwhile is kept, the newest only, and replayed once the list attaches.
-  // One title, so the red check runs the guards against the base too: without the replay its first half fails. The bound
-  // (settled 2026-11-11): the newest key only, dropped by a close or by any newer key (PR 193 delta review F1).
-  it('port: a navigation key pressed on the open reference before the list attaches is replayed once it attaches, the newest only; a key the list does not navigate with is not kept, and a close or a newer key drops the kept key', async () => {
+  // the open, so the keys pressed meanwhile are held and replayed once the list attaches. One title, so the red check runs
+  // the guards against the base too: without the replay its first half fails. The bound: the keys in the order pressed (the
+  // audit of 2026-12-01, which replaced 2026-11-11's newest key only: Base UI's list moves once per key), dropped by a close
+  // or by a key the list cannot hold (PR 193 delta review F1).
+  it('port: the navigation keys pressed on the open reference before the list attaches are replayed in order once it attaches; a key the list does not navigate with is not held, and a close or a key the list cannot hold drops the held keys', async () => {
     const harness = app({ reference: 'input', floatingRole: 'listbox', items: ['a', 'b', 'c'], list: { virtual: true, focusItemOnOpen: false } });
     harness.reference.focus();
     // C# commits the open; its render, which mounts the list, comes later.
     harness.popup.setOpen(true, 'none');
     expect(harness.floating).toBeNull();
 
-    // EDGE-09's toolbar arrow: ArrowLeft on a vertical list is not the list's, so it is neither stopped nor kept.
+    // EDGE-09's toolbar arrow: ArrowLeft on a vertical list is not the list's, so it is neither stopped nor held.
     const left = keyDown(harness.reference, 'ArrowLeft');
     const kept = [keyDown(harness.reference, 'ArrowDown'), keyDown(harness.reference, 'ArrowDown')];
     harness.setOpen(true);
 
     await waitFor(() => {
-      expect(harness.activeIndex).toBe(0);
+      expect(harness.activeIndex).toBe(1);
     });
-    expect([kept.map((event) => event.defaultPrevented), left.defaultPrevented, harness.highlights.length]).toEqual([[true, true], false, 1]);
+    expect([kept.map((event) => event.defaultPrevented), left.defaultPrevented, harness.highlights.map((report) => report.index)]).toEqual([[true, true], false, [0, 1]]);
 
     const closed = app({ reference: 'input', floatingRole: 'listbox', items: ['a', 'b', 'c'], list: { virtual: true, focusItemOnOpen: false } });
     closed.reference.focus();
@@ -2641,6 +2715,84 @@ describe('list navigation rows without a Base UI title (port)', () => {
     typed.setOpen(true);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(typed.highlights).toEqual([]);
+  });
+
+  // The audit of 2026-12-01 (Combobox F3): Combobox's Enter on its input is its own module's, which asks the list to hold it,
+  // so it follows the arrow pressed before it as Base UI's Enter meets the highlight that arrow made.
+  it('port: a key another module holds on the open reference keeps its place after the held keys and runs once the list attaches; nothing is held on a closed or attached list, and a close drops the held key', async () => {
+    const enter = (): KeyboardEvent => new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, composed: true });
+    const harness = app({ reference: 'input', floatingRole: 'listbox', items: ['a', 'b', 'c'], list: { virtual: true, focusItemOnOpen: false } });
+    const seen: Array<string | null> = [];
+    harness.reference.focus();
+    harness.popup.setOpen(true, 'none');
+    keyDown(harness.reference, 'ArrowDown');
+    const held = enter();
+    const holds = holdListKey(harness.reference, held, () => seen.push(harness.reference.getAttribute('aria-activedescendant')));
+    expect([holds, held.defaultPrevented, seen]).toEqual([true, true, []]);
+
+    harness.setOpen(true);
+    await waitFor(() => {
+      expect(seen).toEqual([harness.item(0).id]);
+    });
+    const attached = enter();
+    expect([holdListKey(harness.reference, attached, () => seen.push('attached')), attached.defaultPrevented]).toEqual([false, false]);
+
+    const closed = app({ reference: 'input', floatingRole: 'listbox', items: ['a', 'b', 'c'], list: { virtual: true, focusItemOnOpen: false } });
+    closed.reference.focus();
+    expect(holdListKey(closed.reference, enter(), () => seen.push('closed'))).toBe(false);
+    closed.popup.setOpen(true, 'none');
+    expect(holdListKey(closed.reference, enter(), () => seen.push('dropped'))).toBe(true);
+    closed.popup.setOpen(false, 'none');
+    closed.popup.setOpen(true, 'none');
+    closed.setOpen(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(seen).toEqual([harness.item(0).id]);
+  });
+
+  // The audit of 2026-12-01 (Composite F4; CMP-ALG-08's virtualized gaps, AriaCombobox.tsx:1076's `listRef.current.length`):
+  // a virtualized list's padded elements are built once per registry rebuild, not on every read (several per key).
+  it('port: a virtualized list builds its padded elements once per registry rebuild, not once per key', async () => {
+    const itemCount = 10_000;
+    const harness = app({ reference: 'input', floatingRole: 'listbox', items: ['a', 'b', 'c'], session: { open: true }, list: { virtual: true, loopFocus: false, itemCount } });
+    harness.reference.focus();
+    const from = vi.spyOn(Array, 'from');
+    const padded = (): number => from.mock.calls.filter(([source]) => (source as { length?: number }).length === itemCount).length;
+
+    for (let press = 0; press < 3; press += 1) {
+      keyDown(harness.reference, 'ArrowDown');
+    }
+    await waitFor(() => {
+      expect(harness.activeIndex).toBe(2);
+    });
+    const afterKeys = padded();
+    harness.setItems(['a', 'b', 'c', 'd']);
+    keyDown(harness.reference, 'ArrowDown');
+    await waitFor(() => {
+      expect(harness.activeIndex).toBe(3);
+    });
+
+    // At most one build for the keys on the attach's registry, and one for the rebuild that added "d".
+    expect([afterKeys <= 1, padded() - afterKeys <= 1]).toEqual([true, true]);
+  });
+
+  // The review of 2026-12-01: a keydown an input method owns (`isComposing`, or `which` 229 while composing) navigates its
+  // candidates; the list neither holds nor prevents it, as commonOnKeyDown leaves it (CMP-KEY-25).
+  it('port: a key that belongs to a composition is never held on an unattached list', async () => {
+    const harness = app({ reference: 'input', floatingRole: 'listbox', items: ['a', 'b', 'c'], list: { virtual: true, focusItemOnOpen: false } });
+    harness.reference.focus();
+    harness.popup.setOpen(true, 'none');
+
+    // A browser sends a composition's keydown with `isComposing` and `which` 229; some send `which` 229 alone.
+    const composing = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true, composed: true, isComposing: true });
+    Object.defineProperty(composing, 'which', { value: 229 });
+    harness.reference.dispatchEvent(composing);
+    const candidate = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true, composed: true });
+    Object.defineProperty(candidate, 'which', { value: 229 });
+    harness.reference.dispatchEvent(candidate);
+    harness.setOpen(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect([composing.defaultPrevented, candidate.defaultPrevented, harness.highlights]).toEqual([false, false, []]);
   });
 
   it('port: in grid mode a typeable combobox input with no highlight keeps ArrowLeft and ArrowRight for its caret (CMB-KEY-13)', () => {
@@ -2802,6 +2954,21 @@ describe('list navigation rows without a Base UI title (port)', () => {
     expect(document.activeElement).toBe(second.item(1));
     expect(highlighted(second.item(1))).toBe(true);
     expect(second.highlights.at(-1)).toMatchObject({ index: 1, revision: 1, event: null });
+  });
+
+  // 2026-12-01 (`menu.filter.spec.ts`'s autoHighlight "always" title, 5 of 20 on WebAssembly): a C# highlight request the
+  // reference applies before the floating handle attaches is reported naming no item; once the floating handle has
+  // published its items, the highlight is reported again with its item, so OnItemHighlighted hears it.
+  it('port: a highlight committed before the floating handle attached is reported with its item once the items are published', async () => {
+    const harness = app({ session: { open: false } });
+    harness.update({ highlight: { index: 0, revision: 1 } });
+    expect(harness.highlights.at(-1)).toMatchObject({ index: 0, itemId: null });
+
+    harness.setOpen(true);
+
+    await waitFor(() => {
+      expect(harness.highlights.at(-1)).toMatchObject({ index: 0, itemId: harness.item(0).id });
+    });
   });
 
   // Issue 267: on Server an item the DOM no longer has stays registered until its handle's dispose arrives. A C# highlight
@@ -3189,6 +3356,31 @@ describe('highlightListEdge (port)', () => {
 
     await waitFor(() => {
       expect(descendantOf(harness.reference)).toBe(null);
+    });
+  });
+
+  // The Select audit's F1 (2026-12-01; ADR 04 Amendments 2026-12-01): the `select` module's scroll arrows clear the highlight
+  // as Base UI's `store.set('activeIndex', null)` does (SelectScrollArrow.tsx:91, 99). The effect that follows keeps the
+  // navigation cursor while an item is selected (useListNavigation.ts:427-438), so the next key moves on from the cleared
+  // item, where highlightListEdge's clear (the filter's, which navigates to -1) starts over from the first.
+  it('port: clearListHighlight clears and reports the highlight, keeping the cursor while an item is selected', async () => {
+    const harness = app({ reference: 'input', list: { virtual: true, selectedIndex: 0 }, session: { open: true } });
+    harness.reference.focus();
+    highlightListItem(harness.reference, harness.item(1), new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+    await waitFor(() => {
+      expect(descendantOf(harness.reference)).toBe(harness.item(1).id);
+    });
+
+    expect(clearListHighlight(menu(harness), new MouseEvent('mousemove'))).toBe(true);
+
+    expect(highlighted(harness.item(1))).toBe(false);
+    await waitFor(() => {
+      expect(harness.highlights.at(-1)?.index ?? null).toBe(null);
+    });
+    expect(clearListHighlight(menu(harness), undefined)).toBe(false);
+    keyDown(harness.reference, 'ArrowDown');
+    await waitFor(() => {
+      expect(descendantOf(harness.reference)).toBe(harness.item(2).id);
     });
   });
 

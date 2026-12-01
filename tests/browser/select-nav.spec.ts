@@ -2,7 +2,7 @@
 // SelectPositioner.test.tsx's kept-mounted title and SelectScrollArrow.test.tsx's L4 title: Server then WebAssembly.
 // Fixtures: tests/Iodine.Headless.Fixtures.Client/Select/SelectNav*Fixture.razor (and `select-positioner`).
 import { type Locator, type Page } from '@playwright/test';
-import { delayCircuitMessages, expect, holdCircuit, test } from './helpers';
+import { delayCircuit, delayCircuitMessages, expect, holdCircuit, test } from './helpers';
 import { waitForPositioned } from './helpers/positioner';
 import { gotoPopupFixture, pressControl, settle } from './suites/popupFixture';
 
@@ -17,17 +17,6 @@ const frames = (page: Page) =>
 async function settled(page: Page, fixture: Locator): Promise<void> {
   await settle(fixture);
   await frames(page);
-}
-
-/**
- * Focuses the trigger and waits for its 0 ms force-mount to register the closed list (SEL-FOC-11), the state a closed-trigger
- * typeahead keystroke needs: the hidden items exist in the DOM.
- */
-async function focusTriggerMounted(page: Page, fixture: Locator, itemCount: number): Promise<void> {
-  await trigger(page).focus();
-  await expect(page.getByRole('option', { includeHidden: true })).toHaveCount(itemCount);
-  // The DOM is not the registry: the list's labels reach the module a round trip and a frame later.
-  await settled(page, fixture);
 }
 
 /**
@@ -182,8 +171,8 @@ test.describe('typeahead', () => {
 
   // SEL-FOC-11, SEL-KEY-04.
   test('starts a new search after focus leaves the select', async ({ page, mode }) => {
-    const fixture = await gotoPopupFixture(page, mode, 'select-nav-typeahead', { case: 'focus-leaves' });
-    await focusTriggerMounted(page, fixture, 3);
+    await gotoPopupFixture(page, mode, 'select-nav-typeahead', { case: 'focus-leaves' });
+    await trigger(page).focus();
     await page.keyboard.press('b');
     await expect(page.getByTestId('value')).toHaveText('banana');
 
@@ -214,8 +203,8 @@ test.describe('typeahead', () => {
 
   // SEL-KEY-04.
   test('skips disabled items and commits the next match via typeahead on a closed trigger', async ({ page, mode }) => {
-    const fixture = await gotoPopupFixture(page, mode, 'select-nav-typeahead', { case: 'disabled-skip' });
-    await focusTriggerMounted(page, fixture, 2);
+    await gotoPopupFixture(page, mode, 'select-nav-typeahead', { case: 'disabled-skip' });
+    await trigger(page).focus();
 
     // "apricot" and "avocado" both start with "a", but "apricot" is disabled: one "a" lands on "avocado".
     await page.keyboard.press('a');
@@ -225,10 +214,25 @@ test.describe('typeahead', () => {
 
   // SEL-FOC-11, SEL-KEY-04.
   test('commits typeahead on a closed trigger when items are provided', async ({ page, mode }) => {
-    const fixture = await gotoPopupFixture(page, mode, 'select-nav-typeahead', { case: 'items-provided' });
-    await focusTriggerMounted(page, fixture, 2);
+    await gotoPopupFixture(page, mode, 'select-nav-typeahead', { case: 'items-provided' });
+    await trigger(page).focus();
 
     // The popup is never opened; the trigger's own focus force-mount registers the list.
+    await page.keyboard.press('c');
+
+    await expect(page.getByTestId('value')).toHaveText('Cherry');
+  });
+
+  // The audit of 2026-12-01 (Select F3; SEL-FOC-11, SEL-KEY-04, SEL-STA-09): Base UI's trigger focus force-mounts the list on
+  // a 0 ms timer, so a character typed right after the focus meets its items. On Server the force-mounted list's handle
+  // attaches some round trips after the focus; the trigger holds the character until then, and its match commits.
+  test('port: on Server under latency, a character typed right after the trigger takes focus commits its match', async ({ page, mode }) => {
+    // The title above runs this flow on both modes; WebAssembly has no circuit to delay, and there the force-mount races the
+    // key by an in-process render only, red or green against the base by chance, so a run of its own would prove nothing.
+    test.skip(mode !== 'server', 'WebAssembly has no circuit to delay; the title above runs the flow on both modes.');
+    await delayCircuit(page, 75);
+    await gotoPopupFixture(page, mode, 'select-nav-typeahead', { case: 'items-provided' });
+    await trigger(page).focus();
     await page.keyboard.press('c');
 
     await expect(page.getByTestId('value')).toHaveText('Cherry');
@@ -237,7 +241,7 @@ test.describe('typeahead', () => {
   // SEL-EDGE-07, SEL-KEY-04.
   test('commits nothing when the only typeahead match is disabled (closed trigger)', async ({ page, mode }) => {
     const fixture = await gotoPopupFixture(page, mode, 'select-nav-typeahead', { case: 'only-disabled' });
-    await focusTriggerMounted(page, fixture, 2);
+    await trigger(page).focus();
 
     // "banana" is the only "b" item and it is disabled, so there is no selectable match.
     await page.keyboard.press('b');
@@ -249,8 +253,8 @@ test.describe('typeahead', () => {
 
   // SEL-EDGE-07, SEL-KEY-04.
   test('does not let a disabled double-letter item block rapid cycling among enabled matches', async ({ page, mode }) => {
-    const fixture = await gotoPopupFixture(page, mode, 'select-nav-typeahead', { case: 'double-letter' });
-    await focusTriggerMounted(page, fixture, 3);
+    await gotoPopupFixture(page, mode, 'select-nav-typeahead', { case: 'double-letter' });
+    await trigger(page).focus();
 
     // The disabled "aaron" must not count toward the same-letter guard: "a" twice cycles apple -> avocado.
     await page.keyboard.press('a');
@@ -276,8 +280,8 @@ test.describe('typeahead', () => {
 
   // SEL-EDGE-07, SEL-KEY-04.
   test('starts from the first match after value reset (closed)', async ({ page, mode }) => {
-    const fixture = await gotoPopupFixture(page, mode, 'select-nav-typeahead', { case: 'reset-closed' });
-    await focusTriggerMounted(page, fixture, 2);
+    await gotoPopupFixture(page, mode, 'select-nav-typeahead', { case: 'reset-closed' });
+    await trigger(page).focus();
     await page.keyboard.press('a');
     await expect(page.getByTestId('value')).toHaveText('a1');
 
@@ -291,13 +295,13 @@ test.describe('typeahead', () => {
 
   // SEL-KEY-04, SEL-STA-04 (L2).
   test('does not jump matches after a closed-state value reset', async ({ page, mode }) => {
-    const fixture = await gotoPopupFixture(page, mode, 'select-nav-typeahead', { case: 'jump-reset' });
+    await gotoPopupFixture(page, mode, 'select-nav-typeahead', { case: 'jump-reset' });
     await expect(page.getByTestId('value')).toHaveText('dog');
 
     await page.getByTestId('set-car').click();
     await expect(page.getByTestId('value')).toHaveText('car');
 
-    await focusTriggerMounted(page, fixture, 3);
+    await trigger(page).focus();
     await page.keyboard.press('c');
     await expect(page.getByTestId('value')).toHaveText('cat');
 
@@ -337,10 +341,24 @@ test.describe('prop: multiple', () => {
 
   // SEL-FOC-01, SEL-KEY-01.
   test('anchors to the first selected item when opened with the keyboard', async ({ page, mode }) => {
-    const fixture = await gotoPopupFixture(page, mode, 'select-nav-multiple', { case: 'anchor-keyboard' });
+    await gotoPopupFixture(page, mode, 'select-nav-multiple', { case: 'anchor-keyboard' });
     await page.keyboard.press('Tab');
     await expect(trigger(page)).toBeFocused();
-    await settled(page, fixture);
+    await page.keyboard.press('ArrowDown');
+
+    await expect(option(page, 'b')).toHaveAttribute('data-highlighted', '');
+    await expect(option(page, 'c')).not.toHaveAttribute('data-highlighted');
+  });
+
+  // The audit of 2026-12-01 (Select F3): the title above under latency, so the ArrowDown races the trigger's force-mount by
+  // some round trips on Server, as a user's key can. A guard: the base passes it (`@coverage`); WebAssembly has no circuit
+  // to delay, and the title above runs the flow there.
+  test('port: on Server under latency, an ArrowDown right after the trigger takes focus anchors to the first selected item', { tag: '@coverage' }, async ({ page, mode }) => {
+    test.skip(mode !== 'server', 'WebAssembly has no circuit to delay; the title above runs the flow on both modes.');
+    await delayCircuit(page, 75);
+    await gotoPopupFixture(page, mode, 'select-nav-multiple', { case: 'anchor-keyboard' });
+    await page.keyboard.press('Tab');
+    await expect(trigger(page)).toBeFocused();
     await page.keyboard.press('ArrowDown');
 
     await expect(option(page, 'b')).toHaveAttribute('data-highlighted', '');
@@ -499,10 +517,10 @@ test.describe('item-aligned popup interaction', () => {
   // Issue 252 (M6 track 3; SEL-POS-13, SEL-POS-11; ADR 04 Amendments 2026-11-19): on Server the items' registration reaches the Positioner a round trip
   // after the aligned placement, as an item-map change, and its height clear undid the placement (Base UI's map changes at
   // mount, before its first pass and the placement). The registration's update is held until the page has placed.
-  test('port: keeps the aligned placement when the items register after it, under circuit latency on Server', async ({ page, mode }) => {
-    // Server only: the held message is the circuit's; red-check counts a title's best result across projects, so a
-    // WebAssembly pass would hide the Server red (CI run 44384503026).
-    test.skip(mode !== 'server', 'No circuit message to hold on WebAssembly');
+  // The held message is the circuit's: on WebAssembly the registration lands within the batch and the hold never opens, so
+  // that run guards the kept placement as coverage (ADR 11 Amendments 2026-12-01 judges each project's run on its own; the
+  // skip that kept the Server red counted under the old best-result rule went with it, CI run 44384503026).
+  test('port: keeps the aligned placement when the items register after it, under circuit latency on Server', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
     const hold = await holdCircuit(page, { from: (text) => text.includes('\\u0022itemsRevision\\u0022:1') });
     hold.arm();
     await gotoPopupFixture(page, mode, 'select-nav-aligned', { case: 'edges' });
@@ -675,4 +693,23 @@ test.describe('Select.ScrollArrow', () => {
       await expect(arrow).toHaveAttribute('data-visible', '');
     });
   }
+
+  // The Select audit's F1 (2026-12-01; SEL-PTR-15, SEL-PTR-16, SEL-STA-07): a movement over a scroll arrow clears the
+  // highlight (SelectScrollArrow.tsx:91, 99; Base UI has no title for it). With hover highlighting off nothing else clears
+  // it, so the keyboard's highlight stayed on an item the arrow scrolled away.
+  test('port: hovering a scroll arrow clears the keyboard highlight when hover highlighting is off', async ({ page, mode }) => {
+    await gotoPopupFixture(page, mode, 'select-nav-arrow', { case: 'items' });
+    const popup = page.getByTestId('popup');
+    const down = page.getByTestId('down');
+    await expect(down).toHaveAttribute('data-visible', '');
+    await stable(page, popup);
+    await popup.focus();
+    await page.keyboard.press('ArrowDown');
+    const first = option(page, 'Item 0');
+    await expect(first).toHaveAttribute('data-highlighted', '');
+
+    await moveOver(page, down);
+
+    await expect(first).not.toHaveAttribute('data-highlighted');
+  });
 });

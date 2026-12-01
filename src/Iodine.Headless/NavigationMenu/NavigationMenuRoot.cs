@@ -80,7 +80,7 @@ public sealed class NavigationMenuRoot<TValue> : PartBase<NavigationMenuRootStat
     /// <summary>Initializes a new instance of the <see cref="NavigationMenuRoot{TValue}"/> class.</summary>
     public NavigationMenuRoot()
     {
-        behavior = new((popupId, token, logger) => new NavigationMenuStore(popupId, token, logger), StateHasChanged);
+        behavior = new((popupId, token, logger) => new NavigationMenuStore(popupId, token, logger), StateHasChanged, DispatchExceptionAsync);
         behaviorContent = behavior.BuildRenderTree;
     }
 
@@ -224,7 +224,7 @@ public sealed class NavigationMenuRoot<TValue> : PartBase<NavigationMenuRootStat
         committed.Select(NavigationMenuSelectors.OpenChange);
         committed.Select(NavigationMenuSelectors.TransitionStatus);
         committed.Select(NavigationMenuSelectors.PopupId);
-        committed.Select(NavigationMenuSelectors.HasPositioner);
+        committed.Select(NavigationMenuSelectors.PositionerMounted);
         committed.Select(NavigationMenuSelectors.CloseReason);
         committed.Select(NavigationMenuSelectors.Answered);
         base.OnInitialized();
@@ -245,16 +245,22 @@ public sealed class NavigationMenuRoot<TValue> : PartBase<NavigationMenuRootStat
         // NAV-STA-01, NAV-EVT-11: a controlled value is applied as it arrives, with no callback, no close reason, no opt-out;
         // the lifecycle's open follows it. The session hears the open state and its relay together, from the render that
         // follows: a relay after the open state could no longer record a hover open event.
-        bool wasActiveValue = context.Value is not null;
+        TValue? previous = context.Value;
         context.SetValue(valueState!.Value);
         applyingParameters = true;
         try
         {
             store.ApplyOpenParameters(valueState.IsControlled ? valueState.Value is not null : null, DefaultValue is not null);
-            if (wasActiveValue != (context.Value is not null))
+
+            // NavigationMenuRoot.tsx:198-200: viewportInert resets on every value change, a switch between two items included
+            // (the audit's F8, 2026-12-01).
+            if (!Equality.StrictEquals(previous, context.Value))
             {
-                // NavigationMenuRoot.tsx:198-200: viewportInert resets on every value change.
                 store.SetViewportInert(false);
+            }
+
+            if ((previous is not null) != (context.Value is not null))
+            {
                 RelayControlledChange();
             }
         }
@@ -461,8 +467,9 @@ public sealed class NavigationMenuRoot<TValue> : PartBase<NavigationMenuRootStat
         session.Mounted = current.Mounted;
         session.Relay = current.Lifecycle.OpenChange;
 
-        // NAV-STA-08, NAV-DIS-08 (§16 Q4 replicated): the dismissal is on only while a Positioner is registered or closed.
-        session.Dismiss = current.HasPositioner || !current.Open ? s_dismiss : null;
+        // NAV-STA-08, NAV-DIS-08 (§16 Q4 replicated): the dismissal is on only while a Positioner is mounted or closed. The
+        // mount is counted while the Positioner renders (F3, 2026-12-01), as Base UI's ref sets it in the commit that mounts it.
+        session.Dismiss = current.MountedPositioners > 0 || !current.Open ? s_dismiss : null;
     }
 
     private NavigationMenuOptions ModuleOptions()

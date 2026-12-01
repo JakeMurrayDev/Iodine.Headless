@@ -68,6 +68,13 @@ function paste(input: HTMLInputElement, text: string | (() => string)): Event {
   return event;
 }
 
+// Since 2026-12-01 (the review of the audit fixes) a step report on Server, which a fake twin is unless `synchronous`, goes
+// in a task after the keydown's dispatch, or at once before the field's next report: a blur, a report of its own, is the
+// barrier a test reads the step reports after.
+function settle(input: HTMLInputElement): void {
+  input.dispatchEvent(new FocusEvent('blur'));
+}
+
 function wheel(input: HTMLInputElement, init: WheelEventInit): WheelEvent {
   const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init });
   input.dispatchEvent(event);
@@ -192,10 +199,12 @@ describe('number-field module: the input role', () => {
       expect(key(input, { key: 'a', metaKey: true }).defaultPrevented).toBe(false);
       expect(key(input, { key: 'a', altKey: true }).defaultPrevented).toBe(false);
       expect(key(input, { key: 'a', which: 229 }).defaultPrevented).toBe(false);
-      expect(fake.reports).toEqual([]);
+      settle(input);
+      expect(fake.reports.map((r) => r.method)).toEqual(['OnInputBlur']);
       // A step key is intercepted and reported (the red check's positive half).
       expect(key(input, { key: 'ArrowUp' }).defaultPrevented).toBe(true);
-      expect(fake.reports.map((r) => r.method)).toEqual(['OnKeyStep']);
+      settle(input);
+      expect(fake.reports.map((r) => r.method)).toEqual(['OnInputBlur', 'OnKeyStep', 'OnInputBlur']);
     });
 
     it('port: lets a sign through only when the text has none, all of it is selected, or the selection covers the sign (NUM-KEY-08)', () => {
@@ -231,6 +240,7 @@ describe('number-field module: the input role', () => {
 
       const up = key(input, { key: 'ArrowUp' });
       const down = key(input, { key: 'ArrowDown', altKey: true });
+      settle(input);
 
       expect(up.defaultPrevented).toBe(true);
       expect(down.defaultPrevented).toBe(true);
@@ -249,6 +259,7 @@ describe('number-field module: the input role', () => {
       handle.update(optionsJson(gate({ min: true, max: true })));
       expect(key(input, { key: 'Home' }).defaultPrevented).toBe(true);
       expect(key(input, { key: 'End' }).defaultPrevented).toBe(true);
+      settle(input);
       expect(fake.reported<{ key: string }>('OnKeyStep').map((r) => r.key)).toEqual(['Home', 'End']);
     });
 
@@ -261,14 +272,17 @@ describe('number-field module: the input role', () => {
       for (const { input, fake } of [disabled, readOnly]) {
         expect(key(input, { key: 'a' }).defaultPrevented).toBe(false);
         key(input, { key: 'ArrowUp' });
-        expect(fake.reports).toEqual([]);
+        settle(input);
+        expect(fake.reports.map((r) => r.method)).toEqual(['OnInputBlur']);
       }
       key(prevented.input, { key: 'ArrowUp' });
-      expect(prevented.fake.reports).toEqual([]);
+      settle(prevented.input);
+      expect(prevented.fake.reports.map((r) => r.method)).toEqual(['OnInputBlur']);
       // An enabled, editable field with no listener steps (the red check's positive half).
       const active = mount(EN_US);
       key(active.input, { key: 'ArrowUp' });
-      expect(active.fake.reports.map((r) => r.method)).toEqual(['OnKeyStep']);
+      settle(active.input);
+      expect(active.fake.reports.map((r) => r.method)).toEqual(['OnKeyStep', 'OnInputBlur']);
     });
 
     it('port: a C# veto at input-key keeps the key from acting on WebAssembly (design point 1 (a))', () => {
@@ -301,13 +315,18 @@ describe('number-field module: the input role', () => {
       expect(fake.reported<{ text: string; revision: number }>('OnInputChange')).toEqual([expect.objectContaining({ text: '1,2', revision: 1 })]);
     });
 
-    it('port: a text with a character outside the allowed set is reverted to the last accepted text and not reported (NUM-EDGE-06)', () => {
+    // Amended 2026-12-01 (audit finding F13): Base UI marks the text as typed before the character check
+    // (NumberFieldInput.tsx:237), so the reverted edit is reported as rejected, with the text it was reverted to; it was not
+    // reported before.
+    it('port: a text with a character outside the allowed set is reverted to the last accepted text and reported as rejected (NUM-EDGE-06, F13)', () => {
       const { input, fake } = mount(EN_US, {}, '12');
 
       type(input, '12a');
 
       expect(input.value).toBe('12');
-      expect(fake.reports).toEqual([]);
+      expect(fake.reported<{ text: string; revision: number; rejected?: boolean }>('OnInputChange')).toEqual([
+        expect.objectContaining({ text: '12', revision: 1, rejected: true }),
+      ]);
     });
 
     it('port: a change whose default a listener prevented is ignored (NUM-EVT-14)', () => {
@@ -321,6 +340,185 @@ describe('number-field module: the input role', () => {
       const other = mount(EN_US);
       type(other.input, '5');
       expect(other.fake.reports.map((r) => r.method)).toEqual(['OnInputChange']);
+    });
+
+    // Audit finding F11 (2026-12-01): React's controlled input puts its text back after a change the consumer vetoed.
+    it('port: a change the decision vetoes puts the text back and is not reported (F11, NUM-EVT-14)', () => {
+      const { input, fake } = mount(EN_US, { synchronous: true, verdict: 'stop' }, '5');
+
+      type(input, '57');
+
+      expect(fake.decisions.map((d) => d.point)).toEqual(['input-change']);
+      expect(input.value).toBe('5');
+      expect(fake.reports).toEqual([]);
+    });
+  });
+
+  // Audit finding F8 (2026-12-01): the keys the gate takes are claimed in the target phase, so an ancestor composite leaves
+  // them; a key a listener on the input prevented is not claimed, nor is one the gate lets through.
+  describe('the claim of a step key', () => {
+    it('port: claims the step keys and the bound keys the gate takes, before the ancestors see them (F8)', async () => {
+      const { isKeyClaimed } = await import('./dom');
+      const { input } = mount(gate({ min: true }));
+      const seen: Record<string, boolean> = {};
+      document.body.addEventListener('keydown', (event) => {
+        seen[event.key] = isKeyClaimed(event);
+      });
+
+      for (const k of ['ArrowUp', 'ArrowDown', 'Home', 'End', 'ArrowLeft', '5']) {
+        key(input, { key: k });
+      }
+
+      expect(seen).toEqual({ ArrowUp: true, ArrowDown: true, Home: true, End: false, ArrowLeft: false, '5': false });
+    });
+
+    it('port: a step key a listener on the input prevented is not claimed (F8, TLB-KEY-13)', async () => {
+      const { isKeyClaimed } = await import('./dom');
+      const { input } = mount(EN_US);
+      input.addEventListener('keydown', (event) => event.preventDefault());
+      let claimed: boolean | undefined;
+      document.body.addEventListener('keydown', (event) => {
+        claimed = isKeyClaimed(event);
+      });
+
+      key(input, { key: 'ArrowDown' });
+
+      expect(claimed).toBe(false);
+    });
+  });
+
+  // Audit finding F7 (2026-12-01): a submit of the hidden input's form made before C# answered every report waits for the
+  // answer, hidden from every listener, and is issued again with its submitter once it arrives.
+  describe('a submit before C# answered', () => {
+    function form(input: HTMLInputElement, hidden: HTMLInputElement) {
+      const element = document.createElement('form');
+      const button = document.createElement('button');
+      button.type = 'submit';
+      button.id = 'go';
+      element.append(input, hidden, button);
+      document.body.append(element);
+      const submits: { value: string; submitter: string | null }[] = [];
+      element.addEventListener('submit', (event) => {
+        event.preventDefault();
+        submits.push({ value: hidden.value, submitter: (event as SubmitEvent).submitter?.id ?? null });
+      });
+      return { element, button, submits };
+    }
+
+    // The `form` module writes the hidden input's value from its own update, in either order with this module's; the held
+    // submit goes once both arrived, in a microtask after the write (the `form` module's validity report goes first).
+    for (const order of ['the echo first', 'the hidden value first'] as const) {
+      it(`port: waits for C#'s answer and the hidden input's value, ${order}, then submits again with the submitter (F7, NUM-FRM-01)`, async () => {
+        const { input, hidden, handle } = mount({ ...EN_US, hidden: '' });
+        const { button, submits } = form(input, hidden);
+
+        type(input, '50');
+        button.click();
+        expect(submits).toEqual([]);
+
+        if (order === 'the echo first') {
+          handle.update(optionsJson({ value: '50', revision: 1, hidden: '50' }));
+          await Promise.resolve();
+          expect(submits).toEqual([]);
+          hidden.value = '50';
+        } else {
+          hidden.value = '50';
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          expect(submits).toEqual([]);
+          handle.update(optionsJson({ value: '50', revision: 1, hidden: '50' }));
+        }
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        expect(submits).toEqual([{ value: '50', submitter: 'go' }]);
+      });
+    }
+
+    // Coverage (ADR 11 Amendments 2026-11-19): pairs the red held-submit titles: a submit after C# answered every report must still go through at once.
+    it('port: a submit after C# answered every report goes through at once (F7)', { tags: ['coverage'] }, () => {
+      const { input, hidden, handle } = mount(EN_US);
+      const { button, submits } = form(input, hidden);
+      type(input, '5');
+      handle.update(optionsJson({ value: '5', revision: 1, hidden: '5' }));
+      hidden.value = '5';
+
+      button.click();
+
+      expect(submits).toEqual([{ value: '5', submitter: 'go' }]);
+    });
+
+    it('port: a held submit goes ahead when the field is disposed (F7)', () => {
+      const { input, hidden, handle } = mount(EN_US);
+      const { button, submits } = form(input, hidden);
+      type(input, '5');
+      button.click();
+      expect(submits).toEqual([]);
+
+      handle.dispose();
+
+      expect(submits).toHaveLength(1);
+    });
+
+    // The review of the audit fixes (2026-12-01): a hidden input that never takes C#'s value (a browser that sanitises it, a
+    // `form` module that does not write it) must not hold the submit for ever; after 2 s from C#'s answer it goes with the
+    // value the hidden input holds.
+    it('port: a held submit goes 2 s after C#\'s answer with the value the hidden input holds when it never takes C#\'s (F7)', () => {
+      vi.useFakeTimers();
+      try {
+        const { input, hidden, handle } = mount({ ...EN_US, hidden: '' });
+        const { button, submits } = form(input, hidden);
+        type(input, '50');
+        button.click();
+        handle.update(optionsJson({ value: '50', revision: 1, hidden: '50' }));
+
+        vi.advanceTimersByTime(1999);
+        expect(submits).toEqual([]);
+        vi.advanceTimersByTime(1);
+
+        expect(submits).toEqual([{ value: '', submitter: 'go' }]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  // The review of the audit fixes (2026-12-01; finding F9): on Server the step report must reach C# after Blazor's dispatch
+  // of the same keydown, whose consumer verdict C# reads, whenever Blazor's document listener was added (a consumer handler
+  // first rendered after the module attached puts it after the module's). The report goes after the dispatch's task, and
+  // before any later report of the field, so the field's own order holds.
+  describe('the step report on Server', () => {
+    it('port: is sent after a document listener added after the module has run (F9, NUM-KEY-11)', async () => {
+      const { input, fake } = mount(EN_US);
+      const seen: number[] = [];
+      const late = () => seen.push(fake.reported('OnKeyStep').length);
+      document.addEventListener('keydown', late);
+      try {
+        key(input, { key: 'ArrowUp' });
+      } finally {
+        document.removeEventListener('keydown', late);
+      }
+
+      expect(seen).toEqual([0]);
+      // The task after the dispatch sends it, with no report of the field to flush it.
+      await vi.waitFor(() => expect(fake.reported('OnKeyStep')).toHaveLength(1));
+    });
+
+    // Coverage (ADR 11 Amendments 2026-11-19): pins the order the fix keeps: the step report goes before a later report of the field (review commit e99fbabe).
+    it('port: is sent before a later report of the field (F9)', { tags: ['coverage'] }, () => {
+      const { input, fake } = mount(EN_US);
+
+      key(input, { key: 'ArrowUp' });
+      input.dispatchEvent(new FocusEvent('blur'));
+
+      expect(fake.reports.map((r) => r.method)).toEqual(['OnKeyStep', 'OnInputBlur']);
+    });
+
+    // Coverage (ADR 11 Amendments 2026-11-19): pins what the fix keeps: on WebAssembly the step report still goes in the dispatch (review commit e99fbabe).
+    it('port: is sent in the dispatch on WebAssembly, where the decision took the verdict (F9)', { tags: ['coverage'] }, () => {
+      const { input, fake } = mount(EN_US, { synchronous: true });
+
+      key(input, { key: 'ArrowUp' });
+
+      expect(fake.reported('OnKeyStep')).toHaveLength(1);
     });
   });
 
@@ -485,11 +683,13 @@ describe('the keydown after the input\'s own listeners', () => {
     input.addEventListener('keydown', (event) => event.preventDefault());
 
     key(input, { key: 'ArrowUp' });
+    settle(input);
 
     expect(fake.reports.filter((r) => r.method === 'OnKeyStep')).toEqual([]);
     // Without the listener's veto the key steps (the red check's positive half).
     const other = mount(EN_US, {}, '5');
     key(other.input, { key: 'ArrowUp' });
+    settle(other.input);
     expect(other.fake.reports.filter((r) => r.method === 'OnKeyStep')).toHaveLength(1);
   });
 });

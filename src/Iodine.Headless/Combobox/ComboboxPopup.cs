@@ -61,6 +61,9 @@ public sealed class ComboboxPopup : PartBase<ComboboxPopupState>
     private static readonly StateAttributesMapping<ComboboxPopupState> s_mapping = PopupStateMapping.CreatePopup<ComboboxPopupState>();
 
     private readonly Action positionerChanged;
+
+    // The test-forensics audit's F10: the popup's own renders do not run the consumer's content again.
+    private readonly ComboboxContentBoundary.Wrapper boundary = new();
     private ComboboxPopupBehavior? behavior;
     private ComboboxPopupState? state;
 
@@ -141,6 +144,14 @@ public sealed class ComboboxPopup : PartBase<ComboboxPopupState>
     internal Task TwinAttached => behavior?.TwinAttached ?? Task.CompletedTask;
 
     /// <inheritdoc />
+    public override Task SetParametersAsync(ParameterView parameters)
+    {
+        // The part replaces ChildContent with its boundary, so a parameter set without content must not keep it.
+        ChildContent = null;
+        return base.SetParametersAsync(parameters);
+    }
+
+    /// <inheritdoc />
     protected override void OnInitialized()
     {
         behavior = new ComboboxPopupBehavior(new ComboboxPartServices("Combobox", JSRuntime, Logger, IdGenerator, StateHasChanged, InvokeAsync, DispatchExceptionAsync));
@@ -151,6 +162,10 @@ public sealed class ComboboxPopup : PartBase<ComboboxPopupState>
     protected override void OnParametersSet()
     {
         behavior!.Apply(InitialFocus, InitialFocusResolver, FinalFocus, FinalFocusResolver, Render, AdditionalAttributes);
+
+        // The test-forensics audit's F10 (2026-12-01): the popup's own renders do not run the consumer's content again.
+        boundary.Invalidate();
+        ChildContent = boundary.Wrap(ChildContent);
     }
 
     /// <inheritdoc />

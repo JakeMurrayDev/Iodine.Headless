@@ -345,6 +345,15 @@ public sealed class CompositeTwinContractTests
         Assert.DoesNotContain("retainHighlightWhileClosing", JsonSerializer.Serialize(new CompositeListOptions(), IodineJsonContext.Default.CompositeListOptions), StringComparison.Ordinal);
     }
 
+    // The audit of 2026-12-01 (Select F3): the list option crosses by its module name, only when true.
+    [Fact(DisplayName = "port: the mounts-while-closed list option is written by its module name, only when true")]
+    [Trait("Requirement", "SEL-STA-09")]
+    public void Mounts_while_closed_is_written_by_its_module_name_only_when_true()
+    {
+        Assert.Contains("\"mountsWhileClosed\":true", JsonSerializer.Serialize(new CompositeListOptions { MountsWhileClosed = true }, IodineJsonContext.Default.CompositeListOptions), StringComparison.Ordinal);
+        Assert.DoesNotContain("mountsWhileClosed", JsonSerializer.Serialize(new CompositeListOptions(), IodineJsonContext.Default.CompositeListOptions), StringComparison.Ordinal);
+    }
+
     // MNU-ARIA-06 (M5 track 12, the orchestrator's 2026-11-12 grant): written only when false, as RetainHighlightWhileClosing is
     // only when true; a change is a changed options record, which the handle sends.
     [Fact]

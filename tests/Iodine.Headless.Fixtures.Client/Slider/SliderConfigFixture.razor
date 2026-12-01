@@ -13,19 +13,26 @@
     - The props: `min=`, `max=`, `step=`, `largeStep=`, `minSteps=`, `collision=` (push | swap | none), `orientation=vertical`,
       `dir=rtl` (a `dir="rtl"` box and a right-to-left DirectionProvider), `alignment=` (center | edge), `name=`,
       `disabled=1`, `thumbDisabled=` (the indices, comma-separated, of thumbs disabled by their own Disabled).
-    - `cancelAbove=N`: OnValueChange cancels a candidate whose active thumb's value is above N.
+    - `cancelAbove=N`: OnValueChange cancels a candidate whose active thumb's value is above N; `cancelAt=` (comma-separated)
+      cancels one whose active thumb's value is one of those.
     - `keydown=1`: every thumb's consumer `onkeydown` is recorded as `data-keys` (the keys, space-separated); with
       `prevent=1` it also calls `PreventPartHandler()`.
     - `text=1`: a `span` "Track" (`track-text`) inside the Track; `dropref=1`: the Control is a RenderFunction substitute that
       renders the attributes on a `div` and drops the element (SliderControl.test.tsx's `ref={null}`); `mounted` button:
       unmounts the Root.
+    - `wrap=1`: each thumb is a RenderFunction substitute that renders its attributes on a `div` and wraps its content (the
+      input) in a `span` `knob-i` with `display: block`, so the input's parent is not the thumb element.
+    - `pointerdown=1`: the Control's consumer `onpointerdown` records `clientX:clientY:button:pointerType` as
+      `data-pointer-downs`, space-separated.
+    - `thumb=` (the thumbs' size in px, default 10; 0 for Base UI's zero-size thumbs, which a press never lands on),
+      `thumbs=` (how many thumbs render, default one per value), `tabindex=` (every thumb's tabindex).
     The Control is 100 px along the axis and 10 px across (no padding or border), its Track fills it, thumbs are 10 × 10 px
     `thumb-0`.. with Index (range) and aria-label "Thumb i", the Indicator is `indicator`. The `after` button and the
     `elsewhere` box follow the slider. Records OnValueChange (`data-changes`) and OnValueCommitted (`data-commits`).
 *@
 <FixtureContainer Name="slider-config" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync"
                   data-changes="@string.Join(" ", Changes)" data-commits="@string.Join(" ", Commits)"
-                  data-keys="@string.Join(" ", keys)">
+                  data-keys="@string.Join(" ", keys)" data-pointer-downs="@string.Join(" ", pointerDowns)">
     <button type="button" data-sync-button @onclick="() => Sync++">Sync</button>
     <div dir="@(rtl ? "rtl" : "ltr")" style="width: 300px; padding: 24px 0">
         <DirectionProvider Direction="@(rtl ? TextDirection.Rtl : TextDirection.Ltr)">
@@ -77,6 +84,7 @@
 
 @code {
     private readonly List<string> keys = [];
+    private readonly List<string> pointerDowns = [];
     private double? defaultValue;
     private double[]? defaultValues;
     private double value;
@@ -98,15 +106,25 @@
     private bool disabled;
     private HashSet<int> thumbDisabled = [];
     private double? cancelAbove;
+    private HashSet<double> cancelAt = [];
     private bool recordKeys;
     private bool prevent;
     private bool text;
     private bool dropRef;
+    private bool wrap;
+    private bool recordPointerDowns;
+    private double thumbSize = 10;
+    private int? thumbs;
+    private string? tabIndex;
     private bool mounted = true;
 
     private static System.Globalization.CultureInfo Culture => System.Globalization.CultureInfo.GetCultureInfo("en-US");
 
-    private int ThumbCount => defaultValues?.Length ?? 1;
+    private int ThumbCount => thumbs ?? defaultValues?.Length ?? 1;
+
+    private Dictionary<string, object> ThumbExtras => tabIndex is null ? [] : new() { ["tabindex"] = tabIndex };
+
+    private string ThumbStyle => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"width: {thumbSize}px; height: {thumbSize}px; background: red");
 
     private bool Vertical => orientation == Orientation.Vertical;
 
@@ -125,6 +143,10 @@
                 <ChildContent>@Track</ChildContent>
             </SliderControl>
         }
+        else if (recordPointerDowns)
+        {
+            <SliderControl data-testid="control" style="@ControlStyle" @onpointerdown="OnPointerDown">@Track</SliderControl>
+        }
         else
         {
             <SliderControl data-testid="control" style="@ControlStyle">@Track</SliderControl>
@@ -142,17 +164,27 @@
             @for (int i = 0; i < ThumbCount; i++)
             {
                 int index = i;
-                if (recordKeys)
+                if (wrap)
                 {
                     <SliderThumb Index="@(defaultValues is null ? null : index)" Disabled="@thumbDisabled.Contains(index)"
-                                 data-testid="@($"thumb-{index}")" aria-label="@($"Thumb {index}")"
-                                 style="width: 10px; height: 10px; background: red" @onkeydown="OnKeyDown" />
+                                 data-testid="@($"thumb-{index}")" aria-label="@($"Thumb {index}")" @attributes="ThumbExtras"
+                                 style="@ThumbStyle">
+                        <RenderFunction Context="props">
+                            <div @attributes="props.Attributes"><span data-testid="@($"knob-{index}")" style="display: block">@props.ChildContent</span></div>
+                        </RenderFunction>
+                    </SliderThumb>
+                }
+                else if (recordKeys)
+                {
+                    <SliderThumb Index="@(defaultValues is null ? null : index)" Disabled="@thumbDisabled.Contains(index)"
+                                 data-testid="@($"thumb-{index}")" aria-label="@($"Thumb {index}")" @attributes="ThumbExtras"
+                                 style="@ThumbStyle" @onkeydown="OnKeyDown" />
                 }
                 else
                 {
                     <SliderThumb Index="@(defaultValues is null ? null : index)" Disabled="@thumbDisabled.Contains(index)"
-                                 data-testid="@($"thumb-{index}")" aria-label="@($"Thumb {index}")"
-                                 style="width: 10px; height: 10px; background: red" />
+                                 data-testid="@($"thumb-{index}")" aria-label="@($"Thumb {index}")" @attributes="ThumbExtras"
+                                 style="@ThumbStyle" />
                 }
             }
         </SliderTrack>
@@ -203,12 +235,18 @@
         prevent = Query("prevent", "0") == "1";
         text = Query("text", "0") == "1";
         dropRef = Query("dropref", "0") == "1";
+        wrap = Query("wrap", "0") == "1";
+        thumbSize = Number("thumb", 10);
+        thumbs = Query("thumbs", "") is { Length: > 0 } count ? int.Parse(count, invariant) : null;
+        tabIndex = Query("tabindex", "") is { Length: > 0 } index ? index : null;
+        recordPointerDowns = Query("pointerdown", "0") == "1";
+        cancelAt = [.. Numbers(Query("cancelAt", ""))];
     }
 
     private void OnChange(ValueChangeEventArgs<double> args)
     {
         RecordChange(args);
-        if (cancelAbove is { } limit && args.Value > limit)
+        if ((cancelAbove is { } limit && args.Value > limit) || cancelAt.Contains(args.Value))
         {
             args.Details.Cancel();
             return;
@@ -224,7 +262,8 @@
     {
         RecordChanges(args);
         int active = ((SliderChangeEventDetails)args.Details).ActiveThumbIndex;
-        if (cancelAbove is { } limit && active >= 0 && active < args.Value.Count && args.Value[active] > limit)
+        bool hasActive = active >= 0 && active < args.Value.Count;
+        if (hasActive && ((cancelAbove is { } limit && args.Value[active] > limit) || cancelAt.Contains(args.Value[active])))
         {
             args.Details.Cancel();
             return;
@@ -234,6 +273,12 @@
         {
             values = args.Value;
         }
+    }
+
+    private void OnPointerDown(Microsoft.AspNetCore.Components.Web.PointerEventArgs args)
+    {
+        System.Globalization.CultureInfo invariant = System.Globalization.CultureInfo.InvariantCulture;
+        pointerDowns.Add(string.Create(invariant, $"{args.ClientX}:{args.ClientY}:{args.Button}:{args.PointerType}"));
     }
 
     private void OnKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs args)

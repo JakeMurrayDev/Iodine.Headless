@@ -18,7 +18,6 @@ internal sealed record ToastHandOff(int Revision, string? TargetId);
 /// <param name="IsWindowFocused">Whether the browser window has focus.</param>
 /// <param name="Timeout">The provider's auto-dismiss delay in milliseconds.</param>
 /// <param name="Limit">The provider's limit of toasts shown at once.</param>
-/// <param name="HasPreviousFocus">Whether F6 has recorded the element focused before it, which the focus guards return to.</param>
 [StoreState]
 internal sealed partial record ToastStoreState<TData>(
     ToastList<TData> Toasts,
@@ -26,8 +25,7 @@ internal sealed partial record ToastStoreState<TData>(
     bool Focused,
     bool IsWindowFocused,
     double Timeout,
-    int Limit,
-    bool HasPreviousFocus = false)
+    int Limit)
     : IStoreState<ToastStoreState<TData>>;
 
 // TST §4.1, the selectors of store.ts:86-97. Named selectors are static readonly fields (UTL-STA-17).
@@ -46,9 +44,6 @@ internal static class ToastSelectors<TData>
     public static readonly Func<ToastStoreState<TData>, string, int> ToastVisibleIndex = static (state, id) => state.Toasts.VisibleIndex(id);
 
     public static readonly Func<ToastStoreState<TData>, bool> Focused = static state => state.Focused;
-
-    // TST-DOM-04, TST-FOC-13: the guards exist while the list is non-empty and F6 has recorded the previous focus.
-    public static readonly Func<ToastStoreState<TData>, bool> Guarded = static state => state.Toasts.Count > 0 && state.HasPreviousFocus;
 
     // TST-PTR-03: a toast is ending, which defers the collapse of a pointer leaving.
     public static readonly Func<ToastStoreState<TData>, bool> HasEnding = static state => state.Toasts.HasEnding;
@@ -76,6 +71,9 @@ internal sealed class ToastStore<TData> : ComponentStore<ToastStoreState<TData>>
     // Root's element by its toast's id, the latest registration winning (TST-ANI-08, TST-ANI-09); non-notifying.
     private readonly Dictionary<string, ToastElementRegistration> elements = new(StringComparer.Ordinal);
     private bool areTimersPaused;
+    // TST-PTR-03 (audit F3): a leave that reached the store while a toast was ending, applied once none is (Base UI's
+    // markedReadyForMouseLeaveRef with flushMouseLeave's live read, ToastViewport.tsx:136-151); non-notifying.
+    private bool leavePending;
     private int handOffRevision;
     private bool disposed;
 
@@ -174,6 +172,8 @@ internal sealed class ToastStore<TData> : ComponentStore<ToastStoreState<TData>>
     {
         ArgumentNullException.ThrowIfNull(toast);
         string id = toast.Id.Length > 0 ? toast.Id : ToastIds.Next();
+        ToastObject<TData>[] items = State.Toasts.Items;
+        int replaced = -1;
         if (toast.Id.Length > 0)
         {
             ToastObject<TData>? existing = State.Toasts.Find(id);
@@ -181,7 +181,10 @@ internal sealed class ToastStore<TData> : ComponentStore<ToastStoreState<TData>>
             {
                 if (existing.TransitionStatus == TransitionStatus.Ending)
                 {
-                    RemoveToast(id, skipOnRemove: true);
+                    // TST-STA-06, TST-ANI-07 (audit F6): Base UI's removeToast(id, skip) and the add land in one React
+                    // commit; here they are one write, so no render between them disposes the toast's keyed Root. The
+                    // removal's own write cleared the interaction when it left the list empty; that is kept.
+                    replaced = State.Toasts.DomIndex(id);
                 }
                 else
                 {
@@ -192,11 +195,20 @@ internal sealed class ToastStore<TData> : ComponentStore<ToastStoreState<TData>>
         }
 
         ToastObject<TData> added = toast.Stored(id, 0, TransitionStatus.Starting);
-        ToastObject<TData>[] items = State.Toasts.Items;
-        ToastObject<TData>[] next = new ToastObject<TData>[items.Length + 1];
+        int kept = replaced >= 0 ? items.Length - 1 : items.Length;
+        ToastObject<TData>[] next = new ToastObject<TData>[kept + 1];
         next[0] = added;
-        Array.Copy(items, 0, next, 1, items.Length);
-        SetToasts(ApplyLimited(next, State.Limit));
+        if (replaced >= 0)
+        {
+            Array.Copy(items, 0, next, 1, replaced);
+            Array.Copy(items, replaced + 1, next, replaced + 1, items.Length - replaced - 1);
+        }
+        else
+        {
+            Array.Copy(items, 0, next, 1, items.Length);
+        }
+
+        SetToasts(ApplyLimited(next, State.Limit), clearInteraction: replaced >= 0 && kept == 0);
 
         double duration = Duration(added, State.Timeout);
         if (added.Type != "loading" && duration > 0)
@@ -338,16 +350,25 @@ internal sealed class ToastStore<TData> : ComponentStore<ToastStoreState<TData>>
     {
         switch (kind)
         {
-            // TST-PTR-01.
+            // TST-PTR-01: an enter also cancels a held leave.
             case "enter":
+                leavePending = false;
                 PauseTimers();
                 SetHovering(true);
                 break;
 
-            // TST-PTR-02..04 (flushMouseLeave).
+            // TST-PTR-02..04 (flushMouseLeave). The module holds a leave while its view says a toast is ending or a touch is
+            // active; its view can be a round trip stale on Server, so the store reads its own list too (audit F3).
             case "leave":
-                SetHovering(false);
-                ResumeUnlessExpandedOrOutOfFocus();
+                if (State.Toasts.HasEnding)
+                {
+                    leavePending = true;
+                }
+                else
+                {
+                    ApplyLeave();
+                }
+
                 break;
 
             // TST-FOC-05, TST-PTR-25.
@@ -362,9 +383,8 @@ internal sealed class ToastStore<TData> : ComponentStore<ToastStoreState<TData>>
                 ResumeUnlessExpandedOrOutOfFocus();
                 break;
 
-            // TST-KEY-01, TST-FOC-01, TST-FOC-13.
+            // TST-KEY-01, TST-FOC-01, TST-FOC-13: the previous focus is the viewport module's (audit F2, F8).
             case "f6":
-                Update(static (state, _) => state with { HasPreviousFocus = true }, true);
                 PauseTimers();
                 SetFocused(true);
                 break;
@@ -468,6 +488,14 @@ internal sealed class ToastStore<TData> : ComponentStore<ToastStoreState<TData>>
 
     // For the tests: whether a timer record exists for the toast.
     internal bool HasTimer(string id) => timers.ContainsKey(id);
+
+    // TST-PTR-02 (flushMouseLeave's write).
+    private void ApplyLeave()
+    {
+        leavePending = false;
+        SetHovering(false);
+        ResumeUnlessExpandedOrOutOfFocus();
+    }
 
     private void ResumeUnlessExpandedOrOutOfFocus()
     {
@@ -611,6 +639,13 @@ internal sealed class ToastStore<TData> : ComponentStore<ToastStoreState<TData>>
         ToastStoreState<TData> state = State;
         ToastList<TData> list = new(toasts);
         SetState(clearInteraction ? state with { Toasts = list, Hovering = false, Focused = false } : state with { Toasts = list });
+
+        // TST-PTR-03: the effect on hasTransitioningToasts (ToastViewport.tsx:151) applies a held leave once no toast is
+        // ending.
+        if (leavePending && !State.Toasts.HasEnding)
+        {
+            ApplyLeave();
+        }
     }
 
     // TST-STA-18, TST-STA-23 (scheduleTimer, store.ts:418-435).

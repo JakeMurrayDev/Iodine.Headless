@@ -7,9 +7,12 @@
 //   virtualized), Home/End's caret and `scrollLeft` with Gecko's RTL swap (KEY-06), Enter's synthetic click on the
 //   highlighted item, prevented and stopped, the keydown recorded (KEY-04, API-60, FRM-07), the closed Escape's `clear`
 //   (KEY-05, EVT-09; fallback "stop when there is something to clear and the root is not inline"), Backspace into an empty
-//   input toward the chips (KEY-08), the start dismiss button's press, and the `value` writer: a committed value from
-//   `update` is written when it is not the echo of a change this handle reported, so a lagging commit never overwrites
-//   newer typing and a controlled value the consumer did not apply is re-asserted.
+//   input toward the chips (KEY-08), the start dismiss button's press, and the `value` writer: every change this handle
+//   reports is numbered, C# acknowledges with each committed value the last report it had processed, and a committed value
+//   is written only once that acknowledgement is current and it differs from the live text, so a commit C# made before it
+//   saw newer typing never overwrites it and a controlled value the consumer transformed or kept is re-asserted (the
+//   Combobox audit's F4, the Autocomplete audit's F1, 2026-12-01; NumberField's rule, ADR 04 Amendments 2026-11-03 (7)).
+//   A committed value is not written during a composition (ComboboxInput.tsx:178, `composingValue ?? inputValue`).
 // - The popup's handle: the focus redirect to the input (ComboboxPopup.tsx:90-98) and the end dismiss button's press.
 // - The list's handle: the items' pointerdown and mousedown defaults and the drag-select release (PTR-03..05).
 // - The trigger's handle: the press's focus move and its one-shot mouseup (`cancel-open`, PTR-02, 03). The input group's
@@ -17,6 +20,7 @@
 //   clear's: the press default; the chip removes': the press default and the `remove` point.
 // Transcribed from Base UI v1.9.0: combobox/input/ComboboxInput.tsx:212-430, combobox/root/AriaCombobox.tsx:681-707,
 // combobox/popup/ComboboxPopup.tsx:85-99, combobox/item/ComboboxItem.tsx:146-185, combobox/utils/parts.ts:46-58.
+import { holdListKey } from './composite';
 import { closest, contains, getTarget, isHTMLElement, isMouseWithinBounds, isScrollableY, platform as runtimePlatform } from './dom';
 import { eventInfo } from './event-info';
 import { dropReferenceFocusOut, noteReferenceFocusOut } from './focus-manager';
@@ -78,6 +82,7 @@ export interface ComboboxOptions extends TwinOptions {
   popupId?: string | null;
   value?: string | null;
   valueRevision?: number;
+  inputAck?: number;
   open?: boolean;
   mounted?: boolean;
   rtl?: boolean;
@@ -98,6 +103,10 @@ export interface ComboboxInputChange {
   text: string;
   typed: boolean;
   composing: boolean;
+  /** The report's number; a composing report carries the last committed report's. */
+  seq: number;
+  /** Whether the report is a composition's end, which only writes the text (ComboboxInput.tsx:230-238). */
+  compositionEnd?: boolean;
   event: unknown;
 }
 
@@ -156,26 +165,81 @@ export function caretFor(key: 'Home' | 'End', length: number, rtl: boolean, geck
 }
 
 /**
- * The value writer's decision for a committed value: `null` when it echoes a change the handle reported (those are
- * consumed), else the value to write when it differs from the live text.
- * @param pending The texts the handle reported and C# has not answered yet, oldest first; mutated.
+ * The value writer's decision for a committed value: `null` while C# has not processed the newest report (its value is
+ * stale against that typing, and the answer to that report follows), else the value to write when it differs from the live
+ * text.
+ * @param latest The number of the newest change the handle reported.
+ * @param ack The number of the last report C# had processed when it committed the value.
  * @param committed The committed value from `update`.
  * @param live The input's live text.
  * @returns The text to write, or `null` for none.
  */
-export function resolveCommittedValue(pending: string[], committed: string, live: string): string | null {
-  const echo = pending.indexOf(committed);
-  if (echo !== -1) {
-    pending.splice(0, echo + 1);
+export function resolveCommittedValue(latest: number, ack: number, committed: string, live: string): string | null {
+  if (ack < latest) {
     return null;
   }
-  pending.length = 0;
   return committed === live ? null : committed;
 }
 
 function stopEvent(event: Event): void {
   event.preventDefault();
   event.stopPropagation();
+}
+
+// The input types whose fields block the implicit submission of a form without a submit button (HTML's "implicit
+// submission").
+const IMPLICIT_SUBMISSION_BLOCKERS: ReadonlySet<string> = new Set([
+  'text',
+  'search',
+  'email',
+  'url',
+  'tel',
+  'password',
+  'date',
+  'month',
+  'week',
+  'time',
+  'datetime-local',
+  'number',
+]);
+
+function isSubmitButton(element: Element): element is HTMLButtonElement | HTMLInputElement {
+  if (element instanceof HTMLButtonElement) {
+    return element.type === 'submit';
+  }
+  return element instanceof HTMLInputElement && (element.type === 'submit' || element.type === 'image');
+}
+
+/**
+ * Submits an input's form as the browser's implicit submission of an Enter in it would (HTML's "implicit submission"):
+ * a click on the form's default button unless it is disabled; without one, the form itself unless another field blocks it.
+ * @param input The input the Enter was pressed in.
+ */
+export function submitImplicitly(input: HTMLInputElement): void {
+  const form = input.form;
+  if (!form) {
+    return;
+  }
+  const fields = Array.from(form.elements);
+  // The default button is the first submit button the form owns in tree order; `form.elements` leaves out image inputs.
+  let button: HTMLButtonElement | HTMLInputElement | undefined;
+  for (const candidate of input.ownerDocument.querySelectorAll('button, input')) {
+    if (isSubmitButton(candidate) && candidate.form === form) {
+      button = candidate;
+      break;
+    }
+  }
+  if (button) {
+    // A disabled default button, its own or its fieldset's, blocks the submission.
+    if (!button.matches(':disabled')) {
+      button.click();
+    }
+    return;
+  }
+  const blockers = fields.filter((field) => field instanceof HTMLInputElement && IMPLICIT_SUBMISSION_BLOCKERS.has(field.type)).length;
+  if (blockers <= 1) {
+    form.requestSubmit();
+  }
 }
 
 // Base UI's `baseUIHandlerPrevented` (handleInputPress.ts:14-16; mergeProps' preventBaseUIHandler()): the keydowns and
@@ -196,14 +260,25 @@ function attachInput(element: HTMLInputElement, initial: ComboboxOptions, channe
   let compositionText: string | null = null;
   let lastRevision = initial.valueRevision ?? 0;
   let lastSubmit = initial.submitRevision ?? 0;
-  const pending: string[] = [];
+  let seq = 0;
+  // The Autocomplete audit's F3 (2026-12-01): a typed, non-blank report asks C# for the open (ComboboxInput.tsx:248-258,
+  // maybeOpenOnInput); until an update shows the popup mounted, an Escape is the open popup's in Base UI.
+  let openPending = false;
+  // The report whose open is in flight (the independent review, 2026-12-01): an update that acknowledges it while the popup is
+  // closed is C#'s answer without the open (C# sends the typed change's text once it has decided the open).
+  let openingSeq = 0;
   const doc = element.ownerDocument;
 
-  const report = (text: string, typed: boolean, isComposing: boolean, event: Event): void => {
+  const report = (text: string, typed: boolean, isComposing: boolean, event: Event, compositionEnd = false): void => {
     if (!isComposing) {
-      pending.push(text);
+      seq += 1;
+      openPending = typed && text.trim() !== '' && !options.readOnly && !options.disabled;
+      openingSeq = seq;
     }
-    const payload: ComboboxInputChange = { text, typed, composing: isComposing, event: eventInfo(event) };
+    const payload: ComboboxInputChange = { text, typed, composing: isComposing, seq, event: eventInfo(event) };
+    if (compositionEnd) {
+      payload.compositionEnd = true;
+    }
     channel.report('OnInputChange', payload);
   };
 
@@ -245,7 +320,8 @@ function attachInput(element: HTMLInputElement, initial: ComboboxOptions, channe
     composing = false;
     compositionText = element.value;
     resetListScroll();
-    report(element.value, true, false, event);
+    // ComboboxInput.tsx:230-238: the composition's end only writes the text (the Combobox audit's F7, 2026-12-01).
+    report(element.value, true, false, event, true);
   };
 
   const onInput = (event: Event): void => {
@@ -321,6 +397,14 @@ function attachInput(element: HTMLInputElement, initial: ComboboxOptions, channe
       element.scrollLeft = event.key === 'Home' ? 0 : rtl ? -scrollAmount : scrollAmount;
       return;
     }
+    if (event.key === 'Escape' && !(event === keyDownAtStart ? mountedAtStart : isMounted()) && openPending && !options.inline && element.value !== '') {
+      // The Autocomplete audit's F3 (2026-12-01): on Server the typed open has not arrived; in Base UI it opened in the
+      // change's handler, so this Escape closes the popup and keeps the text (CMB-DIS-02), and goes no further. C# closes the
+      // popup when it is open by then, and runs the closed Escape's clear otherwise.
+      event.stopPropagation();
+      channel.report('OnClear', { index: -1, pendingOpen: true, event: eventInfo(event) });
+      return;
+    }
     if (event.key === 'Escape' && !(event === keyDownAtStart ? mountedAtStart : isMounted())) {
       // CMB-KEY-05, EVT-09: the closed Escape clears; the point's fallback stops the keydown when there is something to
       // clear and the root is not inline. On Server the clear runs from the report a round trip later.
@@ -358,14 +442,38 @@ function attachInput(element: HTMLInputElement, initial: ComboboxOptions, channe
       return;
     }
     if (event.key === 'Enter' && options.open) {
-      if (clickHighlighted(event)) {
+      // The audit of 2026-12-01 (Combobox F3; ADR 01's row of a popup element the opening render creates): Base UI's list
+      // mounts in the open's commit, so its Enter meets the highlight the keys before it made. While the popup list's handle
+      // has not attached (Server), the Enter waits with the keys the list holds, prevented so the form does not submit
+      // ahead of the selection, and runs after them once the list attaches; a close drops it.
+      // The review of 2026-12-01: only a list the open rendered is waited for; a popup with no List part, or a list not in
+      // the document, has no attach coming, so the Enter closes at once and stays the form's.
+      const submits = !event.defaultPrevented;
+      const listRendered = options.listId != null && doc.getElementById(options.listId) !== null;
+      if (!options.inline && listRendered && holdListKey(element, event, () => replayEnter(event, submits))) {
         return;
       }
-      if (options.inline) {
-        return;
-      }
+      enterOnOpenList(event);
+    }
+  };
+
+  // ComboboxInput.tsx:404-418; whether the Enter clicked the highlighted item.
+  const enterOnOpenList = (event: KeyboardEvent): boolean => {
+    if (clickHighlighted(event)) {
+      return true;
+    }
+    if (!options.inline) {
       // Enter without a highlight closes with `none` and leaves the keydown to the form (FRM-07).
       channel.report('OnEnterClose', { event: eventInfo(event) });
+    }
+    return false;
+  };
+
+  // A held Enter once the list attached: with a highlight it clicks the item; without one it closes and, as it was
+  // prevented while held, submits the form the way the browser's implicit submission would have.
+  const replayEnter = (event: KeyboardEvent, submits: boolean): void => {
+    if (options.open && !enterOnOpenList(event) && submits) {
+      submitImplicitly(element);
     }
   };
 
@@ -398,6 +506,8 @@ function attachInput(element: HTMLInputElement, initial: ComboboxOptions, channe
   // focus manager, whose handle may not have attached yet (Server); the focus manager ignores the note while a live handle
   // manages this input.
   const onFocusOut = (event: FocusEvent): void => {
+    // An Escape can no longer reach this input before its next report (the independent review, 2026-12-01).
+    openPending = false;
     if (element.getAttribute('aria-expanded') === 'true') {
       noteReferenceFocusOut(element, event);
     }
@@ -429,6 +539,9 @@ function attachInput(element: HTMLInputElement, initial: ComboboxOptions, channe
   return {
     update(optionsJson: string, references?: TwinReferences) {
       options = parseOptions<ComboboxOptions>(optionsJson);
+      if (options.mounted || (openPending && (options.inputAck ?? 0) >= openingSeq && !options.open)) {
+        openPending = false;
+      }
       // ComboboxItem.tsx:150-158, AriaCombobox.tsx:945-948: an item press of a root that submits on item click submits, once
       // its selection rendered (which this update follows), the hidden validation input's form, else the input's.
       const submit = options.submitRevision ?? 0;
@@ -443,7 +556,8 @@ function attachInput(element: HTMLInputElement, initial: ComboboxOptions, channe
       const revision = options.valueRevision ?? 0;
       if (revision !== lastRevision && options.value != null) {
         lastRevision = revision;
-        const next = resolveCommittedValue(pending, options.value, element.value);
+        // During a composition the input keeps the composing text; its end reports the text, which supersedes this value.
+        const next = composing ? null : resolveCommittedValue(seq, options.inputAck ?? 0, options.value, element.value);
         if (next !== null) {
           element.value = next;
         }
@@ -571,12 +685,13 @@ function attachList(element: HTMLElement, initial: ComboboxOptions, channel: Twi
   };
 
   // ComboboxList.tsx:83-99: the list's own Enter clicks the highlighted item, attributed to the keydown as the input's is
-  // (parts.ts:46-58); with no highlight the keydown is left to the form.
+  // (parts.ts:46-58); with no highlight the keydown is left to the form. The item is an option, or a gridcell in grid mode
+  // (audit F8, 2026-12-01: Base UI clicks the active index whatever its role).
   const onKeyDown = (event: KeyboardEvent): void => {
     if (options.disabled || options.readOnly || event.key !== 'Enter') {
       return;
     }
-    const item = element.querySelector('[role="option"][data-highlighted]');
+    const item = element.querySelector('[role="option"][data-highlighted], [role="gridcell"][data-highlighted]');
     if (!(item instanceof HTMLElement)) {
       return;
     }

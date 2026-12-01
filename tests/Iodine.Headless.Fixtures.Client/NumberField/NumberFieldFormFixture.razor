@@ -17,7 +17,9 @@
     Form is `external-form` (data-attached waits for the input's module there, as no Form part renders); `c-required`
     ("triggers native HTML validation on submit"), a required root inside a field named `test` with a valueMissing
     FieldError; `c-on-submit` ("onSubmit"), a required root (data-testid root) inside a field whose Validate returns
-    "custom error" for 1, with a valueMissing FieldError and a customError FieldError.
+    "custom error" for 1, with a valueMissing FieldError and a customError FieldError; `c-required-enter` (the field and
+    form audit's F4, 2026-12-01), a required root at 5 inside a field named `quantity` inside a Form whose OnFormSubmit
+    records each submission's `quantity` in data-form-submits, for a clear followed at once by Enter.
 *@
 <FixtureContainer Name="number-field-form" data-attached="@(attached ? "true" : "false")" data-form-submits="@string.Join(' ', formSubmits)">
     @if (Case == "formatting")
@@ -93,6 +95,17 @@
                 <FieldError Match="ValidityFlag.ValueMissing" data-testid="error">required</FieldError>
             </FieldRoot>
             <button type="submit">Submit</button>
+        </Form>
+    }
+    else if (Case == "c-required-enter")
+    {
+        <Form @ref="form" OnFormSubmit="FormSubmit">
+            <FieldRoot Name="quantity">
+                <NumberFieldRoot Required DefaultValue="5" Culture="s_enUs">
+                    <NumberFieldInput data-testid="input" />
+                </NumberFieldRoot>
+            </FieldRoot>
+            <button type="submit">submit</button>
         </Form>
     }
     else if (Case == "c-on-submit")

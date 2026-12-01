@@ -324,7 +324,7 @@ public sealed class SelectPositioner : PartBase<SelectPositionerState>
         });
         twin.Placed += () => _ = InvokeAsync(current.HighlightFirstItemAfterPlacementAsync);
         twin.WindowResized += snapshot => _ = InvokeAsync(() => current.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.WindowResize, snapshot)));
-        twin.ActivationReported += activation => _ = InvokeAsync(() => current.ActivateItemAsync(activation.ItemId, activation.Event ?? EventSnapshot.CreatePlaceholder()));
+        twin.ActivationReported += activation => _ = InvokeAsync(() => current.ActivateItemAsync(activation.ItemId, activation.Event ?? EventSnapshot.CreatePlaceholder(), activation.Ignored));
         twin.ActivationDecider = DecideActivation;
         base.OnInitialized();
     }
@@ -518,7 +518,7 @@ public sealed class SelectPositioner : PartBase<SelectPositionerState>
             return DecisionPolicy.Run;
         }
 
-        Task<bool> activation = store!.ActivateItemAsync(pending.ItemId, snapshot);
+        Task<bool> activation = store!.ActivateItemAsync(pending.ItemId, snapshot, pending.Ignored);
         if (activation.IsCompletedSuccessfully)
         {
             return activation.Result ? DecisionPolicy.Stop : DecisionPolicy.Run;

@@ -105,10 +105,14 @@ public sealed class ToastModuleReportTests : IDisposable
         Assert.NotEqual(TransitionStatus.Ending, test.Manager.Toasts[0].TransitionStatus);
     }
 
-    [Fact(DisplayName = "port: a deferred leave arrives once no toast is ending, and collapses the stack then")]
+    // Audit F3 (2026-12-01): this title asserted the collapse of a leave that reached C# while "b" was ending, the race a
+    // Server user hits when the module's view of `hasEnding` is a round trip stale (a swipe out, or a Close clicked and the
+    // pointer moved off at once). Base UI reads the live store at the leave and defers the collapse until no toast is ending
+    // (ToastViewport.tsx:136-151); the store now holds such a leave itself.
+    [Fact(DisplayName = "port: a leave that reaches the store while a toast is ending keeps the stack expanded and the timers paused until the toast is removed")]
     [Trait("Requirement", "TST-PTR-03")]
     [Trait("Requirement", "TST-STA-15")]
-    public void A_deferred_leave_collapses_the_stack()
+    public void A_leave_that_reaches_the_store_while_a_toast_is_ending_waits_for_its_removal()
     {
         IRenderedComponent<ToastHost> cut = test.RenderHost();
         test.Run(cut, () =>
@@ -116,15 +120,73 @@ public sealed class ToastModuleReportTests : IDisposable
             test.Manager.Add(new ToastObject { Id = "a" });
             test.Manager.Add(new ToastObject { Id = "b" });
         });
+        ToastStore<NoPayload> store = cut.FindComponent<ToastProvider<NoPayload>>().Instance.Store;
         ToastTwin twin = cut.FindComponent<ToastViewport<NoPayload>>().Instance.Twin!;
         test.Run(cut, () => twin.OnReport("""{"revision":1,"kind":"enter"}"""));
         test.Run(cut, () => test.Manager.Close("b"));
-
-        // The module holds the leave while C# reports a toast ending; it sends it when the ending toast is gone.
         Assert.NotNull(cut.Find("[data-testid=viewport]").GetAttribute("data-expanded"));
+
+        // The module sent the leave before it learnt that "b" is ending.
         test.Run(cut, () => twin.OnReport("""{"revision":2,"kind":"leave"}"""));
 
+        Assert.NotNull(cut.Find("[data-testid=viewport]").GetAttribute("data-expanded"));
+        Assert.True(store.AreTimersPaused);
+
+        // The exit's completion removes "b" (ToastRoot.CompleteTransition): the held leave collapses the stack then.
+        test.Run(cut, () => store.RemoveToast("b"));
+
         Assert.Null(cut.Find("[data-testid=viewport]").GetAttribute("data-expanded"));
+        Assert.False(store.AreTimersPaused);
+    }
+
+    [Fact(DisplayName = "port: an enter after a held leave cancels it, so the removal of the ending toast keeps the stack expanded")]
+    [Trait("Requirement", "TST-PTR-01")]
+    [Trait("Requirement", "TST-PTR-03")]
+    public void An_enter_after_a_held_leave_cancels_it()
+    {
+        IRenderedComponent<ToastHost> cut = test.RenderHost();
+        test.Run(cut, () =>
+        {
+            test.Manager.Add(new ToastObject { Id = "a" });
+            test.Manager.Add(new ToastObject { Id = "b" });
+        });
+        ToastStore<NoPayload> store = cut.FindComponent<ToastProvider<NoPayload>>().Instance.Store;
+        ToastTwin twin = cut.FindComponent<ToastViewport<NoPayload>>().Instance.Twin!;
+        test.Run(cut, () => twin.OnReport("""{"revision":1,"kind":"enter"}"""));
+        test.Run(cut, () => test.Manager.Close("b"));
+        test.Run(cut, () => twin.OnReport("""{"revision":2,"kind":"leave"}"""));
+        test.Run(cut, () => twin.OnReport("""{"revision":3,"kind":"enter"}"""));
+
+        test.Run(cut, () => store.RemoveToast("b"));
+
+        Assert.NotNull(cut.Find("[data-testid=viewport]").GetAttribute("data-expanded"));
+        Assert.True(store.AreTimersPaused);
+    }
+
+    // Audit F2 and F8 (2026-12-01): the guards exist while the list is non-empty, out of the tab order until the viewport's
+    // module reports F6 (the module makes them tabbable in F6's own handler); a viewport created again starts without one.
+    [Fact(DisplayName = "port: the focus guards render out of the tab order while toasts exist, and in it once the viewport reports F6")]
+    [Trait("Requirement", "TST-DOM-04")]
+    [Trait("Requirement", "TST-FOC-13")]
+    public void The_focus_guards_render_out_of_the_tab_order_while_toasts_exist_and_in_it_once_the_viewport_reports_F6()
+    {
+        IRenderedComponent<ToastHost> cut = test.RenderHost();
+        Assert.Empty(cut.FindAll("[data-base-ui-focus-guard]"));
+
+        test.Run(cut, () => test.Manager.Add(new ToastObject { Id = "t" }));
+        Assert.Equal(["-1", "-1", "-1"], cut.FindAll("[data-base-ui-focus-guard]").Select(guard => guard.GetAttribute("tabindex")));
+
+        ToastTwin twin = cut.FindComponent<ToastViewport<NoPayload>>().Instance.Twin!;
+        test.Run(cut, () => twin.OnReport("""{"revision":1,"kind":"f6"}"""));
+        Assert.Equal(["0", "0", "0"], cut.FindAll("[data-base-ui-focus-guard]").Select(guard => guard.GetAttribute("tabindex")));
+
+        // A second F6 while already focused changes nothing, and the guards stay tabbable through an empty list.
+        test.Run(cut, () => twin.OnReport("""{"revision":2,"kind":"f6"}"""));
+        test.Run(cut, () => test.Manager.Close("t"));
+        test.Run(cut, () => cut.FindComponent<ToastProvider<NoPayload>>().Instance.Store.RemoveToast("t"));
+        Assert.Empty(cut.FindAll("[data-base-ui-focus-guard]"));
+        test.Run(cut, () => test.Manager.Add(new ToastObject { Id = "u" }));
+        Assert.Equal(["0", "0", "0"], cut.FindAll("[data-base-ui-focus-guard]").Select(guard => guard.GetAttribute("tabindex")));
     }
 
     [Fact(DisplayName = "port: a close computes the focus hand-off before the store notifies, a timer's close included (TST §16 Q6)")]

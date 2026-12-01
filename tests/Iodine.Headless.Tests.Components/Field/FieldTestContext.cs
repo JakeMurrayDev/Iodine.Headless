@@ -25,11 +25,15 @@ public sealed class FieldTestContext : IDisposable
     {
         Context.Services.AddIodineHeadless();
         Context.Services.AddSingleton<TimeProvider>(Clock);
+        // An interactive render, as bUnit's in-process runtime stands for WebAssembly's; Form reads it (FRM-DOM-02's marker).
+        Context.UseInteractiveRendererInfo();
         Context.JSInterop.Mode = JSRuntimeMode.Loose;
         FormModule = Context.JSInterop.SetupModule(FormModulePath);
         FormHandle = FormModule.SetupModule("attach", _ => true);
         FormHandle.SetupVoid("update", _ => true).SetVoidResult();
         FormHandle.SetupVoid("dispose", _ => true).SetVoidResult();
+        // A form element's read answers nothing until a title primes it with the controls' states (FormModuleStandIn.PrimeRead).
+        FormRead = FormHandle.Setup<string?>("read", _ => true).SetResult(null);
         TransitionsModule = Context.JSInterop.SetupModule(TransitionsModulePath);
         TransitionsHandle = TransitionsModule.SetupModule("attach", _ => true);
         TransitionsHandle.SetupVoid("update", _ => true).SetVoidResult();
@@ -45,6 +49,9 @@ public sealed class FieldTestContext : IDisposable
 
     public BunitJSModuleInterop FormHandle { get; }
 
+    /// <summary>The planned answer of a form element handle's <c>read</c>: every enrolled control's state as JSON.</summary>
+    public JSRuntimeInvocationHandler<string?> FormRead { get; }
+
     public BunitJSModuleInterop TransitionsModule { get; }
 
     public BunitJSModuleInterop TransitionsHandle { get; }
@@ -53,6 +60,13 @@ public sealed class FieldTestContext : IDisposable
 
     /// <inheritdoc />
     public void Dispose() => Context.Dispose();
+
+    /// <summary>
+    /// Gives the parts Server's shape: bUnit's runtime, in-process as WebAssembly's is, behind an <see cref="IJSRuntime"/>
+    /// that is not, so a form takes the paths it takes on a circuit (it refreshes a control behind C#, and a request that
+    /// validated answers <c>proceed</c>). Called before the first render.
+    /// </summary>
+    public void UseServerRuntime() => Context.Services.AddSingleton<IJSRuntime>(new ServerShapedRuntime(Context.JSInterop.JSRuntime));
 
     /// <summary>The options JSON of every attach of the form module, in order.</summary>
     public IReadOnlyList<string> AttachOptions() => [.. FormModule.Invocations["attach"].Select(invocation => (string)invocation.Arguments[1]!)];
@@ -221,15 +235,67 @@ internal sealed class FormModuleStandIn(FieldTestContext host)
         public FormSubmitAnswer Submit<TComponent>(IRenderedComponent<TComponent> cut, string? submitterId = null, params FormControlState[] controls)
             where TComponent : IComponent
         {
-            FormSubmitRequest request = new()
-            {
-                Event = new EventSnapshot { Kind = EventKind.Event, Type = "submit", DefaultPrevented = true, Target = new EventTargetInfo { TagName = "FORM" } },
-                SubmitterId = submitterId,
-                Controls = controls,
-            };
-            string json = JsonSerializer.Serialize(request, IodineJsonContext.Default.FormSubmitRequest);
-            string answer = cut.InvokeAsync(() => Twin!.OnSubmitRequest(json)).GetAwaiter().GetResult();
+            return StartSubmit(cut, submitterId, controls).GetAwaiter().GetResult();
+        }
+
+        /// <summary>
+        /// A native submission whose answer the title awaits itself: on Server's shape a control behind C# holds it until
+        /// the control's refresh ends.
+        /// </summary>
+        public async Task<FormSubmitAnswer> StartSubmit<TComponent>(IRenderedComponent<TComponent> cut, string? submitterId = null, params FormControlState[] controls)
+            where TComponent : IComponent
+        {
+            string json = JsonSerializer.Serialize(SubmitRequest(submitterId, controls), IodineJsonContext.Default.FormSubmitRequest);
+            string answer = await cut.InvokeAsync(() => Twin!.OnSubmitRequest(json));
             return JsonSerializer.Deserialize(answer, IodineJsonContext.Default.FormSubmitAnswer)!;
+        }
+
+        /// <summary>
+        /// The module's commit of a submission whose request C# answered <c>proceed</c>, sent when no control changed since
+        /// the read; returns C#'s answer. The twin's method is found by name, so the test project also builds against a base
+        /// without the commit (ADR 11 §3's red check), where the title fails here.
+        /// </summary>
+        public FormSubmitAnswer Commit<TComponent>(IRenderedComponent<TComponent> cut, string? submitterId = null)
+            where TComponent : IComponent
+        {
+            return StartCommit(cut, submitterId).GetAwaiter().GetResult();
+        }
+
+        /// <summary>The module's commit, whose answer the title awaits itself (a commit run as a request can wait on a refresh).</summary>
+        public async Task<FormSubmitAnswer> StartCommit<TComponent>(IRenderedComponent<TComponent> cut, string? submitterId = null)
+            where TComponent : IComponent
+        {
+            string json = JsonSerializer.Serialize(SubmitRequest(submitterId, []), IodineJsonContext.Default.FormSubmitRequest);
+            System.Reflection.MethodInfo commit = typeof(FormTwin).GetMethod("OnSubmitCommit")
+                ?? throw new InvalidOperationException("FormTwin has no OnSubmitCommit: the submission has one phase.");
+            string answer = await cut.InvokeAsync(() => (Task<string>)commit.Invoke(Twin, [json])!);
+            return JsonSerializer.Deserialize(answer, IodineJsonContext.Default.FormSubmitAnswer)!;
+        }
+
+        /// <summary>
+        /// Primes the form element handle's <c>read</c> with every attached control's state as the module reads it, and
+        /// has each control without an id report a <c>sync</c> to its own twin, as the module's read does.
+        /// </summary>
+        public void PrimeRead<TComponent>(IRenderedComponent<TComponent> cut)
+            where TComponent : IComponent
+        {
+            // The answer's JSON is written from FormControlState, which the library has had since M2, so the test project also
+            // builds against a base without the read's payload record (ADR 11 §3's red check).
+            List<string> controls = [];
+            foreach (Attached control in host.Module.Controls)
+            {
+                if (control.ElementId(cut) is { Length: > 0 } id)
+                {
+                    FormControlState state = new() { Id = id, Value = control.DomValue, Validity = control.Native };
+                    controls.Add(JsonSerializer.Serialize(state, IodineJsonContext.Default.FormControlState));
+                }
+                else
+                {
+                    control.Sync(cut);
+                }
+            }
+
+            host.FormRead.SetResult("{\"controls\":[" + string.Join(",", controls) + "]}");
         }
 
         /// <summary>
@@ -313,6 +379,13 @@ internal sealed class FormModuleStandIn(FieldTestContext host)
             Settle(cut);
         }
 
+        /// <summary>The module's <c>sync</c> report with the element's current state, as a form element's read asks for.</summary>
+        public void Sync<TComponent>(IRenderedComponent<TComponent> cut)
+            where TComponent : IComponent
+        {
+            Report(cut, "sync", null);
+        }
+
         /// <summary>The module's report that the element already had focus when it was attached or enabled.</summary>
         public void Focused<TComponent>(IRenderedComponent<TComponent> cut)
             where TComponent : IComponent
@@ -363,6 +436,13 @@ internal sealed class FormModuleStandIn(FieldTestContext host)
             }
         }
 
+        private static FormSubmitRequest SubmitRequest(string? submitterId, FormControlState[] controls) => new()
+        {
+            Event = new EventSnapshot { Kind = EventKind.Event, Type = "submit", DefaultPrevented = true, Target = new EventTargetInfo { TagName = "FORM" } },
+            SubmitterId = submitterId,
+            Controls = controls,
+        };
+
         private void Report<TComponent>(IRenderedComponent<TComponent> cut, string type, EventSnapshot? snapshot, bool sameForm = false)
             where TComponent : IComponent
         {
@@ -379,4 +459,17 @@ internal sealed class FormModuleStandIn(FieldTestContext host)
             cut.InvokeAsync(() => Twin!.OnControlReport(json));
         }
     }
+}
+
+// A test double, not interop: the analyzer reads its members as JS interop calls.
+#pragma warning disable BL0016
+
+/// <summary>Server's shape for a title: bUnit's runtime, which is in-process as WebAssembly's is, behind one that is not.</summary>
+/// <param name="inner">bUnit's runtime.</param>
+internal sealed class ServerShapedRuntime(IJSRuntime inner) : IJSRuntime
+{
+    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => inner.InvokeAsync<TValue>(identifier, args);
+
+    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
+        inner.InvokeAsync<TValue>(identifier, cancellationToken, args);
 }

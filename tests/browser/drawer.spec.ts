@@ -33,6 +33,11 @@ test.describe('<Drawer.Popup />', () => {
   // DRW-KEY-01 (the DLG-KEY-09 port of issue 123): Base UI's wrapper `onKeyDown` sees the portaled popup's keydowns through
   // React's tree; here the portal's container is inside the wrapper, so its native listener sees them through the DOM,
   // and real key presses stand for Base UI's fireEvent.keyDown (DrawerPopup.test.tsx:145-168).
+  // DLG-KEY-09's port note of 2026-12-01 (the Dialog audit's F1): the popup marks the composite keys for the composite
+  // handlers around it instead of ending the native event, so Blazor's dispatcher at the document still runs the handlers
+  // inside it; the escape this title guards is the one into a composite's navigation, here the vertical toolbar around
+  // the wrapper, whose focus would move to "After" on the field's ArrowDown. The ordinary key still reaches the wrapper,
+  // and so does the marked ArrowDown (the deviation DLG-KEY-09's note records); the control proves the toolbar live.
   test('stops composite navigation keys from escaping the popup', async ({ page, mode }) => {
     await popupCase(page, mode, 'composite');
     const wrapper = page.getByTestId('wrapper');
@@ -44,9 +49,20 @@ test.describe('<Drawer.Popup />', () => {
 
     await field.focus();
     await page.keyboard.press('ArrowDown');
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
+    await expect(field).toBeFocused();
+    const after = page.getByRole('button', { name: 'After' });
+    await expect(after).not.toBeFocused();
     await page.keyboard.press('a');
 
-    expect(await page.evaluate(() => (window as unknown as { drawerKeys: string[] }).drawerKeys)).toEqual(['a']);
+    const drawerKeys = () => page.evaluate(() => (window as unknown as { drawerKeys: string[] }).drawerKeys);
+    expect(await drawerKeys()).toEqual(['ArrowDown', 'a']);
+
+    // The control: the toolbar is live, so the same key from its own item, outside the popup and the wrapper, moves it.
+    await page.getByRole('button', { name: 'Before' }).focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(after).toBeFocused();
+    expect(await drawerKeys()).toEqual(['ArrowDown', 'a']);
   });
 });
 
@@ -1906,6 +1922,19 @@ test.describe('<Drawer.Viewport /> snap point releases', () => {
 
     await expect(fixture).toHaveAttribute('data-open-changes', 'false:swipe');
   });
+
+  // DRW-STA-08 (useDrawerSnapPoints.ts:89-116): the Viewport's ResizeObserver measures its height again, and the snap
+  // points are resolved again, with the popup's height unchanged (the audit of 2026-12-01, F1). The Viewport covers the
+  // page: 0.5 of 800 px is 400 px of the 500 px popup (offset 100); 0.5 of 400 px is 200 px (offset 300).
+  test('port: re-resolves the snap points when the viewport resizes', async ({ page, mode }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await snapCase(page, mode, { snapPoints: '0.5,1', defaultSnap: '0.5', ph: '500' });
+    const popup = page.getByTestId('popup');
+    await expect.poll(() => styleOf(popup, '--drawer-snap-point-offset')).toBe('100px');
+
+    await page.setViewportSize({ width: 1280, height: 400 });
+    await expect.poll(() => styleOf(popup, '--drawer-snap-point-offset')).toBe('300px');
+  });
 });
 
 // Slice 3 (M6 track 8b, issue 279, added 2026-11-21): the Provider's visual state and the nested-drawer report, on the
@@ -1913,6 +1942,14 @@ test.describe('<Drawer.Viewport /> snap point releases', () => {
 // before a drag, so each title waits for it first.
 const stackCase = (page: Page, mode: RenderMode, name: string, options: Record<string, string | boolean> = {}) =>
   gotoPopupFixture(page, mode, 'drawer-stack', { case: name, ...options });
+/** One recorded state of a parent popup and its nested drawer's popup ("keeps a fixed height applied while a nested drawer closes"). */
+interface HeightRecord {
+  hasNested: boolean;
+  drawerHeight: string;
+  childEnding: boolean;
+  childShown: boolean;
+}
+
 const styleOf = (target: Locator, property: string) =>
   target.evaluate((element, name) => (element as HTMLElement).style.getPropertyValue(name), property);
 const clickInPage = (target: Locator) => target.evaluate((element) => (element as HTMLElement).click());
@@ -2071,6 +2108,23 @@ test.describe('<Drawer.Popup /> measurement', () => {
     await expect.poll(() => parentPopup.evaluate((element) => (element as HTMLElement).offsetHeight)).toBe(100);
   });
 
+  // DRW-STA-10 (a), (b) with STA-06's `ph` (useDrawerSnapPoints.ts:118-161 reads the root's `popupHeight`): a nested drawer
+  // stretches a parent resting on a snap point from 400 to 600 px, and the parent's snap offset is still resolved from the
+  // 400 px it measured, so `200px` stays at offset 200 (the audit of 2026-12-01, F3).
+  test('port: a nested drawer that stretches a snap point parent leaves the parent at its snap point offset', async ({ page, mode }) => {
+    const fixture = await stackCase(page, mode, 'snap-stretch');
+    const parentPopup = page.getByTestId('parent-popup');
+    await expect.poll(() => styleOf(parentPopup, '--drawer-frontmost-height')).toBe('400px');
+    await expect.poll(() => styleOf(parentPopup, '--drawer-snap-point-offset')).toBe('200px');
+
+    await page.getByRole('button', { name: 'Open nested drawer' }).click();
+    await expect.poll(() => styleOf(parentPopup, '--drawer-frontmost-height')).toBe('600px');
+    await expect.poll(() => parentPopup.evaluate((element) => (element as HTMLElement).offsetHeight)).toBe(600);
+    await settle(fixture);
+
+    expect(await styleOf(parentPopup, '--drawer-snap-point-offset')).toBe('200px');
+  });
+
   // DRW-STA-11's border-inclusive `offsetHeight` (DrawerPopup.test.tsx:301-341): 200 px plus two 2 px borders.
   test('includes border size in frontmost height CSS variable for nested drawers', async ({ page, mode }) => {
     await stackCase(page, mode, 'stretch');
@@ -2151,24 +2205,39 @@ test.describe('<Drawer.Popup /> measurement', () => {
     await page.getByRole('button', { name: 'Open nested drawer' }).click();
     await expect(parentPopup).toHaveAttribute('data-nested-drawer-open', '');
     await expect.poll(() => styleOf(parentPopup, '--drawer-height')).not.toBe('');
+    // The recorder is in place before the close and reads each batch's state in a microtask queued from its callback, after
+    // every observer of the batch has run (tests/browser/CONTEXT.md). Base UI's `waitFor` polls the 100 ms exit window
+    // between the steps; a Playwright poll after the attribute check can come after it ends (the audit of 2026-12-01: 2 of
+    // 12 on main under load), so each step is read from the record instead.
     await parentPopup.evaluate((element) => {
-      const log: Array<{ hasNested: boolean; drawerHeight: string }> = [];
-      (window as unknown as { heightLog: typeof log }).heightLog = log;
-      new MutationObserver(() => {
+      const log: HeightRecord[] = [];
+      (window as unknown as { heightLog: HeightRecord[] }).heightLog = log;
+      const record = () => {
+        const child = document.querySelector<HTMLElement>('[data-testid=child-popup]');
         log.push({
           hasNested: element.hasAttribute('data-nested-drawer-open'),
           drawerHeight: (element as HTMLElement).style.getPropertyValue('--drawer-height'),
+          childEnding: child?.hasAttribute('data-ending-style') ?? false,
+          childShown: child !== null && !child.hidden,
         });
-      }).observe(element, { attributeFilter: ['data-nested-drawer-open', 'style'], attributes: true });
+      };
+      new MutationObserver(() => queueMicrotask(record)).observe(document.body, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['data-nested-drawer-open', 'style', 'data-ending-style', 'hidden'],
+      });
     });
 
     await page.getByRole('button', { name: 'Close nested drawer' }).click();
-    await expect(parentPopup).not.toHaveAttribute('data-nested-drawer-open');
-    await expect.poll(() => styleOf(parentPopup, '--drawer-height')).not.toBe('');
-    await expect
-      .poll(() => page.evaluate(() => (window as unknown as { heightLog: Array<{ hasNested: boolean; drawerHeight: string }> }).heightLog.some((entry) => !entry.hasNested && entry.drawerHeight !== '')))
-      .toBe(true);
     await expect(page.getByTestId('child-popup')).toHaveCount(0);
+
+    const log = await page.evaluate(() => (window as unknown as { heightLog: HeightRecord[] }).heightLog);
+    // The nested drawer animates out, `data-nested-drawer-open` is gone meanwhile, and the parent keeps its height then.
+    expect(log.some((entry) => entry.childEnding && !entry.hasNested && entry.drawerHeight !== '')).toBe(true);
+    // Through the close: no state shows the exiting nested drawer over a parent without its height.
+    expect(log.filter((entry) => entry.childEnding && entry.childShown && entry.drawerHeight === '')).toEqual([]);
+    await expect(parentPopup).not.toHaveAttribute('data-nested-drawer-open');
   });
 
   // DRW-DOM-09 (DrawerPopup.test.tsx:851-928): on reopening, the first mutation that shows `data-nested-drawer-open` already
@@ -2784,20 +2853,19 @@ test.describe('<Drawer.SwipeArea /> outside presses and gesture ends', () => {
     await expect(page.getByTestId('popup')).toHaveCount(0);
   });
 
-  // DRW-DIS-02 (DrawerSwipeArea.test.tsx:1126-1155): Enter on a focused outside button is a click-only activation.
-  // On Server no outside press dismisses until the popup's floating handle attaches (issues 268 and 332; ADR 01's row of
-  // 2026-11-24, drawer.md §9): the barrier waits out that documented window, which an Enter right after the open fell into
-  // under load (2 of 15 Server runs with 12 busy processes; 3 of 3 under a 150 ms one-way circuit delay, M6 lane B).
+  // DRW-DIS-02 (DrawerSwipeArea.test.tsx:1126-1155): Enter on a focused outside button is a click-only activation. An Enter
+  // right after the open, before the popup's floating handle attaches (2 of 15 Server runs with 12 busy processes; 3 of 3
+  // under a 150 ms one-way circuit delay, M6 lane B), is judged at the attach (FLT-DIS-01's note of 2026-12-01), so the
+  // title no longer waits for it (69436fd1 withdrawn).
   test('allows a later click-only activation to dismiss after a swipe', {
     annotation: { type: 'issue', description: 'https://github.com/JakeMurrayDev/Iodine.Headless/issues/332' },
   }, async ({ page, mode }) => {
-    const fixture = await areaCase(page, mode, { parts: true, modal: false, initialFocus: false });
+    await areaCase(page, mode, { parts: true, modal: false, initialFocus: false });
     const outside = page.getByTestId('outside-button');
     await outside.focus();
     await areaUp(page, 120, 40);
     await expect(page.getByTestId('popup')).toHaveAttribute('data-open', '');
     await expect(outside).toBeFocused();
-    await expect(fixture).toHaveAttribute('data-popup-attached', 'true');
 
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('popup')).toHaveCount(0);
@@ -2920,21 +2988,72 @@ test.describe('<Drawer.SwipeArea /> interruptions, thresholds and quick flicks',
     });
   }
 
+  // DRW-PTR-30 on Blazor Server, the side that does not commit on the fallback (the audit of 2026-12-01, F2): half of a
+  // 60 px popup is 30 px, under the 40 px fallback, so a slow 35 px release before the popup renders is judged against the
+  // popup's size once C# answers, and the drawer stays open, as Base UI's release against that popup opens it.
+  test('port: on Server a release of 35 px before a 60 px popup renders is judged against the popup\'s size, so the area ends data-open', async ({ page, mode }) => {
+    test.skip(mode === 'wasm', 'WebAssembly has no circuit to delay.');
+    await delayCircuit(page, 150);
+    const fixture = await areaCase(page, mode, { parts: true, ph: '60' });
+
+    await areaUp(page, 200, 165, { step: 100 });
+    await expect(page.getByTestId('popup')).toHaveCount(0);
+    // A close the judge asked for would follow the popup's first box, before its floating handle attaches.
+    await expect(page.getByTestId('popup')).toHaveAttribute('data-open', '');
+    await expect(fixture).toHaveAttribute('data-popup-attached', 'true');
+    await settle(fixture);
+    await expect(page.getByTestId('swipe-area')).toHaveAttribute('data-open', '');
+    await expect(fixture).toHaveAttribute('data-open-changes', 'true:swipe');
+  });
+
+  // DRW-PTR-29, PTR-30 on Blazor Server (the audit of 2026-12-01, F7): a release before the popup renders waits for C#'s
+  // answer, and the popup, once it renders open, stays at the release's position until it closes: 70 px of a 200 px popup
+  // is 130 px short of open. Base UI's popup follows the finger to the release and closes from there. The page's recorder
+  // reads each change in a microtask after every observer of the batch has run, the module's included.
+  test('port: on Server a release before the popup renders holds the popup at the release position until the judge closes it', async ({ page, mode }) => {
+    test.skip(mode === 'wasm', 'WebAssembly has no circuit to delay.');
+    await delayCircuit(page, 150);
+    const fixture = await areaCase(page, mode, { parts: true, ph: '200' });
+    await page.evaluate(() => {
+      const record = { open: [] as string[], done: false };
+      (window as unknown as { holdRecord: typeof record }).holdRecord = record;
+      const check = () => {
+        const popup = document.querySelector<HTMLElement>('[data-testid=popup]');
+        if (popup?.hasAttribute('data-open') && popup.offsetHeight > 0) {
+          record.open.push(popup.style.getPropertyValue('--drawer-swipe-movement-y'));
+        } else if (record.open.length > 0) {
+          record.done = true;
+          observer.disconnect();
+        }
+      };
+      const observer = new MutationObserver(() => queueMicrotask(check));
+      observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-open', 'data-closed', 'style'] });
+    });
+
+    await areaUp(page, 200, 130, { step: 100 });
+    await expect(page.getByTestId('popup')).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { holdRecord: { done: boolean } }).holdRecord.done)).toBe(true);
+
+    const seen = await page.evaluate(() => (window as unknown as { holdRecord: { open: string[] } }).holdRecord.open);
+    expect(seen.length).toBeGreaterThan(0);
+    expect([...new Set(seen)]).toEqual(['130px']);
+    await settle(fixture);
+    await expect(page.getByTestId('swipe-area')).toHaveAttribute('data-closed', '');
+    await expect(fixture).toHaveAttribute('data-open-changes', 'true:swipe false:swipe');
+  });
+
   // DRW-PTR-25, DIS-02 (DrawerSwipeArea.test.tsx:1466-1513): the only move arrives with no button held.
-  // On Server no outside press dismisses until the popup's floating handle attaches (issues 268 and 332; ADR 01's row of
-  // 2026-11-24, drawer.md §9): the barrier below waits out that documented window.
   test('opens on a quick flick whose only move is already released (buttons: 0)', {
     annotation: { type: 'issue', description: 'https://github.com/JakeMurrayDev/Iodine.Headless/issues/332' },
   }, async ({ page, mode }) => {
-    const fixture = await areaCase(page, mode, { parts: true });
+    await areaCase(page, mode, { parts: true });
     await areaPointer(page, 'pointerdown', 10, 120, 1, 1);
     await areaPointer(page, 'pointermove', 10, 40, 0, 16);
     const area = page.getByTestId('swipe-area');
     await expect(area).toHaveAttribute('data-open', '');
     await expect(area).not.toHaveAttribute('data-swiping');
-    // The popup's outside-press listeners arm with its floating handle's attach, after the open's render: a press before
-    // it does not dismiss, and the area's release guard waits for the first press after it (issues 268 and 332).
-    await expect(fixture).toHaveAttribute('data-popup-attached', 'true');
+    // A press before the popup's floating handle attaches reopens the release guard's gate and is judged at the attach
+    // (FLT-DIS-01's note of 2026-12-01; 3241e743's wait withdrawn).
 
     await pressOutsideInPage(page);
     await expect(page.getByTestId('popup')).toHaveCount(0);
@@ -2956,16 +3075,36 @@ test.describe('<Drawer.SwipeArea /> interruptions, thresholds and quick flicks',
     await expect(fixture).toHaveAttribute('data-open-changes', 'true:swipe');
   });
 
-  // DRW-PTR-25 (DrawerSwipeArea.test.tsx:1575-1606): touch events dispatched in the page, the whole travel in one move.
-  test('opens on a quick flick that lands its whole travel in a single touch move', async ({ page, mode }) => {
+  // DRW-PTR-25 (DrawerSwipeArea.test.tsx:1575-1606): the whole travel in one move. Real CDP touch since 2026-12-01 (the
+  // audit's F11): a start, one move of 80 px and the end, which a device makes; the 80 px clear the 40 px fallback
+  // threshold, so no velocity is read and the title is not one of tests/browser/CONTEXT.md's velocity exceptions.
+  testWithTouch('opens on a quick flick that lands its whole travel in a single touch move', async ({ touchPage: page, mode }) => {
     await areaCase(page, mode);
-    await page.getByTestId('swipe-area').evaluate((element) => {
-      const at = (y: number) => new Touch({ identifier: 1, target: element, clientX: 10, clientY: y });
-      element.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true, touches: [at(120)] }));
-      element.dispatchEvent(new TouchEvent('touchmove', { bubbles: true, cancelable: true, touches: [at(40)] }));
-      element.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true, changedTouches: [at(40)], touches: [] }));
-    });
+    await touchDrag(page, [[{ x: 10, y: 120 }, { x: 10, y: 40 }]]);
     await expect(page.getByTestId('swipe-area')).toHaveAttribute('data-open', '');
+  });
+
+  // DRW-PTR-27, DIS-02 with a real mouse (the audit of 2026-12-01, F11): the area captures the pointer at the press, so a
+  // drag that leaves a 24 px edge strip keeps reaching it, and the release's trailing click, which comes after the
+  // popup's outside-press listeners are armed, does not dismiss the drawer it opened. Base UI fires these events on the
+  // area itself, where capture never engages; this guards the port's behaviour, which it already has.
+  test('port: a real mouse drag that leaves a thin swipe area opens the drawer, and its release does not dismiss it', { tag: '@coverage' }, async ({ page, mode }) => {
+    const fixture = await areaCase(page, mode, { parts: true, strip: true });
+    const area = page.getByTestId('swipe-area');
+    const box = (await area.boundingBox())!;
+    const start = { x: box.x + 20, y: box.y + box.height / 2 };
+
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x, start.y - 150, { steps: 10 });
+    await expect(page.getByTestId('popup')).toHaveAttribute('data-open', '');
+    await expect(fixture).toHaveAttribute('data-popup-attached', 'true');
+    await page.mouse.up();
+
+    await settle(fixture);
+    await expect(area).toHaveAttribute('data-open', '');
+    await expect(page.getByTestId('popup')).toHaveAttribute('data-open', '');
+    await expect(fixture).toHaveAttribute('data-open-changes', 'true:swipe');
   });
 
   // DRW-PTR-25 (DrawerSwipeArea.test.tsx:1608-1653). Folded with its positive half: a moving flick then opens.
@@ -3091,8 +3230,12 @@ test.describe('<Drawer.Root /> and <Drawer.Viewport /> snap point resets and res
 // The attach order of the Popup's two handle sets (M6 track 8b slice 5, issue 279, added 2026-11-21, chosen by the user
 // 2026-11-21; the standing rule of CI run 40461905812): the Popup's own `drawer` handle starts beside the Dialog popup
 // behaviour's handles, not behind them, so a nested drawer's height reaches its parent while js/popup.js (the behaviour's
-// Popup role, which js/drawer.js does not import) is still loading, and the Popup role's stopped arrow keys follow once
-// the module arrives. Behind the behaviour (the order before the change), the frontmost height stays unset while stalled.
+// Popup role, which js/drawer.js does not import) is still loading, and the Popup role's key stop follows once the module
+// arrives. Behind the behaviour (the order before the change), the frontmost height stays unset while stalled.
+// 2026-12-01 (DLG-KEY-09's note of that date, the Dialog audit's F1): the key stop is a mark for the composite roots
+// around the popup, which no longer ends the native event at the popup, so the title reads the attach of the Popup role
+// that stops them from the fixture (`data-child-popup-attached`, the popup's handles, the Popup role among them) where it
+// read an ArrowDown that stopped reaching the document.
 test.describe('<Drawer.Popup /> attach order', () => {
   async function stall(page: Page, module: string): Promise<{ hits: () => number; release: () => Promise<void> }> {
     const held: Route[] = [];
@@ -3119,24 +3262,15 @@ test.describe('<Drawer.Popup /> attach order', () => {
     await page.goto(`${fixtureUrl(mode, 'drawer-stack')}?case=nested`, { waitUntil: 'commit' });
     await page.locator(Fixture.started).waitFor({ state: 'attached' });
     await expect.poll(stalled.hits).toBeGreaterThan(0);
+    const container = page.locator(Fixture.container('drawer-stack'));
     const parent = page.getByTestId('parent-popup');
-    const child = page.getByTestId('child-popup');
-    // Whether an ArrowDown dispatched on the nested popup bubbles past it to the document.
-    const arrowBubbles = () => child.evaluate((element) => {
-      let reached = false;
-      const listener = () => (reached = true);
-      document.addEventListener('keydown', listener);
-      element.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
-      document.removeEventListener('keydown', listener);
-      return reached;
-    });
 
     await expect.poll(() => styleOf(parent, '--drawer-frontmost-height')).toBe('200px');
-    expect(await arrowBubbles()).toBe(true);
+    await expect(container).toHaveAttribute('data-child-popup-attached', 'false');
 
     await stalled.release();
-    await expect.poll(arrowBubbles).toBe(false);
-    await expect(page.locator(Fixture.container('drawer-stack'))).toHaveAttribute('data-attached', 'true');
+    await expect(container).toHaveAttribute('data-child-popup-attached', 'true');
+    await expect(container).toHaveAttribute('data-attached', 'true');
     expect(await styleOf(parent, '--drawer-frontmost-height')).toBe('200px');
   });
 });

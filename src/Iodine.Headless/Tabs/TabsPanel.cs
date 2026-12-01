@@ -446,7 +446,11 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
     {
         bool hidden = !mounted;
         Orientation orientation = root!.Orientation;
-        TabsActivationDirection direction = root.Direction;
+        // ADR 16 rule 8 (the Tabs, ScrollArea and OtpField audit of 2026-12-01, F6; ScrollArea's precedent): the direction is
+        // written by the `tabs` module and frozen in this part's render, so the state mirrors it only for a state function
+        // that reads it; otherwise a change of the mirror would render this part for nothing.
+        bool readsState = ClassValue is not null || StyleValue is not null || RenderFunction is not null;
+        TabsActivationDirection direction = readsState ? root.Direction : TabsActivationDirection.None;
         if (state is { } current
             && current.Hidden == hidden
             && current.Orientation == orientation

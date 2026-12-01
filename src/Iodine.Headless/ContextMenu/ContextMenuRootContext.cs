@@ -6,8 +6,9 @@ namespace Iodine.Headless;
 // IMenuParentContext; decision 12 of the M5 plan, ADR 08 Amendments 2026-11-03 (3), chosen by the user 2026-11-03). Its
 // values are fixed (CTX-STA-05, STA-10, DOM-04, KEY-07 as ADR 04 Amendments 2026-11-04 settled it, DIS-01): what Menu's
 // behaviours read for a context menu parent. Enclosing is the parent context cascaded above the root (design point 8 of M5
-// track 6, settled by the orchestrator 2026-11-04), so a context menu inside a menubar resolves to the bar (CTX §16 Q15,
-// replicated). The backdrops Menu's parts record go to the `context-menu` module through the root's handle (design point 2
+// track 6, settled by the orchestrator 2026-11-04), read by MenuParent.Find (the Backdrop, MNU-EDGE-15's `fixed`) and by
+// the Root's position, which inside a menubar is the bar (the Portal's owner role); the store's parent is always this
+// context (CTX §16 Q15 as corrected on 2026-12-01, MenuRoot.tsx:283-294). The backdrops Menu's parts record go to the `context-menu` module through the root's handle (design point 2
 // (a) of M5 track 7): ElementsChanged asks the root to send them. The pointer anchor, the release flag and the initial
 // cursor point are the module's, in the menu's interactions session (design point 1 (a)). The Trigger reads the menu and
 // the session token from here.

@@ -112,6 +112,52 @@ public sealed class MenubarTests : BunitContext
         cut.WaitForAssertion(AssertTheMenuNamesTheBarsSession, TimeSpan.FromSeconds(2));
     }
 
+    // Menubar.tsx:112-117 (MBR-STA-03): the bar leaves menu mode on any close but `sibling-open` and `list-navigation`, an
+    // absent reason included; MenuPositioner.tsx:218-227 reports the store's reason as it is. A controlled close never sets
+    // one (the ContextMenu and Menubar audit's F2, 2026-12-01).
+    [Fact(DisplayName = "port: a controlled bar menu closed by the page takes the bar out of menu mode")]
+    [Trait("Requirement", "MBR-STA-03")]
+    [Trait("Requirement", "MBR-STA-02")]
+    public void A_controlled_close_takes_the_bar_out_of_menu_mode()
+    {
+        IRenderedComponent<MenubarControlledHost> cut = Render<MenubarControlledHost>(p => p.Add(x => x.FileOpen, false));
+        Assert.False(cut.Find("[role=\"menubar\"]").HasAttribute("data-has-submenu-open"));
+
+        cut.Render(p => p.Add(x => x.FileOpen, true));
+        cut.WaitForAssertion(() => Assert.True(cut.Find("[role=\"menubar\"]").HasAttribute("data-has-submenu-open")), TimeSpan.FromSeconds(2));
+
+        cut.Render(p => p.Add(x => x.FileOpen, false));
+        cut.WaitForAssertion(() => Assert.False(cut.Find("[role=\"menubar\"]").HasAttribute("data-has-submenu-open")), TimeSpan.FromSeconds(2));
+        cut.WaitForAssertion(() =>
+        {
+            string options = JSInterop.Invocations
+                .SelectMany(invocation => invocation.Arguments.OfType<string>())
+                .Last(argument => argument.Contains("\"triggerId\":\"edit\"", StringComparison.Ordinal));
+            Assert.DoesNotContain("\"hover\":", options, StringComparison.Ordinal);
+            Assert.DoesNotContain("\"focus\":", options, StringComparison.Ordinal);
+        }, TimeSpan.FromSeconds(2));
+    }
+
+    // MenuTrigger.tsx:186-212, 394-411 (MNU-API-19, MNU-PTR-06): a trigger keys its rest, its stick and its patient click on
+    // its own parent, a menubar or none, not on the store's, which is the Root's position until a trigger mounts the popup
+    // (the Menu audit's F10, 2026-12-01).
+    [Fact(DisplayName = "port: a bar trigger of a detached Root outside the bar takes a bar trigger's click options before it mounts the popup")]
+    [Trait("Requirement", "MBR-STR-04")]
+    [Trait("Requirement", "MNU-PTR-06")]
+    public void A_bar_trigger_of_a_detached_root_takes_bar_click_options()
+    {
+        IRenderedComponent<MenubarDetachedHost> cut = Render<MenubarDetachedHost>(p => p.Add(x => x.StartOpen, false));
+
+        cut.WaitForAssertion(() =>
+        {
+            string options = JSInterop.Invocations
+                .SelectMany(invocation => invocation.Arguments.OfType<string>())
+                .Last(argument => argument.Contains("\"triggerId\":\"bar-trigger\"", StringComparison.Ordinal) && argument.Contains("\"click\":", StringComparison.Ordinal));
+            Assert.Contains("\"stickIfOpen\":false", options, StringComparison.Ordinal);
+            Assert.DoesNotContain("\"patientClick\":true", options, StringComparison.Ordinal);
+        }, TimeSpan.FromSeconds(2));
+    }
+
     // The menu's session (the one with a popup id) names as parent a session the bar drew (no popup id).
     private void AssertTheMenuNamesTheBarsSession()
     {

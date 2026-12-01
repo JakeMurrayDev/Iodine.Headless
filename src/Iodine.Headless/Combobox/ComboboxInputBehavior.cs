@@ -186,8 +186,8 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
         subscription.Select(static state => state.SelectionMode == ComboboxSelectionMode.None ? state.SelectionRevision : 0);
         store.SetInputInsidePopup(insidePopup);
         twin = new ComboboxTwin(services.JSRuntime);
-        twin.InputChanged += change => _ = Observe(services.InvokeAsync(() => Store.HandleInputChangeAsync(change.Text, change.Typed, change.Composing, change.Event)));
-        twin.ClearRequested += request => _ = Observe(services.InvokeAsync(() => Store.ClearAsync(EventReason.EscapeKey, request.Event)));
+        twin.InputChanged += change => _ = Observe(services.InvokeAsync(() => Store.HandleInputChangeAsync(change.Text, change.Typed, change.Composing, change.Event, change.Seq, change.CompositionEnd)));
+        twin.ClearRequested += request => _ = Observe(services.InvokeAsync(() => EscapeAsync(request)));
         twin.RemoveRequested += request => _ = Observe(services.InvokeAsync(() => Store.RemoveLastAsync(request.Index, request.Event)));
         twin.SelectionEventReported += snapshot => Store.SetSelectionEvent(snapshot);
         twin.Decider = Decide;
@@ -470,6 +470,7 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
             PopupId = state.ElementIds.Popup,
             Value = state.InputValue,
             ValueRevision = state.InputRevision,
+            InputAck = root.InputAck,
             Open = state.Lifecycle.EffectiveOpen,
             Mounted = state.Lifecycle.Mounted,
             Rtl = Rtl,
@@ -633,6 +634,26 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
         {
             _ = services.DispatchException(exception);
         }
+    }
+
+    // The Autocomplete audit's F3 (2026-12-01; CMB-DIS-02, AUT-KEY-06): an Escape that came before the typed open reached the
+    // module is the open popup's when C# has opened it by now: it closes with escape-key and keeps the text. Otherwise, and for
+    // the closed Escape, the text and the value are cleared (CMB-KEY-05).
+    private async Task EscapeAsync(ComboboxRequest request)
+    {
+        ComboboxStore root = Store;
+
+        // The independent review (2026-12-01): the module reported the Escape after the typed change, so it is decided after
+        // that change's handler, which may still be awaiting a consumer callback before its open request. WhenAny: the
+        // handler's own observer reports its exception.
+        await Task.WhenAny(root.InputChangeSettled);
+        if (request.PendingOpen && root.IsOpen)
+        {
+            await root.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.EscapeKey, request.Event));
+            return;
+        }
+
+        await root.ClearAsync(EventReason.EscapeKey, request.Event);
     }
 
     private void OnInputValueCommitted()

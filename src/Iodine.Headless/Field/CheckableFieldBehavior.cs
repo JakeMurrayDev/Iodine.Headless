@@ -25,7 +25,7 @@ namespace Iodine.Headless;
 //   inputs instead (checkbox-group §8, FFI-FRM-24); a commit it starts refreshes every member's input.
 // - ADR 05 Amendments 2026-10-22: EditContext participation through the checked expression.
 /// <summary>The field behavior of a control backed by a hidden checkbox input.</summary>
-internal sealed class CheckableFieldBehavior : IDisposable
+internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource
 {
     private const string BlurReport = "blur";
     private const string FocusReport = "focus";
@@ -97,7 +97,7 @@ internal sealed class CheckableFieldBehavior : IDisposable
         this.jsRuntime = jsRuntime;
         this.stateHasChanged = stateHasChanged;
         this.dispatchException = dispatchException;
-        validationInput = new FieldValidationInput(_ => SendInputOptions());
+        validationInput = new FieldValidationInput(input => SendInputOptions(input.Reinstalling));
         participation = new EditContextParticipation(OnEditContextMessages);
         getValue = () => Box(parameters.Checked);
         refresh = RefreshAsync;
@@ -158,6 +158,11 @@ internal sealed class CheckableFieldBehavior : IDisposable
     /// <value>The field's snapshot with the control's effective disabled state.</value>
     public FieldStateSnapshot Snapshot => (fieldScope?.State ?? FieldStateSnapshot.Default) with { Disabled = EffectiveDisabled };
 
+    // FFI-FRM-04 (audit F4): C# renders the hidden input's checked state; the after-render that follows the browser's
+    // acknowledgement of that render observes it, so until then a checked state C# set may not be in the element.
+    /// <inheritdoc />
+    bool? IFieldControlSource.ElementBehind => syncedChecked is bool synced && synced != parameters.Checked;
+
     /// <summary>Gets a value indicating whether the control is inside a field.</summary>
     /// <value><see langword="true"/> when a <see cref="FieldRoot"/> encloses it.</value>
     public bool InField => fieldScope is not null;
@@ -187,6 +192,7 @@ internal sealed class CheckableFieldBehavior : IDisposable
         }
 
         disposed = true;
+        CompleteRefresh();
         Unmount();
         participation.Dispose();
         fieldScope?.RemoveListener(fieldChanged);
@@ -606,12 +612,24 @@ internal sealed class CheckableFieldBehavior : IDisposable
         }
     }
 
+    // The review of the field and form audit, item 2: a refresh whose input can no longer answer (the part is disposed, or
+    // its handles released) ends with the state C# holds, so the commit or the form's submission waiting on it goes on.
+    private void CompleteRefresh()
+    {
+        if (refreshSource is { } source)
+        {
+            refreshSource = null;
+            source.TrySetResult();
+        }
+    }
+
     private async Task ReleaseHandlesAsync()
     {
         TwinHandle<FormOptions>? rootReleased = rootHandle;
         TwinHandle<FormOptions>? inputReleased = inputHandle;
         rootHandle = null;
         inputHandle = null;
+        CompleteRefresh();
         sentRootOptions = null;
         sentInputOptions = null;
         if (rootReleased is not null)
@@ -625,14 +643,15 @@ internal sealed class CheckableFieldBehavior : IDisposable
         }
     }
 
-    private void SendInputOptions()
+    // Audit F15: a reinstall of the field's own message is sent even with equal options (FieldControlBehavior's rule).
+    private void SendInputOptions(bool force = false)
     {
         if (inputHandle is null)
         {
             return;
         }
 
-        if (!InputOptionsChanged())
+        if (!InputOptionsChanged() && !force)
         {
             return;
         }

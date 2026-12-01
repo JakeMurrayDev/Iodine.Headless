@@ -51,6 +51,7 @@ internal sealed class MenuItemBehavior : IDisposable
     private readonly string familyName;
     private readonly string partName;
     private readonly Action requestRender;
+    private readonly Func<Exception, Task> dispatchException;
     private readonly EventCallback onClick;
     private readonly EventCallback onKeyDown;
     private readonly ButtonBehavior button;
@@ -91,6 +92,7 @@ internal sealed class MenuItemBehavior : IDisposable
     {
         this.familyName = familyName;
         this.requestRender = requestRender;
+        this.dispatchException = dispatchException;
         this.onClick = onClick;
         this.onKeyDown = onKeyDown;
         partName = familyName + kind switch
@@ -187,11 +189,13 @@ internal sealed class MenuItemBehavior : IDisposable
     /// <param name="id">The item's id.</param>
     /// <param name="parameters">The item's parameters.</param>
     /// <param name="attributes">The consumer's attributes.</param>
-    public void Apply(string? id, in MenuItemParameters parameters, IReadOnlyDictionary<string, object>? attributes)
+    /// <param name="children">The part's <c>ChildContent</c>, else its <c>Render</c> fragment, whose text stands in for a filtered-out item's.</param>
+    public void Apply(string? id, in MenuItemParameters parameters, IReadOnlyDictionary<string, object>? attributes, RenderFragment? children = null)
     {
         this.parameters = parameters;
         this.id = id;
         this.attributes = attributes;
+        filterSlot?.ApplyChildren(children);
         filterSlot?.Apply(parameters.Label, id);
         Register();
     }
@@ -211,15 +215,74 @@ internal sealed class MenuItemBehavior : IDisposable
 
     /// <summary>Determines whether the part forwards a consumer handler of the given event.</summary>
     /// <param name="eventName">The event's attribute name, such as <c>onclick</c>.</param>
-    /// <returns><see langword="false"/> for a handler the item runs from its own.</returns>
-    public bool ForwardsConsumerHandler(string eventName) => (button?.ForwardsConsumerHandler(eventName) ?? true) && item!.ForwardsConsumerHandler(eventName);
+    /// <returns><see langword="false"/> for a handler the item runs from its own: the consumer's <c>onclick</c>, always.</returns>
+    public bool ForwardsConsumerHandler(string eventName) =>
+        !string.Equals(eventName, "onclick", StringComparison.Ordinal) && (button?.ForwardsConsumerHandler(eventName) ?? true) && item!.ForwardsConsumerHandler(eventName);
 
+    // MNU-PTR-15, MNU-DIS-07 (the Menu audit's F1, 2026-12-01): Base UI's events are serial and its `item-press` close is
+    // synchronous (useMenuItemCommonProps.ts:103), and the closed Positioner is inert (MenuPositioner.tsx:261), so no click
+    // after an item press reaches an item of the tree. On Server a second click (a double click, a second Enter) the browser
+    // sent before C#'s close landed reaches the still-mounted item. Each activation therefore runs after the part's work of
+    // the one before it in the tree (its toggle and close; since ADR 05 Amendments 2026-12-01 these complete at their commit,
+    // the rest of the Root's OnOpenChange or a toggle's callback observed, not awaited), and does nothing, the
+    // consumer's handler included (declined by ForwardsConsumerHandler, run here), once its item is disabled or its menu no
+    // longer open. The consumer's handler is called, not awaited: mergeProps never awaits it and only its synchronous part
+    // vetoes (ADR 04 §3), so an `onclick` awaiting a dialog neither holds the close nor the tree (the review of 2026-12-01);
+    // a fault of its asynchronous part reaches the part's exception dispatch.
     /// <summary>Handles the item's <c>click</c>: the consumer's handler, the activation work and the tree's close.</summary>
     /// <param name="args">The click.</param>
     /// <returns>A task that completes when the activation has run.</returns>
-    public async Task HandleClickAsync(MouseEventArgs args)
+    public Task HandleClickAsync(MouseEventArgs args)
     {
         if (Disabled)
+        {
+            return Task.CompletedTask;
+        }
+
+        MenuRootContext tree = root!.TreeRoot;
+        Task activation = ActivateAfterAsync(tree.ItemActivation, args);
+        tree.ItemActivation = activation;
+        return activation;
+    }
+
+    /// <summary>Handles the item's <c>keydown</c>.</summary>
+    /// <param name="args">The key.</param>
+    /// <returns>A task that completes when the key has run.</returns>
+    public Task HandleKeyDownAsync(KeyboardEventArgs args) =>
+        button is not null && MenuKeys.IsButtonKey(args.Key) ? button.HandleKeyDownAsync(args) : item!.HandleKeyDownAsync(args);
+
+    /// <summary>Handles the item's <c>keyup</c>.</summary>
+    /// <param name="args">The key.</param>
+    /// <returns>A task that completes when the key has run.</returns>
+    public Task HandleKeyUpAsync(KeyboardEventArgs args) => button?.HandleKeyUpAsync(args) ?? Task.CompletedTask;
+
+    private async Task ActivateAfterAsync(Task previous, MouseEventArgs args)
+    {
+        if (!previous.IsCompleted)
+        {
+            // The earlier activation's fault is its own click's; this one only waits for it to end. WhenAny never throws,
+            // and the plain await resumes on the renderer's context, where ItemActivation is read and written.
+            await Task.WhenAny(previous);
+        }
+
+        if (Disabled || !root!.State.Open)
+        {
+            return;
+        }
+
+        // The consumer's `onclick`, ahead of the part's work as the render pipeline's chain runs it (RND-EVT-02); the veto its
+        // synchronous part sets (PreventBaseUIHandler()) keeps the menu open.
+        Task consumer = button.HandleClickAsync(args);
+        if (consumer.IsFaulted)
+        {
+            await consumer;
+        }
+        else if (!consumer.IsCompleted)
+        {
+            _ = ObserveConsumerAsync(consumer);
+        }
+
+        if (args.PartHandlerPrevented())
         {
             return;
         }
@@ -237,16 +300,19 @@ internal sealed class MenuItemBehavior : IDisposable
         }
     }
 
-    /// <summary>Handles the item's <c>keydown</c>.</summary>
-    /// <param name="args">The key.</param>
-    /// <returns>A task that completes when the key has run.</returns>
-    public Task HandleKeyDownAsync(KeyboardEventArgs args) =>
-        button is not null && MenuKeys.IsButtonKey(args.Key) ? button.HandleKeyDownAsync(args) : item!.HandleKeyDownAsync(args);
-
-    /// <summary>Handles the item's <c>keyup</c>.</summary>
-    /// <param name="args">The key.</param>
-    /// <returns>A task that completes when the key has run.</returns>
-    public Task HandleKeyUpAsync(KeyboardEventArgs args) => button?.HandleKeyUpAsync(args) ?? Task.CompletedTask;
+    // The asynchronous part of the consumer's `onclick`, which nothing waits for: its fault goes to the part, as the renderer
+    // would report it.
+    private async Task ObserveConsumerAsync(Task consumer)
+    {
+        try
+        {
+            await consumer;
+        }
+        catch (Exception exception) when (!consumer.IsCanceled)
+        {
+            await dispatchException(exception);
+        }
+    }
 
     // useMenuItem.ts:29-35: focusable when disabled, composite (Space activates on keydown), native only on request.
     private void Register()

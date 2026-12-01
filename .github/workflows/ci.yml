@@ -13,9 +13,11 @@ on:
   push:
     branches: [main]
 
-# One run per ref; a newer push to a pull request cancels the older run, a push to main never cancels.
+# A newer push to a pull request cancels its older run. Every push to main gets a complete run of its own (ADR 11 §1 and
+# Amendments 2026-12-01): its group is the pushed commit, so a later push neither cancels it nor replaces it while it waits.
+# One group per ref for main replaced a waiting run with the newest, so a merge could reach main without a run.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -99,6 +101,13 @@ jobs:
       - name: Test (.NET)
         # ADR 16 Amendments 2026-11-11 (issue 216): without the allocation-budget classes, which the next step runs.
         run: for project in $TEST_PROJECTS; do dotnet test --project "$project" -c Release --no-build $(node .github/scripts/allocation-budgets.mjs --exclusions "$project"); done
+      - name: Test (.NET, invariant globalization)
+        # ADR 01 decision 2's note of 2026-12-01: the globalization mode is fixed per process, so the L1 titles named
+        # `Under_invariant_globalization_*` skip in the main run and run here, in a process started without ICU. Each first
+        # asserts that the mode is on; a filter that runs no test exits 8 and fails the step.
+        env:
+          DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: '1'
+        run: dotnet test --project tests/Iodine.Headless.Tests -c Release --no-build --filter-method "*Under_invariant_globalization*"
       - name: Test (.NET allocation budgets, one class per process)
         # ADR 16 and ADR 11 Amendments 2026-11-11 (issue 216): a budget class run alone measures its floor every time; inside
         # a full run the state the earlier tests leave in the process moved it by 80 to 192 bytes in some processes.

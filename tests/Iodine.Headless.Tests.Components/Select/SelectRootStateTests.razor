@@ -31,7 +31,9 @@
         </SelectRoot>);
         await OpenAsync(cut);
 
-        string[] sent = OnRenderer<string[]>(() => [.. Composite.Invocations["attach"].Concat(CompositeHandle.Invocations["update"]).Select(invocation => invocation.Arguments[1] as string ?? invocation.Arguments[0] as string ?? string.Empty)]);
+        // An attach carries its options second, an update first; an update with no references carries nothing else (the
+        // floating handle's order acknowledgement of 2026-12-01 is one).
+        string[] sent = OnRenderer<string[]>(() => [.. Composite.Invocations["attach"].Concat(CompositeHandle.Invocations["update"]).Select(invocation => (invocation.Arguments.Count > 1 ? invocation.Arguments[1] as string : null) ?? invocation.Arguments[0] as string ?? string.Empty)]);
         Assert.Contains(sent, json => json.Contains("\"retainHighlightWhileClosing\":true", StringComparison.Ordinal));
     }
 
@@ -428,11 +430,6 @@
         Assert.NotEmpty(cut.FindAll("[data-testid=\"popover-popup\"]"));
         Assert.Equal(0, popoverOpenChanges);
     }
-
-    // Issue 256: bUnit appends a module call's record on the renderer's dispatcher, which may still be dispatching while a title
-    // reads, so every read of the invocation lists runs on that dispatcher (PR 157's rule; CI run 43256707586's "Collection
-    // was modified").
-    private T OnRenderer<T>(Func<T> read) => Renderer.Dispatcher.InvokeAsync(read).GetAwaiter().GetResult();
 
     // The latest options of the trigger's `interactions` handle: its attach's, or its latest update's.
     private string TriggerInteractionOptions(IRenderedComponent<SelectHost> cut)

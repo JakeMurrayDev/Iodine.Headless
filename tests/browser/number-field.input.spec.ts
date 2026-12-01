@@ -1,3 +1,4 @@
+import { type Browser } from '@playwright/test';
 import { test, expect, type Page, type RenderMode } from './helpers';
 import { Fixture } from './helpers/navigation';
 import { delayCircuit } from './helpers/circuit';
@@ -133,3 +134,92 @@ for (const [label, act] of [
     });
   }
 }
+
+// Audit finding F8 (2026-12-01): in a vertical toolbar ArrowUp and ArrowDown are the toolbar's navigation keys too. Base UI's
+// input stops the key before the toolbar's handler (NumberFieldInput.tsx:377-379); here the toolbar's composite listens on
+// its element, below the module's listener on the document, so it moved the focus and prevented the key first. The
+// `number-field-toolbar` fixture's vertical cases end with a toolbar button after the field.
+async function gotoToolbar(page: Page, mode: RenderMode, toolbarCase: string) {
+  await page.goto(`/${mode}/number-field-toolbar?case=${toolbarCase}`, { waitUntil: 'commit' });
+  await page.locator(Fixture.started).waitFor({ state: 'attached' });
+  const container = page.locator(Fixture.interactive('number-field-toolbar'));
+  // The circuit may take longer than the expect timeout to become interactive under load (PR 308's run 44452252075).
+  await container.waitFor({ state: 'attached' });
+  await expect(container).toHaveAttribute('data-attached', 'true');
+  const input = container.getByRole('textbox');
+  await input.focus();
+  // The caret at the end, where a vertical toolbar's ArrowDown leaves a plain input.
+  await input.evaluate((element: HTMLInputElement) => element.setSelectionRange(element.value.length, element.value.length));
+  return { container, input };
+}
+
+test('port: in a vertical toolbar ArrowDown with the caret at the end steps the value and keeps the focus (F8, NUM-KEY-01)', async ({ page, mode }) => {
+  const { container, input } = await gotoToolbar(page, mode, 'vertical');
+
+  await page.keyboard.press('ArrowDown');
+
+  await expect(container).toHaveAttribute('data-changes', '4/keyboard');
+  await expect(input).toHaveValue('4');
+  await expect(input).toBeFocused();
+});
+
+// TLB-KEY-13 in the same toolbar: a disabled toolbar input prevents the key before the number field sees it, so the number
+// field does not take it and the toolbar navigates, as Base UI's input returns before stopping the key.
+test('port: in a vertical toolbar a disabled number field input lets ArrowDown navigate (F8, TLB-KEY-13)', { tag: '@coverage' }, async ({ page, mode }) => {
+  const { container, input } = await gotoToolbar(page, mode, 'vertical-disabled');
+
+  await page.keyboard.press('ArrowDown');
+
+  await expect(container.getByTestId('after')).toBeFocused();
+  await expect(input).toHaveValue('5');
+  await expect(container).toHaveAttribute('data-changes', '');
+});
+
+// The audit's NUM F3 (2026-12-01; ADR 01's row "UTL-I18N-08 (the browser's locale as the default culture)", shared-utilities.md
+// §10 item 14): Base UI's `locale` left undefined is the browser's default locale on both modes (NUM-API-12). A root with no
+// Culture formats and parses under the culture of the browser's Intl default locale, which the scoped BrowserCulture service
+// reads once per circuit or runtime; the fixture host's own culture is not German. The worker's shared context has the
+// default locale, so each title opens a context of its own with `locale` set. `@coverage-wasm`: the defect was Server's; on
+// WebAssembly the runtime's culture was the browser's language already.
+async function gotoInLocale(browser: Browser, locale: string, mode: RenderMode, inputCase: string, delayMs = 0) {
+  const baseURL = test.info().project.use.baseURL;
+  const context = await browser.newContext({ locale, ...(baseURL ? { baseURL } : {}) });
+  const page = await context.newPage();
+  if (mode === 'server' && delayMs > 0) {
+    await delayCircuit(page, delayMs);
+  }
+  const { fixture, input } = await gotoInput(page, mode, inputCase);
+  return { context, page, fixture, input };
+}
+
+test('port: a number field without a Culture formats and steps under the browser\'s locale on both modes (NUM-API-12)', { tag: '@coverage-wasm' }, async ({ browser, mode }) => {
+  const { context, page, input } = await gotoInLocale(browser, 'de-DE', mode, 'default-culture');
+  try {
+    await expect(input).toHaveValue('1.234,5');
+
+    await page.keyboard.press('ArrowUp');
+
+    await expect(input).toHaveValue('1.235,5');
+  } finally {
+    await context.close();
+  }
+});
+
+// On Server the locale is read after the first interactive render and arrives two round trips later (150 ms each way here);
+// a typed text stays as typed whenever it lands (the L2 title "a text typed before the browser's locale arrives stays as
+// typed" orders the two), and the blur formats it under the locale.
+test('port: under a 150 ms one-way delay a typed number stays as typed, and its blur formats it under the browser\'s locale (NUM-API-12)', { tag: '@coverage-wasm' }, async ({ browser, mode }) => {
+  const { context, page, fixture, input } = await gotoInLocale(browser, 'de-DE', mode, 'default-culture', 150);
+  try {
+    await input.selectText();
+    await page.keyboard.type('98765');
+    await expect(fixture).toHaveAttribute('data-changes', /(^| )98765\/input-change$/);
+    await expect(input).toHaveValue('98765');
+
+    await input.blur();
+
+    await expect(input).toHaveValue('98.765');
+  } finally {
+    await context.close();
+  }
+});

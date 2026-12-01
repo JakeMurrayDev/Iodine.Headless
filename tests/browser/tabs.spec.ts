@@ -1,5 +1,5 @@
 import { type Locator } from '@playwright/test';
-import { test, expect, fixtureUrl, type Page, type RenderMode } from './helpers';
+import { test, expect, fixtureUrl, holdCircuit, type Page, type RenderMode } from './helpers';
 import { gotoPopupFixture } from './suites/popupFixture';
 
 // The [L4] rows of docs/components/tabs.md, on TabsList over the `composite` module, TabsTab over the `button` module,
@@ -1736,6 +1736,33 @@ test.describe('<Tabs /> (relaxations per mode)', () => {
     await expect.poll(() => createdPanels(container)).toEqual([{ panel: '1', direction: 'right', className }]);
     await expect(panel(1)).toHaveClass('dir-right');
     await expect(panel(1)).toHaveAttribute('data-activation-direction', 'right');
+  });
+
+  // The Tabs, ScrollArea and OtpField audit of 2026-12-01, F4 (TabsTab.tsx:131-151): React's committed `active` is already
+  // the first activation's when a second click arrives, so a click back on the Tab still marked active is the user's last
+  // choice, and its direction starts at the first activation's Tab. The first activation's render batch is held; on
+  // WebAssembly nothing is held and each click runs inside its dispatch.
+  test('port: a click back on the previous tab inside the round trip of an activation selects it', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    const hold = await holdCircuit(page, {
+      armOn: (text) => text.includes('OnSelect'),
+      from: (text) => text.includes('RenderBatch'),
+    });
+    const fixture = await gotoTabs(page, mode, 'tabs-direction');
+    const { container, root, tab, panel } = tabsCase(fixture, 'horizontal');
+    // The barrier lets the root's initial notification (TAB-EVT-04) land first, so the log below is the two clicks'.
+    await settle(fixture);
+    const before = (await container.getAttribute('data-log')) ?? '';
+
+    hold.arm();
+    await tab(1).click();
+    await tab(0).click();
+    await hold.release();
+
+    await expect(tab(0)).toHaveAttribute('aria-selected', 'true');
+    await expect(container).toHaveAttribute('data-log', `${before ? `${before} ` : ''}change:1 change:0`);
+    await expect(container).toHaveAttribute('data-last-change', /^value=0 reason=none direction=left /);
+    await expect(root).toHaveAttribute('data-activation-direction', 'left');
+    await expect(panel(0)).toHaveClass('dir-left');
   });
 });
 

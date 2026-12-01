@@ -184,8 +184,8 @@ public sealed class NavigationMenuContent : PartBase<NavigationMenuContentState>
         };
         portal = new PopupPortalBehavior(JSRuntime, StateHasChanged) { Lite = true };
         transitions = new NavigationMenuTransitions(JSRuntime);
-        transitions.Twin.StatusChanged += change => _ = InvokeAsync(() => MirrorStatus(change.Status));
-        transitions.Twin.TransitionCompleted += opened => _ = InvokeAsync(() => CompleteTransition(opened));
+        transitions.Twin.StatusChanged += change => NavigationMenuReports.Observe(InvokeAsync(() => MirrorStatus(change.Status)), DispatchExceptionAsync);
+        transitions.Twin.TransitionCompleted += opened => NavigationMenuReports.Observe(InvokeAsync(() => CompleteTransition(opened)), DispatchExceptionAsync);
         module = new NavigationMenuModule(JSRuntime);
         node = new FloatingNodeContext(root.SessionToken);
         scope = new NavigationMenuContentScope(root);

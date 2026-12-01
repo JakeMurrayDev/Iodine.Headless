@@ -105,8 +105,12 @@ internal sealed record FormControlReport
     /// <value>For <c>keydown</c> and <c>enter</c>: whether the input belongs to the form whose id the options carry.</value>
     public bool SameForm { get; init; }
 
-    /// <summary>Gets the refresh the report answers.</summary>
-    /// <value>For <c>sync</c>: the revision of the options that asked for it.</value>
+    // The input revision: ADR 04 Amendments 2026-12-01 (the revision rule widened to the `form` module's controlled value).
+    /// <summary>Gets the refresh the report answers, or the input revision of an <c>input</c> report.</summary>
+    /// <value>
+    /// For <c>sync</c>: the revision of the options that asked for it. For <c>input</c>: the module's input revision, one
+    /// more than the last, which <see cref="FormControlOptions.ValueRevision"/> echoes.
+    /// </value>
     public int Revision { get; init; }
 }
 
@@ -148,11 +152,28 @@ internal sealed record FormSubmitRequest
     public IReadOnlyList<FormControlState> Controls { get; init; } = [];
 }
 
-/// <summary>C#'s answer to a submission.</summary>
+// FRM-API-05, FFI-FRM-04 (audit F2): a form element handle's `read`, the state of every enrolled control as a submission reads
+// it, for a validation no submission started.
+/// <summary>The state the module read from every control enrolled on a form, answering the form handle's <c>read</c>.</summary>
+internal sealed record FormControlStates
+{
+    /// <summary>Gets the state of every control enrolled on the form.</summary>
+    /// <value>The states, in the order the controls attached.</value>
+    public IReadOnlyList<FormControlState> Controls { get; init; } = [];
+}
+
+/// <summary>C#'s answer to a submission's request or commit.</summary>
 internal sealed record FormSubmitAnswer
 {
     /// <summary>Represents the verdict that re-issues the submission.</summary>
     public const string SubmitVerdict = "submit";
+
+    // FRM-EVT-01, FRM-EVT-02 (the review of the field and form audit, item 1).
+    /// <summary>
+    /// Represents the verdict of a request that passed validation on a runtime that is not in-process: no callback has run,
+    /// and the module sends the commit when no control changed since its read, or the request again.
+    /// </summary>
+    public const string ProceedVerdict = "proceed";
 
     /// <summary>Represents the verdict of a submission that validation blocked.</summary>
     public const string BlockedVerdict = "blocked";
@@ -161,7 +182,10 @@ internal sealed record FormSubmitAnswer
     public const string HandledVerdict = "handled";
 
     /// <summary>Gets the verdict.</summary>
-    /// <value><see cref="SubmitVerdict"/>, <see cref="BlockedVerdict"/> or <see cref="HandledVerdict"/>.</value>
+    /// <value>
+    /// <see cref="SubmitVerdict"/>, <see cref="BlockedVerdict"/>, <see cref="HandledVerdict"/> or, for a request,
+    /// <see cref="ProceedVerdict"/>.
+    /// </value>
     public string Verdict { get; init; } = HandledVerdict;
 
     /// <summary>Gets the ids of the invalid fields' controls, in registration order.</summary>

@@ -97,6 +97,33 @@ test.describe('filtered Menu items', () => {
       await expect(item(page, 'Two')).toBeVisible();
     });
 
+    // MNU-STA-17, MNU-EDGE-09 (ported 2026-12-01, the Menu audit's F3). Base UI's `setProps` are the input's query and the
+    // "set label" button.
+    test('matches the new children of an item that changed while it was filtered out', async ({ page, mode }) => {
+      await render(page, mode, { case: 'async', text: 'Rename', next: 'Duplicate' });
+      await input(page).focus();
+      await page.keyboard.type('del');
+      await expect(item(page, 'Rename')).toHaveCount(0);
+      await page.getByRole('button', { name: 'set label' }).click();
+      await expect(item(page, 'Duplicate')).toHaveCount(0);
+
+      await input(page).fill('dup');
+
+      await expect(item(page, 'Duplicate')).toBeVisible();
+    });
+
+    // MNU-STA-17, MNU-EDGE-09 (ported 2026-12-01, the Menu audit's F3). Base UI's tree starts with the query; here the query
+    // is typed before the change.
+    test('matches a render element whose text changed while the item was filtered out', async ({ page, mode }) => {
+      await render(page, mode, { case: 'render' });
+      await input(page).fill('two');
+      await expect(item(page, 'One')).toHaveCount(0);
+
+      await page.getByRole('button', { name: 'set label' }).click();
+
+      await expect(item(page, 'Two')).toBeVisible();
+    });
+
     // MNU-STA-17.
     test('keeps the rendered text of a hidden item whose children render different text', async ({ page, mode }) => {
       const fixture = await render(page, mode, { case: 'translate' });
@@ -198,24 +225,19 @@ test.describe('filtered Menu items', () => {
     await expect(item(page, 'Rename')).toBeVisible();
   });
 
-  // MNU-STA-17's deviation (i) (2026-11-11, design point 2): Blazor cannot read a hidden item's unrendered content, so a
-  // hidden item matches by its cached text, and a text changed while it is hidden counts once it shows again. Base UI's
-  // "re-filters an item whose rendered text changes while it is hidden" is restated on that rule.
-  test('port: matches an item whose text changed while it was hidden by the new text once it shows again', async ({ page, mode }) => {
+  // MNU-STA-17, MNU-EDGE-09 (MenuFilterRoot.test.tsx). Restored on 2026-12-01 (the Menu audit's F3): the title had been
+  // restated to the opposite outcome under MNU-STA-17's withdrawn deviation (i). A hidden item's children stand in for its
+  // text (useFilterDropdownItem.ts:13-25, 99-118), read in C# without rendering them.
+  test('re-filters an item whose rendered text changes while it is hidden', async ({ page, mode }) => {
     await render(page, mode, { case: 'async', text: 'Archive', next: 'Rename' });
     await input(page).focus();
     await page.keyboard.type('rename');
     await expect(item(page, 'Archive')).toHaveCount(0);
 
-    // Hidden, the item still matches by "Archive"; its new text is read once a query shows it again.
+    // The item is unmounted, so its text can only come from the rendered children.
     await page.getByRole('button', { name: 'set label' }).click();
-    await expect(item(page, 'Rename')).toHaveCount(0);
-    await input(page).fill('');
-    await expect(item(page, 'Rename')).toBeVisible();
-    await input(page).fill('rename');
 
     await expect(item(page, 'Rename')).toBeVisible();
-    await expect(item(page, 'Delete')).toHaveCount(0);
   });
 });
 

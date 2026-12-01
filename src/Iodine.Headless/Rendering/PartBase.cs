@@ -1,6 +1,7 @@
 using Iodine.Headless.Store;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.Extensions.Logging;
 
 namespace Iodine.Headless.Rendering;
 
@@ -10,7 +11,7 @@ namespace Iodine.Headless.Rendering;
 /// host element through the render pipeline.
 /// </summary>
 /// <typeparam name="TState">The type of the part's state record, a <c>sealed partial record</c> marked <see cref="PartStateAttribute"/>.</typeparam>
-public abstract class PartBase<TState> : ComponentBase, IPartHost, IDisposable
+public abstract class PartBase<TState> : ComponentBase, IComponent, IPartHost, IConsumerTaskOwner, IDisposable
     where TState : class, IPartState<TState>
 {
     private readonly PartRenderState renderState;
@@ -179,6 +180,9 @@ public abstract class PartBase<TState> : ComponentBase, IPartHost, IDisposable
     /// <inheritdoc />
     string? IPartHost.HostWrapperTagName => HostWrapperTagName;
 
+    /// <inheritdoc />
+    ILogger? IConsumerTaskOwner.ConsumerFailureLogger => IdGenerator.ConsumerFailureLogger;
+
     // RND-DOM-27
     /// <inheritdoc />
     /// <remarks>Draws the generated id when <see cref="UsesGeneratedId"/> is <see langword="true"/> (drawn in render order) and calls <see cref="SubscribeSelectors"/>; a part that overrides this calls the base.</remarks>
@@ -200,6 +204,8 @@ public abstract class PartBase<TState> : ComponentBase, IPartHost, IDisposable
     /// </exception>
     protected override void BuildRenderTree(RenderTreeBuilder builder)
     {
+        // The components this render creates are not this part's: their state must not capture it as its owner.
+        ConsumerTasks.SuspendOwner(this);
         AttributeList partAttributes = renderState.PartAttributes;
         partAttributes.Clear();
         TState? state = null;
@@ -231,6 +237,24 @@ public abstract class PartBase<TState> : ComponentBase, IPartHost, IDisposable
         });
     }
 
+    // ADR 05 Amendments 2026-12-01 (review item 2): the state a part creates while its parameters are set (its
+    // Controlled<T>, its stores and contexts, in SetParametersAsync or OnInitialized) captures the part as the owner that
+    // takes the failures of its consumer callbacks' rests when a request runs outside any part's dispatch (a module's
+    // decision or report). The owner ends at the part's render, whose children are not its own.
+    /// <inheritdoc />
+    Task IComponent.SetParametersAsync(ParameterView parameters)
+    {
+        ConsumerTasks.OwnerMark mark = ConsumerTasks.EnterOwner(this);
+        try
+        {
+            return SetParametersAsync(parameters);
+        }
+        finally
+        {
+            ConsumerTasks.ExitOwner(mark);
+        }
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {
@@ -253,23 +277,39 @@ public abstract class PartBase<TState> : ComponentBase, IPartHost, IDisposable
         }
     }
 
-    // ADR 16 rule 8
+    // ADR 16 rule 8; ADR 05 Amendments 2026-12-01 (the rests of consumer callbacks a request does not wait for)
     /// <inheritdoc />
-    /// <remarks>The part re-renders only when it calls <see cref="ComponentBase.StateHasChanged"/> itself, so a canceled request or a handler on a disabled part renders nothing; an exception, synchronous or from the returned task, routes through <see cref="ComponentBase.DispatchExceptionAsync"/> so error boundaries keep working.</remarks>
+    /// <remarks>The part re-renders only when it calls <see cref="ComponentBase.StateHasChanged"/> itself, so a canceled request or a handler on a disabled part renders nothing; an exception, synchronous or from the returned task, routes through <see cref="ComponentBase.DispatchExceptionAsync"/> so error boundaries keep working, and so does a failure of the rest of a consumer change callback that the handler's requests did not wait for.</remarks>
     Task IHandleEvent.HandleEventAsync(EventCallbackWorkItem item, object? arg)
     {
+        ConsumerTasks.ScopeMark mark = ConsumerTasks.Open();
         Task task;
+        Task? rests;
         try
         {
             task = item.InvokeAsync(arg);
         }
         catch (Exception exception)
         {
-            return DispatchExceptionAsync(exception);
+            task = Task.FromException(exception);
+        }
+        finally
+        {
+            rests = ConsumerTasks.Close(mark);
+        }
+
+        if (rests is not null)
+        {
+            // Re-review item 2: the handler's failure and the rests' join first and are dispatched once, as one
+            // ConsumerFailures when both fail, because an error boundary disposes this part at the first exception.
+            return AwaitAndDispatchAsync(ConsumerTasks.JoinAsync(new[] { task, rests }));
         }
 
         return task.IsCompletedSuccessfully ? Task.CompletedTask : AwaitAndDispatchAsync(task);
     }
+
+    /// <inheritdoc />
+    Task IConsumerTaskOwner.DispatchConsumerFailureAsync(Exception exception) => DispatchExceptionAsync(exception);
 
     /// <inheritdoc />
     void IPartHost.SetElement(ElementReference? element) => Element = element;
@@ -469,7 +509,10 @@ public abstract class PartBase<TState> : ComponentBase, IPartHost, IDisposable
         }
         catch (Exception exception) when (!task.IsCanceled)
         {
+            // Review item 4: several failures of one dispatch arrive as one ConsumerFailures, dispatched once, because an
+            // error boundary disposes its subtree, this part included, at the first exception it receives.
             await DispatchExceptionAsync(exception);
         }
     }
+
 }

@@ -3,6 +3,7 @@
     on the WebAssembly interpreter and rendered as bytes per comparison. The `==` scenarios are the control: they
     cannot allocate. `generic-*` goes through a generic method (`Is<T>`, the ADR 05 shape); `direct-*` calls
     EqualityComparer<T>.Default.Equals with T fixed at the call site; `equals-*` is the non-generic IEquatable path.
+    `library-*` calls the library's own Equality.Is<T> (the infrastructure audit's F12, 2026-12-01).
 *@
 <FixtureContainer Name="allocation" data-iterations="@iterations" data-allocated="@allocated" data-scenarios="@string.Join(',', results.Select(r => $"{r.Key}={r.Value}"))">
     <button type="button" data-measure @onclick="Measure">Measure</button>
@@ -45,6 +46,17 @@
         ("generic-record-struct", n => Loop(n, (a, b) => Is(new Point(a, 2), new Point(b, 2)))),
         ("direct-record-struct", n => Loop(n, (a, b) => EqualityComparer<Point>.Default.Equals(new Point(a, 2), new Point(b, 2)))),
         ("generic-string", n => Loop(n, (a, b) => Is("a", "a"))),
+        ("library-int", n => Loop(n, (a, b) => Iodine.Headless.Store.Equality.Is(a, b))),
+        ("library-decimal", n => Loop(n, (a, b) => Iodine.Headless.Store.Equality.Is((decimal)a, (decimal)b))),
+        ("library-guid", n => Loop(n, (a, b) => Iodine.Headless.Store.Equality.Is(Guid.Empty, Guid.Empty))),
+        ("library-datetime", n => Loop(n, (a, b) => Iodine.Headless.Store.Equality.Is(new DateTime(a), new DateTime(b)))),
+        ("library-datetimeoffset", n => Loop(n, (a, b) => Iodine.Headless.Store.Equality.Is(new DateTimeOffset(a, TimeSpan.Zero), new DateTimeOffset(b, TimeSpan.Zero)))),
+        ("library-timespan", n => Loop(n, (a, b) => Iodine.Headless.Store.Equality.Is(new TimeSpan(a), new TimeSpan(b)))),
+        ("library-dateonly", n => Loop(n, (a, b) => Iodine.Headless.Store.Equality.Is(DateOnly.FromDayNumber(a), DateOnly.FromDayNumber(b)))),
+        ("library-timeonly", n => Loop(n, (a, b) => Iodine.Headless.Store.Equality.Is(new TimeOnly(a), new TimeOnly(b)))),
+        ("library-nullable-guid", n => Loop(n, (a, b) => Iodine.Headless.Store.Equality.Is<Guid?>(Guid.Empty, Guid.Empty))),
+        ("library-enum", n => Loop(n, (a, b) => Iodine.Headless.Store.Equality.Is((Side)(a % 2), (Side)(b % 2)))),
+        ("library-record-struct", n => Loop(n, (a, b) => Iodine.Headless.Store.Equality.Is(new Point(a, 2), new Point(b, 2)))),
     ];
 
     private static int Loop(int count, Func<int, int, bool> compare)

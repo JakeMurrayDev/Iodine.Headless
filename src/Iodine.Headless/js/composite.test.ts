@@ -36,6 +36,7 @@ import {
   type CompositeRegistry,
   type ListStepOptions,
 } from './composite';
+import { stopCompositeKeyAt } from './dom';
 import type { DecisionPolicy, DotNetTwin, TwinHandle } from './twin';
 import { createFakeTwin, type FakeTwin, type FakeTwinOptions } from './test-support/fake-twin';
 
@@ -1608,6 +1609,36 @@ describe('composite root (port)', () => {
     expect(item1.getAttribute('tabindex')).toBe('0');
   });
 
+  // DLG-KEY-09, POP-KEY-12, MNU-KEY-20, SEL-KEY-14 (the Dialog audit's F1, 2026-12-01): a popup inside the root marks the
+  // composite keys for the composites around it (the popup module's stop) and lets them reach the document; the root skips
+  // a key so marked, as React's stop at the popup hides it from the roots above, and a mark at its own element is no stop
+  // above it.
+  it('skips a key a popup inside it marked, but not one marked at its own element', async () => {
+    const popup = document.createElement('div');
+    const inner = document.createElement('span');
+    popup.appendChild(inner);
+    popup.addEventListener('keydown', (event) => stopCompositeKeyAt(event, popup));
+    const group = mountGroup([item('1'), popup, item('2')]);
+    const reached: string[] = [];
+    document.addEventListener('keydown', (event) => reached.push(event.key), { once: true });
+
+    byTestId('1').focus();
+    const marked = keyDown(inner, 'ArrowDown');
+    await flushMicrotasks();
+
+    expect(marked.defaultPrevented).toBe(false);
+    expect(reached).toEqual(['ArrowDown']);
+    expect(document.activeElement).toBe(byTestId('1'));
+
+    const own = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
+    stopCompositeKeyAt(own, group.root);
+    byTestId('1').dispatchEvent(own);
+    await flushMicrotasks();
+
+    expect(own.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(byTestId('2'));
+  });
+
   // CMP §8: handlers read the options of the latest `update` at event time.
   it('reads the options of the latest update when a key is pressed', async () => {
     const group = mountItems(['1', '2']);
@@ -2297,6 +2328,48 @@ describe('composite registrations from C# (M5)', () => {
     await flushMicrotasks();
     // `b` is out of the list, so the loop returns to `c`.
     expect(document.activeElement).toBe(byTestId('c'));
+  });
+});
+
+// The audit of 2026-12-01 (Composite F3): C# sends the registrations only when they changed, so an `update` without `items`
+// keeps the module's; one with them replaces them. An element the DOM replaced under a kept id is still picked up.
+describe('composite registrations kept across an update without them (port)', () => {
+  type ItemsChange = { ids: string[] };
+
+  /** Sends `update` with `overrides` and no `items`, as C# does when only an option changed. */
+  function updateWithoutItems(group: Group, overrides: Partial<CompositeOptions> = {}): void {
+    const { items: _items, ...rest } = { ...group.options, ...overrides };
+    group.handle.update(JSON.stringify(rest));
+  }
+
+  it('port: an update without registrations keeps the items, and one with them replaces them', async () => {
+    const group = mountItems(['a', 'b', 'c'], { reportItems: true });
+    const [a, b, c] = ['a', 'b', 'c'].map((testId) => byTestId(testId).id);
+
+    updateWithoutItems(group, { orientation: 'vertical' });
+    byTestId('a').focus();
+    keyDown(byTestId('a'), 'ArrowDown');
+    await flushMicrotasks();
+    expect(document.activeElement).toBe(byTestId('b'));
+
+    byTestId('c').remove();
+    group.update();
+    expect(group.fake.reported<ItemsChange>('OnItemsChange')).toEqual([{ ids: [a, b, c] }, { ids: [a, b] }]);
+  });
+
+  it('port: an update without registrations resolves an item again when its element left the document', async () => {
+    const group = mountItems(['a', 'b'], { reportItems: true });
+    const old = byTestId('b');
+    const replacement = item('b2');
+    replacement.id = old.id;
+    old.replaceWith(replacement);
+
+    updateWithoutItems(group, { orientation: 'vertical' });
+    byTestId('a').focus();
+    keyDown(byTestId('a'), 'ArrowDown');
+    await flushMicrotasks();
+
+    expect(document.activeElement).toBe(replacement);
   });
 });
 

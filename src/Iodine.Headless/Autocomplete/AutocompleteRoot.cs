@@ -44,7 +44,7 @@ public enum AutocompleteMode
 /// with <see cref="OnValueChange"/>. Items are suggestions; choosing one fills the text with its label.
 /// </remarks>
 [CascadingTypeParameter(nameof(TValue))]
-public sealed class AutocompleteRoot<TValue> : ComponentBase, IAsyncDisposable
+public sealed class AutocompleteRoot<TValue> : ComponentBase, IAsyncDisposable, IConsumerTaskOwner
 {
     // AUT-STR-03, STA-09 (design point 1 (i) of M5 track 11, settled by the orchestrator 2026-11-12): the root owns its text and
     // gives the engine the displayed text as InputText at every set, so the engine reads no input parameter names.
@@ -62,6 +62,9 @@ public sealed class AutocompleteRoot<TValue> : ComponentBase, IAsyncDisposable
 
     private Controlled<string>? text;
 
+    // The DefaultValue of the first parameter set, which every later set passes on (the Autocomplete audit's F12).
+    private string? initialDefaultValue;
+
     // AUT-STA-04, 05: the inline completion's text, "" while none is shown.
     private string overlay = string.Empty;
 
@@ -75,6 +78,10 @@ public sealed class AutocompleteRoot<TValue> : ComponentBase, IAsyncDisposable
 
     private bool filterSupplied;
 
+    private bool cultureSeeded;
+
+    private bool disposed;
+
     /// <summary>Initializes a new instance of the <see cref="AutocompleteRoot{TValue}"/> class.</summary>
     public AutocompleteRoot()
     {
@@ -83,6 +90,10 @@ public sealed class AutocompleteRoot<TValue> : ComponentBase, IAsyncDisposable
 
     [Inject]
     private PartIdGenerator IdGenerator { get; set; } = null!;
+
+    // The audit's AUT F10 (2026-12-01): the browser's culture, which the default filter uses while Culture is not set.
+    [Inject]
+    private BrowserCulture BrowserCulture { get; set; } = null!;
 
     [Inject]
     private ILogger<AutocompleteRoot<TValue>> Logger { get; set; } = null!;
@@ -189,16 +200,24 @@ public sealed class AutocompleteRoot<TValue> : ComponentBase, IAsyncDisposable
     // AUT-API-09
     /// <summary>Gets or sets the filter that decides which items match the text: the item, the query and <see cref="ItemToStringValue"/>.</summary>
     /// <value>
-    /// Leave it unset for the default, which matches the text anywhere in an item's text, ignoring case, marks, symbols, kana
-    /// type and width under <see cref="Culture"/>. Set it to <see langword="null"/> to show every item. The
+    /// Leave it unset for the default, which matches the text anywhere in an item's text, ignoring case, marks,
+    /// punctuation, kana type and width under the search collation of <see cref="Culture"/>. Set it to
+    /// <see langword="null"/> to show every item. The
     /// <see cref="AutocompleteMode.Inline"/> and <see cref="AutocompleteMode.None"/> modes never filter.
     /// </value>
     [Parameter]
     public Func<TValue, string, Func<TValue, string>?, bool>? Filter { get; set; }
 
-    // AUT-API-10
+    // AUT-API-10; the audit's AUT F10 (2026-12-01; ADR 01's row "UTL-I18N-08 (the browser's locale as the default culture)")
     /// <summary>Gets or sets the culture of the default filter.</summary>
-    /// <value><see langword="null"/>, the default, for <see cref="CultureInfo.CurrentCulture"/>.</value>
+    /// <value>
+    /// <see langword="null"/>, the default, for the culture of the browser's default locale, which the library reads once
+    /// per circuit or WebAssembly application after the first interactive render. Until then, and where the runtime has no
+    /// data for that locale, the filter uses <see cref="CultureInfo.CurrentCulture"/>, which on Blazor Server is the
+    /// circuit's culture; the list is filtered again when the browser's culture arrives, and the typed text is kept.
+    /// On Blazor Server, an app that chooses its language itself (a culture cookie or a language picker) sets it, for
+    /// example to <see cref="CultureInfo.CurrentUICulture"/>, to keep filtering in the app's UI culture.
+    /// </value>
     [Parameter]
     public CultureInfo? Culture { get; set; }
 
@@ -288,6 +307,9 @@ public sealed class AutocompleteRoot<TValue> : ComponentBase, IAsyncDisposable
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
 
+    /// <inheritdoc />
+    ILogger? IConsumerTaskOwner.ConsumerFailureLogger => Logger;
+
     // For the fixtures: completes once the session handle is attached.
     internal Task SessionAttached => behavior?.SessionAttached ?? Task.CompletedTask;
 
@@ -302,10 +324,14 @@ public sealed class AutocompleteRoot<TValue> : ComponentBase, IAsyncDisposable
 
         // AUT-API-01, EDGE-01, EDGE-02: controlled iff Value is supplied at the first set, a controlled null read as "", and a
         // later switch warned.
-        text ??= new Controlled<string>("Autocomplete", "value", Logger);
+        text ??= new Controlled<string>("Autocomplete", "value", Logger, this);
         bool valueSupplied = parameters.TryGetValue(nameof(Value), out string? value);
         parameters.TryGetValue(nameof(DefaultValue), out string? defaultValue);
-        text.Update(valueSupplied, value ?? string.Empty, true, defaultValue ?? string.Empty);
+
+        // AutocompleteRoot.tsx keeps its text in `React.useState(defaultValue)`, which reads the default once and never warns
+        // about a later one (the Autocomplete audit's F12, 2026-12-01): every set passes the first default.
+        initialDefaultValue ??= defaultValue ?? string.Empty;
+        text.Update(valueSupplied, value ?? string.Empty, true, initialDefaultValue);
         filterSupplied = parameters.TryGetValue<Func<TValue, string, Func<TValue, string>?, bool>?>(nameof(Filter), out _);
         return base.SetParametersAsync(parameters);
     }
@@ -334,12 +360,33 @@ public sealed class AutocompleteRoot<TValue> : ComponentBase, IAsyncDisposable
     /// <inheritdoc />
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        // The audit's AUT F10: the browser's culture, read from the first interactive after-render, which a prerender never
+        // runs; the default filter filters again under it, and the text stays.
+        if (firstRender)
+        {
+            _ = ObserveAsync(BrowserCulture.ApplyWhenReportedAsync(JSRuntime, InvokeAsync, culture =>
+            {
+                if (!disposed)
+                {
+                    Behavior.Store.SetDefaultCulture(culture);
+                }
+            }));
+        }
+
         await Behavior.OnAfterRenderAsync();
         overlayResetPending = false;
     }
 
     /// <inheritdoc />
-    public ValueTask DisposeAsync() => behavior?.DisposeAsync() ?? ValueTask.CompletedTask;
+    public ValueTask DisposeAsync()
+    {
+        disposed = true;
+        return behavior?.DisposeAsync() ?? ValueTask.CompletedTask;
+    }
+
+    // ADR 05 Amendments 2026-12-01 (re-review item 1): this component owns its value state's requests.
+    /// <inheritdoc />
+    Task IConsumerTaskOwner.DispatchConsumerFailureAsync(Exception exception) => DispatchExceptionAsync(exception);
 
     // AUT-API-05: actionsRef.close().
     /// <summary>Closes the popup, with the reason <see cref="EventReason.ImperativeAction"/>.</summary>
@@ -412,7 +459,17 @@ public sealed class AutocompleteRoot<TValue> : ComponentBase, IAsyncDisposable
         inputs.ItemToStringLabel = ItemToStringValue;
         inputs.ItemHighlighted = OnItemHighlighted.HasDelegate || InlineEnabled ? highlighted ??= HandleHighlightedAsync : null;
         inputs.ChildContent = ChildContent;
+        if (!cultureSeeded)
+        {
+            cultureSeeded = true;
+            Behavior.Store.SetDefaultCulture(BrowserCulture.Reported);
+        }
+
         Behavior.ApplyParameters(inputs, FloatingParent, Field, FormScope, EditContext, Direction?.Direction == TextDirection.Rtl);
+        if (!inputs.FilterSupplied)
+        {
+            BrowserCulture.ReportDegradedFilter(Logger, Culture ?? BrowserCulture.Current);
+        }
     }
 
     // AUT-EVT-02, STA-06 (a) (AutocompleteRoot.tsx:82-88; design point 3 (a), settled by the orchestrator 2026-11-12): every

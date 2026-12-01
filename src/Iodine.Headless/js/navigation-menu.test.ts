@@ -41,6 +41,7 @@ const {
   isListGuardKey,
   isOpenKey,
   ACTIVATE_REPORT,
+  DISPATCH_END_REPORT,
   ARROW_PART,
   FOCUS_OUT_REPORT,
   NAVIGATE_POINT,
@@ -208,6 +209,8 @@ interface Rendered {
   twin: FakeTwin;
   dotnet: DotNetTwin;
   activations: ActivationReport[];
+  /** The synchronous dispatch-end invocations (F5). */
+  dispatchEnds: number;
   /** What C# does with a synchronous activation; `commit` by default. */
   onActivate: (payload: ActivationReport, item: Item) => void;
   item(value: string): Item;
@@ -302,6 +305,7 @@ function renderMenu(options: RenderOptions = {}): Rendered {
     twin: fake,
     dotnet: undefined as unknown as DotNetTwin,
     activations,
+    dispatchEnds: 0,
     onActivate(payload, item) {
       if (payload.reason !== null) {
         rendered.commit(item.value);
@@ -357,6 +361,10 @@ function renderMenu(options: RenderOptions = {}): Rendered {
 
   rendered.dotnet = {
     invokeMethod<T>(methodName: string, ...args: unknown[]): T {
+      if (methodName === DISPATCH_END_REPORT) {
+        rendered.dispatchEnds += 1;
+        return undefined as T;
+      }
       if (methodName === ACTIVATE_REPORT) {
         const payload = JSON.parse(args[0] as string) as ActivationReport;
         activations.push(payload);
@@ -604,6 +612,81 @@ describe.each([false, true])('the activation (synchronous: %s)', (synchronous) =
     } finally {
       releaseSession(session);
     }
+  });
+
+  // F7; NavigationMenuTrigger.tsx:571-576, 689-690: the open key reaches handleActivation after its own setValue, and the
+  // activation of an open menu resets the recorded open event for every event but a click.
+  it("resets the session's recorded open event on the open key of an open menu", async () => {
+    const session = acquireSession('nav-session');
+    try {
+      const rendered = renderMenu({ synchronous, open: 'item-1', sessionToken: 'nav-session' });
+      await settle();
+      const opened = new MouseEvent('click');
+      session.dataRef.current.openEvent = opened;
+
+      keyDown(rendered.item('item-2').trigger, 'ArrowDown');
+
+      expect(session.dataRef.current.openEvent).toBeUndefined();
+    } finally {
+      releaseSession(session);
+    }
+  });
+
+  // The audit's F5 (2026-12-01): C# holds the Trigger's interactions options from a click activation invoked inside the
+  // click's dispatch until the module reports the dispatch's end, from a 0 ms timer, after every listener of the click.
+  // Red on the base for the WebAssembly run only (nothing marked or released the activation's dispatch); the Server run pins
+  // that nothing is held there, so it is a coverage title (ADR 11 Amendments 2026-11-19).
+  it("marks a click activation invoked inside its dispatch, and reports the dispatch's end from a later task", { tags: synchronous ? [] : ['coverage'] }, async () => {
+    const rendered = renderMenu({ synchronous, open: 'item-1' });
+    await settle();
+    let endsAtClickRole = -1;
+    rendered.item('item-2').trigger.addEventListener('click', () => {
+      endsAtClickRole = rendered.dispatchEnds;
+    });
+
+    click(rendered.item('item-2').trigger);
+
+    const reports = synchronous ? rendered.activations : rendered.twin.reported<ActivationReport>(ACTIVATE_REPORT);
+    expect(reports).toHaveLength(1);
+    expect(reports[0]!.dispatching).toBe(synchronous ? true : undefined);
+    expect(endsAtClickRole).toBe(0);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(rendered.dispatchEnds).toBe(synchronous ? 1 : 0);
+
+    mouseEnter(rendered.item('item-1').trigger);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(rendered.dispatchEnds).toBe(synchronous ? 1 : 0);
+  });
+
+  // The review of the audit's F5: C# set its hold when the activation reached it, so the dispatch's end is reported even
+  // when the synchronous invocation throws after that (or the pass after it does); otherwise the Trigger's click-role
+  // options would stay frozen until the next click activation.
+  // On Server the activation is a report C# runs after the dispatch, so no invocation of the module's own throws and nothing
+  // is held: that run pins it and is a coverage title; the WebAssembly run is red on the base.
+  it("reports the dispatch's end of a click activation whose synchronous invocation throws", { tags: synchronous ? [] : ['coverage'] }, async () => {
+    const rendered = renderMenu({ synchronous, open: 'item-1' });
+    await settle();
+    if (!synchronous) {
+      click(rendered.item('item-2').trigger);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(rendered.twin.reported<ActivationReport>(ACTIVATE_REPORT)).toHaveLength(1);
+      expect(rendered.dispatchEnds).toBe(0);
+      return;
+    }
+    rendered.onActivate = () => {
+      throw new Error('The activation threw.');
+    };
+    const swallow = (event: ErrorEvent) => event.preventDefault();
+    window.addEventListener('error', swallow);
+    try {
+      click(rendered.item('item-2').trigger);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    } finally {
+      window.removeEventListener('error', swallow);
+    }
+
+    expect(rendered.activations).toHaveLength(1);
+    expect(rendered.dispatchEnds).toBe(1);
   });
 
   it('requests a click switch with trigger-press and nothing for a closed menu', async () => {
@@ -975,6 +1058,33 @@ describe('size', () => {
     expect(getPopupSizeVars(popup, positioner)).toEqual({ popupWidth: 'auto', popupHeight: 'auto', positionerWidth: '250px', positionerHeight: '220px' });
   });
 
+  // The audit's F9 (2026-12-01): on Server the open's batch can show the Trigger active and the Popup attached and started
+  // before the Content's portal handle moves it into the Viewport, a round trip later. Base UI's portal places the Content
+  // at the commit, so its first size pass measures it; the module's pass measured the empty Popup and nothing measured
+  // again when the Content arrived.
+  it('port: measures the open Content that moves into the Viewport after the popup has started', async () => {
+    globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
+    const rendered = renderMenu();
+    const popup = rendered.popup!;
+    const positioner = rendered.positioner!;
+    let moved = false;
+    mockOffsetSize(popup, () => (moved ? { width: 300, height: 200 } : { width: 0, height: 0 }));
+    popup.setAttribute('data-starting-style', '');
+    rendered.commit('item-1');
+    const content = rendered.item('item-1').content!;
+    const target = content.parentElement!;
+    content.remove();
+    await flushMicrotasks();
+    popup.removeAttribute('data-starting-style');
+    await settle();
+
+    moved = true;
+    target.appendChild(content);
+    await settle();
+
+    expect(getPopupSizeVars(popup, positioner)).toEqual({ popupWidth: 'auto', popupHeight: 'auto', positionerWidth: '300px', positionerHeight: '200px' });
+  });
+
   it('does not animate popup sizing when kept nested default content first moves into the portal', async () => {
     globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
     const rendered = renderMenu({ keepMounted: true });
@@ -1149,6 +1259,22 @@ describe('the List', () => {
     keyDown(rendered.item('item-1').trigger, 'PageDown');
     expect(outer.mock.calls.map(([event]) => (event as KeyboardEvent).key)).toEqual(['PageDown']);
     document.body.removeEventListener('keydown', outer);
+  });
+});
+
+describe('the document listeners', () => {
+  // The audit's F11 (2026-12-01): the routing of the Viewport's guards before its handle attaches is the menu's, so a
+  // document `focusin` listener is added once per menu, where each Trigger added its own.
+  it('port: adds one document focusin listener per menu, however many Triggers it has', async () => {
+    const added = vi.spyOn(document, 'addEventListener');
+    try {
+      renderMenu({ values: ['item-1', 'item-2', 'item-3'] });
+      await settle();
+
+      expect(added.mock.calls.filter(([type]) => type === 'focusin')).toHaveLength(1);
+    } finally {
+      added.mockRestore();
+    }
   });
 });
 

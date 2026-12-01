@@ -110,21 +110,10 @@ test.describe('store', () => {
   // Finding 2026-10-20 (issue 11), .NET 11 RC2 WebAssembly interpreter, Debug: EqualityComparer<T>.Default.Equals
   // allocates per comparison for int/long/double/bool (32 B), Guid (48 B) and a record struct (96 B), whether reached
   // through a generic Is<T> or with T fixed at the call site; it allocates nothing for enums, nullable enums and
-  // strings, and neither do `==` and IEquatable<T>.Equals. The ADR's assertion stays as written and is marked as an
-  // expected failure: the day the interpreter stops boxing, this test fails as "passed unexpectedly" and ADR 05 is revisited.
-  test('@verifies ADR-05/3 EqualityComparer<T>.Default does not allocate for value types on the WebAssembly interpreter', async ({ page, mode }) => {
-    test.skip(mode !== 'wasm', 'the item is about the WebAssembly runtime; Server runs CoreCLR');
-    test.fail(true, 'the .NET 11 RC2 interpreter boxes primitives and structs inside EqualityComparer<T>.Default (issue 11)');
-    const probe = await gotoFixture(page, mode, 'allocation');
-
-    await probe.locator('[data-measure]').click();
-
-    await expect(probe).toHaveAttribute('data-iterations', /^[1-9]\d*$/);
-    for (const scenario of ['generic-int', 'direct-int', 'generic-guid', 'generic-record-struct']) {
-      await expect(probe.locator(`[data-scenario="${scenario}"]`)).toHaveText('0');
-    }
-  });
-
+  // strings, and neither do `==` and IEquatable<T>.Equals. The title pins that profile both ways: the day the interpreter
+  // stops boxing any of the four boxing scenarios, it fails and ADR 05 is revisited. (Until 2026-12-01 a second title
+  // asserted the ADR's hope as an expected failure, which also passed on any other failure, a fixture that never loaded
+  // among them; this title's pins catch everything it caught; audit F12, ADR 05 Amendments 2026-12-01.)
   test('@verifies ADR-05/3 the measured allocation profile of the interpreter: zero for ==, IEquatable<T>, enums and strings', async ({ page, mode }) => {
     test.skip(mode !== 'wasm', 'the item is about the WebAssembly runtime; Server runs CoreCLR');
     const probe = await gotoFixture(page, mode, 'allocation');
@@ -136,9 +125,38 @@ test.describe('store', () => {
       await expect(probe.locator(`[data-scenario="${scenario}"]`)).toHaveText('0');
     }
     // The boxing path, pinned so a change in either direction is noticed.
-    for (const scenario of ['generic-int', 'direct-int']) {
+    for (const scenario of ['generic-int', 'direct-int', 'generic-guid', 'generic-record-struct']) {
       await expect(probe.locator(`[data-scenario="${scenario}"]`)).not.toHaveText('0');
     }
+  });
+
+  // The infrastructure audit's F12 (2026-12-01): the library's Equality.Is<T> compares the BCL value types a part selects
+  // (the primitives, decimal, Guid, the date and time types and their nullable forms) with their own operators, so a
+  // selection of one allocates nothing per store write on the interpreter; enums never boxed. A user-defined struct (a
+  // record struct, a tuple) still goes through EqualityComparer<T>.Default, which the interpreter boxes: it is pinned
+  // non-zero so a runtime that stops boxing is noticed.
+  test('port: Equality.Is allocates nothing for the BCL value types on the WebAssembly interpreter', async ({ page, mode }) => {
+    test.skip(mode !== 'wasm', 'the item is about the WebAssembly runtime; Server runs CoreCLR');
+    const probe = await gotoFixture(page, mode, 'allocation');
+
+    await probe.locator('[data-measure]').click();
+
+    await expect(probe).toHaveAttribute('data-iterations', /^[1-9]\d*$/);
+    for (const scenario of [
+      'library-int',
+      'library-decimal',
+      'library-guid',
+      'library-datetime',
+      'library-datetimeoffset',
+      'library-timespan',
+      'library-dateonly',
+      'library-timeonly',
+      'library-nullable-guid',
+      'library-enum',
+    ]) {
+      await expect(probe.locator(`[data-scenario="${scenario}"]`)).toHaveText('0');
+    }
+    await expect(probe.locator('[data-scenario="library-record-struct"]')).not.toHaveText('0');
   });
 });
 

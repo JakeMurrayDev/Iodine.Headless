@@ -25,6 +25,13 @@ export interface FormControlOptions {
   customValidity?: string | null;
   controlled?: boolean;
   value?: string | null;
+  /**
+   * The input revision of the last `input` report C# applied (ADR 04 Amendments 2026-11-18 decision 6, widened to this
+   * module 2026-12-01): a controlled value is written only when it is not older than the module's last `input` report.
+   */
+  valueRevision?: number;
+  /** Set on the update that answers an edit the consumer did not apply (FLD-API-15): its value is written whatever its revision. */
+  rollback?: boolean;
   defaultValue?: string | null;
   revision?: number;
   reportKeys?: boolean;
@@ -74,9 +81,29 @@ export interface FormSubmitRequest {
   controls: FormControlState[];
 }
 
-/** C#'s answer to a submission; mirrors `FormSubmitAnswer` in C#. */
+/** The state of every control enrolled on a form, answering the form handle's `read`; mirrors `FormControlStates` in C#. */
+export interface FormControlStates {
+  controls: FormControlState[];
+}
+
+/** A form element's handle: the twin handle with the read of its enrolled controls. */
+export interface FormElementTwinHandle extends TwinHandle {
+  /**
+   * Reads every control enrolled on the form as a submission does (FRM-API-05, FFI-FRM-04; audit F2), for a validation no
+   * submission started; a control without an id, which C# cannot find by the state's id, reports a `sync` to its own twin
+   * first.
+   * @returns The `FormControlStates` JSON.
+   */
+  read(): string;
+}
+
+/**
+ * C#'s answer to a submission's request or commit; mirrors `FormSubmitAnswer` in C#. `proceed` answers a request that
+ * validated on a runtime that is not in-process (Server): no callback has run, and the module commits when no control
+ * changed since the read, or asks again.
+ */
 export interface FormSubmitAnswer {
-  verdict: 'submit' | 'blocked' | 'handled';
+  verdict: 'submit' | 'blocked' | 'handled' | 'proceed';
   focus?: string[] | null;
 }
 
@@ -106,6 +133,7 @@ export interface FormControlReport {
   validity: NativeValidity | null;
   event: EventInfo | null;
   sameForm: boolean;
+  /** For `sync`: the options revision it answers; for `input`: the module's input revision, which `valueRevision` echoes. */
   revision: number;
 }
 
@@ -136,6 +164,9 @@ const VALIDITY_KEYS = [
 // reads the same base state as the control's handle.
 const ownership = Symbol('iodine.form.ownership');
 const liveHandle = Symbol('iodine.form.handle');
+// FRM-EVT-01 (audit F6): set on a form element while its form handle is attached. The library's JS initializer (a bundle of
+// its own, so the key is the global registry's) prevents a native submission of a `form[data-iodine-form]` without it.
+const formAttached = Symbol.for('iodine.form.attached');
 // FRM-DOM-02/03, design point F6 (settled by the orchestrator 2026-10-23; ADR 04 §3's one-way contract): the forms of the
 // page by the token C# draws and never renders, each with the controls enrolled on it. The one module-level registry of
 // the module (js/CONTEXT.md): a control and its form attach in either order, so a control enrols by token, and resolves its
@@ -173,6 +204,10 @@ type HandleHost = HTMLElement & { [liveHandle]?: TwinHandle };
 interface EnrolledControl {
   element: HTMLElement;
   read(): FormControlState;
+  /** Reports the control's current state to its own twin as a `sync`. */
+  sync(): void;
+  /** Whether the user is composing text into the control (IME), between `compositionstart` and `compositionend`. */
+  composing(): boolean;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -370,6 +405,78 @@ function valueOf(element: Element): string | null {
   return 'value' in element && typeof (element as HTMLInputElement).value === 'string' ? (element as HTMLInputElement).value : null;
 }
 
+// The rejection of an invocation whose circuit is gone (SignalR's and Blazor Server's messages), as opposed to a fault.
+function isDisconnection(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /not in the 'Connected' State|connection being closed|connection was stopped|Circuit has been shut down|disconnected/i.test(message);
+}
+
+// A checkbox or a radio: its `value` (and `defaultValue`, which reflects the same attribute) is what it submits, not its state.
+function isCheckable(element: Element): boolean {
+  return element.tagName === 'INPUT' && ((element as HTMLInputElement).type === 'checkbox' || (element as HTMLInputElement).type === 'radio');
+}
+
+// What a submission posts from a control: whether a checkbox or radio is checked, any other control's value.
+interface HeldState {
+  readonly value: string | null;
+  readonly checked: boolean | null;
+}
+
+function heldState(element: Element): HeldState {
+  return isCheckable(element) ? { value: null, checked: (element as HTMLInputElement).checked } : { value: valueOf(element), checked: null };
+}
+
+function sameState(a: HeldState | undefined, b: HeldState): boolean {
+  return a !== undefined && a.value === b.value && a.checked === b.checked;
+}
+
+// Whether a control's state can be written back exactly (the re-review of the two phases, gaps C and D): a checkbox's or
+// radio's checked state can, and a text control's value unless the user is composing into it (IME). A number input with
+// bad input shows text its value ("") does not hold, a file input's value cannot be written, and a multiple select's
+// value names one option of several.
+function canWriteState(element: Element, composing: boolean): boolean {
+  if (isCheckable(element)) {
+    return true;
+  }
+  if (composing) {
+    return false;
+  }
+  switch (element.tagName) {
+    case 'INPUT':
+      return (element as HTMLInputElement).type !== 'file' && (element as HTMLInputElement).validity?.badInput !== true;
+    case 'SELECT':
+      return !(element as HTMLSelectElement).multiple;
+    case 'TEXTAREA':
+      return true;
+    default:
+      return false;
+  }
+}
+
+// Writes a held state back without an event: no report leaves, as for any script's write. A file input is never written.
+function writeState(element: Element, state: HeldState): void {
+  if (element.tagName === 'INPUT' && (element as HTMLInputElement).type === 'file') {
+    return;
+  }
+  if (state.checked !== null) {
+    (element as HTMLInputElement).checked = state.checked;
+  } else if (state.value !== null && valueOf(element) !== state.value) {
+    (element as HTMLInputElement).value = state.value;
+  }
+}
+
+// A text control's selection, kept across a write that puts its own value back; null where the type has none.
+function selectionOf(element: Element): [number, number, 'forward' | 'backward' | 'none'] | null {
+  const control = element as HTMLInputElement;
+  try {
+    return typeof control.selectionStart === 'number' && typeof control.selectionEnd === 'number'
+      ? [control.selectionStart, control.selectionEnd, control.selectionDirection ?? 'none']
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 // FRM-DOM-03: the form element registered under the token, or null when the form is not attached.
 function formById(_element: Element, formId: string | null | undefined): HTMLFormElement | null {
   const form = formId ? (forms.get(formId)?.element ?? null) : null;
@@ -502,7 +609,7 @@ export function attach(
       ? attachLabel(element, options.label, channel)
       : attachControl(element, options.control ?? {}, channel);
   element[liveHandle] = handle;
-  return {
+  const wrapper: TwinHandle & { read?: () => string } = {
     update: handle.update,
     dispose() {
       if (element[liveHandle] === handle) {
@@ -511,6 +618,10 @@ export function attach(
       handle.dispose();
     },
   };
+  if ('read' in handle) {
+    wrapper.read = (handle as FormElementTwinHandle).read;
+  }
+  return wrapper;
 }
 
 // FLD-EVT-01..07, FLD-FOC-01..04, FLD-KEY-01, FFI-ALG-16, FFI-STA-09, FFI-FOC-05, FFI-EDGE-06/07, FLD-API-15/16.
@@ -520,6 +631,9 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
   // The value the module or the renderer last put in the element: a default value follows it only while it is unchanged.
   let expected = tracked;
   let enterTimer: ReturnType<typeof setTimeout> | undefined;
+  // ADR 04 Amendments 2026-11-18 decision 6 (widened to this module 2026-12-01): the revision of the last `input` report.
+  let inputRevision = 0;
+  const checkable = isCheckable(element);
 
   function report(type: FormControlReport['type'], event: Event | undefined, extra?: Partial<FormControlReport>): void {
     channel.report('OnControlReport', {
@@ -540,10 +654,20 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
   }
 
   function apply(next: FormControlOptions, previous: FormControlOptions | null, keepLiveValue = false): void {
-    if (next.controlled) {
-      // FLD-API-15: the element shows the consumer's value; an edit it did not apply is reverted.
-      if (!keepLiveValue && next.value != null && valueOf(element) !== next.value) {
+    if (checkable) {
+      // The review of the field and form audit, item 6: nothing writes a checkable input's value (its submitted value).
+    } else if (next.controlled) {
+      // FLD-API-15: the element shows the consumer's value; an edit it did not apply is reverted (the rollback). Decision 6:
+      // a value older than the module's last input report is C#'s echo of an earlier keystroke, so it is not written over
+      // the keys typed since; their own reports bring the value C# settles on.
+      const current = next.rollback === true || (next.valueRevision ?? 0) >= inputRevision;
+      if (!keepLiveValue && current && next.value != null && valueOf(element) !== next.value) {
         setValue(next.value);
+      }
+      // FFI-FRM-30 (audit F7): React keeps a controlled input's `value` attribute equal to its value, so a native form reset
+      // leaves it alone; Blazor sets only the property, so the module keeps the default value with every value it applies.
+      if (!keepLiveValue && current && next.value != null && 'defaultValue' in element && (element as HTMLInputElement).defaultValue !== next.value) {
+        (element as HTMLInputElement).defaultValue = next.value;
       }
     } else if ('defaultValue' in element && (previous === null || previous.defaultValue !== next.defaultValue)) {
       // FLD-API-16, FFI-EDGE-06/07: a default value is the element's default; the live value follows it only while
@@ -567,7 +691,7 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
       return;
     }
     tracked = current;
-    report('input', event);
+    report('input', event, { revision: ++inputRevision });
   }
 
   function onBlur(event: Event): void {
@@ -634,21 +758,53 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
     }
   }
 
-  const reports = options.reportEvents !== false;
+  // ADR 16 rule 6 (audit F12): the module listens for the control's events only while C# has something to do with them
+  // (`reportEvents`, which an update may turn on or off). A control that starts listening after attach reports a value
+  // changed while it did not, as the handover at attach does.
+  let reports = false;
+  function listen(on: boolean): void {
+    if (on === reports) {
+      return;
+    }
+    reports = on;
+    if (on) {
+      element.addEventListener('input', onValue);
+      element.addEventListener('change', onValue);
+      element.addEventListener('blur', onBlur);
+      element.addEventListener('keydown', onKeyDown);
+    } else {
+      element.removeEventListener('input', onValue);
+      element.removeEventListener('change', onValue);
+      element.removeEventListener('blur', onBlur);
+      element.removeEventListener('keydown', onKeyDown);
+    }
+  }
+
   // The handover at attach hands over the element's state: a live value that differs from the one C# rendered is the
   // user's edit, made before the module listened, so it is kept and reported rather than overwritten (settled by the
   // orchestrator 2026-10-22).
   const rendered = (options.controlled ? options.value : options.defaultValue) ?? '';
-  const editedBeforeAttach = reports && tracked !== null && tracked !== rendered;
+  const editedBeforeAttach = options.reportEvents !== false && tracked !== null && tracked !== rendered;
   if (editedBeforeAttach) {
     expected = rendered;
   }
   apply(options, null, editedBeforeAttach);
 
+  // The re-review of the two phases, gap D: a submission does not write into a control the user is composing into.
+  let composing = false;
+  function onCompositionStart(): void {
+    composing = true;
+  }
+  function onCompositionEnd(): void {
+    composing = false;
+  }
+
   // FFI-FRM-04, FFI-EDGE-07: the control's state is read when its form submits, in the submit task.
   const enrollment: EnrolledControl = {
     element,
     read: () => ({ id: element.id, value: valueOf(element), validity: readNativeValidity(element, formById(element, options.formId)) }),
+    sync: () => report('sync', undefined),
+    composing: () => composing,
   };
   let enrolledToken: string | null = null;
   function withdraw(): void {
@@ -673,12 +829,7 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
     }
   }
   enroll();
-  if (reports) {
-    element.addEventListener('input', onValue);
-    element.addEventListener('change', onValue);
-    element.addEventListener('blur', onBlur);
-    element.addEventListener('keydown', onKeyDown);
-  }
+  listen(options.reportEvents !== false);
   // M5 track 4, design point 4 (a)+(i) (settled by the orchestrator 2026-11-04): a list root's form-participation input owns
   // no value of its own. An autofill's `change` is reported once (ADR 16 rule 6) with the text, `defaultPrevented` and the
   // event, and the committed value is put back inside the dispatch; a value the root matches arrives through `update`.
@@ -688,12 +839,17 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
     }
     const text = valueOf(element) ?? '';
     channel.report('OnAutofill', { text, defaultPrevented: event.defaultPrevented, event: eventInfo(event) });
-    if (options.controlled) {
+    if (options.controlled && !checkable) {
       setValue(options.value ?? '');
+      if ('defaultValue' in element) {
+        (element as HTMLInputElement).defaultValue = options.value ?? '';
+      }
     }
   }
   element.addEventListener('change', onAutofill);
   element.addEventListener('focus', onFocus);
+  element.addEventListener('compositionstart', onCompositionStart);
+  element.addEventListener('compositionend', onCompositionEnd);
   const removeEnterSubmission = createEnterSubmission(element, () => options.enterSubmit === true && !options.disabled);
   if (options.autoFocus && !options.disabled) {
     // FLD-FOC-04: the renderer replaces a prerendered element when the page becomes interactive, which loses the focus
@@ -705,7 +861,7 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
     }
   }
   if (editedBeforeAttach) {
-    report('input', undefined);
+    report('input', undefined, { revision: ++inputRevision });
   }
   if (reports && !options.disabled) {
     reportFocusIfActive();
@@ -718,6 +874,16 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
       options = parseOptions<FormOptions>(optionsJson).control ?? {};
       enroll();
       apply(options, previous);
+      if (!reports && options.reportEvents !== false) {
+        listen(true);
+        const current = valueOf(element);
+        if (current !== tracked) {
+          tracked = current;
+          report('input', undefined, { revision: ++inputRevision });
+        }
+      } else {
+        listen(options.reportEvents !== false);
+      }
       if ((options.revision ?? 0) > (previous.revision ?? 0)) {
         report('sync', undefined);
       }
@@ -729,12 +895,11 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
     dispose() {
       withdraw();
       clearTimeout(enterTimer);
-      element.removeEventListener('input', onValue);
-      element.removeEventListener('change', onValue);
-      element.removeEventListener('blur', onBlur);
-      element.removeEventListener('keydown', onKeyDown);
+      listen(false);
       element.removeEventListener('change', onAutofill);
       element.removeEventListener('focus', onFocus);
+      element.removeEventListener('compositionstart', onCompositionStart);
+      element.removeEventListener('compositionend', onCompositionEnd);
       removeEnterSubmission();
       stopWatchingLabels?.();
       stopWatchingLabels = null;
@@ -824,14 +989,71 @@ function attachLabel(element: HTMLElement, initial: FormLabelOptions, channel: T
 // FRM-EVT-01, FFI-ALG-05, FFI-FOC-01/02, FRM-FOC-01/02 (ADR 04 Amendments 2026-10-18, the form row; the submit half of
 // M2 track 2). The native submit is always prevented and reported with the state of every enrolled control; C#'s answer
 // re-issues it with requestSubmit(submitter) behind a one-shot pass flag, focuses the first invalid control, or does
-// nothing (design point F1: the answer is the result of the OnSubmitRequest invocation).
-function attachForm(element: HTMLElement, initial: FormSubmitOptions, twinReference: DotNetTwin): TwinHandle {
+// nothing (design point F1: the answer is the result of the OnSubmitRequest invocation). On a runtime that is not
+// in-process (Server) a request that validated answers `proceed` with no callback run, and the module sends the commit
+// (OnSubmitCommit) only when no control changed since the read, so OnSubmit runs once, with the values C# validated; a
+// change sends the request again (the review of audit F5).
+function attachForm(element: HTMLElement, initial: FormSubmitOptions, twinReference: DotNetTwin): FormElementTwinHandle {
   let options = initial;
   let pass = false;
   const token = initial.token || null;
   const record = token !== null ? formRecord(token) : null;
   if (record) {
     record.element = element;
+  }
+  (element as HTMLElement & { [formAttached]?: boolean })[formAttached] = true;
+
+  // FRM-EVT-01, FFI-EVT-01 (audit F5): what each enrolled control held when it was last read for C#, so a submission
+  // posts only values C# validated.
+  let lastRead = new Map<EnrolledControl, HeldState>();
+
+  // FFI-FRM-04: every enrolled control's state, in enrolment order. A read no submission started (audit F2) also has each
+  // control without an id report a `sync`, since C# finds a state by its id; those reports go before the read's answer.
+  function readControls(syncUnkeyed: boolean): FormControlState[] {
+    const states: FormControlState[] = [];
+    const read = new Map<EnrolledControl, HeldState>();
+    for (const control of record?.controls ?? []) {
+      const state = control.read();
+      states.push(state);
+      read.set(control, heldState(control.element));
+      if (syncUnkeyed && state.id === '') {
+        control.sync();
+      }
+    }
+    lastRead = read;
+    return states;
+  }
+
+  // Whether a control's value or checked state differs from the last read, or a control enrolled or left since.
+  function changedSinceRead(): boolean {
+    const controls = record?.controls ?? new Set<EnrolledControl>();
+    if (controls.size !== lastRead.size) {
+      return true;
+    }
+    for (const control of controls) {
+      if (!sameState(lastRead.get(control), heldState(control.element))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function send(method: 'OnSubmitRequest' | 'OnSubmitCommit', info: EventInfo, submitter: HTMLElement | null): void {
+    const payload: FormSubmitRequest = {
+      event: info,
+      submitterId: submitter?.id || null,
+      controls: method === 'OnSubmitRequest' ? readControls(false) : [],
+    };
+    twinReference.invokeMethodAsync<string>(method, JSON.stringify(payload)).then(
+      (answerJson) => act(JSON.parse(answerJson) as FormSubmitAnswer, submitter, info),
+      (error: unknown) => {
+        // The circuit is gone: nothing to submit. Anything else is a fault the page should see (audit F8); C# routes the
+        // consumer's own exceptions to the form's error boundary before they get here.
+        if (!isDisconnection(error)) {
+          console.error(error);
+        }
+      },
+    );
   }
 
   function onSubmit(event: Event): void {
@@ -841,40 +1063,67 @@ function attachForm(element: HTMLElement, initial: FormSubmitOptions, twinRefere
       return;
     }
     event.preventDefault();
-    const submitter = (event as SubmitEvent).submitter ?? null;
-    const request: FormSubmitRequest = {
-      event: eventInfo(event),
-      submitterId: submitter?.id || null,
-      controls: Array.from(record?.controls ?? [], (control) => control.read()),
-    };
-    twinReference.invokeMethodAsync<string>('OnSubmitRequest', JSON.stringify(request)).then(
-      (answerJson) => act(JSON.parse(answerJson) as FormSubmitAnswer, submitter),
-      () => {
-        // The circuit is gone: nothing to submit.
-      },
-    );
+    send('OnSubmitRequest', eventInfo(event), (event as SubmitEvent).submitter ?? null);
   }
 
-  function act(answer: FormSubmitAnswer, submitter: HTMLElement | null): void {
+  function act(answer: FormSubmitAnswer, submitter: HTMLElement | null, info: EventInfo): void {
     if (answer.verdict === 'blocked') {
       focusFirstInvalid(element, record, answer.focus ?? []);
       return;
     }
-    if (answer.verdict !== 'submit' || !(element instanceof HTMLFormElement) || !element.isConnected) {
+    if (!(element instanceof HTMLFormElement) || !element.isConnected) {
       return;
     }
-    const button = submitter && submitter.isConnected && (submitter as HTMLButtonElement).form === element ? (submitter as HTMLButtonElement) : undefined;
+    if (answer.verdict === 'proceed') {
+      // Audit F5 and its review: a control changed while C# validated (a round trip on Server); C# is asked again with the
+      // controls as they are now, and no callback has run yet. Otherwise C# runs the callbacks once, on the commit.
+      send(changedSinceRead() ? 'OnSubmitRequest' : 'OnSubmitCommit', info, submitter);
+      return;
+    }
+    if (answer.verdict === 'submit') {
+      const button = submitter && submitter.isConnected && (submitter as HTMLButtonElement).form === element ? (submitter as HTMLButtonElement) : undefined;
+      submitConfirmed(element, button);
+    }
+  }
+
+  // FRM-EVT-01, FFI-EVT-01 (the review of audit F5): the browser posts what the controls hold when the re-issued
+  // submission builds its entry list, inside requestSubmit. A control that changed after the read C# confirmed (while
+  // OnSubmit ran, or while its answer travelled) holds the confirmed state for that synchronous submission, and the user's
+  // state, with a text control's selection, is put back after it; so the post carries the values OnSubmit received. A
+  // control whose state cannot be written back exactly (canWriteState) is left as the user holds it and posted so.
+  function submitConfirmed(form: HTMLFormElement, button: HTMLButtonElement | undefined): void {
+    const changed: [Element, HeldState, ReturnType<typeof selectionOf>][] = [];
+    for (const [control, confirmed] of lastRead) {
+      const current = heldState(control.element);
+      if (control.element.isConnected && !sameState(confirmed, current) && canWriteState(control.element, control.composing())) {
+        changed.push([control.element, current, selectionOf(control.element)]);
+        writeState(control.element, confirmed);
+      }
+    }
     pass = true;
     try {
-      element.requestSubmit(button);
+      form.requestSubmit(button);
     } finally {
       pass = false;
+      for (const [control, current, selection] of changed) {
+        writeState(control, current);
+        if (selection) {
+          try {
+            (control as HTMLInputElement).setSelectionRange(selection[0], selection[1], selection[2]);
+          } catch {
+            // A type without a selection.
+          }
+        }
+      }
     }
   }
 
   element.addEventListener('submit', onSubmit);
 
   return {
+    read() {
+      return JSON.stringify({ controls: readControls(true) } satisfies FormControlStates);
+    },
     update(optionsJson: string) {
       const previous = options;
       options = parseOptions<FormOptions>(optionsJson).submit ?? {};
@@ -885,6 +1134,7 @@ function attachForm(element: HTMLElement, initial: FormSubmitOptions, twinRefere
     },
     dispose() {
       element.removeEventListener('submit', onSubmit);
+      delete (element as HTMLElement & { [formAttached]?: boolean })[formAttached];
       if (record && token !== null && record.element === element) {
         record.element = null;
         releaseFormRecord(token, record);

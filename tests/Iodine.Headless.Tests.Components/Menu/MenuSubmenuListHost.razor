@@ -1,0 +1,22 @@
+@namespace Iodine.Headless.Tests.Components
+@* MNU-ARIA-13's tree (MenuSubmenuTrigger.tsx:66, 241): a menu open from the start whose popup holds a submenu, also open,
+   whose popup (`submenu-popup`) holds a `Menu.List` (`submenu-list`) of one item. *@
+<MenuRoot TPayload="NoPayload" DefaultOpen="true">
+    <MenuTrigger TPayload="NoPayload">Actions</MenuTrigger>
+    <MenuPortal>
+        <MenuPositioner>
+            <MenuPopup>
+                <MenuSubmenuRoot DefaultOpen="true">
+                    <MenuSubmenuTrigger data-testid="submenu-trigger">More</MenuSubmenuTrigger>
+                    <MenuPortal>
+                        <MenuPositioner>
+                            <MenuPopup data-testid="submenu-popup">
+                                <MenuList data-testid="submenu-list"><MenuItem>Copy</MenuItem></MenuList>
+                            </MenuPopup>
+                        </MenuPositioner>
+                    </MenuPortal>
+                </MenuSubmenuRoot>
+            </MenuPopup>
+        </MenuPositioner>
+    </MenuPortal>
+</MenuRoot>

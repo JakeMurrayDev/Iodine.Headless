@@ -77,6 +77,17 @@ internal sealed record InteractionsSessionOptions
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int Answered { get; init; }
 
+    // ADR 04 Amendments 2026-12-01 (the effective open state): the module counts a trigger's request in flight until C# has
+    // run it. The answer is a high-water mark, so two answers sent in one update lose no number, and the update that carries it
+    // carries the commit's relay when the request committed one.
+    /// <summary>Gets the number of the last trigger request the popup ran, committed or not.</summary>
+    /// <value>
+    /// The highest <see cref="InteractionsRequest.Request"/> or <see cref="InteractionsPress.Request"/> the popup's store has
+    /// run, every lower number included; the default 0 is not sent.
+    /// </value>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int Ran { get; init; }
+
     /// <summary>Gets the dismissal configuration.</summary>
     /// <value>The configuration, or <see langword="null"/> when nothing dismisses the popup.</value>
     public InteractionsDismissOptions? Dismiss { get; init; }

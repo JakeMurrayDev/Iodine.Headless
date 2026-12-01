@@ -72,9 +72,18 @@ public sealed class TabsTwinContractTests
     {
         await using TabsTwin twin = new(new NoRuntime());
         List<TabsSelection> reported = [];
-        twin.SelectionReported += reported.Add;
+        TaskCompletionSource ran = new();
+        twin.SelectionHandler = selection =>
+        {
+            reported.Add(selection);
+            return ran.Task;
+        };
 
-        twin.OnSelect($$"""{"tabId":"base-ui-7","direction":"right","event":{{ClickJson}}}""");
+        // The audit of 2026-12-01, F4: the report's answer is the handler's task, so the module learns when the activation ran.
+        Task answer = twin.OnSelect($$"""{"tabId":"base-ui-7","direction":"right","event":{{ClickJson}}}""");
+        Assert.False(answer.IsCompleted);
+        ran.SetResult();
+        await answer;
 
         TabsSelection selection = Assert.Single(reported);
         Assert.Equal("base-ui-7", selection.TabId);

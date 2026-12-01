@@ -15,15 +15,29 @@ import { gotoPopupFixture, openChanges, pressInPage, settle, type PopupFixtureOp
 //   witnessed by mutation records and capture listeners, never by frame polls. The assertions do not depend on the
 //   runner's speed (issue 114's rule; PR 170's WebAssembly run 41703479207 measured 365 ms against a fixed 300 ms bound):
 //   they assert the order of the recorded markers, whether a marker held inside the keydown's own task (before a timer
-//   the keydown's capture listener starts), and, on Server, the floor the added delay puts under each leg.
+//   the keydown's capture listener starts), and, on Server, the floor the added delay puts under each leg. The same rows
+//   run again on Server at 200 ms one way as a gate on the number of legs (`legsCeiling`): there two legs and four differ
+//   by 800 ms, far more than a loaded runner's own work, where at 75 ms one run measured 320 ms against a 292 ms ceiling.
 
 const ONE_WAY_MS = 75;
 
+/** The one-way delay of the gate's runs: two legs and four are 800 ms apart there (the review of 2026-12-01). */
+const GATE_ONE_WAY_MS = 200;
+
 /**
- * The least time `count` delayed legs of the circuit take, as the page sees it: each leg waits `ONE_WAY_MS` in the
- * route, whose timers (libuv's cached clock) may fire up to a millisecond early, and the figures are rounded.
+ * The least time `count` delayed legs of the circuit take, as the page sees it: each leg waits `oneWay` in the route,
+ * whose timers (libuv's cached clock) may fire up to a millisecond early, and the figures are rounded.
  */
-const legsFloor = (count: number): number => count * ONE_WAY_MS - 2 * count;
+const legsFloor = (count: number, oneWay = ONE_WAY_MS): number => count * oneWay - 2 * count;
+
+/**
+ * The most time a span of `count` delayed legs may take: less than the floor of two more legs. A span that crosses two
+ * legs more than its chain (a mirror or a cancel that takes four legs instead of two) fails, and the runner's own work has
+ * a leg and a half of headroom (the audit of 2026-12-01, Composite F7: b95aef59 kept the floors and dropped every upper
+ * bound, as issue 114's rule forbids bounds in fixed milliseconds; this one is in legs of the delay). Asserted in the
+ * gate's runs only, at `GATE_ONE_WAY_MS`, where the headroom is 392 ms.
+ */
+const legsCeiling = (count: number, oneWay: number): number => legsFloor(count + 2, oneWay);
 
 interface Frame {
   up: boolean;
@@ -366,243 +380,269 @@ async function markStart(page: Page): Promise<void> {
 
 const since = (t: Record<string, number>, from: string, to: string) => Math.round(t[to]! - t[from]!);
 
-test.describe("ADR 01's list rows", () => {
-  // The highlight's writer is JavaScript's; C#'s `Highlighted` (a mirrored field) follows the report (RND-STA-01's row:
-  // CMP-STA-31, CMP-DOM-04, CMP-EVT-04).
-  test("port: the Highlighted mirror trails the module's data-highlighted by the report's leg and C#'s render", async ({ page, mode }) => {
-    await gotoMeasure(page, mode, { n: 100 }, mode === 'server' ? ONE_WAY_MS : 0);
-    await openByKeyboard(page);
-    await startWitness(page, [
-      { name: 'written', ...menuItemAt(2, 'data-highlighted') },
-      { name: 'mirrored', ...menuItemAt(2, 'data-mirrored-highlighted') },
-    ]);
+// The rows at 75 ms one way, the figures ADR 01 cites, with their floors; then, on Server only, the same rows at 200 ms one
+// way, which also assert the ceiling. The gate's runs are coverage titles (ADR 11 Amendments 2026-11-19): the base has the
+// legs they bound.
+for (const { oneWay, gate } of [
+  { oneWay: ONE_WAY_MS, gate: false },
+  { oneWay: GATE_ONE_WAY_MS, gate: true },
+]) {
+  test.describe(gate ? "ADR 01's list rows, the gate on their legs at 200 ms one way" : "ADR 01's list rows", gate ? { tag: '@coverage' } : {}, () => {
+    test.skip(({ mode }) => gate && mode !== 'server', 'WebAssembly has no circuit to delay.');
 
-    await page.keyboard.press('ArrowDown');
-    await expect(item(page, 2)).toHaveAttribute('data-mirrored-highlighted', '');
-
-    const t = await times(page);
-    const k = await inKeydownTask(page);
-    const figure = { written: since(t, 'keydown', 'written'), mirrored: since(t, 'keydown', 'mirrored'), lag: since(t, 'written', 'mirrored'), inKeydown: k };
-    logFigure('Highlighted mirror lag', figure);
-    // The module writes in the keydown's task; the mirror follows it, on Server after the report's leg and the render's.
-    expect(k.written).toBe(true);
-    expectOrder(t, ['keydown', 'written', 'mirrored']);
-    if (mode === 'server') {
-      expect(k.mirrored).toBe(false);
-      expect(figure.lag).toBeGreaterThanOrEqual(legsFloor(2));
-    }
-  });
-
-  // ADR 01's "JS-owned values that originate in C# state" row: a C#-origin highlight is sent at once with a revision.
-  test('port: a C#-origin highlight request reaches the module one leg after C# makes it', async ({ page, mode }) => {
-    const { fixture } = await gotoMeasure(page, mode, { n: 100, highlight: 5 }, mode === 'server' ? ONE_WAY_MS : 0);
-    await openByKeyboard(page);
-    await startWitness(page, [
-      { name: 'written', ...menuItemAt(5, 'data-highlighted') },
-      { name: 'mirrored', ...menuItemAt(5, 'data-mirrored-highlighted') },
-    ]);
-
-    await markStart(page);
-    await pressInPage(fixture.locator('[data-highlight-from-csharp]'));
-    await expect(item(page, 5)).toHaveAttribute('data-mirrored-highlighted', '');
-    await expect(item(page, 5)).toBeFocused();
-
-    const t = await times(page);
-    const figure = { written: since(t, 'start', 'written'), mirrored: since(t, 'start', 'mirrored') };
-    logFigure('C#-origin highlight request', figure);
-    // The request goes out with the press's own answer, before the mirror, which waits for the module's report.
-    expectOrder(t, ['start', 'written', 'mirrored']);
-    if (mode === 'server') {
-      // The press's leg up and the request's leg down; then the report's leg up and the render's leg down.
-      expect(figure.written).toBeGreaterThanOrEqual(legsFloor(2));
-      expect(figure.mirrored - figure.written).toBeGreaterThanOrEqual(legsFloor(2));
-    }
-  });
-
-  // CMP-STA-37, CMP-KEY-21: the open by an arrow key is C#'s (a round trip on Server), then the floating handle attaches
-  // after the portal's move and highlights the first item.
-  test('port: the open by ArrowDown highlights the first item after the open round trip and the floating attach', async ({ page, mode }) => {
-    await gotoMeasure(page, mode, { n: 100 }, mode === 'server' ? ONE_WAY_MS : 0);
-    await startWitness(page, [
-      { name: 'expanded', selector: '[data-testid="trigger"]', attribute: 'aria-expanded', value: 'true' },
-      { name: 'rendered', selector: '[role="menuitem"]', attribute: 'role' },
-      { name: 'moved', selector: '[data-testid="popup"]', outside: container },
-      { name: 'focusManaged', selector: '[data-handle-attached]', attribute: 'data-handle-attached' },
-      { name: 'highlighted', ...menuItemAt(0, 'data-highlighted') },
-      { name: 'focused', selector: '[role="menuitem"]', focused: true },
-    ]);
-    await page.getByTestId('trigger').focus();
-
-    await page.keyboard.press('ArrowDown');
-    await expect(item(page, 0)).toBeFocused();
-    await expect(item(page, 0)).toHaveAttribute('data-highlighted', '');
-
-    const t = await times(page);
-    const figure = {
-      expanded: since(t, 'keydown', 'expanded'),
-      rendered: since(t, 'keydown', 'rendered'),
-      moved: since(t, 'keydown', 'moved'),
-      focusManaged: since(t, 'keydown', 'focusManaged'),
-      highlighted: since(t, 'keydown', 'highlighted'),
-      attach: since(t, 'rendered', 'highlighted'),
+    /** The ceiling on a span of `count` legs, asserted in the gate's runs. */
+    const expectBelowCeiling = (span: number, count: number): void => {
+      if (gate) {
+        expect(span).toBeLessThan(legsCeiling(count, oneWay));
+      }
     };
-    logFigure('open by ArrowDown to the first item highlighted', figure);
-    // The open is C#'s commit (the trigger's aria-expanded) and render; the portal moves the popup; only then does the
-    // floating handle, attached after the move, highlight the first item.
-    expectOrder(t, ['keydown', 'expanded', 'highlighted']);
-    expectOrder(t, ['keydown', 'rendered', 'moved', 'highlighted']);
-    if (mode === 'server') {
-      // The open request's leg up and the commit's render down.
-      expect(figure.expanded).toBeGreaterThanOrEqual(legsFloor(2));
-    }
-  });
 
-  // CMP-STA-06, STA-07, STA-17 into the CMP-STA-10 row: an item C# adds registers in the render that creates it, the
-  // root sends the registration from its after-render, and the module reports the new order.
-  test("port: an item added by a re-render reaches the module's order report one leg after its render", async ({ page, mode }) => {
-    const { fixture } = await gotoMeasure(page, mode, { n: 100, reportItems: true }, mode === 'server' ? ONE_WAY_MS : 0);
-    await page.getByTestId('trigger').click();
-    await expect(fixture).toHaveAttribute('data-order', '100');
-    // The first order report is not the open's end: on Server, once the items attach without importing their module
-    // (ADR 04 Amendments 2026-11-28), it reaches C# two legs before the popup's transition completes. An add pressed in
-    // that tail splits C#'s renders, and the registration rides an earlier batch than the one that creates the item.
-    // The barrier waits for the open's messages (design point 10-179e (c), chosen by the user 2026-11-29).
-    await settle(fixture);
-    await page.evaluate(() => {
-      const w = window as unknown as { __t: Record<string, number>; DotNet: { DotNetObject: { prototype: Record<string, unknown> } } };
-      const prototype = w.DotNet.DotNetObject.prototype;
-      const original = prototype.invokeMethodAsync as (...args: unknown[]) => unknown;
-      prototype.invokeMethodAsync = function (this: unknown, ...args: unknown[]) {
-        if (args[0] === 'OnItemsChange') {
-          w.__t.reported ??= performance.now();
-        }
-        return original.apply(this, args);
-      };
+    // The highlight's writer is JavaScript's; C#'s `Highlighted` (a mirrored field) follows the report (RND-STA-01's row:
+    // CMP-STA-31, CMP-DOM-04, CMP-EVT-04).
+    test("port: the Highlighted mirror trails the module's data-highlighted by the report's leg and C#'s render", async ({ page, mode }) => {
+      await gotoMeasure(page, mode, { n: 100 }, mode === 'server' ? oneWay : 0);
+      await openByKeyboard(page);
+      await startWitness(page, [
+        { name: 'written', ...menuItemAt(2, 'data-highlighted') },
+        { name: 'mirrored', ...menuItemAt(2, 'data-mirrored-highlighted') },
+      ]);
+
+      await page.keyboard.press('ArrowDown');
+      await expect(item(page, 2)).toHaveAttribute('data-mirrored-highlighted', '');
+
+      const t = await times(page);
+      const k = await inKeydownTask(page);
+      const figure = { written: since(t, 'keydown', 'written'), mirrored: since(t, 'keydown', 'mirrored'), lag: since(t, 'written', 'mirrored'), inKeydown: k };
+      logFigure('Highlighted mirror lag', figure);
+      // The module writes in the keydown's task; the mirror follows it, on Server after the report's leg and the render's.
+      expect(k.written).toBe(true);
+      expectOrder(t, ['keydown', 'written', 'mirrored']);
+      if (mode === 'server') {
+        expect(k.mirrored).toBe(false);
+        expect(figure.lag).toBeGreaterThanOrEqual(legsFloor(2, oneWay));
+        expectBelowCeiling(figure.lag, 2);
+      }
     });
-    await startWitness(page, [
-      { name: 'rendered', selector: '[role="menuitem"]', count: 101 },
-      { name: 'mirrored', selector: container, attribute: 'data-order', value: '101' },
-    ]);
 
-    await markStart(page);
-    await pressInPage(fixture.locator('[data-add-item]'));
-    await expect(fixture).toHaveAttribute('data-order', '101');
+    // ADR 01's "JS-owned values that originate in C# state" row: a C#-origin highlight is sent at once with a revision.
+    test('port: a C#-origin highlight request reaches the module one leg after C# makes it', async ({ page, mode }) => {
+      const { fixture } = await gotoMeasure(page, mode, { n: 100, highlight: 5 }, mode === 'server' ? oneWay : 0);
+      await openByKeyboard(page);
+      await startWitness(page, [
+        { name: 'written', ...menuItemAt(5, 'data-highlighted') },
+        { name: 'mirrored', ...menuItemAt(5, 'data-mirrored-highlighted') },
+      ]);
 
-    const t = await times(page);
-    const figure = { rendered: since(t, 'start', 'rendered'), reported: since(t, 'start', 'reported'), afterRender: since(t, 'rendered', 'reported'), csharp: since(t, 'start', 'mirrored') };
-    logFigure('registry change after a re-render to the order report', figure);
-    // The render that creates the item, then the module's report of the registration the root sends from its
-    // after-render, then C#'s count of the report. On WebAssembly the render, the after-render and the report run in one
-    // task, so the render's mutation record (a microtask) is timed after the report's call.
-    expectOrder(t, ['start', 'reported', 'mirrored']);
-    expectOrder(t, ['start', 'rendered', 'mirrored']);
-    if (mode === 'server') {
-      expectOrder(t, ['rendered', 'reported']);
-      // The render's completion up and the after-render's registration down; then the report up and its render down.
-      expect(figure.afterRender).toBeGreaterThanOrEqual(legsFloor(2));
-      expect(figure.csharp - figure.reported).toBeGreaterThanOrEqual(legsFloor(2));
-    }
-  });
+      await markStart(page);
+      await pressInPage(fixture.locator('[data-highlight-from-csharp]'));
+      await expect(item(page, 5)).toHaveAttribute('data-mirrored-highlighted', '');
+      await expect(item(page, 5)).toBeFocused();
 
-  // A closed list's typeahead match (CMP-EVT-10): the module matches in the keydown and reports the index; the family's
-  // value request starts when C# has it.
-  test("port: a closed list's typeahead match reaches C# one leg after the key", async ({ page, mode }) => {
-    const { fixture } = await gotoMeasure(page, mode, { n: 100, labels: true }, mode === 'server' ? ONE_WAY_MS : 0);
-    await startWitness(page, [{ name: 'matched', selector: container, attribute: 'data-matches', includes: '0' }]);
-    await page.getByTestId('trigger').focus();
+      const t = await times(page);
+      const figure = { written: since(t, 'start', 'written'), mirrored: since(t, 'start', 'mirrored') };
+      logFigure('C#-origin highlight request', figure);
+      // The request goes out with the press's own answer, before the mirror, which waits for the module's report.
+      expectOrder(t, ['start', 'written', 'mirrored']);
+      if (mode === 'server') {
+        // The press's leg up and the request's leg down; then the report's leg up and the render's leg down.
+        expect(figure.written).toBeGreaterThanOrEqual(legsFloor(2, oneWay));
+        expectBelowCeiling(figure.written, 2);
+        expect(figure.mirrored - figure.written).toBeGreaterThanOrEqual(legsFloor(2, oneWay));
+        expectBelowCeiling(figure.mirrored - figure.written, 2);
+      }
+    });
 
-    await page.keyboard.press('I');
-    await expect(fixture).not.toHaveAttribute('data-matches', '');
+    // CMP-STA-37, CMP-KEY-21: the open by an arrow key is C#'s (a round trip on Server), then the floating handle attaches
+    // after the portal's move and highlights the first item.
+    test('port: the open by ArrowDown highlights the first item after the open round trip and the floating attach', async ({ page, mode }) => {
+      await gotoMeasure(page, mode, { n: 100 }, mode === 'server' ? oneWay : 0);
+      await startWitness(page, [
+        { name: 'expanded', selector: '[data-testid="trigger"]', attribute: 'aria-expanded', value: 'true' },
+        { name: 'rendered', selector: '[role="menuitem"]', attribute: 'role' },
+        { name: 'moved', selector: '[data-testid="popup"]', outside: container },
+        { name: 'focusManaged', selector: '[data-handle-attached]', attribute: 'data-handle-attached' },
+        { name: 'highlighted', ...menuItemAt(0, 'data-highlighted') },
+        { name: 'focused', selector: '[role="menuitem"]', focused: true },
+      ]);
+      await page.getByTestId('trigger').focus();
 
-    const t = await times(page);
-    const figure = { csharp: since(t, 'keydown', 'matched'), index: await fixture.getAttribute('data-matches') };
-    logFigure("closed list's typeahead match to C#", figure);
-    await expect(page.getByTestId('trigger')).toHaveAttribute('aria-expanded', 'false');
-    expectOrder(t, ['keydown', 'matched']);
-    if (mode === 'server') {
-      // The report's leg up and the render's leg down.
-      expect(figure.csharp).toBeGreaterThanOrEqual(legsFloor(2));
-    }
-  });
-
-  // ADR 01's "C#-origin consumer vetoes" row, the decision point `navigate` (ADR 04 Amendments 2026-10-22, option (i)):
-  // on WebAssembly the consumer's `onkeydown` runs inside the keydown and its PreventPartHandler() keeps the highlight;
-  // on Server the module moves first and the handler runs a round trip later, where the veto cannot apply.
-  test("port: navigate: a consumer's veto of an arrow key applies on WebAssembly and cannot apply on Server, where the handler runs a leg after the move", async ({ page, mode }) => {
-    const { fixture } = await gotoMeasure(page, mode, { n: 100, veto: true }, mode === 'server' ? ONE_WAY_MS : 0);
-    await page.getByTestId('trigger').click();
-    await expect(page.getByRole('menu')).toBeFocused();
-    await page.keyboard.press('Home');
-    await expect(fixture).toHaveAttribute('data-vetoes', '1');
-    if (mode === 'server') {
+      await page.keyboard.press('ArrowDown');
+      await expect(item(page, 0)).toBeFocused();
       await expect(item(page, 0)).toHaveAttribute('data-highlighted', '');
-    } else {
-      await expect(page.locator('[role="menuitem"][data-highlighted]')).toHaveCount(0);
-    }
-    await startWitness(page, [
-      { name: 'moved', ...menuItemAt(1, 'data-highlighted') },
-      { name: 'vetoed', selector: container, attribute: 'data-vetoes', value: '2' },
-    ]);
 
-    await page.keyboard.press('ArrowDown');
-    await expect(fixture).toHaveAttribute('data-vetoes', '2');
-    await settle(fixture);
+      const t = await times(page);
+      const figure = {
+        expanded: since(t, 'keydown', 'expanded'),
+        rendered: since(t, 'keydown', 'rendered'),
+        moved: since(t, 'keydown', 'moved'),
+        focusManaged: since(t, 'keydown', 'focusManaged'),
+        highlighted: since(t, 'keydown', 'highlighted'),
+        attach: since(t, 'rendered', 'highlighted'),
+      };
+      logFigure('open by ArrowDown to the first item highlighted', figure);
+      // The open is C#'s commit (the trigger's aria-expanded) and render; the portal moves the popup; only then does the
+      // floating handle, attached after the move, highlight the first item.
+      expectOrder(t, ['keydown', 'expanded', 'highlighted']);
+      expectOrder(t, ['keydown', 'rendered', 'moved', 'highlighted']);
+      if (mode === 'server') {
+        // The open request's leg up and the commit's render down.
+        expect(figure.expanded).toBeGreaterThanOrEqual(legsFloor(2, oneWay));
+        expectBelowCeiling(figure.expanded, 2);
+      }
+    });
 
-    const t = await times(page);
-    const k = await inKeydownTask(page);
-    if (mode === 'server') {
-      await expect(item(page, 1)).toHaveAttribute('data-highlighted', '');
-      const figure = { moved: since(t, 'keydown', 'moved'), handler: since(t, 'keydown', 'vetoed'), inKeydown: k };
-      logFigure('navigate: the consumer handler after the move (Server)', figure);
-      // The module moves in the keydown's task; the handler's count comes a round trip later.
-      expect(k.moved).toBe(true);
-      expectOrder(t, ['keydown', 'moved', 'vetoed']);
-      expect(figure.handler - figure.moved).toBeGreaterThanOrEqual(legsFloor(2));
-    } else {
-      await expect(page.locator('[role="menuitem"][data-highlighted]')).toHaveCount(0);
-      const figure = { handler: since(t, 'keydown', 'vetoed'), inKeydown: k };
-      logFigure('navigate: the consumer handler in the keydown (WebAssembly)', figure);
-      expect(t.moved).toBeUndefined();
-      // The handler runs inside the keydown: its count is rendered in the keydown's task.
-      expect(k.vetoed).toBe(true);
-      expectOrder(t, ['keydown', 'vetoed']);
-    }
+    // CMP-STA-06, STA-07, STA-17 into the CMP-STA-10 row: an item C# adds registers in the render that creates it, the
+    // root sends the registration from its after-render, and the module reports the new order.
+    test("port: an item added by a re-render reaches the module's order report one leg after its render", async ({ page, mode }) => {
+      const { fixture } = await gotoMeasure(page, mode, { n: 100, reportItems: true }, mode === 'server' ? oneWay : 0);
+      await page.getByTestId('trigger').click();
+      await expect(fixture).toHaveAttribute('data-order', '100');
+      // The first order report is not the open's end: on Server, once the items attach without importing their module
+      // (ADR 04 Amendments 2026-11-28), it reaches C# two legs before the popup's transition completes. An add pressed in
+      // that tail splits C#'s renders, and the registration rides an earlier batch than the one that creates the item.
+      // The barrier waits for the open's messages (design point 10-179e (c), chosen by the user 2026-11-29).
+      await settle(fixture);
+      await page.evaluate(() => {
+        const w = window as unknown as { __t: Record<string, number>; DotNet: { DotNetObject: { prototype: Record<string, unknown> } } };
+        const prototype = w.DotNet.DotNetObject.prototype;
+        const original = prototype.invokeMethodAsync as (...args: unknown[]) => unknown;
+        prototype.invokeMethodAsync = function (this: unknown, ...args: unknown[]) {
+          if (args[0] === 'OnItemsChange') {
+            w.__t.reported ??= performance.now();
+          }
+          return original.apply(this, args);
+        };
+      });
+      await startWitness(page, [
+        { name: 'rendered', selector: '[role="menuitem"]', count: 101 },
+        { name: 'mirrored', selector: container, attribute: 'data-order', value: '101' },
+      ]);
+
+      await markStart(page);
+      await pressInPage(fixture.locator('[data-add-item]'));
+      await expect(fixture).toHaveAttribute('data-order', '101');
+
+      const t = await times(page);
+      const figure = { rendered: since(t, 'start', 'rendered'), reported: since(t, 'start', 'reported'), afterRender: since(t, 'rendered', 'reported'), csharp: since(t, 'start', 'mirrored') };
+      logFigure('registry change after a re-render to the order report', figure);
+      // The render that creates the item, then the module's report of the registration the root sends from its
+      // after-render, then C#'s count of the report. On WebAssembly the render, the after-render and the report run in one
+      // task, so the render's mutation record (a microtask) is timed after the report's call.
+      expectOrder(t, ['start', 'reported', 'mirrored']);
+      expectOrder(t, ['start', 'rendered', 'mirrored']);
+      if (mode === 'server') {
+        expectOrder(t, ['rendered', 'reported']);
+        // The render's completion up and the after-render's registration down; then the report up and its render down.
+        expect(figure.afterRender).toBeGreaterThanOrEqual(legsFloor(2, oneWay));
+        expectBelowCeiling(figure.afterRender, 2);
+        expect(figure.csharp - figure.reported).toBeGreaterThanOrEqual(legsFloor(2, oneWay));
+        expectBelowCeiling(figure.csharp - figure.reported, 2);
+      }
+    });
+
+    // A closed list's typeahead match (CMP-EVT-10): the module matches in the keydown and reports the index; the family's
+    // value request starts when C# has it.
+    test("port: a closed list's typeahead match reaches C# one leg after the key", async ({ page, mode }) => {
+      const { fixture } = await gotoMeasure(page, mode, { n: 100, labels: true }, mode === 'server' ? oneWay : 0);
+      await startWitness(page, [{ name: 'matched', selector: container, attribute: 'data-matches', includes: '0' }]);
+      await page.getByTestId('trigger').focus();
+
+      await page.keyboard.press('I');
+      await expect(fixture).not.toHaveAttribute('data-matches', '');
+
+      const t = await times(page);
+      const figure = { csharp: since(t, 'keydown', 'matched'), index: await fixture.getAttribute('data-matches') };
+      logFigure("closed list's typeahead match to C#", figure);
+      await expect(page.getByTestId('trigger')).toHaveAttribute('aria-expanded', 'false');
+      expectOrder(t, ['keydown', 'matched']);
+      if (mode === 'server') {
+        // The report's leg up and the render's leg down.
+        expect(figure.csharp).toBeGreaterThanOrEqual(legsFloor(2, oneWay));
+        expectBelowCeiling(figure.csharp, 2);
+      }
+    });
+
+    // ADR 01's "C#-origin consumer vetoes" row, the decision point `navigate` (ADR 04 Amendments 2026-10-22, option (i)):
+    // on WebAssembly the consumer's `onkeydown` runs inside the keydown and its PreventPartHandler() keeps the highlight;
+    // on Server the module moves first and the handler runs a round trip later, where the veto cannot apply.
+    test("port: navigate: a consumer's veto of an arrow key applies on WebAssembly and cannot apply on Server, where the handler runs a leg after the move", async ({ page, mode }) => {
+      const { fixture } = await gotoMeasure(page, mode, { n: 100, veto: true }, mode === 'server' ? oneWay : 0);
+      await page.getByTestId('trigger').click();
+      await expect(page.getByRole('menu')).toBeFocused();
+      await page.keyboard.press('Home');
+      await expect(fixture).toHaveAttribute('data-vetoes', '1');
+      if (mode === 'server') {
+        await expect(item(page, 0)).toHaveAttribute('data-highlighted', '');
+      } else {
+        await expect(page.locator('[role="menuitem"][data-highlighted]')).toHaveCount(0);
+      }
+      await startWitness(page, [
+        { name: 'moved', ...menuItemAt(1, 'data-highlighted') },
+        { name: 'vetoed', selector: container, attribute: 'data-vetoes', value: '2' },
+      ]);
+
+      await page.keyboard.press('ArrowDown');
+      await expect(fixture).toHaveAttribute('data-vetoes', '2');
+      await settle(fixture);
+
+      const t = await times(page);
+      const k = await inKeydownTask(page);
+      if (mode === 'server') {
+        await expect(item(page, 1)).toHaveAttribute('data-highlighted', '');
+        const figure = { moved: since(t, 'keydown', 'moved'), handler: since(t, 'keydown', 'vetoed'), inKeydown: k };
+        logFigure('navigate: the consumer handler after the move (Server)', figure);
+        // The module moves in the keydown's task; the handler's count comes a round trip later.
+        expect(k.moved).toBe(true);
+        expectOrder(t, ['keydown', 'moved', 'vetoed']);
+        expect(figure.handler - figure.moved).toBeGreaterThanOrEqual(legsFloor(2, oneWay));
+        expectBelowCeiling(figure.handler - figure.moved, 2);
+      } else {
+        await expect(page.locator('[role="menuitem"][data-highlighted]')).toHaveCount(0);
+        const figure = { handler: since(t, 'keydown', 'vetoed'), inKeydown: k };
+        logFigure('navigate: the consumer handler in the keydown (WebAssembly)', figure);
+        expect(t.moved).toBeUndefined();
+        // The handler runs inside the keydown: its count is rendered in the keydown's task.
+        expect(k.vetoed).toBe(true);
+        expectOrder(t, ['keydown', 'vetoed']);
+      }
+    });
+
+    // The decision point `leave` (ADR 04 Amendments 2026-11-03 (3)): on WebAssembly the Shift+Tab close runs inside the
+    // keydown and a canceled close keeps the focus; on Server the module returns the focus at once and the cancel lands a
+    // round trip later, so a canceled close still moved the focus.
+    test('port: leave: a canceled Shift+Tab close keeps the focus on WebAssembly and still moves it on Server', async ({ page, mode }) => {
+      const { fixture } = await gotoMeasure(page, mode, { n: 100, cancelClose: true }, mode === 'server' ? oneWay : 0);
+      await openByKeyboard(page);
+      await startWitness(page, [
+        { name: 'returned', selector: '[data-testid="trigger"]', focused: true },
+        { name: 'canceled', selector: container, attribute: 'data-open-changes', includes: 'false:focus-out' },
+      ]);
+
+      await page.keyboard.press('Shift+Tab');
+      await expect.poll(async () => (await openChanges(fixture)).includes('false:focus-out')).toBe(true);
+      await settle(fixture);
+
+      const t = await times(page);
+      const k = await inKeydownTask(page);
+      await expect(page.getByRole('menu')).toBeVisible();
+      if (mode === 'server') {
+        await expect(page.getByTestId('trigger')).toBeFocused();
+        const figure = { focusReturned: since(t, 'keydown', 'returned'), cancelInCSharp: since(t, 'keydown', 'canceled'), inKeydown: k };
+        logFigure('leave: a canceled close that still moved the focus (Server)', figure);
+        // The module returns the focus in the keydown's task; the cancel is recorded a round trip later.
+        expect(k.returned).toBe(true);
+        expectOrder(t, ['keydown', 'returned', 'canceled']);
+        expect(figure.cancelInCSharp - figure.focusReturned).toBeGreaterThanOrEqual(legsFloor(2, oneWay));
+        expectBelowCeiling(figure.cancelInCSharp - figure.focusReturned, 2);
+      } else {
+        await expect(item(page, 1)).toBeFocused();
+        const figure = { cancelInCSharp: since(t, 'keydown', 'canceled'), inKeydown: k };
+        logFigure('leave: the canceled close in the keydown (WebAssembly)', figure);
+        expect(t.returned).toBeUndefined();
+        // The close runs inside the keydown: its cancel is rendered in the keydown's task.
+        expect(k.canceled).toBe(true);
+        expectOrder(t, ['keydown', 'canceled']);
+      }
+    });
   });
-
-  // The decision point `leave` (ADR 04 Amendments 2026-11-03 (3)): on WebAssembly the Shift+Tab close runs inside the
-  // keydown and a canceled close keeps the focus; on Server the module returns the focus at once and the cancel lands a
-  // round trip later, so a canceled close still moved the focus.
-  test('port: leave: a canceled Shift+Tab close keeps the focus on WebAssembly and still moves it on Server', async ({ page, mode }) => {
-    const { fixture } = await gotoMeasure(page, mode, { n: 100, cancelClose: true }, mode === 'server' ? ONE_WAY_MS : 0);
-    await openByKeyboard(page);
-    await startWitness(page, [
-      { name: 'returned', selector: '[data-testid="trigger"]', focused: true },
-      { name: 'canceled', selector: container, attribute: 'data-open-changes', includes: 'false:focus-out' },
-    ]);
-
-    await page.keyboard.press('Shift+Tab');
-    await expect.poll(async () => (await openChanges(fixture)).includes('false:focus-out')).toBe(true);
-    await settle(fixture);
-
-    const t = await times(page);
-    const k = await inKeydownTask(page);
-    await expect(page.getByRole('menu')).toBeVisible();
-    if (mode === 'server') {
-      await expect(page.getByTestId('trigger')).toBeFocused();
-      const figure = { focusReturned: since(t, 'keydown', 'returned'), cancelInCSharp: since(t, 'keydown', 'canceled'), inKeydown: k };
-      logFigure('leave: a canceled close that still moved the focus (Server)', figure);
-      // The module returns the focus in the keydown's task; the cancel is recorded a round trip later.
-      expect(k.returned).toBe(true);
-      expectOrder(t, ['keydown', 'returned', 'canceled']);
-      expect(figure.cancelInCSharp - figure.focusReturned).toBeGreaterThanOrEqual(legsFloor(2));
-    } else {
-      await expect(item(page, 1)).toBeFocused();
-      const figure = { cancelInCSharp: since(t, 'keydown', 'canceled'), inKeydown: k };
-      logFigure('leave: the canceled close in the keydown (WebAssembly)', figure);
-      expect(t.returned).toBeUndefined();
-      // The close runs inside the keydown: its cancel is rendered in the keydown's task.
-      expect(k.canceled).toBe(true);
-      expectOrder(t, ['keydown', 'canceled']);
-    }
-  });
-});
+}

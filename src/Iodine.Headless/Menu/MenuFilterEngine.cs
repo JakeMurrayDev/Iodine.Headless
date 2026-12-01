@@ -254,6 +254,7 @@ internal sealed class MenuFilterRootContext
 {
     private readonly MenuFilterProviderContext provider;
     private readonly MenuRootContext root;
+    private readonly BrowserCulture? browserCulture;
     private readonly List<Action> subscribers = [];
     private readonly List<Action> partSubscribers = [];
     private IReadOnlyList<string> textIds = [];
@@ -280,10 +281,12 @@ internal sealed class MenuFilterRootContext
     /// <summary>Initializes a new instance of the <see cref="MenuFilterRootContext"/> class.</summary>
     /// <param name="provider">The provider the root consumed.</param>
     /// <param name="root">The filterable root.</param>
-    public MenuFilterRootContext(MenuFilterProviderContext provider, MenuRootContext root)
+    /// <param name="browserCulture">The browser's culture, which the default filter uses while the provider has no culture; <see langword="null"/> for none.</param>
+    public MenuFilterRootContext(MenuFilterProviderContext provider, MenuRootContext root, BrowserCulture? browserCulture = null)
     {
         this.provider = provider;
         this.root = root;
+        this.browserCulture = browserCulture;
 
         // A registration change asks for the next flush, the filter's batch boundary, which publishes the snapshot.
         Engine = new MenuFilterEngine(() => dirty = true);
@@ -295,7 +298,8 @@ internal sealed class MenuFilterRootContext
         inputCheckPending = wasOpen;
     }
 
-    // MNU-STA-16, STA-23: the match the provider sets, or the collator's contains under its culture (MNU-API-54, API-56).
+    // MNU-STA-16, STA-23: the match the provider sets, or the collator's contains under its culture (MNU-API-54, API-56); with
+    // no culture, the browser's once reported (the audit's AUT F10, 2026-12-01).
     private Func<string, string, bool>? Match
     {
         get
@@ -305,15 +309,20 @@ internal sealed class MenuFilterRootContext
                 return provider.Filter;
             }
 
-            if (defaultMatch is null || !Equals(defaultCulture, provider.Culture))
+            CultureInfo culture = DefaultCulture;
+            if (defaultMatch is null || !Equals(defaultCulture, culture))
             {
-                defaultCulture = provider.Culture;
-                defaultMatch = MenuFilter.Create(provider.Culture).Contains;
+                defaultCulture = culture;
+                defaultMatch = MenuFilter.Create(culture).Contains;
             }
 
             return defaultMatch;
         }
     }
+
+    // Resolved to a culture, so a browser culture equal to the current one (WebAssembly's usual case) makes no new match.
+    /// <summary>Gets the culture the default filter uses now: the provider's, the browser's, or the current culture.</summary>
+    public CultureInfo DefaultCulture => provider.Culture ?? browserCulture?.Reported ?? CultureInfo.CurrentCulture;
 
     /// <summary>Gets the filter engine.</summary>
     public MenuFilterEngine Engine { get; }
@@ -558,6 +567,25 @@ internal sealed class MenuFilterRootContext
         finally
         {
             listRoot?.ResumeRenders();
+        }
+    }
+
+    // The audit's AUT F10 (2026-12-01): the browser's culture arrived after the menu rendered. A provider with no culture
+    // re-filters every item under it (MNU-STA-15, as a new Culture does); the query stays.
+    /// <summary>Filters again under the browser's culture once it is reported, when the provider has no culture of its own.</summary>
+    public void RefreshCulture()
+    {
+        // Nothing filtered yet, or the same culture: the next flush needs nothing new.
+        if (provider.FilterSupplied || defaultMatch is null || Equals(defaultCulture, DefaultCulture))
+        {
+            return;
+        }
+
+        Track();
+        Flush();
+        for (int i = 0; i < partSubscribers.Count; i++)
+        {
+            partSubscribers[i]();
         }
     }
 
@@ -839,6 +867,10 @@ internal sealed class MenuFilterRootContext
 
 // The filter half of an item part's behaviour (MenuItemBehavior, MenuSubmenuTriggerBehavior): its registration with the
 // menu's filter by Label (design point 2 (b′); the rendered text comes through the List's handle) and its visibility.
+// MNU-STA-17, MNU-EDGE-09 (useFilterDropdownItem.ts:99-118, 151-160; the Menu audit's F3, 2026-12-01, which withdrew
+// deviation (i)): a filtered-out item renders no element, so its children's text stands in, read without rendering them
+// (MenuChildrenText). As in Base UI, the cached text wins unless the children changed: their text is read when the item
+// is hidden and at each later parameter set while it stays hidden, and a change re-matches the item.
 /// <summary>Represents one item's registration with its menu's filter.</summary>
 internal sealed class MenuFilterItemSlot : IDisposable
 {
@@ -847,6 +879,8 @@ internal sealed class MenuFilterItemSlot : IDisposable
     private readonly MenuFilterItem item;
     private IDisposable? registration;
     private MenuFilterGroupContext.Member? member;
+    private RenderFragment? children;
+    private string? hiddenChildrenText;
 
     /// <summary>Initializes a new instance of the <see cref="MenuFilterItemSlot"/> class.</summary>
     /// <param name="filter">The menu's filter.</param>
@@ -858,6 +892,7 @@ internal sealed class MenuFilterItemSlot : IDisposable
         this.group = group;
         item = new MenuFilterItem(() =>
         {
+            ReadHiddenChildren();
             member?.Changed();
             changed();
         });
@@ -900,6 +935,43 @@ internal sealed class MenuFilterItemSlot : IDisposable
         }
     }
 
+    // MNU-STA-17: the children's text stands in for a filtered-out item's.
+    /// <summary>Applies the item's children, whose text stands in for a filtered-out item's.</summary>
+    /// <param name="children">The part's <c>ChildContent</c>, else its <c>Render</c> fragment, or <see langword="null"/>.</param>
+    public void ApplyChildren(RenderFragment? children)
+    {
+        // useFilterDropdownItem.ts:151-160 re-reads only when the children changed identity (an effect's dependency); the same
+        // fragment again is no change.
+        if (ReferenceEquals(children, this.children))
+        {
+            return;
+        }
+
+        this.children = children;
+        if (hiddenChildrenText is not { } previous)
+        {
+            return;
+        }
+
+        string text = MenuChildrenText.Read(children);
+        if (string.Equals(text, previous, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        hiddenChildrenText = text;
+        if (!string.Equals(item.Text, text, StringComparison.Ordinal))
+        {
+            item.Text = text;
+            filter.ItemChanged(item);
+        }
+    }
+
     /// <summary>Recomputes the menu's visible set when it changed; called after the item's render.</summary>
     public void Flush() => filter.Flush();
+
+    // The children's text as the item hides (the baseline a later change is told by); nothing is read while it is visible,
+    // where the List's handle reports what it renders, nor for an item with a Label.
+    private void ReadHiddenChildren() =>
+        hiddenChildrenText = item.Visible || item.Label is not null ? null : MenuChildrenText.Read(children);
 }

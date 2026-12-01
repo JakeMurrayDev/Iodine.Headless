@@ -56,12 +56,12 @@ public sealed class FixtureInteractionsRoot : ComponentBase, IAsyncDisposable
         }
     }
 
-    internal async Task RequestOpenChange(OpenChangeRequest request)
+    internal async Task<bool> RequestOpenChange(OpenChangeRequest request)
     {
         Requests++;
         if (request.Details.IsCanceled)
         {
-            return;
+            return false;
         }
 
         Open = request.Open;
@@ -75,6 +75,7 @@ public sealed class FixtureInteractionsRoot : ComponentBase, IAsyncDisposable
         session.ActiveTriggerId = activeTriggerId;
         StateHasChanged();
         await OnChanged.InvokeAsync();
+        return true;
     }
 
     /// <inheritdoc />

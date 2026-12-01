@@ -25,24 +25,27 @@ internal static class SelectRootFieldSupport
     /// <summary>Gets the options of the root's hidden input as the <c>form</c> module last received them, or <see langword="null"/>.</summary>
     public static FormControlOptions? InputOptions(this SelectTestBase test)
     {
-        FormControlOptions? latest = null;
-        foreach (JSRuntimeInvocation attach in test.Form.Invocations["attach"])
+        return test.OnRenderer(() =>
         {
-            if (ParseInput((string)attach.Arguments[1]!) is { } options)
+            FormControlOptions? latest = null;
+            foreach (JSRuntimeInvocation attach in test.Form.Invocations["attach"])
             {
-                latest = options;
+                if (ParseInput((string)attach.Arguments[1]!) is { } options)
+                {
+                    latest = options;
+                }
             }
-        }
 
-        foreach (JSRuntimeInvocation update in test.FormHandle.Invocations["update"])
-        {
-            if (ParseInput((string)update.Arguments[0]!) is { } options)
+            foreach (JSRuntimeInvocation update in test.FormHandle.Invocations["update"])
             {
-                latest = options;
+                if (ParseInput((string)update.Arguments[0]!) is { } options)
+                {
+                    latest = options;
+                }
             }
-        }
 
-        return latest;
+            return latest;
+        });
     }
 
     /// <summary>Records the attaches of the <c>transitions</c> module, which <see cref="LastTransitionsTwin"/> reads; call it before rendering and take the twin of a field error right after it mounts.</summary>
@@ -62,7 +65,7 @@ internal static class SelectRootFieldSupport
     /// <param name="transitions">The module <see cref="RecordTransitions"/> returned.</param>
     /// <returns>The twin.</returns>
     public static TransitionsTwin LastTransitionsTwin(this SelectTestBase test, BunitJSModuleInterop transitions) =>
-        ((DotNetObjectReference<TransitionsTwin>)transitions.Invocations["attach"][^1].Arguments[2]!).Value;
+        test.OnRenderer(() => ((DotNetObjectReference<TransitionsTwin>)transitions.Invocations["attach"][^1].Arguments[2]!).Value);
 
     /// <summary>Reports that the exit of the element a <c>transitions</c> twin watches finished, as the module does (a field error stays mounted until then).</summary>
     /// <param name="test">The test.</param>
@@ -114,8 +117,8 @@ internal static class SelectRootFieldSupport
     /// </summary>
     public static async Task<FormSubmitAnswer> SubmitFormAsync(this SelectTestBase test, IRenderedComponent<SelectHost> cut)
     {
-        JSRuntimeInvocation attach = test.Form.Invocations["attach"]
-            .Last(i => JsonSerializer.Deserialize((string)i.Arguments[1]!, IodineJsonContext.Default.FormOptions)!.Submit is not null);
+        JSRuntimeInvocation attach = test.OnRenderer(() => test.Form.Invocations["attach"]
+            .Last(i => JsonSerializer.Deserialize((string)i.Arguments[1]!, IodineJsonContext.Default.FormOptions)!.Submit is not null));
         FormTwin twin = ((DotNetObjectReference<FormTwin>)attach.Arguments[2]!).Value;
         FormControlOptions options = test.InputOptions()!;
         IElement input = cut.Find(HiddenInput);
@@ -131,7 +134,7 @@ internal static class SelectRootFieldSupport
 
     private static FormTwin InputTwin(this SelectTestBase test)
     {
-        JSRuntimeInvocation attach = test.Form.Invocations["attach"].Last(i => ParseInput((string)i.Arguments[1]!) is not null);
+        JSRuntimeInvocation attach = test.OnRenderer(() => test.Form.Invocations["attach"].Last(i => ParseInput((string)i.Arguments[1]!) is not null));
         return ((DotNetObjectReference<FormTwin>)attach.Arguments[2]!).Value;
     }
 

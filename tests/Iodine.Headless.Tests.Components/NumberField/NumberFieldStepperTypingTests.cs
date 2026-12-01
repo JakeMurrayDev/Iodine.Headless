@@ -20,13 +20,14 @@ public abstract class NumberFieldStepperTypingTests : IDisposable
 
     private readonly NumberFieldTestContext test = new();
 
-    private protected NumberFieldStepperTypingTests(bool increment, string step1, string fromDirty100, double[] fromFractional, double snappedDirtyStep)
+    private protected NumberFieldStepperTypingTests(bool increment, string step1, string fromDirty100, double[] fromFractional, double snappedDirtyStep, double[] canceledDirtyStepValues)
     {
         Increment = increment;
         Step1 = step1;
         FromDirty100 = fromDirty100;
         FromFractional = fromFractional;
         SnappedDirtyStep = snappedDirtyStep;
+        CanceledDirtyStepValues = canceledDirtyStepValues;
     }
 
     private bool Increment { get; }
@@ -38,6 +39,8 @@ public abstract class NumberFieldStepperTypingTests : IDisposable
     private double[] FromFractional { get; }
 
     private double SnappedDirtyStep { get; }
+
+    private double[] CanceledDirtyStepValues { get; }
 
     /// <inheritdoc />
     public void Dispose()
@@ -98,6 +101,29 @@ public abstract class NumberFieldStepperTypingTests : IDisposable
         await test.PressAsync(cut, Stepper(cut));
 
         Assert.Equal(FromDirty100, test.Text);
+    }
+
+    // Restored 2026-12-01 (audit finding F1): the typed "100" is canceled, so the stored value stays 0; the press's sync and
+    // its step are canceled too, the step running from the stored 0 (useNumberFieldStepperButton.test.tsx:305). Beside Base
+    // UI's assertions, the port reads the stored value and the hidden input's value.
+    [Fact(DisplayName = "does not step or commit when the dirty-input sync is canceled")]
+    [Trait("Requirement", "NUM-PTR-05")]
+    [Trait("Requirement", "NUM-EVT-04")]
+    [Trait("Requirement", "NUM-PTR-01")]
+    public async Task Does_not_step_or_commit_when_the_dirty_input_sync_is_canceled()
+    {
+        IRenderedComponent<StepperTypingHost> cut = Render(p => p.Add(x => x.Cancel, () => true));
+        await test.FocusAsync(cut);
+
+        await test.ChangeAsync(cut, "100");
+        // A keyboard/AT activation reaches the click without a preceding press.
+        await test.ClickAsync(cut, Stepper(cut));
+
+        Assert.Equal(CanceledDirtyStepValues, cut.Instance.Changes.Select(v => v!.Value));
+        Assert.Equal("100", test.Text);
+        Assert.Empty(cut.Instance.Commits);
+        Assert.Equal(0, cut.FindComponent<NumberFieldRoot>().Instance.CurrentValue);
+        Assert.Equal("0", test.FormOptions[^1].Value);
     }
 
     [Fact(DisplayName = "does not emit a snapped intermediate when committing dirty text before a step")]
@@ -181,7 +207,7 @@ public abstract class NumberFieldStepperTypingTests : IDisposable
 public sealed class NumberFieldIncrementStepperTypingTests : NumberFieldStepperTypingTests
 {
     public NumberFieldIncrementStepperTypingTests()
-        : base(increment: true, step1: "1", fromDirty100: "101", fromFractional: [2.23456, 3.23456], snappedDirtyStep: 8)
+        : base(increment: true, step1: "1", fromDirty100: "101", fromFractional: [2.23456, 3.23456], snappedDirtyStep: 8, canceledDirtyStepValues: [100, 100, 1])
     {
     }
 }
@@ -190,7 +216,7 @@ public sealed class NumberFieldIncrementStepperTypingTests : NumberFieldStepperT
 public sealed class NumberFieldDecrementStepperTypingTests : NumberFieldStepperTypingTests
 {
     public NumberFieldDecrementStepperTypingTests()
-        : base(increment: false, step1: "-1", fromDirty100: "99", fromFractional: [0.23456, -0.76544], snappedDirtyStep: 6)
+        : base(increment: false, step1: "-1", fromDirty100: "99", fromFractional: [0.23456, -0.76544], snappedDirtyStep: 6, canceledDirtyStepValues: [100, 100, -1])
     {
     }
 }

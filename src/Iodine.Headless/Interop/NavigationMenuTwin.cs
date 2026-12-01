@@ -59,6 +59,9 @@ internal sealed class NavigationMenuTwin(IJSRuntime jsRuntime)
     /// <summary>Occurs when the inline viewport target's exit animations finished after the menu closed.</summary>
     public event Action? ExitCompleted;
 
+    /// <summary>Occurs when the dispatch of a click whose activation was invoked inside it has ended.</summary>
+    public event Action? DispatchEnded;
+
     /// <summary>Gets or sets the chain the <c>navigate</c> decision runs on WebAssembly: the consumer's key handler.</summary>
     public Func<EventSnapshot, DecisionPolicy>? NavigationDecider { get; set; }
 
@@ -105,6 +108,17 @@ internal sealed class NavigationMenuTwin(IJSRuntime jsRuntime)
     {
         _ = payloadJson;
         ExitCompleted?.Invoke();
+    }
+
+    // The audit's F5 (2026-12-01): WebAssembly only, from a 0 ms timer the module's click listener set after a click
+    // activation it invoked with Dispatching, so it follows every listener of that click.
+    /// <summary>Receives the end of the dispatch of a click whose activation was invoked inside it.</summary>
+    /// <param name="payloadJson">An empty object; the report carries nothing.</param>
+    [JSInvokable]
+    public void OnDispatchEnd(string payloadJson)
+    {
+        _ = payloadJson;
+        DispatchEnded?.Invoke();
     }
 
     /// <inheritdoc />

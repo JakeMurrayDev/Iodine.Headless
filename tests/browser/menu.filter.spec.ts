@@ -1,5 +1,5 @@
 import { type Locator } from '@playwright/test';
-import { delayCircuit, expect, Fixture, holdCircuit, test, type Page, type RenderMode } from './helpers';
+import { delayCircuit, delayCircuitMessages, expect, Fixture, holdCircuit, test, type Page, type RenderMode } from './helpers';
 
 // The titles of MenuFilterRoot.test.tsx and MenuFilterRoot.scoping.test.tsx that need the items' rendered text, which
 // only a browser renders (design point 2 (b′): the menu-filter List handle reports it), and do not depend on virtual
@@ -171,6 +171,28 @@ test.describe('virtual focus', () => {
     await expect(input(page)).toHaveValue('del');
     await expect(item(page, 'Delete')).toBeVisible();
   });
+
+  // MNU-STA-18 (FilterDropdownRoot.tsx:98-184): Base UI filters in the input's change event, so an arrow key moves through
+  // the items of the query typed before it. On Server that query reaches C# and comes back filtered a round trip later; an
+  // ArrowDown pressed meanwhile highlighted Delete, which "du" then removed, leaving no highlight (menu.filter.spec.ts:1837
+  // on CI, 2026-12-01). The query's report is held here so the key always lands in that window; on WebAssembly the query
+  // renders inside its own input event, so the title is coverage there.
+  test('port: an arrow key pressed while the typed query is on its way to C# moves through the items that query leaves', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    if (mode === 'server') {
+      await delayCircuitMessages(page, 0, 'OnValueChange', 400);
+    }
+    await render(page, mode);
+    await input(page).focus();
+    await input(page).pressSequentially('d');
+    await expect(item(page, 'Rename')).toHaveCount(0);
+
+    await input(page).pressSequentially('u');
+    await page.keyboard.press('ArrowDown');
+
+    await expect(item(page, 'Delete')).toHaveCount(0);
+    await expect(input(page)).toHaveAttribute('aria-activedescendant', (await item(page, 'Duplicate').getAttribute('id')) ?? 'missing');
+    await expect(item(page, 'Duplicate')).toHaveAttribute('data-highlighted', '');
+  });
 });
 
 // MenuFilterRoot.initialHighlight.test.tsx on `menu-filter-initial` (MNU-STA-22, KEY-22, FOC-*; M5 track 12), titles
@@ -247,14 +269,14 @@ test.describe('filterable menu initial highlight', () => {
     await expect(item(page, 'Rename')).toHaveAttribute('data-highlighted', '');
   });
 
+  // The test-forensics audit's F4 (2026-12-01): 80ea177c had added waits for the input's handle and the opening's
+  // completion before the typing, after "Del" read "Dl" on Server; 86f3eaff fixed the stale value write-back the same day
+  // (menu-filter.ts, the input's echo), so the title types as soon as the input has focus again, as Base UI's does.
   test('clears the initial highlight when typing and permits an empty result', async ({ page, mode }) => {
-    const fixture = await open(page, mode);
+    await open(page, mode);
     await trigger(page).focus();
     await page.keyboard.press('Enter');
     await expect(input(page)).toBeFocused();
-    // The typing reaches the filter once the input's handle is attached, and lands in the input once the opening settled.
-    await expect(fixture).toHaveAttribute('data-input-attached', 'true');
-    await expect(fixture).toHaveAttribute('data-open-completes', /(^| )true( |$)/);
 
     await page.keyboard.type('Del');
     await expect(input(page)).toHaveValue('Del');
@@ -269,6 +291,22 @@ test.describe('filterable menu initial highlight', () => {
     await expect(input(page)).not.toHaveAttribute('aria-activedescendant');
     await expect(page.getByText('No actions found.')).toBeVisible();
     await expect(input(page)).toBeFocused();
+  });
+
+  // The test-forensics audit's F4 (2026-12-01): the keys typed right after the keyboard open reaches the input, while the
+  // input's handle attaches and C#'s echoes of the earlier letters are still on the slow circuit, all land in order.
+  test('port: keys typed as soon as the input has focus all land, in order, under circuit latency', { tag: '@coverage' }, async ({ page, mode }) => {
+    await delayCircuit(page, 40);
+    await open(page, mode);
+    await trigger(page).focus();
+    await page.keyboard.press('Enter');
+    await expect(input(page)).toBeFocused();
+
+    await page.keyboard.type('Del');
+
+    await expect(input(page)).toHaveValue('Del');
+    await expect(item(page, 'Rename')).toHaveCount(0);
+    await expect(input(page)).toHaveValue('Del');
   });
 
   // Base UI's it.each over mouse, touch and pen; the mouse row, the one that focuses the input.

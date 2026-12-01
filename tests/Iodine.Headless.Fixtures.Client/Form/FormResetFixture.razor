@@ -1,0 +1,45 @@
+@namespace Iodine.Headless.Fixtures.Client.FormFixtures
+@using Iodine.Headless
+@using Iodine.Headless.Fixtures.Client.FieldFixtures
+@inherits FieldFixtureBase
+
+@*
+    The `form-reset` fixture (tests/browser/form.spec.ts; the field and form audit's F7): a native `<button type="reset">`
+    inside a Form whose controls' values C# owns: a Select named `country` at "fr" and an Input bound with `@bind-Value`
+    (its bound value as data-value). A native reset restores each input's default value, its `value` attribute, which React
+    keeps equal to a controlled value; here C# still holds "fr" and the bound text after it.
+*@
+<FixtureContainer Name="form-reset" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync" data-value="@bound">
+    <button type="button" data-sync-button @onclick="() => Sync++">Sync</button>
+
+    <Form @ref="form" data-testid="form">
+        <FieldRoot Name="country">
+            <SelectRoot TValue="string" DefaultValue="@("fr")">
+                <SelectTrigger data-testid="trigger">
+                    <SelectValue />
+                </SelectTrigger>
+                <SelectPortal>
+                    <SelectPositioner>
+                        <SelectPopup>
+                            <SelectItem Value="@("fr")">France</SelectItem>
+                            <SelectItem Value="@("de")">Germany</SelectItem>
+                        </SelectPopup>
+                    </SelectPositioner>
+                </SelectPortal>
+            </SelectRoot>
+        </FieldRoot>
+        <FieldRoot Name="nickname">
+            <Input @ref="input" data-testid="input" @bind-Value="bound" />
+        </FieldRoot>
+        <button type="reset">Reset</button>
+    </Form>
+</FixtureContainer>
+
+@code {
+    private Form? form;
+    private Input? input;
+    private string? bound = "first";
+
+    /// <inheritdoc />
+    protected override IEnumerable<object?> Parts => [form, input];
+}

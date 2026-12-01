@@ -1,4 +1,4 @@
-import { test, expect, Fixture, fixtureUrl, type Page, type RenderMode } from './helpers';
+import { test, expect, Fixture, fixtureUrl, holdCircuit, type Page, type RenderMode } from './helpers';
 import type { CDPSession, Locator } from '@playwright/test';
 
 // SLD §6.2 (docs/components/slider.md): the Control's pointer and touch gestures, the thumb's grab offset, stacking and
@@ -325,6 +325,55 @@ test.describe('<Slider.Control />', () => {
     await page.mouse.up();
     await expect(fixture).toHaveAttribute('data-commits', '[10,20,80]:drag');
     expect(await lastChange(fixture)).toBe('[10,20,80]:drag:2');
+  });
+
+  // F2 of the slider audit (2026-12-01), SLD-PTR-19: Base UI re-reads the live values for the collision algorithm on every
+  // render (`useValueAsRef(values)`), so a move after the controlled range grew keeps the grown values. The settle is ADR 01's
+  // row for `update`-carried values (a controlled Value reaches the module a round trip later on Server), not the defect:
+  // the defect is the move's baseline once the module has the grown values.
+  test('port: a move after the controlled range grew mid-drag keeps the grown values', async ({ page, mode }) => {
+    const fixture = await open(page, mode, 'slider-controlled', { values: '10,20', follow: '1' });
+    const box = await origin(fixture);
+    await page.mouse.move(box.x + 20, box.y + 5);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 40, box.y + 5);
+    await expect(fixture).toHaveAttribute('data-changes', '[10,40]:drag:1');
+
+    await pressControl(fixture.getByTestId('grow'));
+    await expect(fixture.getByRole('slider')).toHaveCount(3);
+    await settle(fixture);
+    await page.mouse.move(box.x + 25, box.y + 5);
+    await expect.poll(() => lastChange(fixture)).toBe('[10,25,30]:drag:1');
+    await page.mouse.up();
+    await expect(fixture).toHaveAttribute('data-commits', '[10,25,30]:drag');
+    await expect(fixture.getByRole('slider')).toHaveCount(3);
+  });
+
+  // F3 of the slider audit, SLD-PTR-17, SLD-EDGE-15: on Server a move and a release the module sends before the render that
+  // disables the slider reaches it arrive at C# after the disable. Base UI's disable effect stops listening, so nothing
+  // changes and nothing is committed after a disable. The hold keeps the disabling render (and all after it) from the page.
+  test('port: a move and a release sent before the disabling render reached the page change and commit nothing', async ({ page, mode }) => {
+    test.skip(mode !== 'server', 'Only the Server circuit can be held.');
+    const hold = await holdCircuit(page, { from: (text) => text.includes('RenderBatch') });
+    const fixture = await open(page, mode, 'slider-disabled', { value: '0' });
+    const input = fixture.getByRole('slider');
+    const box = await origin(fixture);
+    await page.mouse.move(box.x + 21, box.y + 5);
+    await page.mouse.down();
+    await expect(fixture).toHaveAttribute('data-changes', '21:track-press:0');
+    await settle(fixture);
+
+    hold.arm();
+    await pressControl(fixture.getByTestId('toggle-disabled'));
+    await page.mouse.move(box.x + 30, box.y + 5);
+    await page.mouse.up();
+    await hold.release();
+
+    await expect(fixture.getByTestId('root')).toHaveAttribute('data-disabled', '');
+    await settle(fixture);
+    await expect(fixture).toHaveAttribute('data-changes', '21:track-press:0');
+    await expect(fixture).toHaveAttribute('data-commits', '');
+    await expect(input).toHaveAttribute('aria-valuenow', '21');
   });
 
   // SLD-STA-08, SLD-PTR-08, SLD-PTR-11.
@@ -1015,6 +1064,42 @@ test.describe('<Slider.Control /> (slider-config)', () => {
     await expect(fixture.getByRole('slider')).toHaveCount(0);
     await settle(fixture);
     expect(errors).toEqual([]);
+  });
+
+  // F4 of the slider audit (2026-12-01), SLD-STR-02, SLD-DOM-09: the input may be any descendant of the thumb element, so a
+  // render function that wraps the content in an inner element still has the thumb element positioned, and the inner
+  // element keeps its own style.
+  test('port: positions the thumb element when a render function wraps the input in an inner element', async ({ page, mode }) => {
+    const fixture = await open(page, mode, 'slider-config', { value: '50', wrap: '1' });
+    const thumb = fixture.getByTestId('thumb-0');
+    const knob = fixture.getByTestId('knob-0');
+    await fixture.getByRole('slider').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(fixture).toHaveAttribute('data-changes', '51:keyboard:0');
+
+    await expect(thumb).toHaveCSS('inset-inline-start', '51px');
+    expect(await inlineStyle(thumb, 'inset-inline-start')).toBe('51%');
+    expect(await inlineStyle(knob, 'position')).toBe('');
+    expect(await inlineStyle(knob, 'display')).toBe('block');
+  });
+
+  // F8 of the slider audit, SLD-API-28, SLD-EVT-09: the Control's consumer `onpointerdown` receives the press as Blazor's
+  // own dispatch builds it, on WebAssembly too, where the `press` decision runs the handler inside the dispatch. On Server
+  // Blazor's dispatch runs it, as before the fix (the defect is WebAssembly's): a coverage run there.
+  test('port: the Control\'s consumer onpointerdown receives the coordinates and the button of the press', { tag: '@coverage-server' }, async ({ page, mode }) => {
+    const fixture = await open(page, mode, 'slider-config', { value: '0', pointerdown: '1' });
+    const box = await origin(fixture);
+    // Whole pixels, so the recorded coordinates are exact.
+    const x = Math.round(box.x + 60);
+    const y = Math.round(box.y + 5);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.up({ button: 'right' });
+    await expect(fixture).toHaveAttribute('data-changes', `${Math.round(x - box.x)}:track-press:0`);
+    await settle(fixture);
+    await expect(fixture).toHaveAttribute('data-pointer-downs', `${x}:${y}:0:mouse ${x}:${y}:2:mouse`);
   });
 
   // SLD-PTR-12. A real touch's target is an element, never a text node, so the touchstart is dispatched on the text node.

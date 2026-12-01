@@ -7,9 +7,13 @@
     The `popover-focus` fixture (tests/browser/popover.spec.ts, M4 track 5): popupFocusPropsTests (tests/browser/suites/)
     on Popover, the suite's Test component as a page: an input `outside-before`, a trigger labeled "Open", the portaled
     popup and an input `outside-target`. The popup takes the query's `initialFocus` and `finalFocus` (the suite's
-    FocusPropOption: `false`, `ref`, `fn-element`, `fn-true`, `fn-null`, `fn-keyboard`; a target is named by its id, the
-    element Base UI's ref points at: `inside-2` and `outside-target`); with `popupInputs=true` it holds inputs `inside-1`
-    and `inside-2`, then a close labeled "Close". The container records each call of a resolver as
+    FocusPropOption: `false`, `ref`, `fn-element`, `fn-true`, `fn-null`, `fn-keyboard`; a target is the element Base UI's
+    ref points at, `inside-2` and `outside-target`, through a real `@ref` field as a consumer holds one (2026-12-01, the
+    Dialog audit's F2): a resolver reads the field when called, `ref` for `inside-2`, which the opening render creates, is
+    the late-bound resolver `_ => inside2` (PSH-FOC-02's port note), and `ref` for `outside-target`, which exists before
+    the open, is the reference; `value-ref`, initialFocus only, renders PopoverValueRefPopup, a parameterless consumer
+    component that passes its `@ref` field of `inside-2` as the InitialFocus value, read before `inside-2` existed); with `popupInputs=true` it holds inputs `inside-1` and `inside-2`, then a close labeled
+    "Close". The container records each call of a resolver as
     `data-initial-focus-calls` and `data-final-focus-calls` (the interaction types, `unknown` for Base UI's `''`).
 *@
 <FixtureContainer Name="popover-focus" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync"
@@ -21,19 +25,26 @@
         <PopoverTrigger TPayload="NoPayload" @ref="trigger">Open</PopoverTrigger>
         <PopoverPortal>
             <PopoverPositioner>
-                <PopoverPopup data-testid="popup" InitialFocus="@initialFocus" InitialFocusResolver="@initialResolver"
-                              FinalFocus="@finalFocus" FinalFocusResolver="@finalResolver">
-                    @if (popupInputs)
-                    {
-                        <input data-testid="inside-1" aria-label="Inside 1" />
-                        <input id="inside-2" data-testid="inside-2" aria-label="Inside 2" />
-                    }
-                    <PopoverClose>Close</PopoverClose>
-                </PopoverPopup>
+                @if (initialOption == "value-ref")
+                {
+                    <PopoverValueRefPopup />
+                }
+                else
+                {
+                    <PopoverPopup data-testid="popup" InitialFocus="@initialFocus" InitialFocusResolver="@initialResolver"
+                                  FinalFocus="@finalFocus" FinalFocusResolver="@finalResolver">
+                        @if (popupInputs)
+                        {
+                            <input data-testid="inside-1" aria-label="Inside 1" />
+                            <input data-testid="inside-2" aria-label="Inside 2" @ref="inside2" />
+                        }
+                        <PopoverClose>Close</PopoverClose>
+                    </PopoverPopup>
+                }
             </PopoverPositioner>
         </PopoverPortal>
     </PopoverRoot>
-    <input id="outside-target" data-testid="outside-target" aria-label="Outside target" />
+    <input data-testid="outside-target" aria-label="Outside target" @ref="outsideTarget" />
 </FixtureContainer>
 
 @code {
@@ -42,6 +53,10 @@
     private PopoverRoot<NoPayload>? root;
     private PopoverTrigger<NoPayload>? trigger;
     private bool popupInputs;
+    private string? initialOption;
+    private string? finalOption;
+    private ElementReference inside2;
+    private ElementReference outsideTarget;
     private FocusTargetValue? initialFocus;
     private Func<InteractionType, FocusTargetValue?>? initialResolver;
     private FocusTargetValue? finalFocus;
@@ -53,15 +68,26 @@
     protected override void OnInitialized()
     {
         popupInputs = QueryFlag("popupInputs") == true;
-        (initialFocus, initialResolver) = Prop(Query("initialFocus"), "inside-2", initialCalls, keyboardElse: null);
-        (finalFocus, finalResolver) = Prop(Query("finalFocus"), "outside-target", finalCalls, keyboardElse: new FocusTargetValue(true));
+        initialOption = Query("initialFocus");
+        finalOption = Query("finalFocus");
+        (initialFocus, initialResolver) = Prop(initialOption, () => inside2, lateRef: true, initialCalls, keyboardElse: null);
+        (finalFocus, finalResolver) = Prop(finalOption, () => outsideTarget, lateRef: false, finalCalls, keyboardElse: new FocusTargetValue(true));
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        // The finalFocus ref: the outside input exists from the first render, so its reference is captured now.
+        if (firstRender && finalOption == "ref")
+        {
+            finalFocus = outsideTarget;
+            StateHasChanged();
+        }
     }
 
     // The suite's PopupFocusPropFactory: a resolver's `null` moves no focus (Base UI's `undefined`) and `true` is the
-    // default target (Base UI's `null` and `true`; ADR 08 Amendments 2026-10-28).
-    private (FocusTargetValue? Value, Func<InteractionType, FocusTargetValue?>? Resolver) Prop(string? option, string targetId, List<string> calls, FocusTargetValue? keyboardElse)
+    // default target (Base UI's `null` and `true`; ADR 08 Amendments 2026-10-28). `target` reads the `@ref` field.
+    private (FocusTargetValue? Value, Func<InteractionType, FocusTargetValue?>? Resolver) Prop(string? option, Func<ElementReference> target, bool lateRef, List<string> calls, FocusTargetValue? keyboardElse)
     {
-        FocusTargetValue target = new(targetId);
         Func<InteractionType, FocusTargetValue?> Recorded(Func<InteractionType, FocusTargetValue?> resolve) => type =>
         {
             calls.Add(type == InteractionType.Unknown ? "unknown" : type.ToString().ToLowerInvariant());
@@ -72,11 +98,12 @@
         return option switch
         {
             "false" => (new FocusTargetValue(false), null),
-            "ref" => (target, null),
-            "fn-element" => (null, Recorded(_ => target)),
+            "ref" when lateRef => (null, _ => target()),
+            "ref" => (null, null),
+            "fn-element" => (null, Recorded(_ => target())),
             "fn-true" => (null, Recorded(_ => new FocusTargetValue(true))),
             "fn-null" => (null, Recorded(_ => new FocusTargetValue(true))),
-            "fn-keyboard" => (null, Recorded(type => type == InteractionType.Keyboard ? target : keyboardElse)),
+            "fn-keyboard" => (null, Recorded(type => type == InteractionType.Keyboard ? target() : keyboardElse)),
             _ => (null, null),
         };
     }

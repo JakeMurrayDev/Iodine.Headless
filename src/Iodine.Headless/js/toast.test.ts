@@ -12,6 +12,7 @@ import {
   dismissDirection,
   type ToastOptions,
   type ToastReport,
+  type ToastStackEntry,
 } from './toast';
 import type { TwinHandle } from './twin';
 import { createFakeTwin, type FakeTwin } from './test-support/fake-twin';
@@ -572,6 +573,60 @@ describe('the revision rule', () => {
   });
 });
 
+// Audit F4 (2026-12-01): a viewport's roots receive their stack variables in its one update, written in the band under the
+// consumer's style; each root numbers its values, so the newest wins whatever order they arrive in.
+describe('the stack variables', () => {
+  function attachViewportWith(entries: ToastStackEntry[], references: HTMLElement[]): TwinHandle {
+    const element = document.createElement('div');
+    document.body.append(element);
+    const handle = attach(element, options({ part: 'viewport', empty: false, stacks: entries }), createFakeTwin().twin, references);
+    handles.push(handle);
+    return handle;
+  }
+
+  it('port: a root writes its attach values, and the viewport update writes newer ones and ignores older ones', () => {
+    const root = attachRoot({ style: 'color: red', stack: { index: 0, offsetY: 0, revision: 1 } });
+    expect(root.element.style.getPropertyValue('--toast-index')).toBe('0');
+    expect(root.element.style.getPropertyValue('--toast-offset-y')).toBe('0px');
+    expect(root.element.style.getPropertyValue('--toast-height')).toBe('');
+
+    const viewport = attachViewportWith([{ rootRef: 0, index: 1, offsetY: 40, height: 30, revision: 2 }], [root.element]);
+    expect(root.element.style.getPropertyValue('--toast-index')).toBe('1');
+    expect(root.element.style.getPropertyValue('--toast-offset-y')).toBe('40px');
+    expect(root.element.style.getPropertyValue('--toast-height')).toBe('30px');
+    expect(root.element.style.color).toBe('red');
+
+    viewport.update(options({ part: 'viewport', empty: false, stacks: [{ rootRef: 0, index: 5, offsetY: 90, revision: 1 }] }), [root.element]);
+    expect(root.element.style.getPropertyValue('--toast-index')).toBe('1');
+
+    viewport.update(options({ part: 'viewport', empty: false, stacks: [{ rootRef: 0, index: 2, offsetY: 70, height: null, revision: 3 }] }), [root.element]);
+    expect(root.element.style.getPropertyValue('--toast-index')).toBe('2');
+    expect(root.element.style.getPropertyValue('--toast-height')).toBe('');
+  });
+
+  it('port: values the viewport sent before the root attached are kept for it when they are newer than its own', () => {
+    const element = document.createElement('div');
+    document.body.append(element);
+    element.setAttribute('style', '--toast-index: 0; --toast-offset-y: 0px');
+    attachViewportWith([{ rootRef: 0, index: 3, offsetY: 120, revision: 4 }], [element]);
+    // Not yet taken over: the element keeps the style C# rendered.
+    expect(element.style.getPropertyValue('--toast-index')).toBe('0');
+
+    attachRoot({ stack: { index: 1, offsetY: 40, revision: 2 } }, element);
+
+    expect(element.style.getPropertyValue('--toast-index')).toBe('3');
+    expect(element.style.getPropertyValue('--toast-offset-y')).toBe('120px');
+  });
+
+  it("port: the consumer's style wins over the stack variables, as Base UI merges it after them", () => {
+    const root = attachRoot({ style: '--toast-index: 7', stack: { index: 0, offsetY: 0, revision: 1 } });
+    attachViewportWith([{ rootRef: 0, index: 1, offsetY: 40, revision: 2 }], [root.element]);
+
+    expect(root.element.style.getPropertyValue('--toast-index')).toBe('7');
+    expect(root.element.style.getPropertyValue('--toast-offset-y')).toBe('40px');
+  });
+});
+
 describe('the measurement', () => {
   function measuredRoot(natural: () => number, style?: string): AttachedRoot {
     const element = document.createElement('div');
@@ -840,6 +895,57 @@ describe('the viewport', () => {
 
     outerGuard.focus();
     expect(document.activeElement).toBe(button);
+  });
+
+  // Audit F2 and F8 (2026-12-01): the guards C# renders out of the tab order become tabbable in F6's own handler, and a
+  // module without a previous focus (a viewport created again after an F6) keeps the ones C# rendered tabbable out of it.
+  function renderGuards(element: HTMLElement, tabIndex: number): HTMLElement[] {
+    const guards = [0, 1, 2].map(() => {
+      const guard = document.createElement('span');
+      guard.tabIndex = tabIndex;
+      guard.setAttribute('data-base-ui-focus-guard', '');
+      return guard;
+    });
+    element.before(guards[0]!);
+    element.prepend(guards[1]!);
+    element.append(guards[2]!);
+    return guards;
+  }
+
+  it('port: F6 makes the guards tabbable in its own handler, before any update (TST-DOM-04, audit F2)', () => {
+    const element = document.createElement('div');
+    element.tabIndex = -1;
+    document.body.append(element);
+    const guards = renderGuards(element, -1);
+    const fake = createFakeTwin();
+    handles.push(attach(element, options({ part: 'viewport', empty: false, hovering: false, focused: false, hasEnding: false }), fake.twin));
+    expect(guards.map((guard) => guard.getAttribute('tabindex'))).toEqual(['-1', '-1', '-1']);
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F6', cancelable: true }));
+
+    expect(guards.map((guard) => guard.getAttribute('tabindex'))).toEqual(['0', '0', '0']);
+    expect(fake.reported<ToastReport>('OnReport').map((report) => report.kind)).toEqual(['f6']);
+  });
+
+  it('port: a module with no previous focus keeps the guards out of the tab order until its F6 (TST-FOC-13, audit F8)', () => {
+    const element = document.createElement('div');
+    element.tabIndex = -1;
+    document.body.append(element);
+    const guards = renderGuards(element, 0);
+    const fake = createFakeTwin();
+    const current: Partial<ToastOptions> = { part: 'viewport', empty: false, hovering: false, focused: false, hasEnding: false };
+    const handle = attach(element, options(current), fake.twin);
+    handles.push(handle);
+    expect(guards.map((guard) => guard.getAttribute('tabindex'))).toEqual(['-1', '-1', '-1']);
+
+    // A render that sets them tabbable again (another viewport's F6) is answered by the update that follows it.
+    guards.forEach((guard) => guard.setAttribute('tabindex', '0'));
+    handle.update(options(current));
+    expect(guards.map((guard) => guard.getAttribute('tabindex'))).toEqual(['-1', '-1', '-1']);
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F6', cancelable: true }));
+    handle.update(options(current));
+    expect(guards.map((guard) => guard.getAttribute('tabindex'))).toEqual(['0', '0', '0']);
   });
 
   // PR 385's verifier nit (issue 316's follow-up): a viewport moved into a same-origin iframe has its guards in the frame's

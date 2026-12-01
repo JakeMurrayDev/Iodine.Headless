@@ -28,6 +28,33 @@ export { markRuntime, resetRuntimeMarks } from './twin';
 const noop = (): void => {};
 
 // ---------------------------------------------------------------------------------------------------------------
+// The browser's default locale (2026-12-01, the audit's AUT F10 and NUM F3; ADR 01's row "UTL-I18N-08 (the browser's
+// locale as the default culture)")
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * Reads the locale `Intl` uses when none is given, which is Base UI's `locale` left undefined: the collator of the list
+ * filters and NumberField's formatter. C#'s `BrowserCulture` reads it once per circuit or runtime.
+ * @param intl The `Intl` object, `null` for none; the page's outside the tests.
+ * @param nav The `navigator`, the fallback when `Intl` cannot answer, `null` for none; the page's outside the tests.
+ * @returns The locale's BCP 47 tag, or `''` when neither knows one.
+ */
+export function readDefaultLocale(
+  intl: Pick<typeof Intl, 'NumberFormat'> | null = typeof Intl === 'undefined' ? null : Intl,
+  nav: Pick<Navigator, 'language'> | null = typeof navigator === 'undefined' ? null : navigator,
+): string {
+  try {
+    const locale = intl === null ? '' : new intl.NumberFormat().resolvedOptions().locale;
+    if (locale) {
+      return locale;
+    }
+  } catch {
+    // An Intl without its default locale: the navigator's language stands in.
+  }
+  return nav?.language ?? '';
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Owner and shadow-DOM helpers (UTL-DOM-18..22)
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -495,6 +522,38 @@ export function valueToPercent(value: number, min: number, max: number): number 
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// The composite-key boundary (DLG-KEY-09, POP-KEY-12, MNU-KEY-20, SEL-KEY-14; the Dialog audit's F1, 2026-12-01)
+// ---------------------------------------------------------------------------------------------------------------
+
+// Base UI's popups stop the composite keys with React's synthetic stopPropagation (DialogPopup.tsx:82-86, its siblings in
+// Popover, Menu and Select): every handler inside the popup has run by then, and only the handlers above it, the composite
+// roots among them, miss the key. A native stop at the popup would also hide the key from the document, where Blazor's
+// dispatcher runs every C# `onkeydown` inside the popup and where the modules that listen as React's delegated handlers
+// do (number-field, otp-field) listen. So the popup marks the keydown instead, and the composite handlers around it skip a
+// marked key. Kept per event in a WeakMap, as `skipListNavigation`'s set is; the innermost popup's mark is kept.
+const compositeKeyBoundaries = new WeakMap<Event, Element>();
+
+/**
+ * Marks a keydown as stopped at a popup for the composite handlers around it, without stopping its propagation.
+ * @param event The keydown.
+ * @param boundary The popup element at which the composite keys stop; a mark already set by an inner popup is kept.
+ */
+export function stopCompositeKeyAt(event: Event, boundary: Element): void {
+  if (!compositeKeyBoundaries.has(event)) {
+    compositeKeyBoundaries.set(event, boundary);
+  }
+}
+
+/**
+ * Returns the popup at which a keydown was stopped for the composite handlers around it.
+ * @param event The keydown.
+ * @returns The innermost popup that marked the keydown, or `undefined` when none did.
+ */
+export function compositeKeyBoundaryOf(event: Event): Element | undefined {
+  return compositeKeyBoundaries.get(event);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Observers
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -859,6 +918,30 @@ export function writeTextValue(input: HTMLInputElement | HTMLTextAreaElement, va
   }
   input.value = value;
   return true;
+}
+
+// Audit finding F8 of the NumberField audit (2026-12-01): Base UI's NumberField input stops its step keys with React's
+// stopPropagation before an ancestor's React handler (a toolbar's composite navigation) sees them. Here the composite
+// listens natively on its element and the number field's gate on the document, after it; the input marks the keys its gate
+// will take in the target phase, and the composite leaves a marked key that nothing on the input prevented.
+const claimedKey = Symbol('iodine.claimedKey');
+type ClaimableEvent = Event & { [claimedKey]?: true };
+
+/**
+ * Marks a keydown as one a control handles itself, so an ancestor's keyboard navigation leaves it.
+ * @param event The keydown, in the target phase on the control.
+ */
+export function claimKey(event: Event): void {
+  (event as ClaimableEvent)[claimedKey] = true;
+}
+
+/**
+ * Determines whether a keydown was claimed by the control it targets and not prevented by any listener on it since.
+ * @param event The keydown.
+ * @returns Whether an ancestor's navigation should leave the key to the control.
+ */
+export function isKeyClaimed(event: Event): boolean {
+  return (event as ClaimableEvent)[claimedKey] === true && !event.defaultPrevented;
 }
 
 /** Whether an IME composition is in progress in a text control, from its composition events. */
@@ -1335,7 +1418,15 @@ export function cutoutPolygon(rect: { left: number; top: number; right: number; 
 // `data-iodine-cutout`, and one document-level MutationObserver cuts it in the microtask after the batch inserted it,
 // before any hit test and before its positioner's handle attaches; the positioner's own cut then follows each pass.
 const CUTOUT_ATTRIBUTE = 'data-iodine-cutout';
-const cutoutObservers = new WeakMap<Document, MutationObserver>();
+
+// The infrastructure audit's F8 (2026-12-01, ADR 16): the observer exists only while a user holds it (a `popup` handle, a
+// menu trigger's `interactions` handle), so a page with no popup left pays nothing for its insertions.
+interface BackdropObserver {
+  readonly observer: MutationObserver;
+  users: number;
+}
+
+const cutoutObservers = new WeakMap<Document, BackdropObserver>();
 
 function cutAtInsertion(backdrop: HTMLElement): void {
   const id = backdrop.getAttribute(CUTOUT_ATTRIBUTE);
@@ -1349,8 +1440,8 @@ function cutAtInsertion(backdrop: HTMLElement): void {
   }
 }
 
-// ADR 16 (the observer sees every insertion on the page): an added element is the backdrop itself, or holds at most one
-// (a portal's subtree), so a leaf is checked by its attribute alone and a subtree by its first match.
+// ADR 16 (the observer sees every insertion on the page): an added element is the backdrop itself, or the root of an
+// added subtree (a portal's, or a batch's whole forest), which is searched once for every backdrop under it.
 function cutInserted(node: Node): void {
   if (!(node instanceof HTMLElement)) {
     return;
@@ -1362,9 +1453,34 @@ function cutInserted(node: Node): void {
   if (node.firstElementChild === null) {
     return;
   }
-  const backdrop = node.querySelector<HTMLElement>(`[${CUTOUT_ATTRIBUTE}]`);
-  if (backdrop !== null) {
+  for (const backdrop of node.querySelectorAll<HTMLElement>(`[${CUTOUT_ATTRIBUTE}]`)) {
     cutAtInsertion(backdrop);
+  }
+}
+
+// Audit F8: the callback runs after the whole batch is in the document, so searching the roots of the added forest covers
+// every node below them. Blazor inserts an element before its children, so each element of a rendered subtree is its own
+// added node: the ones whose parent was added too are checked by their attribute alone, and a batch costs its size rather
+// than its size times its depth. A subtree a script moved arrives as its root alone, which is searched.
+function cutAddedNodes(records: MutationRecord[]): void {
+  const added = new Set<Node>();
+  for (const record of records) {
+    for (const node of record.addedNodes) {
+      added.add(node);
+    }
+  }
+  for (const node of added) {
+    if (!(node instanceof HTMLElement)) {
+      continue;
+    }
+    const parent = node.parentNode;
+    if (parent !== null && added.has(parent)) {
+      if (node.hasAttribute(CUTOUT_ATTRIBUTE)) {
+        cutAtInsertion(node);
+      }
+      continue;
+    }
+    cutInserted(node);
   }
 }
 
@@ -1372,21 +1488,32 @@ function cutInserted(node: Node): void {
 // trip after the first popup's render on Server, so a menu trigger's handle installs it as well; the first menu of a page
 // is then cut at insertion too.
 /**
- * Installs the document's backdrop observer once, and cuts the backdrops already in it.
+ * Holds the document's backdrop observer for one user: installs it at the first user, cutting the backdrops already in
+ * the document, and disconnects it when the last user releases it.
  * @param doc The document.
+ * @returns The release, which the user calls when it is disposed; a second call does nothing.
  */
-export function observeBackdropInsertions(doc: Document): void {
-  if (cutoutObservers.has(doc)) {
-    return;
+export function observeBackdropInsertions(doc: Document): () => void {
+  let entry = cutoutObservers.get(doc);
+  if (entry === undefined) {
+    const observer = new MutationObserver(cutAddedNodes);
+    observer.observe(doc.documentElement, { childList: true, subtree: true });
+    entry = { observer, users: 0 };
+    cutoutObservers.set(doc, entry);
+    cutInserted(doc.documentElement);
   }
-  const observer = new MutationObserver((records) => {
-    for (const record of records) {
-      for (const node of record.addedNodes) {
-        cutInserted(node);
-      }
+  entry.users += 1;
+  const held = entry;
+  let released = false;
+  return () => {
+    if (released) {
+      return;
     }
-  });
-  observer.observe(doc.documentElement, { childList: true, subtree: true });
-  cutoutObservers.set(doc, observer);
-  cutInserted(doc.documentElement);
+    released = true;
+    held.users -= 1;
+    if (held.users === 0 && cutoutObservers.get(doc) === held) {
+      held.observer.disconnect();
+      cutoutObservers.delete(doc);
+    }
+  };
 }

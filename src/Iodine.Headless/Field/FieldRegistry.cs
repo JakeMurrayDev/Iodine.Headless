@@ -20,6 +20,14 @@ internal sealed class FieldRegistry
     /// <value>The keys.</value>
     public IReadOnlyList<string> Ids => order;
 
+    // FRM-EVT-01, FRM-EVT-02 (the security review of the two phases of a Server submission): Form stamps the request whose
+    // validation passed with it, and a commit runs the callbacks only while it is unchanged.
+    /// <summary>
+    /// Gets a number that changes whenever a field's change starts or settles, or a field registers or leaves.
+    /// </summary>
+    /// <value>The version of the values the registry's fields hold.</value>
+    public int Version { get; private set; }
+
     /// <summary>Determines whether an entry has the given control id.</summary>
     /// <param name="id">The control id.</param>
     /// <returns><see langword="true"/> if the id is registered; otherwise, <see langword="false"/>.</returns>
@@ -39,6 +47,7 @@ internal sealed class FieldRegistry
         if (!entries.ContainsKey(id))
         {
             order.Add(id);
+            Version++;
         }
 
         entries[id] = entry;
@@ -66,8 +75,12 @@ internal sealed class FieldRegistry
         }
 
         order.Remove(id);
+        Version++;
         return true;
     }
+
+    /// <summary>Records that a registered field's value changed.</summary>
+    public void NoteValueChange() => Version++;
 
     // FFI-FRM-04, FFI-FRM-24 (M2 track 6, settled by the orchestrator 2026-10-23 (F2/DP6, ADR 16 rule 6)): the hidden inputs of checkbox and radio controls are
     // validation inputs whose element is not the field's entry (a box's entry is keyed by its root, a group's has no
@@ -136,6 +149,5 @@ internal sealed class FieldRegistry
 /// <param name="ValidityData">The field's validity with the external invalid state folded in.</param>
 /// <param name="Validate">Runs the field's imperative validation; its synchronous part has updated this entry when it returns.</param>
 /// <param name="ControlId">The id of the element focused when the form blocks a submission, or <see langword="null"/>.</param>
-/// <param name="ApplyState">Takes the control's value and native validity read when the form submitted, or <see langword="null"/>.</param>
-/// <param name="ResolveControlId">Returns the id of the element the form focuses, read when it blocks a submission, or <see langword="null"/> to use <paramref name="ControlId"/>.</param>
-internal sealed record FieldRegistryEntry(string? Name, Func<object?> GetValue, FieldValidityData ValidityData, Func<Task> Validate, string? ControlId, Action<string?, NativeValidity>? ApplyState = null, Func<string?>? ResolveControlId = null);
+/// <param name="Control">The field's active control as the form reads, focuses and refreshes it, or <see langword="null"/>.</param>
+internal sealed record FieldRegistryEntry(string? Name, Func<object?> GetValue, FieldValidityData ValidityData, Func<Task> Validate, string? ControlId, IFieldEntryControl? Control = null);

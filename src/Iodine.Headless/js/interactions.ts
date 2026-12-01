@@ -133,6 +133,11 @@ export interface SessionRoleOptions {
   mounted?: boolean | null;
   /** The number of requests C# answered, canceled ones included; a move re-arms a session that requested a close. */
   answered?: number | null;
+  /**
+   * The highest number a trigger handle gave a request the popup's store has run, committed or not, every lower number
+   * included, which ends those requests' effective open state (ADR 04 Amendments 2026-12-01).
+   */
+  ran?: number | null;
   /** Dismissal; `null` turns it off. */
   dismiss?: DismissOptions | null;
 }
@@ -702,6 +707,23 @@ interface PendingRequest {
   event: Event | undefined;
 }
 
+// ADR 04 Amendments 2026-12-01 (the effective open state; audit 2026-12-01, popover-tooltip F1, F2 and composite F1).
+/**
+ * A trigger handle's request C# has not run yet. Base UI's store applies a `setOpen` at once, so the next input on a
+ * trigger reads the state the request asked for; on Server the commit's relay comes a round trip later. The request is in
+ * flight from its send until the session's `ran` reaches its number (C# ran it: the update carries the commit's relay when
+ * it committed one) or its invocation fails.
+ */
+interface InFlightRequest {
+  readonly open: boolean;
+  readonly reason: string;
+  readonly event: Event | undefined;
+  /** The trigger the request names: an open makes it the session's reference at once, as Base UI's `setOpen` does. */
+  readonly trigger: Element | null;
+  /** The number the request carries, which C# answers with when its store declines it. */
+  readonly number: number;
+}
+
 /** The module-side state of a session; the exported interface is its read-only face. */
 interface SessionRecord extends InteractionSession {
   references: number;
@@ -733,6 +755,12 @@ interface SessionRecord extends InteractionSession {
    * the pending request, the popup counts as open for Escape dismissal (`isOpenForDismissal`).
    */
   pressOpen: PendingRequest | null;
+  /** The trigger request in flight, the session's effective open state (`effectiveOpen`), or `null`. */
+  inFlight: InFlightRequest | null;
+  /** The `ran` number last applied. */
+  ran: number;
+  /** The number of the request the collapsed-reopen mark names while that request is unanswered, else 0. */
+  collapsedReopenRequest: number;
   /** Whether an outside press may dismiss; `false` while the Drawer SwipeArea's gesture holds it closed. */
   outsidePressEnabled: boolean;
   /** The element the next relayed `focus-out` close without a trigger names (`nameRelayTrigger`). */
@@ -757,6 +785,9 @@ interface SessionRecord extends InteractionSession {
 // entry is created by the first handle, of any module, that names a token, and deleted with the last release.
 const sessions = new Map<string, SessionRecord>();
 let openCounter = 0;
+// ADR 04 Amendments 2026-12-01: the numbers of trigger requests, unique on the page, so a session C# keeps across a new
+// session record never meets a number it already answered.
+let requestCounter = 0;
 
 function createTriggerMap(triggers: Map<string, Element>): SessionTriggerMap {
   return {
@@ -836,6 +867,9 @@ function createSessionRecord(token: string): SessionRecord {
     closeInFlight: null,
     optimisticOpenEvent: null,
     pressOpen: null,
+    inFlight: null,
+    ran: 0,
+    collapsedReopenRequest: 0,
     outsidePressEnabled: true,
     namedTrigger: null,
     closeRequestedInTask: false,
@@ -1007,6 +1041,7 @@ export function resetInteractionsForTest(): void {
   sessions.clear();
   delayGroups.clear();
   openCounter = 0;
+  requestCounter = 0;
 }
 
 // FLT-STA-03: the recorded open event. A pending hover open never downgrades a click open; a click upgrades a hover open.
@@ -1118,6 +1153,12 @@ function applySessionOptions(record: SessionRecord, options: InteractionsOptions
     rollBackOptimisticOpenEvent(record);
     rearmDismiss(record);
   }
+  // ADR 04 Amendments 2026-12-01: C# ran the trigger requests up to `ran`, after the relay of any commit they made.
+  const ran = role.ran ?? 0;
+  if (ran > record.ran) {
+    record.ran = ran;
+    answerRequests(record, ran);
+  }
   // A press that landed before this open's commit (a hover open on Server) comes after it, as Base UI's click upgrades
   // the open its store already holds: its click-like open event is recorded again on its request, still pending.
   if (open && laterPress !== null) {
@@ -1139,6 +1180,8 @@ function applySessionOptions(record: SessionRecord, options: InteractionsOptions
 // or imperative one included, clears it.
 function reconcileCollapsedReopen(record: SessionRecord, reason: string, event: Event | undefined): void {
   const mark = record.dataRef.current[COLLAPSED_REOPEN_KEY] as CollapsedReopen | undefined;
+  // An open committed: the mark's request is no longer one C# can decline.
+  record.collapsedReopenRequest = 0;
   if (mark === undefined || event === mark.event) {
     return;
   }
@@ -1148,6 +1191,90 @@ function reconcileCollapsedReopen(record: SessionRecord, reason: string, event: 
     return;
   }
   delete record.dataRef.current[COLLAPSED_REOPEN_KEY];
+}
+
+// ADR 04 Amendments 2026-12-01 (audit 2026-12-01, composite F5): C# ran every trigger request up to `ran`, or one failed to
+// reach it. A request in flight among them is no longer, and a collapsed-reopen mark one of them set, still unsettled (its
+// open's commit, which the same update relays first, settles it), names an open that never commits, so the mark goes before
+// a later open of the same type and reason can settle it (PR 410 keeps an answered-only update from clearing it: that counter
+// does not say which request it answered).
+function answerRequests(record: SessionRecord, ran: number): void {
+  if (record.inFlight !== null && record.inFlight.number <= ran) {
+    record.inFlight = null;
+  }
+  if (record.collapsedReopenRequest !== 0 && record.collapsedReopenRequest <= ran) {
+    record.collapsedReopenRequest = 0;
+    delete record.dataRef.current[COLLAPSED_REOPEN_KEY];
+  }
+}
+
+// A request whose invocation failed (a dropped circuit, a payload C# refused) never runs: it ends as if answered, alone.
+function forgetRequest(record: SessionRecord, number: number): void {
+  if (number === 0) {
+    return;
+  }
+  if (record.inFlight !== null && record.inFlight.number === number) {
+    record.inFlight = null;
+  }
+  if (record.collapsedReopenRequest === number) {
+    record.collapsedReopenRequest = 0;
+    delete record.dataRef.current[COLLAPSED_REOPEN_KEY];
+  }
+}
+
+/**
+ * The session's effective open state (ADR 04 Amendments 2026-12-01): the state a trigger request in flight asks for, else
+ * the committed one. Base UI's trigger handlers read the store right after an earlier `setOpen` applied; the port's
+ * trigger-side guards read this, so an input inside a request's round trip meets the state Base UI's would.
+ * @param record The session.
+ * @returns Whether the popup counts as open.
+ */
+function effectiveOpen(record: SessionRecord): boolean {
+  return record.inFlight !== null ? record.inFlight.open : record.open;
+}
+
+/**
+ * The effective reference: an open in flight that names a trigger makes it the reference at once, as Base UI's `setOpen`
+ * writes the active trigger.
+ * @param record The session.
+ * @returns The trigger element, or `null` while no trigger is the reference.
+ */
+function effectiveReference(record: SessionRecord): Element | null {
+  const inFlight = record.inFlight;
+  return inFlight !== null && inFlight.open && inFlight.trigger !== null ? inFlight.trigger : record.domReferenceElement;
+}
+
+/**
+ * The effective open event: FLT-STA-03's rule (`syncOpenEvent`) applied to an open in flight, which Base UI's store
+ * records at its `setOpen`; a close in flight clears it.
+ * @param record The session.
+ * @returns The event, or `undefined`.
+ */
+function effectiveOpenEvent(record: SessionRecord): Event | undefined {
+  const inFlight = record.inFlight;
+  if (inFlight === null) {
+    return record.dataRef.current.openEvent;
+  }
+  if (!inFlight.open) {
+    return undefined;
+  }
+  return !record.open || (inFlight.event != null && isClickLikeEvent(inFlight.event)) ? inFlight.event : record.dataRef.current.openEvent;
+}
+
+/**
+ * Starts a request's effective state: a trigger handle's request is numbered and in flight until C# answers that it ran
+ * it; a request of another handle, which C# does not answer by number, ends the tracking, so the committed state counts.
+ * @returns The number the request's payload carries, or 0 for an unnumbered one.
+ */
+function beginRequest(record: SessionRecord, channel: HandleChannel, open: boolean, reason: string, event: Event | undefined, trigger: Element | null): number {
+  if (!channel.numbered) {
+    record.inFlight = null;
+    return 0;
+  }
+  requestCounter += 1;
+  const number = requestCounter;
+  record.inFlight = { open, reason, event, trigger, number };
+  return number;
 }
 
 // ADR 04 Amendments 2026-10-29 (gap 16 of M4 track 5): Base UI's `useClick` writes the open event in its click handler, so
@@ -1275,12 +1402,15 @@ export function noteCloseRequest(session: InteractionSession): void {
 
 // Issue 372 (design point 10l-1 (a), chosen by the user 2026-11-26): every open request replaces the mark, so it names
 // only the latest open, and only one that follows a close request of the same task.
-function markCollapsedReopen(record: SessionRecord, event: Event | undefined, reason: string): void {
+// ADR 04 Amendments 2026-12-01: the mark remembers its request's number, which C# names if its store declines it.
+function markCollapsedReopen(record: SessionRecord, event: Event | undefined, reason: string, number: number): void {
   if (record.closeRequestedInTask && event !== undefined) {
     const mark: CollapsedReopen = { event, reason };
     record.dataRef.current[COLLAPSED_REOPEN_KEY] = mark;
+    record.collapsedReopenRequest = number;
   } else {
     delete record.dataRef.current[COLLAPSED_REOPEN_KEY];
+    record.collapsedReopenRequest = 0;
   }
 }
 
@@ -1299,10 +1429,6 @@ function requestOpenChange(
   trigger?: Element | null,
   extra?: Record<string, unknown>,
 ): boolean {
-  if (open) {
-    noteBarMenuOpenRequest(record);
-    markCollapsedReopen(record, event, reason);
-  }
   // ADR 04 Amendments 2026-10-28 (design point 13.9 of M4 track 6, settled by the orchestrator 2026-10-28), widened from
   // the handle to the session by ADR 04 Amendments 2026-10-29 (gap 14): one close request in flight per session. Base UI's
   // second close (the reference press's `click` after its `pointerdown`, or the outside press after a focus-out close) is
@@ -1311,12 +1437,26 @@ function requestOpenChange(
   // (`applySessionOptions`) and the request's own invocation settling (a trigger's or the floating element's twin routes
   // its request to the store directly, and a canceled one moves neither counter). Marked before the call, which
   // WebAssembly answers inside it.
+  const release = open ? noRelease : claimSessionClose(record);
+  if (release === null) {
+    // Dropped: the caller does not disarm for a request it did not send. PR 400's verifier nit: nor is a dropped close a
+    // close request of the task, so an open after it is no collapsed reopen.
+    return false;
+  }
+  // ADR 04 Amendments 2026-12-01: numbered before the collapsed-reopen mark, which remembers the number, and in flight
+  // before the call, which WebAssembly answers inside.
+  const number = beginRequest(record, channel, open, reason, event, trigger ?? null);
+  if (open) {
+    noteBarMenuOpenRequest(record);
+    markCollapsedReopen(record, event, reason, number);
+  }
   const payload = {
     open,
     reason,
     event: event === undefined ? null : eventInfo(event),
     triggerId: trigger ? triggerIdOf(record, trigger) : null,
     ...extra,
+    ...(number === 0 ? {} : { request: number }),
   };
   if (open) {
     record.pending = { open, reason, event };
@@ -1324,14 +1464,14 @@ function requestOpenChange(
     // hand-off row): an open naming another trigger while open makes that trigger the session's reference at once, as
     // Base UI's store does inside `setOpen`, until C# answers the request (the boundary of a close in flight above).
     if (!trigger || !record.open || trigger === record.domReferenceElement) {
-      channel.report('OnRequest', payload);
+      void channel.request(payload).catch(() => forgetRequest(record, number));
       return true;
     }
     const anchor = {};
     record.pendingAnchor = trigger;
     record.pendingAnchorMark = anchor;
     notifyPositionListeners(record);
-    void channel.request(payload).finally(() => {
+    void channel.request(payload).catch(() => forgetRequest(record, number)).finally(() => {
       if (record.pendingAnchorMark === anchor) {
         const reference = record.domReferenceElement;
         record.pendingAnchor = null;
@@ -1343,17 +1483,14 @@ function requestOpenChange(
     });
     return true;
   }
-  const release = claimSessionClose(record);
-  if (release === null) {
-    // Dropped: the caller does not disarm for a request it did not send. PR 400's verifier nit: nor is a dropped close a
-    // close request of the task, so an open after it is no collapsed reopen.
-    return false;
-  }
   noteCloseRequest(record);
   record.pending = { open, reason, event };
-  void channel.request(payload).finally(release);
+  void channel.request(payload).catch(() => forgetRequest(record, number)).finally(release);
   return true;
 }
+
+// An open claims no close in flight.
+function noRelease(): void {}
 
 /**
  * Claims the session's one close request in flight (design point 13.9 of M4 track 6, widened to the session by ADR 04
@@ -1380,15 +1517,27 @@ export function claimSessionClose(session: InteractionSession): (() => void) | n
 /** A handle's channel to its twin, with the request path whose invocation settles once C# ran the request. */
 interface HandleChannel extends TwinChannel {
   /**
+   * Whether C# answers the handle's requests by number: a trigger's twin answers each request it ran in the session's
+   * `ran` (ADR 04 Amendments 2026-12-01), so its requests are tracked in flight.
+   */
+  readonly numbered: boolean;
+  /**
    * Sends a request to the twin's `OnRequest`, as `report` does.
    * @returns The invocation, settled once C# ran the request, committed or canceled.
    */
   request(payload: unknown): Promise<void>;
+  /**
+   * Invokes one of the twin's report methods.
+   * @returns The invocation, which rejects when the call cannot reach C#.
+   */
+  invoke(methodName: string, payload: unknown): Promise<void>;
 }
 
-function createHandleChannel(twin: DotNetTwin): HandleChannel {
+function createHandleChannel(twin: DotNetTwin, numbered: boolean): HandleChannel {
   return Object.assign(createTwinChannel(twin), {
+    numbered,
     request: (payload: unknown) => twin.invokeMethodAsync<void>('OnRequest', JSON.stringify(payload)),
+    invoke: (methodName: string, payload: unknown) => twin.invokeMethodAsync<void>(methodName, JSON.stringify(payload)),
   });
 }
 
@@ -1538,6 +1687,8 @@ interface DismissState {
   /** Whether a close was requested and the relay has not brought the next open since. */
   disarmed: boolean;
   cancelDismissOnEndTimeout: Timer;
+  /** The end of the touch window `cancelDismissOnEndTimeout` runs, on the events' clock (`timeStamp`); `null` without one. */
+  touchCancelAt: number | null;
   clearInsideReactTreeTimeout: Timer;
   /** Outlives the listeners' re-installs, so a pending reset cannot leave `isComposing` stuck. */
   compositionTimeout: Timer;
@@ -1546,11 +1697,26 @@ interface DismissState {
   graceTimeout: Timer;
   /** Re-runs the session handle's listener effect when a press-requested open starts or ends; `null` without one. */
   resync: (() => void) | null;
-  /** Issue 367: runs a recorded `pointerdown` through the outside-press listener while it is installed, else `null`. */
-  replayPress: ((event: PointerEvent) => void) | null;
-  /** Issue 367: a recorded `pointerdown` waiting for the outside-press listener; any open change drops it. */
-  pendingPress: PointerEvent | null;
+  /**
+   * Runs a recorded press event through the outside-press listeners, as their capture and target phases would have run
+   * it, while they are installed; `null` otherwise (issue 367; audit 2026-12-01, popup-floating F1).
+   */
+  replayPress: ((event: Event) => void) | null;
+  /** The press events recorded while the session was open with no floating element, in order; a close drops them. */
+  pendingPresses: RecordedPress[];
+  /** The dispatched press events the outside-press listeners have run, live or replayed, so none is judged twice. */
+  judgedPresses: WeakSet<Event>;
 }
+
+/** A press event recorded before the outside-press listeners were installed (`withComposedPath`'s view of it). */
+interface RecordedPress {
+  readonly event: Event;
+  /** The document the recorder listened on; `null` for a press another path recorded (issue 367's held blur). */
+  readonly doc: Document | null;
+}
+
+/** The most press events a session keeps while its floating element is not attached; the oldest go first. */
+const MAX_RECORDED_PRESSES = 32;
 
 // Issue 367 (design point 10-367a (1), chosen by the user 2026-11-27): a held bar trigger blur that a press outside caused
 // is replayed through the outside-press path, with the same gates, once the listener is installed (the floating attach).
@@ -1558,9 +1724,70 @@ function replayOutsidePress(record: SessionRecord, event: PointerEvent): void {
   const state = dismissState(record);
   if (state.replayPress !== null) {
     state.replayPress(event);
-  } else {
-    state.pendingPress = event;
+    return;
   }
+  // The review of 2026-12-01 (F1): the session's own recorder may already hold the same press.
+  const dispatched = dispatchedEvent(event);
+  if (!state.pendingPresses.some((press) => dispatchedEvent(press.event) === dispatched)) {
+    recordPress(state, { event, doc: null });
+  }
+}
+
+/**
+ * Whether a press the document saw may have been inside an element that a closed shadow root hides from it: the path
+ * reaches the host of a shadow root holding the element, and not the root itself (an open root is in the path).
+ * @param event The press, as the document saw it.
+ * @param element The element.
+ * @returns `true` when the document cannot tell.
+ */
+function mayBeInsideClosedRoot(event: Event, element: Element | null): boolean {
+  const path = event.composedPath();
+  let node: Node | null = element;
+  while (node !== null) {
+    const root = node.getRootNode();
+    if (!isShadowRootNode(root)) {
+      return false;
+    }
+    if (path.includes(root.host) && !path.includes(root)) {
+      return true;
+    }
+    node = root.host;
+  }
+  return false;
+}
+
+function recordPress(state: DismissState, press: RecordedPress): void {
+  const queue = state.pendingPresses;
+  // The review of 2026-12-01: a touch drag is many `touchmove`s, and only its farthest one from the `touchstart` decides
+  // (FLT-PTR-27's 5 and 10 px), so a gesture keeps one, and the cap cannot evict its `touchstart`.
+  if (press.event.type === 'touchmove') {
+    const last = queue.at(-1);
+    if (last !== undefined && last.event.type === 'touchmove') {
+      let start: RecordedPress | undefined;
+      for (let index = queue.length - 1; index >= 0 && start === undefined; index--) {
+        if (queue[index]!.event.type === 'touchstart') {
+          start = queue[index];
+        }
+      }
+      if (start !== undefined && touchDistance(start.event, press.event) <= touchDistance(start.event, last.event)) {
+        return;
+      }
+      queue.pop();
+    }
+  }
+  if (queue.length >= MAX_RECORDED_PRESSES) {
+    queue.shift();
+  }
+  queue.push(press);
+}
+
+function touchDistance(from: Event, to: Event): number {
+  const start = (from as TouchEvent).touches?.[0];
+  const end = (to as TouchEvent).touches?.[0];
+  if (start === undefined || end === undefined) {
+    return 0;
+  }
+  return Math.hypot(end.clientX - start.clientX, end.clientY - start.clientY);
 }
 
 /** Re-arms a session that requested a close: C# answered a request (canceled ones included). */
@@ -1614,7 +1841,9 @@ function dismissState(record: SessionRecord): DismissState {
     graceTimeout: createTimer(),
     resync: null,
     replayPress: null,
-    pendingPress: null,
+    pendingPresses: [],
+    judgedPresses: new WeakSet(),
+    touchCancelAt: null,
     cancelDismissOnEndTimeout: createTimer(),
     clearInsideReactTreeTimeout: createTimer(),
     compositionTimeout: createTimer(),
@@ -1927,9 +2156,9 @@ function createSessionDismissController(context: HandleContext): Controller {
   // FLT-DIS-14: a same-batch close and reopen never renders closed, so only `openchange` observes that boundary; only
   // the closing half ends it, since a redundant open (hovering an inactive trigger) must not drop a press mid-gesture.
   const onOpenChange = (details: SessionOpenChangeDetails) => {
-    // Issue 367: a replay waits for the open it was recorded in.
-    state.pendingPress = null;
     if (!details.open) {
+      // A recorded press belongs to the open it was made in (issue 367's replay too).
+      state.pendingPresses = [];
       state.sawPressWhileOpen = false;
       state.graceTimeout.clear();
     } else {
@@ -1945,16 +2174,45 @@ function createSessionDismissController(context: HandleContext): Controller {
     }
   };
 
+  // Audit 2026-12-01 (popup-floating F1): records the press events on `doc` while the outside-press listeners are not
+  // installed and the session counts as open, for `install` to replay once they are. ContextMenu's grace ignores the
+  // presses made while it runs (passesOutsidePressGuard reads it when a press is judged), so one made then is not kept for
+  // a judgement after it ended.
+  const recordPresses = (doc: Document): Cleanup => {
+    const recordPressEvent = (event: Event) => {
+      if (!state.graceTimeout.isStarted()) {
+        recordPress(state, { event: withComposedPath(event, event.composedPath()), doc });
+      }
+    };
+    return mergeCleanups(
+      listen(doc, 'click', recordPressEvent, true),
+      listen(doc, 'pointerdown', recordPressEvent, true),
+      listen(doc, 'pointerup', recordPressEvent, true),
+      listen(doc, 'pointercancel', recordPressEvent, true),
+      listen(doc, 'mousedown', recordPressEvent, true),
+      listen(doc, 'mouseup', recordPressEvent, true),
+      listen(doc, 'touchstart', recordPressEvent, { capture: true, passive: true }),
+      listen(doc, 'touchmove', recordPressEvent, { capture: true, passive: true }),
+      listen(doc, 'touchend', recordPressEvent, { capture: true, passive: true }),
+    );
+  };
+
   // useDismiss.ts:297-753: Base UI's effect, re-run when one of its inputs changes.
   const install = (options: DismissOptions | null): Cleanup => {
     // ADR 04 Amendments 2026-11-11: a press-requested open installs the Escape listeners, not the outside-press ones.
     if (!isOpenForDismissal(record) || options === null) {
       // Reset in the effect body, not the cleanup, which also runs when a dependency changes mid-gesture.
       if (!isOpenForDismissal(record)) {
+        // A press-requested open C# declined records nothing more (the presses it recorded go with it).
+        state.pendingPresses = [];
         state.sawPressWhileOpen = false;
         state.isComposing = false;
         state.currentPointerType = '';
         state.touchState = null;
+      } else if (!record.open) {
+        // A root that sends its dismissal with the open (Popover's, while closed and unmounted): the press-requested
+        // open's presses are recorded all the same, and judged with the options the open brings.
+        return mergeCleanups(recordPresses(ownerDocument(record.floatingElement)), () => clearInsideReactTree(record));
       }
       return () => clearInsideReactTree(record);
     }
@@ -1992,6 +2250,20 @@ function createSessionDismissController(context: HandleContext): Controller {
     function resetPressStartState() {
       state.pressStartedInside = false;
       state.pressStartPrevented = false;
+    }
+
+    // A replayed press runs its target phase right after its capture phase (`replayPress`); a live one on its target,
+    // after the target's own handlers and the floating element's capture handlers (FLT-DIS-02).
+    let replayTarget: (() => void) | null = null;
+    let replaying = false;
+    // While a recorded press is judged: its time is the event's, and its target may have left the document since.
+    let judgingRecorded = false;
+    function onTarget<E extends Event>(event: E, listener: (event: E) => void) {
+      if (replaying) {
+        replayTarget = () => listener(event);
+      } else {
+        addTargetEventListenerOnce(event, listener);
+      }
     }
 
     // FLT-API-02: resolved at each event; `touch` selects the touch type, any other pointer type the mouse type.
@@ -2057,8 +2329,12 @@ function createSessionDismissController(context: HandleContext): Controller {
         targetRootAncestor = nextParent;
       }
 
-      // FLT-DIS-06: a press on a third-party element injected after the floating element rendered.
+      // FLT-DIS-06: a press on a third-party element injected after the floating element rendered. The review of 2026-12-01
+      // (F3): a recorded press whose target a handler has removed since is judged by the path of its dispatch, which a
+      // removed element no longer shows; its place in the document then was an ordinary one.
+      const removedSinceRecorded = judgingRecorded && isElement(target) && !target.isConnected && event.composedPath().some((node) => node !== target && isElement(node) && node.isConnected);
       if (
+        !removedSinceRecorded &&
         markers.length &&
         isElement(target) &&
         !isRootElement(target) &&
@@ -2146,14 +2422,17 @@ function createSessionDismissController(context: HandleContext): Controller {
       }
       const touch = event.touches[0];
       if (touch) {
+        // The review of 2026-12-01: a recorded `touchstart` starts its window at its own time, not at its replay.
+        const elapsed = judgingRecorded ? Math.max(0, performance.now() - event.timeStamp) : 0;
         state.touchState = {
-          startTime: Date.now(),
+          startTime: Date.now() - elapsed,
           startX: touch.clientX,
           startY: touch.clientY,
           dismissOnTouchEnd: false,
           dismissOnMouseDown: true,
         };
-        state.cancelDismissOnEndTimeout.start(1000, () => {
+        state.touchCancelAt = event.timeStamp + 1000;
+        state.cancelDismissOnEndTimeout.start(Math.max(0, 1000 - elapsed), () => {
           if (state.touchState) {
             state.touchState.dismissOnTouchEnd = false;
             state.touchState.dismissOnMouseDown = false;
@@ -2164,7 +2443,7 @@ function createSessionDismissController(context: HandleContext): Controller {
 
     function handleTouchStartCapture(event: TouchEvent) {
       state.currentPointerType = 'touch';
-      addTargetEventListenerOnce(event, handleTouchStart);
+      onTarget(event, handleTouchStart);
     }
 
     // FLT-DIS-02: the capture listener only records; the decision runs on the target, after its own handlers and the
@@ -2183,7 +2462,7 @@ function createSessionDismissController(context: HandleContext): Controller {
       if (event.type === 'mousedown' && state.touchState && !state.touchState.dismissOnMouseDown) {
         return;
       }
-      addTargetEventListenerOnce(event, (targetEvent) => {
+      onTarget(event, (targetEvent) => {
         if (targetEvent.type === 'pointerdown') {
           handlePointerDown(targetEvent as PointerEvent);
         } else {
@@ -2252,7 +2531,7 @@ function createSessionDismissController(context: HandleContext): Controller {
     }
 
     function handleTouchMoveCapture(event: TouchEvent) {
-      addTargetEventListenerOnce(event, handleTouchMove);
+      onTarget(event, handleTouchMove);
     }
 
     function handleTouchEnd(event: TouchEvent) {
@@ -2267,21 +2546,79 @@ function createSessionDismissController(context: HandleContext): Controller {
     }
 
     function handleTouchEndCapture(event: TouchEvent) {
-      addTargetEventListenerOnce(event, handleTouchEnd);
+      onTarget(event, handleTouchEnd);
     }
 
-    // FLT-DIS-01, FLT-DIS-08 (issue 268; design point 3 (a) of M6 track 10, chosen by the user 2026-11-24): outside press arms only once the
-    // floating element is set, so a press inside the popup is never read as outside before its handle attaches (on
-    // Server, no outside dismissal before the floating attach: ADR 01's row of 2026-11-24).
-    const outsidePressArmed = options.outsidePress !== false && record.open && record.floatingElement !== null;
+    // FLT-DIS-01, FLT-DIS-08 (audit 2026-12-01, popup-floating F1; ADR 04 Amendments 2026-12-01, superseding issue 268's
+    // design point 3 (a)): Base UI's listeners are armed in the open's commit, where a ref sets the floating element. The
+    // popup's floating handle attaches a round trip or more after the open's render on Server (and after the module
+    // imports on WebAssembly), and before it a press inside the popup cannot be told from one outside. So until it
+    // attaches the session records the press events (a press-requested open counts, as it does for Escape: Base UI's
+    // popup is open from its press's commit), and once the listeners are installed replays them through them, in order,
+    // with the gates of a press made then: the floating element and the forest decide inside or outside.
+    const outsidePressOn = options.outsidePress !== false;
+    const outsidePressArmed = outsidePressOn && record.open && record.floatingElement !== null;
+    const recordsPresses = outsidePressOn && !outsidePressArmed;
 
-    // Issue 367: a recorded press runs as the capture listener and the target listener would have run it.
-    const replayPress = (event: PointerEvent) => {
-      if (event.button === 0) {
-        state.sawPressWhileOpen = true;
+    // The capture listeners by event type, shared by the live listeners and the replay.
+    const captureListeners: Record<string, (event: Event) => void> = {
+      click: closeOnPressOutsideCapture as (event: Event) => void,
+      pointerdown: closeOnPressOutsideCapture as (event: Event) => void,
+      pointerup: handlePressEndCapture as (event: Event) => void,
+      pointercancel: handlePressEndCapture as (event: Event) => void,
+      mousedown: closeOnPressOutsideCapture as (event: Event) => void,
+      mouseup: handlePressEndCapture as (event: Event) => void,
+      touchstart: handleTouchStartCapture as (event: Event) => void,
+      touchmove: handleTouchMoveCapture as (event: Event) => void,
+      touchend: handleTouchEndCapture as (event: Event) => void,
+    };
+
+    // Runs a press event as the capture listener, the floating element's own marks (createFloatingDismissController's
+    // capture and bubble handlers, which were not attached when it happened) and the target listener would have.
+    const replayPress = (event: Event) => {
+      const capture = captureListeners[event.type];
+      // In a closed shadow root only the floating element's own handlers tell an inside press (FLT-DIS-04's marker), and
+      // they were not attached when it happened: a press the document saw on a host that holds the popup in a closed root
+      // may have been inside it, so it is not judged.
+      const dispatched = dispatchedEvent(event);
+      if (capture === undefined || state.judgedPresses.has(dispatched) || mayBeInsideClosedRoot(event, record.floatingElement)) {
+        return;
       }
-      state.currentPointerType = event.pointerType;
-      handlePointerDown(event);
+      state.judgedPresses.add(dispatched);
+      // FLT-PTR-27's one-second window, on the events' clock: a recorded event later than its end finds it ended.
+      if (state.touchState !== null && state.touchCancelAt !== null && event.timeStamp >= state.touchCancelAt && state.cancelDismissOnEndTimeout.isStarted()) {
+        state.cancelDismissOnEndTimeout.clear();
+        state.touchState.dismissOnTouchEnd = false;
+        state.touchState.dismissOnMouseDown = false;
+      }
+      judgingRecorded = true;
+      try {
+        replaying = true;
+        replayTarget = null;
+        try {
+          capture(event);
+        } finally {
+          replaying = false;
+        }
+        const target = replayTarget as (() => void) | null;
+        replayTarget = null;
+        const pressStart = (event.type === 'pointerdown' || event.type === 'mousedown') && isEventTargetWithin(event, record.floatingElement);
+        if (pressStart) {
+          markPressStartedInsideReactTree(record, event as MouseEvent);
+        }
+        target?.();
+        if (pressStart) {
+          markInsidePressStartPrevented(record, event as MouseEvent);
+        }
+      } finally {
+        judgingRecorded = false;
+      }
+    };
+
+    // A live press is judged here too, so a recorded view of it (issue 367's bar window) is not judged again.
+    const live = (listener: (event: never) => void) => (event: Event) => {
+      state.judgedPresses.add(event);
+      (listener as (event: Event) => void)(event);
     };
 
     // FLT-DIS-01, FLT-DIS-16.
@@ -2294,25 +2631,38 @@ function createSessionDismissController(context: HandleContext): Controller {
         ),
       outsidePressArmed &&
         mergeCleanups(
-          listen(doc, 'click', closeOnPressOutsideCapture, true),
-          listen(doc, 'pointerdown', closeOnPressOutsideCapture, true),
-          listen(doc, 'pointerup', handlePressEndCapture, true),
-          listen(doc, 'pointercancel', handlePressEndCapture, true),
-          listen(doc, 'mousedown', closeOnPressOutsideCapture, true),
-          listen(doc, 'mouseup', handlePressEndCapture, true),
-          listen(doc, 'touchstart', handleTouchStartCapture, { capture: true, passive: true }),
-          listen(doc, 'touchmove', handleTouchMoveCapture, { capture: true, passive: true }),
-          listen(doc, 'touchend', handleTouchEndCapture, { capture: true, passive: true }),
+          listen(doc, 'click', live(closeOnPressOutsideCapture), true),
+          listen(doc, 'pointerdown', live(closeOnPressOutsideCapture), true),
+          listen(doc, 'pointerup', live(handlePressEndCapture), true),
+          listen(doc, 'pointercancel', live(handlePressEndCapture), true),
+          listen(doc, 'mousedown', live(closeOnPressOutsideCapture), true),
+          listen(doc, 'mouseup', live(handlePressEndCapture), true),
+          listen(doc, 'touchstart', live(handleTouchStartCapture), { capture: true, passive: true }),
+          listen(doc, 'touchmove', live(handleTouchMoveCapture), { capture: true, passive: true }),
+          listen(doc, 'touchend', live(handleTouchEndCapture), { capture: true, passive: true }),
         ),
+      recordsPresses && recordPresses(doc),
     );
 
     if (outsidePressArmed) {
       state.replayPress = replayPress;
-      const pending = state.pendingPress;
-      if (pending !== null) {
-        state.pendingPress = null;
-        // After the install that runs inside a session change, so the close request does not re-enter it.
-        queueMicrotask(() => state.replayPress?.(pending));
+      if (state.pendingPresses.length > 0) {
+        // After the install that runs inside a session change, so the close request does not re-enter it. The presses stay
+        // in the state until then (the review of 2026-12-01, F2): an install that a re-key replaced in between leaves them
+        // to the one that replaced it. A press the recorder heard on another document than the floating element's is not
+        // one Base UI's listeners would hear.
+        queueMicrotask(() => {
+          if (state.replayPress !== replayPress) {
+            return;
+          }
+          const pending = state.pendingPresses;
+          state.pendingPresses = [];
+          for (const press of pending) {
+            if (state.replayPress === replayPress && (press.doc === null || press.doc === doc)) {
+              replayPress(press.event);
+            }
+          }
+        });
       }
     }
 
@@ -2364,6 +2714,8 @@ function createSessionDismissController(context: HandleContext): Controller {
       clearInsideReactTree(record);
       state.cancelDismissOnEndTimeout.clear();
       state.compositionTimeout.clear();
+      // The review of 2026-12-01: the dismissal's presses go with it.
+      state.pendingPresses = [];
       if (state.owner === context) {
         state.options = null;
         state.owner = null;
@@ -2440,8 +2792,17 @@ function createReferenceDismissController(context: HandleContext): Controller {
   const element = context.element as HTMLElement;
 
   // useDismiss.ts:187-199 (FLT-PTR-30, FLT-API-07): the getter is read at each press; closes carry no trigger.
+  // ADR 04 Amendments 2026-12-01 (audit 2026-12-01, popover-tooltip F1): Tooltip's root mounts its dismissal once open
+  // (TooltipRoot.tsx:137) and puts its bag, with the reference press, on the trigger that owns the mounted popup
+  // (TooltipTrigger.tsx:216-219). An open this trigger has in flight does both at once in Base UI; C#'s `dismiss` and
+  // `referencePress` follow a round trip later. `cancelPendingOpenOnPress` is the trigger's `closeOnClick` (TIP-API-17),
+  // the store's value its press writes (TooltipTrigger.tsx:249); a disabled tooltip has no hover or focus to open it.
   const closeOnReferencePress = (event: Event) => {
-    if (dismissState(record).options === null || context.options.trigger?.referencePress !== true) {
+    const trigger = context.options.trigger;
+    const mountedByRequest =
+      trigger?.cancelPendingOpenOnPress === true && record.inFlight !== null && record.inFlight.open && record.inFlight.trigger === element;
+    const pressCloses = (dismissState(record).options !== null && trigger?.referencePress === true) || mountedByRequest;
+    if (!pressCloses) {
       return;
     }
     requestOpenChange(record, channel, false, 'trigger-press', event);
@@ -2553,12 +2914,16 @@ function createClickController(context: HandleContext): Controller {
   const press = (nextOpen: boolean, event: MouseEvent, target: HTMLElement, deferred: boolean) => {
     const options = clickOptions();
     const reason = options?.reason ?? 'trigger-press';
+    const pressed = target === element ? element : target;
+    // ADR 04 Amendments 2026-12-01: in flight before the call, which WebAssembly answers inside.
+    const number = beginRequest(record, channel, nextOpen, reason, event, pressed);
     const payload = {
       open: nextOpen,
       reason,
-      triggerId: triggerIdOf(record, target === element ? element : target),
+      triggerId: triggerIdOf(record, pressed),
       interactionType: classify(event),
       ...(deferred ? { deferred } : {}),
+      request: number,
     };
     const request: PendingRequest = { open: nextOpen, reason, event };
     record.pending = request;
@@ -2573,12 +2938,13 @@ function createClickController(context: HandleContext): Controller {
     if (channel.synchronous) {
       twinReference.invokeMethod<void>('OnPressing', JSON.stringify(payload));
       decide(channel, PRESS_POINT, event, 'run');
-      // C# ran the press inside the decision: committed (the commit-path update ended the count) or not.
+      // C# ran the press inside the decision: committed (the commit-path update ended the count) or not. The press stays in
+      // flight until C# answers it (`ran`): with a consumer callback that awaits, its commit comes after the decision.
       setPressOpen(record, null);
       return;
     }
     decide(channel, PRESS_POINT, event, 'run');
-    channel.report('OnPress', { ...payload, event: eventInfo(event) });
+    void channel.invoke('OnPress', { ...payload, event: eventInfo(event) }).catch(() => forgetRequest(record, number));
   };
 
   // FLT-PTR-04: a touch open waits `touchOpenDelay`; a close never waits.
@@ -2592,10 +2958,12 @@ function createClickController(context: HandleContext): Controller {
   };
 
   // FLT-ALG-16: the next open value.
+  // ADR 04 Amendments 2026-12-01 (audit 2026-12-01, composite F1): the effective state, so a press inside the round trip of
+  // an earlier request reads what Base UI's store holds after that request's `setOpen` (useClick.ts:94-122).
   const getNextOpen = (open: boolean, currentTarget: EventTarget | null, isClickLikeOpenEvent: (type: string | undefined) => boolean) => {
     const options = clickOptions();
-    const openEvent = record.dataRef.current.openEvent;
-    const hasClickedOnInactiveTrigger = record.domReferenceElement !== currentTarget;
+    const openEvent = effectiveOpenEvent(record);
+    const hasClickedOnInactiveTrigger = effectiveReference(record) !== currentTarget;
     if (open && hasClickedOnInactiveTrigger) {
       return true;
     }
@@ -2605,7 +2973,10 @@ function createClickController(context: HandleContext): Controller {
     if (options?.toggle === false) {
       return true;
     }
-    const stickIfOpen = options?.patientClick ? (patient?.stickIfOpen ?? true) : options?.stickIfOpen !== false;
+    // The patient-click window starts with the hover open's relay (FLT-API-06's reading), so a hover open still in flight
+    // is inside it.
+    const hoverOpenInFlight = !record.open && record.inFlight !== null && record.inFlight.open && record.inFlight.reason === 'trigger-hover';
+    const stickIfOpen = options?.patientClick ? hoverOpenInFlight || (patient?.stickIfOpen ?? true) : options?.stickIfOpen !== false;
     if (openEvent && stickIfOpen) {
       return !isClickLikeOpenEvent(openEvent.type);
     }
@@ -2627,7 +2998,7 @@ function createClickController(context: HandleContext): Controller {
     if (event.button !== 0 || eventOption === 'click' || (isMouseLikePointerType(type, true) && options?.ignoreMouse)) {
       return;
     }
-    const nextOpen = getNextOpen(record.open, element, (openEventType) => openEventType === 'click' || openEventType === 'mousedown');
+    const nextOpen = getNextOpen(effectiveOpen(record), element, (openEventType) => openEventType === 'click' || openEventType === 'mousedown');
     const target = getTarget(event);
     const isTypeable = isTypeableElement(target);
     if (isTypeable || type === 'virtual') {
@@ -2643,7 +3014,8 @@ function createClickController(context: HandleContext): Controller {
   let ignoreClick = false;
   const armMixedToggle = (event: MouseEvent) => {
     const action = clickOptions()?.mouseDownAction;
-    if ((action === 'open' && !record.open) || (action === 'close' && record.open)) {
+    const open = effectiveOpen(record);
+    if ((action === 'open' && !open) || (action === 'close' && open)) {
       ignoreClick = true;
       ownerDocument(event.currentTarget as Element).addEventListener(
         'click',
@@ -2675,7 +3047,7 @@ function createClickController(context: HandleContext): Controller {
       return;
     }
     const nextOpen = getNextOpen(
-      record.open,
+      effectiveOpen(record),
       element,
       (openEventType) => openEventType === 'click' || openEventType === 'mousedown' || openEventType === 'keydown' || openEventType === 'keyup',
     );
@@ -3404,7 +3776,7 @@ const unarmedBarOpens = new WeakMap<SessionRecord, UnarmedBarOpen>();
 
 /** A view of a dispatched event whose `composedPath()` is the one of its dispatch, which a finished event no longer has. */
 function withComposedPath<T extends Event>(event: T, path: EventTarget[]): T {
-  return new Proxy(event, {
+  const view = new Proxy(event, {
     get(target, property) {
       if (property === 'composedPath') {
         return () => path;
@@ -3413,6 +3785,16 @@ function withComposedPath<T extends Event>(event: T, path: EventTarget[]): T {
       return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
     },
   });
+  composedViews.set(view, dispatchedEvent(event));
+  return view;
+}
+
+// The dispatched event behind each `withComposedPath` view (the review of 2026-12-01, F1: two paths may record one press).
+const composedViews = new WeakMap<Event, Event>();
+
+/** The dispatched event a recorded view stands for, or the event itself. */
+function dispatchedEvent(event: Event): Event {
+  return composedViews.get(event) ?? event;
 }
 
 /** Whether the session's menu belongs to a menubar: its parent is the bar's session. */
@@ -3718,9 +4100,6 @@ function createHoverReferenceController(context: HandleContext): Controller {
     return !(options?.nestedTooltipTriggers === true && isNestedTriggerHovered) && !(options?.requireParentMouseEnter === true && !parentAllowsMouseEnter(record));
   };
 
-  // A hover open of this session awaiting its commit (a round trip on Blazor Server) counts as open for the leave.
-  const isHoverOpenPending = () => record.pending !== null && record.pending.open && record.pending.reason === 'trigger-hover';
-
   // FLT-EDGE-10, FLT-ALG-24: useHoverReferenceInteraction.ts:116-140.
   const isOverInactiveTrigger = (currentDomReference: Element | null, currentTarget: Element, target: EventTarget | null): boolean => {
     const allTriggers = record.triggerElements;
@@ -3861,9 +4240,9 @@ function createHoverReferenceController(context: HandleContext): Controller {
   // delay or at once.
   const closeWithDelay = (event: MouseEvent, runElseBranch = true) => {
     // FLT §10 Q12, the port's reading (ADR 04 Amendments 2026-10-27, untested quirks): a leave while the popup is closed
-    // (and no hover open of the session awaits its commit) cancels the pending open only; Base UI would also request a
-    // close of the closed popup.
-    if (!record.open && !isHoverOpenPending()) {
+    // (effectively: an open in flight counts as open, ADR 04 Amendments 2026-12-01) cancels the pending open only; Base UI
+    // would also request a close of the closed popup.
+    if (!effectiveOpen(record)) {
       instance.openChangeTimeout.clear();
       return;
     }
@@ -3896,7 +4275,8 @@ function createHoverReferenceController(context: HandleContext): Controller {
     const openDelay = resolveDelay('open', instance.pointerType);
     const eventTarget = getTarget(event);
     const currentTarget = (event.currentTarget as HTMLElement | null) ?? null;
-    const currentDomReference = record.domReferenceElement;
+    // ADR 04 Amendments 2026-12-01: the effective state, which a trigger request in flight sets as Base UI's `setOpen` does.
+    const currentDomReference = effectiveReference(record);
     let triggerNode: HTMLElement | null = currentTarget;
 
     // Wrapper/delegated mode: resolve the actual trigger from the event target.
@@ -3921,7 +4301,7 @@ function createHoverReferenceController(context: HandleContext): Controller {
     }
 
     const isOverInactive = triggerNode == null ? false : isOverInactiveTrigger(currentDomReference, triggerNode, eventTarget);
-    const isOpen = record.open;
+    const isOpen = effectiveOpen(record);
     // FLT-PTR-13: the closing transition is C#'s `transitionStatus === 'ending'`.
     const isInClosingTransition = record.ending;
     const isHoverCloseTransition = !isOpen && isInClosingTransition && isHoverCloseActive;
@@ -3989,7 +4369,7 @@ function createHoverReferenceController(context: HandleContext): Controller {
     }
 
     if (handleClose && handleCloseContextBase) {
-      if (!record.open) {
+      if (!effectiveOpen(record)) {
         instance.openChangeTimeout.clear();
       }
 
@@ -4003,7 +4383,7 @@ function createHoverReferenceController(context: HandleContext): Controller {
         onClose() {
           clearPointerEvents();
           cleanupMouseMoveHandler();
-          if (hoverOptions() !== null && !isClickLikeOpen() && currentTrigger === record.domReferenceElement) {
+          if (hoverOptions() !== null && !isClickLikeOpen() && currentTrigger === effectiveReference(record)) {
             closeWithDelay(event, true);
           }
         },
@@ -4055,8 +4435,10 @@ function createHoverReferenceController(context: HandleContext): Controller {
     }
     const trigger = event.currentTarget as HTMLElement;
 
-    const currentDomReference = record.domReferenceElement;
-    const currentOpen = record.open;
+    // ADR 04 Amendments 2026-12-01 (audit 2026-12-01, popover-tooltip F2 (a)): the effective state, so a move inside the
+    // round trip of this trigger's open returns early, as a move after Base UI's open does.
+    const currentDomReference = effectiveReference(record);
+    const currentOpen = effectiveOpen(record);
     const isOverInactive = isOverInactiveTrigger(currentDomReference, trigger, event.target);
 
     if (options.mouseOnly === true && !isMouseLikePointerType(instance.pointerType)) {
@@ -4099,7 +4481,7 @@ function createHoverReferenceController(context: HandleContext): Controller {
         return;
       }
 
-      const latestOpen = record.open;
+      const latestOpen = effectiveOpen(record);
 
       if (!instance.blockMouseMove && (!latestOpen || isOverInactive) && checkShouldOpen()) {
         requestHoverOpen(event, trigger);
@@ -4149,7 +4531,10 @@ function createHoverReferenceController(context: HandleContext): Controller {
 
     // Only close hover-opened parents. Focus/click-like opens remain owned by
     // their original interaction and should not be clobbered by nested hover.
-    if (nestedTriggerHovered && record.open && session.lastOpenChangeReason === 'trigger-hover') {
+    // ADR 04 Amendments 2026-12-01 (audit 2026-12-01, popover-tooltip F2 (b)): the effective state and reason, which an
+    // open in flight sets as Base UI's `setOpen` writes `openChangeReason` (TooltipStore.ts:85-91).
+    const lastOpenChangeReason = record.inFlight?.reason ?? session.lastOpenChangeReason;
+    if (nestedTriggerHovered && effectiveOpen(record) && lastOpenChangeReason === 'trigger-hover') {
       requestOpenChange(record, channel, false, 'trigger-hover', event);
       return;
     }
@@ -4159,12 +4544,12 @@ function createHoverReferenceController(context: HandleContext): Controller {
       !nestedTriggerHovered &&
       targetInsideTrigger &&
       hoverOptions() !== null &&
-      !record.open &&
+      !effectiveOpen(record) &&
       // Match the hover hook's non-strict mouse fallback for mouse-only event sequences.
       isMouseLikePointerType(triggerPointerType)
     ) {
       const open = () => {
-        if (!isNestedTriggerHovered && hoverOptions() !== null && !record.open) {
+        if (!isNestedTriggerHovered && hoverOptions() !== null && !effectiveOpen(record)) {
           requestHoverOpen(event, element);
         }
       };
@@ -4196,9 +4581,10 @@ function createHoverReferenceController(context: HandleContext): Controller {
 
   // Tooltip's press cancel (TooltipTrigger.tsx:247-258, TooltipStore.ts:93-99): the root store's `dispatchOpenChange`
   // alone, so the session's listeners drop a pending hover open; nothing is reported and nothing commits. The emission
-  // is not an applied change, so the last relayed reason is kept.
+  // is not an applied change, so the last relayed reason is kept. An open in flight is open (ADR 04 Amendments
+  // 2026-12-01): the reference press closes it instead (`createReferenceDismissController`).
   const cancelPendingOpen = (event: MouseEvent) => {
-    if (record.open) {
+    if (effectiveOpen(record)) {
       return;
     }
     record.dataRef.current.openEvent = undefined;
@@ -4692,10 +5078,26 @@ const menuForestRoots = new WeakSet<SessionRecord>();
 // MenuStore.ts:173-181: Base UI's `allowMouseUpTriggerRef` belongs to the top-level menu, and a submenu, a menubar's menu
 // or a context menu's shares its parent's (the interim review of PR 183, F8). The slot is the outermost session of the
 // chain of menu sessions, so two top-level menus inside one popup of another family keep their own.
+// The ContextMenu and Menubar audit's F3 (2026-12-01; CTX-STR-07): a context menu's own menu holds its own
+// `allowMouseUpTriggerRef` (ContextMenuRoot.tsx:27, MenuStore.ts:175-181) wherever its Root sits, inside an open Menu
+// popup or a Menubar included, whose session its Root names as its parent; the `context-menu` Root marks its session.
+const menuReleaseRoots = new WeakSet<SessionRecord>();
+
+/**
+ * Makes the session of a token the root of its menu tree's release slot, which the chain of parents above it does not share.
+ * @param token The session token of a context menu's own menu; an unknown token is ignored.
+ */
+export function markMenuReleaseRoot(token: string): void {
+  const record = sessions.get(token);
+  if (record !== undefined) {
+    menuReleaseRoots.add(record);
+  }
+}
+
 function menuTreeRoot(record: SessionRecord): SessionRecord {
   let current = record;
   const seen = new Set<SessionRecord>();
-  while (current.parentToken !== null && !seen.has(current)) {
+  while (current.parentToken !== null && !seen.has(current) && !menuReleaseRoots.has(current)) {
     seen.add(current);
     const parent = sessions.get(current.parentToken);
     if (!parent || !(menuSessions.has(parent) || menuForestRoots.has(parent))) {
@@ -4896,7 +5298,7 @@ function createMenuTriggerController(context: HandleContext): Controller {
 
   // Issue 363: the backdrop of this trigger's menu is cut at insertion from its first open (the `popup` module's own install
   // waits for its first attach).
-  observeBackdropInsertions(ownerDocument(element));
+  const releaseBackdropObserver = observeBackdropInsertions(ownerDocument(element));
 
   // The guard is observed on the positioner, as the trigger's focus event can report a shadow host as `relatedTarget`.
   const onGuardFocusOut = (event: FocusEvent) => {
@@ -4972,6 +5374,7 @@ function createMenuTriggerController(context: HandleContext): Controller {
       releaseArmTimeout.clear();
       // Issue 367: the window this trigger started ends with it.
       endUnarmedBarOpen(record, element);
+      releaseBackdropObserver();
     },
   };
 }
@@ -6275,8 +6678,9 @@ function composeHandle(
   factories: ControllerFactory[],
   onUpdate: (options: InteractionsOptions, previous: InteractionsOptions) => void,
   onDispose: () => void,
+  numbered = false,
 ): TwinHandle {
-  const channel = createHandleChannel(twinReference);
+  const channel = createHandleChannel(twinReference, numbered);
   const context = { record, element, channel, twinReference, options: initialOptions };
   const controllers = factories.map((factory) => factory(context));
   let disposed = false;
@@ -6369,6 +6773,7 @@ function attachTrigger(element: HTMLElement, token: string, initialOptions: Inte
         notifySessionChange(record);
       }
     },
+    true,
   );
   notifySessionChange(record);
   return handle;

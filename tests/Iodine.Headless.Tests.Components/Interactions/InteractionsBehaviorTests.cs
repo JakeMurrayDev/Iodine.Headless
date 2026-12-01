@@ -129,6 +129,27 @@ public sealed class InteractionsBehaviorTests : IDisposable
         Assert.Equal("escape-key", update.GetProperty("relay").GetProperty("reason").GetString());
     }
 
+    // ADR 04 Amendments 2026-12-01: a commit's relay set while a trigger's request runs answers it, so the update the root's
+    // render sends carries the answer and the answer after the store's sequence sends nothing more (a committed request costs
+    // no update of its own, as before the answer existed).
+    [Fact]
+    public async Task A_commit_relayed_while_a_trigger_request_runs_carries_its_answer_and_sends_no_update_of_its_own()
+    {
+        await using InteractionsSessionBehavior session = new(host.Context.JSInterop.JSRuntime, "base-ui-9", _ => Task.CompletedTask, _ => Task.CompletedTask);
+        await session.AfterRenderAsync();
+
+        session.BeginRun(5);
+        session.Open = true;
+        session.Relay = new OpenChangeRelay(1, "trigger-press", EventKind.PointerEvent, "click", "mouse", "base-ui-5");
+        await session.AfterRenderAsync();
+        string update = Assert.Single(host.UpdateOptions);
+        Assert.Contains("\"ran\":5", update, StringComparison.Ordinal);
+        Assert.Contains("\"revision\":1", update, StringComparison.Ordinal);
+
+        await session.AnswerRunAsync(5, moveAnswered: false);
+        Assert.Single(host.UpdateOptions);
+    }
+
     [Fact]
     public async Task On_WebAssembly_the_press_decider_runs_the_declined_consumer_onclick_once_then_the_request()
     {
@@ -422,6 +443,102 @@ public sealed class InteractionsBehaviorTests : IDisposable
         Assert.Empty(cut.Instance.Requests);
     }
 
+    // ADR 04 Amendments 2026-12-01 (the effective open state): the module counts a trigger's request in flight until the
+    // session answers that it ran it, by the number the module gave it (`ran`, the highest number run so far), whatever came
+    // of it; the answered counter, which does not say which request moved it, moves for a declined press only, as before.
+    [Fact]
+    public async Task A_trigger_request_the_consumer_cancels_is_answered_with_its_number_and_moves_no_answered_counter()
+    {
+        int renders = 0;
+        IRenderedComponent<TestInteractionsRoot> cut = RenderPopup(onOpenChange: (_, details) => details.Cancel(), classValue: () => renders++);
+        int before = renders;
+
+        await cut.InvokeAsync(() => host.TriggerTwin.OnRequest($$"""{"open":true,"reason":"trigger-hover","event":{{ClickJson}},"triggerId":"t","request":7}"""));
+
+        string update = Assert.Single(host.UpdateOptions);
+        Assert.Contains("\"ran\":7", update, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"answered\"", update, StringComparison.Ordinal);
+        Assert.Equal(before, renders);
+        Assert.False(cut.Instance.Open);
+    }
+
+    // Menu's touch guard (MenuStore.RunConsumerStepAsync, MNU-STA-05) and Menu's change-of-nothing returns drop a request
+    // without a cancel; the session answers it all the same (menubar.spec.ts "ignores a delayed touch click immediately after
+    // focus opens another menu" found it on Server: the dropped press close stayed in flight).
+    [Fact]
+    public async Task A_trigger_request_or_press_its_store_drops_without_a_cancel_is_answered_with_its_number_and_moves_no_answered_counter()
+    {
+        IRenderedComponent<TestInteractionsRoot> cut = host.Context.Render<TestInteractionsRoot>(p => p
+            .Add(x => x.Dismiss, new InteractionsDismissOptions())
+            .Add(x => x.Drops, _ => true)
+            .AddChildContent<TestInteractionsTrigger>());
+
+        await cut.InvokeAsync(() => host.TriggerTwin.OnRequest($$"""{"open":true,"reason":"trigger-hover","event":{{ClickJson}},"triggerId":"t","request":8}"""));
+        string update = Assert.Single(host.UpdateOptions);
+        Assert.Contains("\"ran\":8", update, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"answered\"", update, StringComparison.Ordinal);
+
+        await cut.InvokeAsync(() => host.TriggerTwin.OnPress($$"""{"open":false,"reason":"trigger-press","triggerId":"t","interactionType":"touch","event":{{ClickJson}},"request":9}"""));
+        Assert.Contains("\"ran\":9", host.UpdateOptions[^1], StringComparison.Ordinal);
+        Assert.DoesNotContain("\"answered\"", host.UpdateOptions[^1], StringComparison.Ordinal);
+        Assert.False(cut.Instance.Open);
+    }
+
+    // An accepted request is answered too; the update that answers it carries the state its commit set in the commit path.
+    [Fact]
+    public async Task An_accepted_trigger_request_is_answered_with_its_number_beside_its_committed_state()
+    {
+        IRenderedComponent<TestInteractionsRoot> cut = RenderPopup();
+
+        await cut.InvokeAsync(() => host.TriggerTwin.OnRequest($$"""{"open":true,"reason":"trigger-hover","event":{{ClickJson}},"triggerId":"t","request":7}"""));
+
+        Assert.True(cut.Instance.Open);
+        Assert.Contains("\"ran\":7", host.UpdateOptions[^1], StringComparison.Ordinal);
+        Assert.Contains("\"open\":true", host.UpdateOptions[^1], StringComparison.Ordinal);
+    }
+
+    // The answer is a high-water mark: an older request answered after a newer one leaves the newer number, so no answer is
+    // lost when two reach the module in one update.
+    [Fact]
+    public async Task The_answer_is_the_highest_number_run_so_far()
+    {
+        IRenderedComponent<TestInteractionsRoot> cut = RenderPopup(onOpenChange: (_, details) => details.Cancel());
+
+        await cut.InvokeAsync(() => host.TriggerTwin.OnRequest($$"""{"open":true,"reason":"trigger-hover","event":{{ClickJson}},"triggerId":"t","request":12}"""));
+        await cut.InvokeAsync(() => host.TriggerTwin.OnRequest($$"""{"open":true,"reason":"trigger-hover","event":{{ClickJson}},"triggerId":"t","request":11}"""));
+
+        Assert.Contains("\"ran\":12", host.UpdateOptions[^1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_press_the_consumer_cancels_is_answered_with_its_number_beside_the_answered_counter()
+    {
+        IRenderedComponent<TestInteractionsRoot> cut = RenderPopup(onOpenChange: (_, details) => details.Cancel());
+
+        await cut.InvokeAsync(() => host.TriggerTwin.OnPress($$"""{"open":true,"reason":"trigger-press","triggerId":"t","interactionType":"mouse","event":{{ClickJson}},"request":3}"""));
+
+        string update = Assert.Single(host.UpdateOptions);
+        Assert.Contains("\"answered\":1", update, StringComparison.Ordinal);
+        Assert.Contains("\"ran\":3", update, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_press_the_consumer_vetoes_is_answered_with_its_number_on_Server_and_on_WebAssembly()
+    {
+        IRenderedComponent<TestInteractionsRoot> cut = RenderPopup(onClick: e => e.PreventPartHandler());
+
+        await cut.InvokeAsync(() => host.TriggerTwin.OnPress($$"""{"open":true,"reason":"trigger-press","triggerId":"t","interactionType":"mouse","event":{{ClickJson}},"request":4}"""));
+        Assert.Contains("\"ran\":4", Assert.Single(host.UpdateOptions), StringComparison.Ordinal);
+
+        await cut.InvokeAsync(() =>
+        {
+            host.TriggerTwin.OnPressing("""{"open":true,"reason":"trigger-press","triggerId":"t","interactionType":"mouse","request":5}""");
+            return host.TriggerTwin.Decide(InteractionsTwin.PressPoint, ClickJson.Replace("\"detail\":1", "\"detail\":2", StringComparison.Ordinal));
+        });
+        Assert.Contains("\"ran\":5", host.UpdateOptions[^1], StringComparison.Ordinal);
+        Assert.Empty(cut.Instance.Requests);
+    }
+
     [Fact]
     public async Task A_canceled_session_request_sends_one_update_with_the_answered_counter_and_renders_nothing()
     {
@@ -456,7 +573,7 @@ public sealed class InteractionsBehaviorTests : IDisposable
     [Fact]
     public async Task A_trigger_handle_attaches_once_its_session_has_a_token_again_under_another_and_keeps_it_through_a_missing_one()
     {
-        await using InteractionsTriggerBehavior behavior = new(host.Context.JSInterop.JSRuntime, _ => Task.CompletedTask, _ => Task.CompletedTask, EventCallback.Empty);
+        await using InteractionsTriggerBehavior behavior = new(host.Context.JSInterop.JSRuntime, _ => Task.FromResult(true), _ => Task.CompletedTask, EventCallback.Empty);
         behavior.Options = new InteractionsTriggerOptions { Click = new InteractionsClickOptions() };
 
         // A detached trigger in its handle's fallback store has no session yet: attaching would key it under none.

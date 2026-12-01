@@ -1,0 +1,41 @@
+@namespace Iodine.Headless.Tests.Components
+@*
+    useToastManager.test.tsx's ProviderContents ("keeps multiple providers isolated when one provider updates"): the
+    provider's cascaded manager, the useToastManager equivalent, renders its toasts and adds and updates its own toast.
+*@
+
+<ToastViewport TData="NoPayload">
+    <ToastsContent Context="toasts">
+        @foreach (ToastObject<NoPayload> toast in toasts)
+        {
+            <ToastRoot @key="toast.Id" Toast="toast">
+                <ToastTitle>@toast.Title</ToastTitle>
+            </ToastRoot>
+        }
+    </ToastsContent>
+</ToastViewport>
+<button type="button" @onclick="Add">add @Label</button>
+<button type="button" @onclick="Update">update @Label</button>
+
+@code {
+    private string? id;
+
+    [CascadingParameter]
+    public ToastManager<NoPayload>? Manager { get; set; }
+
+    [Parameter]
+    public string Label { get; set; } = string.Empty;
+
+    [Parameter]
+    public string Title { get; set; } = string.Empty;
+
+    private void Add() => id = Manager!.Add(new ToastObject { Title = Title });
+
+    private void Update()
+    {
+        if (id is not null)
+        {
+            Manager!.Update(id, toast => toast with { Title = $"{Title} updated" });
+        }
+    }
+}

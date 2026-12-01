@@ -9,7 +9,7 @@
   "scripts": {
     "build:js": "node src/Iodine.Headless/js/build.mjs --root src/Iodine.Headless --outdir wwwroot --clean wwwroot --configuration Debug --entry js/initializer.ts=Iodine.Headless.lib.module",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test:js": "vitest run --passWithNoTests",
+    "test:js": "vitest run",
     "test:browser": "playwright test"
   },
   "devDependencies": {

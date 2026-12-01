@@ -16,7 +16,7 @@ namespace Iodine.Headless;
 // controls and Select do (DP6, settled by the orchestrator 2026-10-22).
 /// <summary>The field and form participation of a combobox-family root.</summary>
 /// <typeparam name="TValue">The type of the values.</typeparam>
-internal sealed class ComboboxFieldBehavior<TValue> : IDisposable
+internal sealed class ComboboxFieldBehavior<TValue> : IDisposable, IFieldControlSource
 {
     private readonly ComboboxStore<TValue> store;
 
@@ -81,6 +81,10 @@ internal sealed class ComboboxFieldBehavior<TValue> : IDisposable
 
     /// <summary>Gets the field's own validation message the hidden input carries, or <see langword="null"/>.</summary>
     public string? OwnMessage => validationInput.OwnMessage;
+
+    // FFI-STA-04, FFI-FRM-21 (audit F3): the registered value is the raw value, null while nothing is chosen.
+    /// <inheritdoc />
+    bool IFieldControlSource.RegistersRawValue => true;
 
     /// <inheritdoc />
     public void Dispose()

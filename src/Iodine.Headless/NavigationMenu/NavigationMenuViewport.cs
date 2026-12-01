@@ -84,8 +84,8 @@ public sealed class NavigationMenuViewport : PartBase<EmptyState>
     {
         root = NavigationMenuRootContext.Require(RootContext);
         module = new NavigationMenuModule(JSRuntime);
-        module.Twin.ViewportInertChanged += inert => _ = InvokeAsync(() => root.Store.SetViewportInert(inert));
-        module.Twin.ExitCompleted += () => _ = InvokeAsync(CompleteExitAsync);
+        module.Twin.ViewportInertChanged += inert => NavigationMenuReports.Observe(InvokeAsync(() => root.Store.SetViewportInert(inert)), DispatchExceptionAsync);
+        module.Twin.ExitCompleted += () => NavigationMenuReports.Observe(InvokeAsync(CompleteExitAsync), DispatchExceptionAsync);
         if (!HasPositioner)
         {
             floating = new InteractionsFloatingBehavior(JSRuntime, request => root.RouteAsync(request), DispatchExceptionAsync);
@@ -97,6 +97,9 @@ public sealed class NavigationMenuViewport : PartBase<EmptyState>
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
+        // NAV-ARIA-06, F2 (2026-12-01): registered while the Viewport renders, so the render that mounts it gives the owner
+        // its `aria-owns` and keeps the Trigger's hover role (Base UI's ref sets viewportElement in that commit).
+        root!.Store.RegisterViewportId(this, Id);
         if (!HasPositioner)
         {
             consumerContent = ChildContent;
@@ -113,7 +116,6 @@ public sealed class NavigationMenuViewport : PartBase<EmptyState>
             return;
         }
 
-        menu.Store.SetViewportId(Id);
         menu.SetViewportTarget(HasPositioner ? element : target);
         await PopupPortalContext.WhenMoved(Portal);
         if (disposed)
@@ -142,7 +144,7 @@ public sealed class NavigationMenuViewport : PartBase<EmptyState>
             if (root is not null)
             {
                 root.SetViewportTarget(null);
-                root.Store.SetViewportId(null);
+                root.Store.ReleaseViewportId(this);
             }
 
             if (module is not null)

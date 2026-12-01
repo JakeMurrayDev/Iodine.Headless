@@ -127,5 +127,48 @@ public sealed class NumberFormatterTests
         Assert.Equal(string.Empty, NumberFormatter.FormatNumber(null, enUs, null));
     }
 
+    // Audit finding F10 (2026-12-01): the cache was keyed by the culture's name, so a customised clone shared the formatter of
+    // the predefined culture of its name, whichever was formatted first. The predefined culture is formatted first here, on
+    // the same thread, then a writable clone, a read-only customised culture and a new instance of the name.
+    [Fact(DisplayName = "port: a customised culture does not share the formatter of the predefined culture of its name (F10)")]
+    [Trait("Requirement", "NUM-I18N-13")]
+    [Trait("Requirement", "NUM-I18N-01")]
+    public void A_customised_culture_does_not_share_the_formatter_of_the_predefined_culture_of_its_name()
+    {
+        CultureInfo enUs = CultureInfo.GetCultureInfo("en-US");
+        Assert.Equal("1,234.5", NumberFormatter.Get(enUs, null).Format(1234.5));
+
+        CultureInfo clone = (CultureInfo)enUs.Clone();
+        clone.NumberFormat.NumberDecimalSeparator = ",";
+        clone.NumberFormat.NumberGroupSeparator = ".";
+        CultureInfo readOnlyClone = CultureInfo.ReadOnly(clone);
+        CultureInfo symbolClone = (CultureInfo)enUs.Clone();
+        symbolClone.NumberFormat.CurrencySymbol = "US$";
+
+        Assert.Equal("1.234,5", NumberFormatter.Get(clone, null).Format(1234.5));
+        Assert.Equal("1.234,5", NumberFormatter.Get(readOnlyClone, null).Format(1234.5));
+        Assert.Equal(1234.5, NumberParser.Parse("1.234,5", clone));
+        Assert.Equal("US$1.50", NumberFormatter.Get(symbolClone, new NumberFormatOptions { Style = NumberFormatStyle.Currency, Currency = "USD" }).Format(1.5));
+        Assert.Equal("1,234.5", NumberFormatter.Get(new CultureInfo("en-US"), null).Format(1234.5));
+        Assert.Equal("1,234.5", NumberFormatter.Get(enUs, null).Format(1234.5));
+    }
+
+    [Fact(DisplayName = "port: equal customised cultures share one formatter (F10, NUM-I18N-13)")]
+    [Trait("Requirement", "NUM-I18N-13")]
+    public void Equal_customised_cultures_share_one_formatter()
+    {
+        static CultureInfo Comma()
+        {
+            CultureInfo culture = new("en-US");
+            culture.NumberFormat.NumberDecimalSeparator = ",";
+            return culture;
+        }
+
+        NumberFormatter first = NumberFormatter.Get(Comma(), null);
+
+        Assert.Same(first, NumberFormatter.Get(Comma(), null));
+        Assert.NotSame(first, NumberFormatter.Get(CultureInfo.GetCultureInfo("en-US"), null));
+    }
+
     private static string Format(string culture, double value, NumberFormatOptions? options) => NumberFormatter.Get(CultureInfo.GetCultureInfo(culture), options).Format(value);
 }

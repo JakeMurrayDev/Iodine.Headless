@@ -5,6 +5,8 @@ import {
   fixtureUrl,
   lockExternally,
   pageLockRecords,
+  readDiagnostics,
+  pressWhenShown,
   releaseExternalLockWhenPending,
   test,
   throttleCpu,
@@ -55,6 +57,42 @@ detachedTriggersConformanceTests({
 // focus props through another path than a non-modal one.
 test.describe('modal', () => {
   popupFocusPropsTests({ fixture: 'dialog-focus-props' });
+
+  // PSH-FOC-02/03's port notes of 2026-12-01 (the Dialog audit's F2): Base UI calls the initialFocus function, and reads
+  // the ref, after the open's commit (FloatingFocusManager.tsx:680-725), when the popup's children and their refs exist.
+  // A popup the open creates calls InitialFocusResolver at its first after-render, so a resolver reading an `@ref` field
+  // of an element inside the popup names it on every open, the later ones included (no reference from an earlier open).
+  test('port: a resolver returning an element the popup renders focuses it on the first and on a later open', async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'dialog-focus-props', { popupInputs: true, initialFocus: 'fn-element' });
+    const trigger = page.getByRole('button', { name: 'Open', exact: true, includeHidden: true });
+    const inside2 = page.locator('[data-testid="inside-2"]');
+    const close = page.getByText('Close', { exact: true });
+
+    await trigger.click();
+    await expect(inside2).toBeFocused();
+    await close.click();
+    await expect(close).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+
+    await trigger.click();
+    await expect(inside2).toBeFocused();
+    await settle(fixture);
+    expect((await fixture.getAttribute('data-initial-focus-calls'))?.split(' ')).toEqual(['mouse', 'mouse']);
+  });
+
+  // PSH-FOC-02's port note of 2026-12-01: the value form holds the reference the page passed when it rendered the popup,
+  // before the element inside it existed, so it names nothing and the default target takes focus, with a development
+  // warning that points to InitialFocusResolver or the element's id.
+  test('port: an InitialFocus value naming an element the popup renders is not captured yet: the default target takes focus and a development warning names InitialFocusResolver', async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'dialog-focus-props', { popupInputs: true, initialFocus: 'value-ref' });
+
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    await expect(page.locator('[data-testid="inside-1"]')).toBeFocused();
+    await settle(fixture);
+
+    const warnings = (await readDiagnostics(page, mode, fixture)).filter((d) => d.message.includes('`InitialFocus` names an element that was not rendered yet'));
+    expect(warnings.map((d) => d.message)).toEqual([expect.stringContaining('`InitialFocusResolver`')]);
+  });
 });
 
 test.describe('non-modal', () => {
@@ -853,6 +891,48 @@ test.describe('<Dialog.Popup />', () => {
       await expect(page.getByRole('button', { name: 'Open', includeHidden: true })).toBeFocused();
     });
   });
+
+  // DLG-KEY-09's port note of 2026-12-01 (the Dialog audit's F1): Base UI's composite-key stop is React's, so it hides the
+  // keys only from the handlers above the popup; the handlers inside it run first, among them NumberField's and every
+  // consumer onKeyDown. The port's own handlers inside the popup listen where Blazor's dispatcher does, at the document,
+  // so the stop must not end the native event there.
+  test.describe('composite keys inside the popup', () => {
+    async function openKeys(page: Page, mode: RenderMode): Promise<Locator> {
+      const fixture = await gotoPopupFixture(page, mode, 'dialog-popup', { case: 'keys' });
+      await page.getByRole('button', { name: 'Open', exact: true }).click();
+      await expect(fixture).toHaveAttribute('data-keys-attached', 'true');
+      return fixture;
+    }
+
+    test('port: a NumberField inside a dialog steps on ArrowUp and ArrowDown and jumps to its bounds on End and Home', async ({ page, mode }) => {
+      await openKeys(page, mode);
+      const input = page.getByTestId('number-input');
+      await expect(input).toBeFocused();
+      await expect(input).toHaveValue('5');
+
+      await page.keyboard.press('ArrowUp');
+      await expect(input).toHaveValue('6');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowDown');
+      await expect(input).toHaveValue('4');
+      await page.keyboard.press('End');
+      await expect(input).toHaveValue('10');
+      await page.keyboard.press('Home');
+      await expect(input).toHaveValue('0');
+    });
+
+    test('port: a consumer onkeydown on the popup and on an element inside it receives the arrow keys, Home and End', async ({ page, mode }) => {
+      const fixture = await openKeys(page, mode);
+      await page.getByTestId('consumer-input').focus();
+
+      for (const key of ['ArrowDown', 'ArrowRight', 'Home', 'End', 'a']) {
+        await page.keyboard.press(key);
+      }
+
+      await expect(fixture).toHaveAttribute('data-input-keys', 'ArrowDown ArrowRight Home End a');
+      await expect(fixture).toHaveAttribute('data-popup-keys', 'ArrowDown ArrowRight Home End a');
+    });
+  });
 });
 
 // DialogRoot.test.tsx's "closed shadow root" describe (DLG-STR-04, DIS-03, DIS-06, PTR-11, API-18), on the
@@ -1495,6 +1575,10 @@ test.describe('the Server gap of a newly created modal popup (ADR 01, M4 track 8
     // waits for a round trip (75 ms each way here); the scroll lock's own 0 ms deferral is a task, not a round trip.
     expect(summary.focus!.medianMs).toBeLessThan(150);
     expect(summary.ariaHidden!.medianMs).toBeLessThan(150);
+    // Audit 2026-12-01 (dialog F4): the title never asserted the lock. Every open locks within a round trip, the first one
+    // included: a kept-mounted popup's scroll-lock handle attaches while it is closed, so no open waits for that attach.
+    expect(summary.locked!.medianMs).toBeLessThan(150);
+    expect(summary.locked!.maxMs).toBeLessThan(150);
   });
 });
 
@@ -1583,5 +1667,54 @@ test.describe('nested popups', () => {
 
     await page.mouse.click(2, 2);
     await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+});
+
+// FLT-DIS-01, FLT-DIS-08, DLG-PTR-10, DLG-DIS-01 (audit 2026-12-01, popup-floating F1 and dialog F3): Base UI arms the
+// dialog's dismissal in the open's commit, the internal backdrop rendered with it. The popup's floating handle attaches
+// from `OnAfterRender` once its portal has moved, a round trip or more after the dialog shows on Server; a press in that
+// window used to be dropped (ADR 01's row of 2026-11-24, withdrawn 2026-12-01). The session records it and judges it at the
+// attach. The first two titles press the moment the dialog shows (`pressWhenShown`), before any attach on both modes; the
+// third presses as a user does, at the page's corner as soon as the dialog is visible.
+test.describe('<Dialog.Popup /> before the floating attach', () => {
+  test('port: a press on the backdrop of a modal dialog as it shows closes it with outside-press', async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'dialog-root', { triggers: 'contained' });
+
+    const pressed = pressWhenShown(page, '[role="dialog"]', '[role="presentation"][data-base-ui-inert]');
+    await page.getByTestId('trigger').click();
+    await pressed;
+
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(await openChanges(fixture)).toEqual(['true:trigger-press', 'false:outside-press']);
+  });
+
+  // The guard of the same window: the base dropped every press in it, so this half is coverage.
+  test('port: a press inside a modal dialog as it shows leaves it open', { tag: '@coverage' }, async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'dialog-root', { triggers: 'contained' });
+
+    const pressed = pressWhenShown(page, '[role="dialog"]', '[role="dialog"]');
+    await page.getByTestId('trigger').click();
+    await pressed;
+    // The focus manager attaches with the floating handle; the barrier then follows any request the press made.
+    await expect.poll(() => page.evaluate(() => document.querySelector('[role="dialog"]')?.contains(document.activeElement) ?? false)).toBe(true);
+    await settle(fixture);
+
+    await expect(page.getByRole('dialog')).toBeVisible();
+    expect(await openChanges(fixture)).toEqual(['true:trigger-press']);
+  });
+
+  // A user's press as soon as the dialog is visible (a frame's poll of its visibility, its opacity counted). On WebAssembly
+  // the handles attach within the frames after it shows, and the dispatched press above covers that window on both modes.
+  test('port: a press at the page\'s corner as soon as a modal dialog is visible closes it with outside-press, under circuit latency on Server', async ({ page, mode }) => {
+    test.skip(mode !== 'server', 'circuit latency exists on Server only; the title above presses before the attach on both modes');
+    await delayCircuit(page, 50);
+    const fixture = await gotoPopupFixture(page, mode, 'dialog-root', { triggers: 'contained' });
+
+    await page.getByTestId('trigger').click();
+    await page.waitForFunction(() => document.querySelector('[role="dialog"]')?.checkVisibility({ opacityProperty: true }) === true, undefined, { polling: 'raf' });
+    await page.mouse.click(2, 2);
+
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(await openChanges(fixture)).toEqual(['true:trigger-press', 'false:outside-press']);
   });
 });

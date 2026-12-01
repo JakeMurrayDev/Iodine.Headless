@@ -30,6 +30,7 @@ public sealed class RadioTestContext : IDisposable
     public RadioTestContext()
     {
         Context.Services.AddIodineHeadless();
+        Context.UseInteractiveRendererInfo();
         ButtonModule = Context.JSInterop.SetupModule(ButtonModulePath);
         ButtonHandle = SetupHandle(ButtonModule);
         DomModule = Context.JSInterop.SetupModule(DomModulePath);

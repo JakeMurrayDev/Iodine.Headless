@@ -66,6 +66,13 @@ internal abstract class NavigationMenuRootContext
     /// <summary>Gets the Items of the root, in registration order.</summary>
     public IReadOnlyList<NavigationMenuItemContext> Items => items;
 
+    // NAV-DIS-08 (amended 2026-12-01), NAV-STA-08; NavigationMenuTrigger.tsx:128, 436-440: Base UI's `interactionsEnabled`,
+    // which every open change of the Trigger's interactions and of the List's (its hover-floating close, its dismissal)
+    // reaches through handleOpenChange. `positionerElement` is set in the commit that mounts the Positioner, so the port reads
+    // the count the Positioner writes while it renders (G4b).
+    /// <summary>Gets a value indicating whether the interactions may change the value: closed, or a Positioner is mounted.</summary>
+    protected bool InteractionsEnabled => !Store.State.Open || Store.State.MountedPositioners > 0;
+
     /// <summary>Throws the error of a navigation menu part rendered outside a root.</summary>
     /// <param name="context">The cascaded context, or <see langword="null"/>.</param>
     /// <returns>The context.</returns>
@@ -140,6 +147,24 @@ internal abstract class NavigationMenuRootContext
     /// <param name="request">The request.</param>
     /// <returns>A task that completes when the request has run.</returns>
     public abstract Task RouteAsync(OpenChangeRequest request);
+
+    // NAV-PTR-08; NavigationMenuTrigger.tsx:446-448: Base UI's `!nextOpen && value !== itemValue`, a close requested by a
+    // trigger whose Item is not the open one changes nothing.
+    /// <summary>Routes an interactions request a Trigger's own roles sent.</summary>
+    /// <param name="item">The Trigger's Item.</param>
+    /// <param name="request">The request.</param>
+    /// <returns>A task that completes when the request has run.</returns>
+    public Task RouteTriggerAsync(NavigationMenuItemContext item, OpenChangeRequest request)
+    {
+        if (!request.Open && !item.IsActive)
+        {
+            request.Details.Cancel();
+            return Task.CompletedTask;
+        }
+
+        return RouteAsync(request);
+    }
+
 
     // NAV-FOC-10, NAV-FOC-11, NAV-KEY-11; ADR 04 Amendments 2026-10-28: the module's focus-out report is answered, committed
     // or canceled, so it sends the next one.
@@ -247,6 +272,14 @@ internal sealed class NavigationMenuRootContext<TValue> : NavigationMenuRootCont
     /// <inheritdoc />
     public override Task RouteAsync(OpenChangeRequest request)
     {
+        // An inline Root (no Positioner) is open: its hover hook and safe polygon still run for the lock, and their requests
+        // settle as canceled ones do, so the module's request in flight is answered.
+        if (!InteractionsEnabled)
+        {
+            request.Details.Cancel();
+            return Task.CompletedTask;
+        }
+
         if (!request.Open)
         {
             return RequestCloseAsync(request.Details);

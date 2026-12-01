@@ -7,13 +7,21 @@
     The `input-showcase` fixture (tests/browser/input.spec.ts). `standalone`: an Input outside a field, its OnValueChange
     values as data-values (INP-STR-03, INP-FRM-07); `field`: an Input inside an onBlur field whose default value fails the
     browser's own email constraint (INP-API-08, the native-constraint clause; FieldRoot.test.tsx "should mark field as
-    invalid for other errors (e.g., typeMismatch) even if not dirty" over Input, INP-STR-04).
+    invalid for other errors (e.g., typeMismatch) even if not dirty" over Input, INP-STR-04); `bound`: an Input in a field
+    bound with `@bind-Value`, the canonical Blazor usage, its bound value as data-value (FLD-API-15 under ADR 04's revision
+    rule, Amendments 2026-12-01: typing while C#'s echo of an earlier keystroke is on its way keeps every keystroke).
 *@
 <FixtureContainer Name="input-showcase" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync">
     <button type="button" data-sync-button @onclick="() => Sync++">Sync</button>
 
     <div data-case="standalone" data-values="@string.Join(",", values)">
         <Input @ref="standalone" data-testid="input" OnValueChange="args => values.Add(args.Value)" />
+    </div>
+
+    <div data-case="bound" data-value="@bound">
+        <FieldRoot data-testid="root">
+            <Input @ref="boundInput" data-testid="control" @bind-Value="bound" />
+        </FieldRoot>
     </div>
 
     <div data-case="field">
@@ -27,7 +35,9 @@
     private readonly List<string> values = [];
     private Input? standalone;
     private Input? fieldInput;
+    private Input? boundInput;
+    private string? bound = string.Empty;
 
     /// <inheritdoc />
-    protected override IEnumerable<object?> Parts => [standalone, fieldInput];
+    protected override IEnumerable<object?> Parts => [standalone, fieldInput, boundInput];
 }

@@ -67,7 +67,7 @@
 
         Assert.Equal("listbox", cut.Find("[role=\"listbox\"]").GetAttribute("role"));
         Assert.Equal("combobox", cut.Find("[data-testid=\"trigger\"]").GetAttribute("role"));
-        string options = (string)popup.Invocations["attach"].Last(attach => attach.Arguments[1] is string json && json.Contains("\"popup\":", StringComparison.Ordinal)).Arguments[1]!;
+        string options = OnRenderer(() => (string)popup.Invocations["attach"].Last(attach => attach.Arguments[1] is string json && json.Contains("\"popup\":", StringComparison.Ordinal)).Arguments[1]!);
         Assert.Contains("\"popup\":{\"stopCompositeKeys\":true}", options, StringComparison.Ordinal);
     }
 

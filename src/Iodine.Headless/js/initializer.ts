@@ -1,7 +1,34 @@
 // The JS initializer, built to wwwroot/Iodine.Headless.lib.module.js. Importing `platform` computes the
 // flags once per page; the modules share the same chunk, so no module recomputes them. Custom event
-// types are registered here as they appear (none yet).
+// types are registered here as they appear (none yet). It also guards the forms the form module has not attached yet.
 import { platform } from './platform';
+
+// FRM-EVT-01, FRM-DOM-01 (the field and form audit's F6): a Form renders `novalidate` from its prerendered and first-render
+// markup, and its submissions run through the form module only once that module attaches. Until then the browser would
+// submit it natively with no validation (a reload to `?name=…`, or a POST no endpoint expects), so a capture listener on
+// the document prevents the submission of a `form[data-iodine-form]` (a Form that runs interactively) that the form module
+// has not marked as attached. The user submits again once the page is interactive. Installed once per page.
+const guardInstalled = Symbol.for('iodine.form.guard');
+const formAttached = Symbol.for('iodine.form.attached');
+
+/** Installs the document's guard against native submissions of Forms the form module has not attached; idempotent. */
+export function guardFormSubmissions(doc: Document = document): void {
+  const host = doc as Document & { [guardInstalled]?: boolean };
+  if (host[guardInstalled]) {
+    return;
+  }
+  host[guardInstalled] = true;
+  doc.addEventListener(
+    'submit',
+    (event) => {
+      const form = event.target as (HTMLFormElement & { [formAttached]?: boolean }) | null;
+      if (form && form.tagName === 'FORM' && form.hasAttribute('data-iodine-form') && form[formAttached] !== true) {
+        event.preventDefault();
+      }
+    },
+    { capture: true },
+  );
+}
 
 interface BlazorLike {
   registerCustomEventType(eventName: string, options: object): void;
@@ -11,11 +38,22 @@ function registerCustomEventTypes(_blazor: BlazorLike): void {
   // None yet.
 }
 
+/** Blazor Web App hook, called before blazor.web.js starts: the form guard is in place before any runtime starts. */
+export function beforeWebStart(): void {
+  guardFormSubmissions();
+}
+
+/** Hook for a standalone Server or WebAssembly host that is not a Web App, called before Blazor starts. */
+export function beforeStart(): void {
+  guardFormSubmissions();
+}
+
 /**
  * Blazor Web App hook, called after blazor.web.js has started.
  * @param blazor The Blazor object, used to register custom event types.
  */
 export function afterWebStarted(blazor: BlazorLike): void {
+  guardFormSubmissions();
   void platform;
   registerCustomEventTypes(blazor);
 }
@@ -25,6 +63,7 @@ export function afterWebStarted(blazor: BlazorLike): void {
  * @param blazor The Blazor object, used to register custom event types.
  */
 export function afterStarted(blazor: BlazorLike): void {
+  guardFormSubmissions();
   void platform;
   registerCustomEventTypes(blazor);
 }

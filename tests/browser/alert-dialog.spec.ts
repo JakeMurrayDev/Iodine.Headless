@@ -164,6 +164,27 @@ test.describe('the regime alert mode forces', () => {
     expect(await openChanges(fixture)).toEqual([]);
   });
 
+  // DLG-KEY-09's port note of 2026-12-01 (the Dialog audit's F1): the popup hides the composite keys only from the composite
+  // handlers around it, as React's stop does, so the OTP field's own key handling inside it still runs.
+  test('port: an OTP field inside an alert dialog moves between its slots with the arrow keys, Home and End', async ({ page, mode }) => {
+    const fixture = await root(page, mode, { case: 'otp' });
+    await page.getByTestId('trigger').click();
+    await expect(alertDialog(page)).toBeVisible();
+    await expect(fixture).toHaveAttribute('data-otp-attached', 'true');
+    const slot = (index: number) => page.getByTestId(`otp-${index}`);
+    await slot(0).focus();
+    await expect(slot(0)).toBeFocused();
+
+    await page.keyboard.press('ArrowRight');
+    await expect(slot(1)).toBeFocused();
+    await page.keyboard.press('End');
+    await expect(slot(3)).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
+    await expect(slot(2)).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(slot(0)).toBeFocused();
+  });
+
   // DLG-ARIA-11, DLG-ARIA-12, ADL-ARIA-03: markOthers hides the siblings of the paths to the popup and to the page's live
   // regions, so the live region stays exposed; no outside element is made inert.
   test('port: an open alert dialog hides the rest of the page from assistive technology except a live region, and marks nothing inert', async ({ page, mode }) => {

@@ -55,7 +55,7 @@ internal sealed class DialogRootBehavior<TPayload> : IAsyncDisposable
     {
         this.jsRuntime = jsRuntime;
         this.dispatchException = dispatchException;
-        root = new((popupId, token, logger) => new DialogStore<TPayload>(mode, popupId, token, ids!.Next(), logger: logger), requestRender);
+        root = new((popupId, token, logger) => new DialogStore<TPayload>(mode, popupId, token, ids!.Next(), logger: logger), requestRender, dispatchException);
         committedChanged = OnCommitted;
     }
 

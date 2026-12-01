@@ -2,7 +2,8 @@
 @* MenuFilterRoot.test.tsx's "filters a non-filterable submenu trigger from a filterable parent" and "filters a
    Menu.SubmenuTrigger used inside a plain submenu root" trees (MNU-STA-25): a filterable menu whose list holds Rename and a
    closed submenu (trigger "Move to folder", whose popup holds Documents). `FilterableSubmenu` wraps the submenu in its own
-   provider, with no input or list, as the first tree does; otherwise the submenu is plain. *@
+   provider, with no input or list, as the first tree does; otherwise the submenu is plain. `SubmenuOpen` opens the
+   submenu at its first render. *@
 <MenuFilterProvider>
     <MenuRoot TPayload="NoPayload" DefaultOpen="true">
         <MenuTrigger TPayload="NoPayload">Actions</MenuTrigger>
@@ -31,7 +32,10 @@
     [Parameter]
     public bool FilterableSubmenu { get; set; }
 
-    private RenderFragment Submenu => @<MenuSubmenuRoot>
+    [Parameter]
+    public bool SubmenuOpen { get; set; }
+
+    private RenderFragment Submenu => @<MenuSubmenuRoot DefaultOpen="SubmenuOpen">
         <MenuSubmenuTrigger>Move to folder</MenuSubmenuTrigger>
         <MenuPortal>
             <MenuPositioner>

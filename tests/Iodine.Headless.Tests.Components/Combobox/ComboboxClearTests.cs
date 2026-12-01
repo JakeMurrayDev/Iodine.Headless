@@ -192,7 +192,7 @@ public sealed class ComboboxClearTests : IDisposable
     private List<string> SessionOptions()
     {
         List<string> options = [];
-        foreach (JSRuntimeInvocation attach in test.Interactions.Invocations["attach"])
+        foreach (JSRuntimeInvocation attach in test.Snap(test.Interactions, "attach"))
         {
             if (attach.Arguments[0] is null && attach.Arguments[1] is string json)
             {
@@ -200,7 +200,7 @@ public sealed class ComboboxClearTests : IDisposable
             }
         }
 
-        foreach (JSRuntimeInvocation update in test.InteractionsHandle.Invocations["update"])
+        foreach (JSRuntimeInvocation update in test.Snap(test.InteractionsHandle, "update"))
         {
             if (update.Arguments[0] is string json)
             {

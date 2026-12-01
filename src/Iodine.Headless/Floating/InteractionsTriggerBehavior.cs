@@ -262,11 +262,11 @@ internal sealed class InteractionsTriggerBehavior : IAsyncDisposable
 
         if (RunConsumerHandler(snapshot, press.Deferred))
         {
-            _ = Observe(AnswerDeclinedAsync());
+            _ = Observe(AnswerRunAsync(press.Request, moveAnswered: true));
             return DecisionPolicy.Stop;
         }
 
-        _ = Observe(RequestAsync(InteractionsRequests.FromPress(press.Open, press.Reason, press.TriggerId, press.InteractionType, snapshot)));
+        _ = Observe(RequestAsync(InteractionsRequests.FromPress(press.Open, press.Reason, press.TriggerId, press.InteractionType, snapshot), press.Request, press: true));
         return DecisionPolicy.Run;
     }
 
@@ -274,29 +274,40 @@ internal sealed class InteractionsTriggerBehavior : IAsyncDisposable
     {
         if (RunConsumerHandler(press.Event, press.Deferred))
         {
-            _ = Observe(AnswerDeclinedAsync());
+            _ = Observe(AnswerRunAsync(press.Request, moveAnswered: true));
             return;
         }
 
-        _ = Observe(RequestAsync(InteractionsRequests.FromPress(press.Open, press.Reason, press.TriggerId, press.InteractionType, press.Event)));
+        _ = Observe(RequestAsync(InteractionsRequests.FromPress(press.Open, press.Reason, press.TriggerId, press.InteractionType, press.Event), press.Request, press: true));
     }
 
-    // ADR 04 Amendments 2026-11-11: a press's request, answered through the session when the consumer canceled it; an
-    // accepted one is answered by its commit's relay.
-    private async Task RequestAsync(OpenChangeRequest request)
+    // ADR 04 Amendments 2026-11-11: a press's request, answered through the session's counter when the consumer canceled it;
+    // an accepted one is answered by its commit's relay. ADR 04 Amendments 2026-12-01: every request of the trigger's handle is
+    // answered once its store ran it, by the number the module gave it (`Ran`), whatever came of it: committed, canceled,
+    // dropped by a family guard, a change of nothing, or a sequence that threw. The counter keeps its 2026-11-11 rule.
+    private async Task RequestAsync(OpenChangeRequest request, int number, bool press)
     {
-        await requestOpenChange(request);
-        if (request.Details.IsCanceled)
+        InteractionsSessionBehavior? session = InteractionsSessionBehavior.Find(jsRuntime, attachedToken ?? SessionToken);
+        session?.BeginRun(number);
+        try
         {
-            await AnswerDeclinedAsync();
+            await requestOpenChange(request);
+        }
+        finally
+        {
+            if (session is not null)
+            {
+                await session.AnswerRunAsync(number, press && request.Details.IsCanceled);
+            }
         }
     }
 
-    private Task AnswerDeclinedAsync() => InteractionsSessionBehavior.AnswerDeclinedPressAsync(jsRuntime, attachedToken ?? SessionToken);
+    private Task AnswerRunAsync(int number, bool moveAnswered) =>
+        InteractionsSessionBehavior.Find(jsRuntime, attachedToken ?? SessionToken)?.AnswerRunAsync(number, moveAnswered) ?? Task.CompletedTask;
 
     private void OnRequest(InteractionsRequest request)
     {
-        _ = Observe(requestOpenChange(InteractionsRequests.From(request)));
+        _ = Observe(RequestAsync(InteractionsRequests.From(request), request.Request, press: false));
     }
 
     private async Task Observe(Task task)

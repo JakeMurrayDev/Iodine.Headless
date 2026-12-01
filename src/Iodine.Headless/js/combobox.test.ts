@@ -2,7 +2,7 @@
 // `synchronous: true` (WebAssembly) form where the paths differ. The platform is injected through `createAttach`, so the
 // Gecko and Android titles of `ComboboxInput.gecko.test.tsx` and `ComboboxInput.android.test.tsx` run here (the brief's
 // re-tag to L3 with `detectPlatform` injected). Positive titles only: each asserts the behaviour first.
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CHIP_PART,
   CLEAR_POINT,
@@ -13,13 +13,17 @@ import {
   createAttach,
   isTypedInput,
   resolveCommittedValue,
+  submitImplicitly,
   type ComboboxInputChange,
   type ComboboxOptions,
 } from './combobox';
-import { FOCUS_OUT_CLOSE_REPORT, attach as attachFocusManager } from './focus-manager';
+import { FOCUS_OUT_CLOSE_REPORT, attach as attachFocusManager, resetFocusManagerState } from './focus-manager';
+import { resetInteractionsForTest } from './interactions';
 import { detectPlatform } from './platform';
 import type { TwinHandle } from './twin';
+import { resetFrameScheduler } from './transitions';
 import { createFakeTwin, type FakeTwin } from './test-support/fake-twin';
+import { createListHarness, type ListHarness } from './test-support/list-harness';
 
 const handles: TwinHandle[] = [];
 
@@ -141,9 +145,9 @@ describe('the input', () => {
     const { input, handle } = setupInput('');
     typeInto(input, 'a');
     typeInto(input, 'ab');
-    handle.update(options({ value: 'a', valueRevision: 1 }));
+    handle.update(options({ value: 'a', valueRevision: 1, inputAck: 1 }));
     expect(input.value).toBe('ab');
-    handle.update(options({ value: 'ab', valueRevision: 2 }));
+    handle.update(options({ value: 'ab', valueRevision: 2, inputAck: 2 }));
     expect(input.value).toBe('ab');
   });
 
@@ -154,16 +158,63 @@ describe('the input', () => {
     handle.update(options({ value: '', valueRevision: 2 }));
     expect(input.value).toBe('');
     typeInto(input, 'x');
-    handle.update(options({ value: '', valueRevision: 3 }));
+    handle.update(options({ value: '', valueRevision: 3, inputAck: 1 }));
     expect(input.value).toBe('');
   });
 
-  it('port: the value writer consumes the echoes up to the matched one and clears them on a value that is no echo', () => {
-    const pending = ['a', 'ab', 'abc'];
-    expect(resolveCommittedValue(pending, 'ab', 'abc')).toBeNull();
-    expect(pending).toEqual(['abc']);
-    expect(resolveCommittedValue(pending, 'z', 'abc')).toBe('z');
-    expect(pending).toEqual([]);
+  // The Combobox audit's F4 and the Autocomplete audit's F1 (2026-12-01; NumberField's rule, ADR 04 Amendments 2026-11-03
+  // (7)): every typed report is numbered, and C# acknowledges with each committed value the last report it had processed.
+  // A value C# committed before it processed the newest report is stale against that typing (a transformed controlled text,
+  // an inline completion), so it is not written; the answer to the newest report follows.
+  it('port: the value writer writes a committed value only once C# has processed the newest typed report', () => {
+    expect(resolveCommittedValue(3, 2, 'AB', 'abc')).toBeNull();
+    expect(resolveCommittedValue(3, 3, 'ABC', 'abc')).toBe('ABC');
+    expect(resolveCommittedValue(3, 3, 'abc', 'abc')).toBeNull();
+    expect(resolveCommittedValue(0, 5, 'x', '')).toBe('x');
+  });
+
+  it('port: a controlled text that transforms the typing ends on the transform of every keystroke, whatever the answers lag', () => {
+    const { input, fake, handle } = setupInput('');
+    typeInto(input, 'a');
+    typeInto(input, 'ab');
+    typeInto(input, 'abc');
+    expect(fake.reported<ComboboxInputChange>('OnInputChange').map((change) => change.seq)).toEqual([1, 2, 3]);
+    handle.update(options({ value: 'A', valueRevision: 1, inputAck: 1 }));
+    expect(input.value).toBe('abc');
+    handle.update(options({ value: 'AB', valueRevision: 2, inputAck: 2 }));
+    expect(input.value).toBe('abc');
+    typeInto(input, 'abcd');
+    handle.update(options({ value: 'ABC', valueRevision: 3, inputAck: 3 }));
+    expect(input.value).toBe('abcd');
+    handle.update(options({ value: 'ABCD', valueRevision: 4, inputAck: 4 }));
+    expect(input.value).toBe('ABCD');
+  });
+
+  it('port: an inline completion C# computed from an older report does not overwrite newer typing', () => {
+    const { input, handle } = setupInput('');
+    typeInto(input, 'b');
+    typeInto(input, 'bx');
+    handle.update(options({ value: 'b', valueRevision: 1, inputAck: 1 }));
+    handle.update(options({ value: 'banana', valueRevision: 2, inputAck: 1 }));
+    expect(input.value).toBe('bx');
+    handle.update(options({ value: 'bx', valueRevision: 3, inputAck: 2 }));
+    expect(input.value).toBe('bx');
+  });
+
+  // The Autocomplete audit's F5 (2026-12-01; ComboboxInput.tsx:178, `value: composingValue ?? inputValue`): during a
+  // composition the input shows the composing text, whatever C# commits meanwhile; the composition's end reports the text,
+  // which supersedes what came in during it.
+  it('port: a committed value that arrives during a composition is not written, and the composition end supersedes it', () => {
+    const { input, fake, handle } = setupInput('apple');
+    input.dispatchEvent(new CompositionEvent('compositionstart'));
+    typeInto(input, 'appleあ', 'insertCompositionText');
+    handle.update(options({ value: 'a', valueRevision: 1 }));
+    expect(input.value).toBe('appleあ');
+    input.dispatchEvent(new CompositionEvent('compositionend'));
+    expect(input.value).toBe('appleあ');
+    expect(fake.reported<ComboboxInputChange>('OnInputChange').at(-1)).toMatchObject({ text: 'appleあ', composing: false, compositionEnd: true, seq: 1 });
+    handle.update(options({ value: 'appleあ', valueRevision: 2, inputAck: 1 }));
+    expect(input.value).toBe('appleあ');
   });
 
   it('port: moves the caret to the start on Home and to the end on End', () => {
@@ -183,6 +234,53 @@ describe('the input', () => {
     const { input } = setupInput('שלום', { rtl: true }, false, gecko);
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
     expect(input.selectionStart).toBe(4);
+  });
+
+  // The Autocomplete audit's F3 (2026-12-01): until an update shows the popup mounted, an Escape after a typed, non-blank
+  // report is the open popup's (Base UI opened it in the change's handler): it is stopped and reported as such; once the
+  // popup has mounted and closed again, the closed Escape is back.
+  it('port: an Escape after a typed report, before the popup mounted, is reported as the pending open\'s and stopped', () => {
+    const { input, fake, handle } = setupInput('', { mounted: false });
+    const outside: string[] = [];
+    document.body.addEventListener('keydown', () => outside.push('bubbled'));
+    typeInto(input, 'ap');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(fake.reported<{ pendingOpen?: boolean }>('OnClear').map((request) => request.pendingOpen)).toEqual([true]);
+    expect(outside).toEqual([]);
+
+    handle.update(options({ mounted: true, open: true }));
+    handle.update(options({ mounted: false, open: false }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(fake.reported<{ pendingOpen?: boolean }>('OnClear').map((request) => request.pendingOpen)).toEqual([true, undefined]);
+    expect(outside).toEqual(['bubbled']);
+  });
+
+  // The independent review of the Autocomplete audit's F3 (2026-12-01): the open a typed report asked for is no longer in
+  // flight once C# has answered that report without opening the popup (its update acknowledges the report with `open` false),
+  // or once the input lost the focus; the next Escape is then the closed popup's, whose propagation follows its own rule.
+  // Coverage: the base never held an Escape past the answer, so this guards behavior it already has; the fix does not make it pass.
+  it('port: once C# answered the typed report without opening the popup, the next Escape is the closed popup\'s', { tags: ['coverage'] }, () => {
+    const { input, fake, handle } = setupInput('', { mounted: false });
+    const outside: string[] = [];
+    document.body.addEventListener('keydown', () => outside.push('bubbled'));
+    typeInto(input, 'zz');
+    handle.update(options({ value: 'zz', valueRevision: 1, inputAck: 1, open: false, mounted: false }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(fake.reported<{ pendingOpen?: boolean }>('OnClear').map((request) => request.pendingOpen)).toEqual([undefined]);
+    expect(outside).toEqual(['bubbled']);
+
+    typeInto(input, 'zzz');
+    input.dispatchEvent(new FocusEvent('focusout'));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(fake.reported<{ pendingOpen?: boolean }>('OnClear').map((request) => request.pendingOpen)).toEqual([undefined, undefined]);
+  });
+
+  it('port: while C# has answered the typed report with the open but the popup has not mounted, the Escape is the pending open\'s', () => {
+    const { input, fake, handle } = setupInput('', { mounted: false });
+    typeInto(input, 'ap');
+    handle.update(options({ value: 'ap', valueRevision: 1, inputAck: 1, open: true, mounted: false }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(fake.reported<{ pendingOpen?: boolean }>('OnClear').map((request) => request.pendingOpen)).toEqual([true]);
   });
 
   it('port: on Server the closed Escape stops the keydown when there is something to clear and reports the clear', () => {
@@ -577,6 +675,28 @@ describe('the list and the press defaults', () => {
     const readOnly = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
     list.dispatchEvent(readOnly);
     expect([clicks, unhighlighted.defaultPrevented, enter.defaultPrevented, readOnly.defaultPrevented, fake.reported('OnSelectionEvent').length]).toEqual([['click'], false, true, false, 2]);
+  });
+
+  // Audit F8 (2026-12-01; CMB-KEY-13): ComboboxList.tsx:83-99 clicks the item at the store's active index, whatever its role,
+  // so in grid mode the list's own Enter clicks the highlighted gridcell.
+  it("port: in grid mode the list's own Enter clicks the highlighted gridcell", () => {
+    const list = document.createElement('div');
+    list.setAttribute('role', 'grid');
+    const row = document.createElement('div');
+    row.setAttribute('role', 'row');
+    const cell = document.createElement('div');
+    cell.setAttribute('role', 'gridcell');
+    row.append(cell);
+    list.append(row);
+    document.body.append(list);
+    const fake = createFakeTwin();
+    handles.push(attach(list, options({ part: 'list', open: true }), fake.twin));
+    const clicks: string[] = [];
+    cell.addEventListener('click', () => clicks.push('click'));
+    cell.setAttribute('data-highlighted', '');
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    list.dispatchEvent(enter);
+    expect([clicks, enter.defaultPrevented, fake.reported('OnSelectionEvent').length]).toEqual([['click'], true, 2]);
   });
 
   it('port: a mousedown on an input group outside the input prevents its default, so the input keeps the focus', () => {
@@ -1043,5 +1163,142 @@ describe('the chips keys', () => {
     document.body.addEventListener('click', () => bubbled++);
     remove[0].click();
     expect([removeFakes[0].decisions.length, removeFakes[0].reported('OnRemove').length, bubbled]).toEqual([1, 0, 1]);
+  });
+});
+
+// The audit of 2026-12-01 (Combobox F3; ADR 01's row of a popup element the opening render creates): on Server the popup
+// list's handle attaches after the render that shows the list, while Base UI's list mounts in the open's commit. An Enter
+// pressed on the open input meanwhile waits with the keys the list holds, in their order, prevented so the form does not
+// submit ahead of the selection: it clicks the item the held arrow highlights, and without a highlight it closes and submits
+// the form the way the browser would have once the list attaches.
+describe('an Enter before the popup list attaches (port)', () => {
+  const cleanups: Array<() => void> = [];
+
+  afterEach(() => {
+    for (const cleanup of cleanups.splice(0)) {
+      cleanup();
+    }
+    resetInteractionsForTest();
+    resetFocusManagerState();
+    resetFrameScheduler();
+  });
+
+  function setupList(): { harness: ListHarness; form: HTMLFormElement; fake: FakeTwin; clicks: string[]; submits: () => number } {
+    const form = document.createElement('form');
+    const submit = document.createElement('button');
+    submit.type = 'submit';
+    form.append(submit);
+    document.body.append(form);
+    let submitted = 0;
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      submitted += 1;
+    });
+    const harness = createListHarness({ reference: 'input', floatingRole: 'listbox', items: ['one', 'two'], list: { virtual: true, focusItemOnOpen: false }, container: form });
+    const fake = createFakeTwin();
+    // The input names its list, as C# renders the List part's id; the open's render shows it before its handle attaches.
+    handles.push(createAttach(desktop)(harness.reference, options({ open: true, listId: `${harness.popup.token}-floating` }), fake.twin));
+    cleanups.push(() => harness.dispose());
+    const clicks: string[] = [];
+    const recordClick = (event: MouseEvent): void => {
+      clicks.push((event.target as Element).id);
+    };
+    document.addEventListener('click', recordClick);
+    cleanups.push(() => document.removeEventListener('click', recordClick));
+    return { harness, form, fake, clicks, submits: () => submitted };
+  }
+
+  function keyDown(target: Element, key: string): KeyboardEvent {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, composed: true });
+    target.dispatchEvent(event);
+    return event;
+  }
+
+  it('port: an Enter on the open input before the list attaches waits for the held arrow and clicks the item it highlights, so the form does not submit', () => {
+    const { harness, fake, clicks, submits } = setupList();
+    harness.reference.focus();
+    // C# commits the open and renders the list; the list's handle attaches a round trip later.
+    harness.popup.setOpen(true, 'none');
+    harness.showList();
+    keyDown(harness.reference, 'ArrowDown');
+    const enter = keyDown(harness.reference, 'Enter');
+    expect([enter.defaultPrevented, fake.reported('OnEnterClose').length, clicks]).toEqual([true, 0, []]);
+
+    harness.setOpen(true);
+
+    expect([clicks, fake.reported('OnSelectionEvent').length, fake.reported('OnEnterClose').length, submits()]).toEqual([[harness.item(0).id], 2, 0, 0]);
+  });
+
+  it('port: an Enter on the open input before the list attaches, with nothing highlighted once it attaches, closes and submits the form then', () => {
+    const { harness, fake, clicks, submits } = setupList();
+    harness.reference.focus();
+    harness.popup.setOpen(true, 'none');
+    harness.showList();
+    const enter = keyDown(harness.reference, 'Enter');
+    expect([enter.defaultPrevented, fake.reported('OnEnterClose').length, submits()]).toEqual([true, 0, 0]);
+
+    harness.setOpen(true);
+
+    expect([fake.reported('OnEnterClose').length, submits(), clicks.filter((id) => id.includes('item'))]).toEqual([1, 1, []]);
+  });
+
+  // The review of 2026-12-01: only a list the open rendered is waited for. A popup that renders no List part, or a list not
+  // in the document, has no attach coming, so the Enter closes at once and the keydown stays the form's. A coverage title:
+  // f4c9e647 held nothing, so it passes there; it is red against this branch's first hold, which waited for any list.
+  it('port: an Enter on an open input whose popup renders no list closes at once and leaves the keydown to the form', { tags: ['coverage'] }, () => {
+    const { harness, fake } = setupList();
+    harness.reference.focus();
+    harness.popup.setOpen(true, 'none');
+
+    const enter = keyDown(harness.reference, 'Enter');
+
+    expect([enter.defaultPrevented, fake.reported('OnEnterClose').length]).toEqual([false, 1]);
+  });
+
+  // The review of 2026-12-01: an attach that never comes (a lost one) does not hold the Enter for ever. After the bound the
+  // held keys run as they would have on the unattached list: the Enter closes and submits the form.
+  it('port: a held Enter whose list never attaches closes and submits the form once the bound of five seconds has passed', () => {
+    vi.useFakeTimers();
+    try {
+      const { harness, fake, submits } = setupList();
+      harness.reference.focus();
+      harness.popup.setOpen(true, 'none');
+      harness.showList();
+      const enter = keyDown(harness.reference, 'Enter');
+      vi.advanceTimersByTime(4_999);
+      expect([enter.defaultPrevented, fake.reported('OnEnterClose').length, submits()]).toEqual([true, 0, 0]);
+
+      vi.advanceTimersByTime(1);
+
+      expect([fake.reported('OnEnterClose').length, submits()]).toEqual([1, 1]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // The review of 2026-12-01: the default button is the first submit button the form owns in tree order, an image input
+  // included, which `form.elements` leaves out.
+  it('port: implicit submission clicks the form\'s default button when it is an image input', () => {
+    const form = document.createElement('form');
+    const input = document.createElement('input');
+    const image = document.createElement('input');
+    image.type = 'image';
+    const button = document.createElement('button');
+    button.type = 'submit';
+    form.append(input, image, button);
+    document.body.append(form);
+    const clicked: string[] = [];
+    image.addEventListener('click', (event) => {
+      event.preventDefault();
+      clicked.push('image');
+    });
+    button.addEventListener('click', (event) => {
+      event.preventDefault();
+      clicked.push('button');
+    });
+
+    submitImplicitly(input);
+
+    expect(clicked).toEqual(['image']);
   });
 });

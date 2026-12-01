@@ -63,21 +63,49 @@ public sealed class ToastProviderTests : IDisposable
         Assert.Equal(1, closed);
     }
 
+    // Base UI's title as written (useToastManager.test.tsx:56-115): two providers with no manager, each driven through its
+    // own useToastManager, which is the provider's cascaded manager here (audit F1, 2026-12-01).
     [Fact(DisplayName = "keeps multiple providers isolated when one provider updates")]
     [Trait("Requirement", "TST-STR-01")]
+    [Trait("Requirement", "TST-API-05")]
     public void Keeps_multiple_providers_isolated_when_one_provider_updates()
     {
-        ToastManager first = new();
-        ToastManager second = new();
-        IRenderedComponent<ToastHost> one = test.RenderHost(p => p.Add(x => x.Manager, first));
-        IRenderedComponent<ToastHost> two = test.RenderHost(p => p.Add(x => x.Manager, second));
-        test.Run(one, () => first.Add(new ToastObject { Id = "a", Title = "first-a" }));
-        test.Run(two, () => second.Add(new ToastObject { Id = "a", Title = "second-a" }));
+        IRenderedComponent<ToastIsolationHost> cut = test.Context.Render<ToastIsolationHost>();
 
-        test.Run(one, () => first.Update("a", toast => toast with { Title = "first-updated" }));
+        Button(cut, "add first").Click();
+        Button(cut, "add second").Click();
 
-        Assert.Equal("first-updated", one.Find("[data-testid=title]").TextContent);
-        Assert.Equal("second-a", two.Find("[data-testid=title]").TextContent);
+        Assert.Single(Titles(cut, "First toast"));
+        Assert.Single(Titles(cut, "Second toast"));
+
+        Button(cut, "update first").Click();
+
+        Assert.Single(Titles(cut, "First toast updated"));
+        Assert.Empty(Titles(cut, "Second toast updated"));
+        Assert.Single(Titles(cut, "Second toast"));
+    }
+
+    [Fact(DisplayName = "port: each provider's cascaded manager acts on its own store and lists its own toasts, even when the providers share a manager")]
+    [Trait("Requirement", "TST-STR-01")]
+    [Trait("Requirement", "TST-API-05")]
+    [Trait("Requirement", "TST-EDGE-05")]
+    public void Each_providers_cascaded_manager_acts_on_its_own_store_even_when_the_providers_share_a_manager()
+    {
+        ToastManager shared = new();
+        IRenderedComponent<ToastIsolationHost> cut = test.Context.Render<ToastIsolationHost>(p => p.Add(x => x.Manager, shared));
+        IReadOnlyList<IRenderedComponent<ToastProviderContents>> contents = cut.FindComponents<ToastProviderContents>();
+
+        Button(cut, "add second").Click();
+
+        // The second provider's manager lists its own toast; the first's lists none.
+        Assert.Single(Titles(cut, "Second toast"));
+        Assert.Empty(contents[0].Instance.Manager!.Toasts);
+        Assert.Equal(["Second toast"], contents[1].Instance.Manager!.Toasts.Select(toast => toast.Title));
+
+        // The shared manager still reaches every provider (TST-EDGE-05).
+        test.Run(cut, () => shared.Add(new ToastObject { Id = "shared", Title = "Shared toast" }));
+        Assert.Equal(2, Titles(cut, "Shared toast").Count);
+        Assert.NotSame(shared, contents[0].Instance.Manager);
     }
 
     [Fact(DisplayName = "adds a toast to the viewport that auto-dismisses after 5s by default")]
@@ -216,6 +244,61 @@ public sealed class ToastProviderTests : IDisposable
         Assert.Equal("second", cut.Find("[data-testid=title]").TextContent);
     }
 
+    // Audit F6 (2026-12-01): a call marshalled onto the renderer outside an event handler renders each store write at once,
+    // so a re-add made of two writes (the removal, then the add) disposed the keyed Root and created another, cutting its
+    // exit short; Base UI's two writes land in one commit and the Root is retained (TST-ANI-07).
+    [Fact(DisplayName = "port: re-adding a closing toast outside an event handler is one write that keeps its root")]
+    [Trait("Requirement", "TST-ANI-07")]
+    [Trait("Requirement", "TST-STA-06")]
+    public void Re_adding_a_closing_toast_outside_an_event_handler_is_one_write_that_keeps_its_root()
+    {
+        IRenderedComponent<ToastHost> cut = test.RenderHost();
+        test.Run(cut, () => test.Manager.Add(new ToastObject { Id = "older", Title = "older" }));
+        test.Run(cut, () => test.Manager.Add(new ToastObject { Id = "same", Title = "first" }));
+        test.Run(cut, () => test.Manager.Close("same"));
+        ToastStore<NoPayload> store = cut.FindComponent<ToastProvider<NoPayload>>().Instance.Store;
+        ToastRoot<NoPayload> before = cut.FindComponents<ToastRoot<NoPayload>>()[0].Instance;
+        Assert.Equal(TransitionStatus.Ending, store.State.Toasts.Find("same")?.TransitionStatus);
+        int writes = 0;
+        using IDisposable observation = store.Observe(ToastSelectors<NoPayload>.Toasts, (current, previous, _) => writes += ReferenceEquals(current, previous) ? 0 : 1);
+
+        test.Run(cut, () => test.Manager.Add(new ToastObject { Id = "same", Title = "second" }));
+
+        Assert.Same(before, cut.FindComponents<ToastRoot<NoPayload>>()[0].Instance);
+        Assert.Equal(1, writes);
+        Assert.Equal(["same", "older"], store.State.Toasts.Select(toast => toast.Id));
+        Assert.Equal(TransitionStatus.Starting, store.State.Toasts.Find("same")?.TransitionStatus);
+        Assert.Equal("second", cut.FindAll("[data-testid=title]")[0].TextContent);
+    }
+
+    // Audit F9 (2026-12-01): a manager call made off the renderer's context runs in the task InvokeAsync returns, which no
+    // one observed, so a throwing updater was lost on Server while the same call on the context threw to its caller.
+    [Fact(DisplayName = "port: an exception from an update made off the renderer's context reaches the error boundary")]
+    [Trait("Requirement", "TST-API-07")]
+    [Trait("Requirement", "TST-STA-08")]
+    public async Task An_exception_from_an_update_made_off_the_renderers_context_reaches_the_error_boundary()
+    {
+        IRenderedComponent<ToastErrorBoundaryHost> cut = test.Context.Render<ToastErrorBoundaryHost>();
+        test.Run(cut, () => test.Manager.Add(new ToastObject { Id = "a", Title = "title" }));
+
+        await Task.Run(() => test.Manager.Update("a", _ => throw new InvalidOperationException("the updater failed")), Xunit.TestContext.Current.CancellationToken);
+
+        cut.WaitForAssertion(() => Assert.Equal("the updater failed", cut.Find("[data-testid=error]").TextContent));
+    }
+
+    [Fact(DisplayName = "port: an exception from an OnClose that a timer runs off the renderer's context reaches the error boundary")]
+    [Trait("Requirement", "TST-EVT-01")]
+    [Trait("Requirement", "TST-STA-28")]
+    public async Task An_exception_from_an_OnClose_that_a_timer_runs_off_the_renderers_context_reaches_the_error_boundary()
+    {
+        IRenderedComponent<ToastErrorBoundaryHost> cut = test.Context.Render<ToastErrorBoundaryHost>();
+        test.Run(cut, () => test.Manager.Add(new ToastObject { Id = "a", Timeout = 100, OnClose = () => throw new InvalidOperationException("OnClose failed") }));
+
+        await Task.Run(() => test.Clock.Advance(TimeSpan.FromMilliseconds(100)), Xunit.TestContext.Current.CancellationToken);
+
+        cut.WaitForAssertion(() => Assert.Equal("OnClose failed", cut.Find("[data-testid=error]").TextContent));
+    }
+
     [Fact(DisplayName = "increments updateKey when updating a toast")]
     [Trait("Requirement", "TST-EVT-11")]
     public void Increments_updateKey_when_updating_a_toast()
@@ -261,6 +344,12 @@ public sealed class ToastProviderTests : IDisposable
         Assert.Equal(0, closed);
         Assert.Empty(test.Manager.Toasts);
     }
+
+    private static AngleSharp.Dom.IElement Button<TComponent>(IRenderedComponent<TComponent> cut, string name)
+        where TComponent : IComponent => cut.FindAll("button").Single(button => button.TextContent == name);
+
+    private static IReadOnlyList<AngleSharp.Dom.IElement> Titles<TComponent>(IRenderedComponent<TComponent> cut, string text)
+        where TComponent : IComponent => [.. cut.FindAll("h2").Where(title => title.TextContent == text)];
 
     private ToastObject<NoPayload>? Find(string id) => test.Manager.Toasts.FirstOrDefault(toast => toast.Id == id);
 }

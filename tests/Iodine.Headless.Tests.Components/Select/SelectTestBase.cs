@@ -20,6 +20,10 @@ namespace Iodine.Headless.Tests.Components;
 /// </summary>
 public abstract class SelectTestBase : BunitContext
 {
+    // bUnit appends a module call's record on the renderer's dispatcher, which may still be dispatching while a title reads, so
+    // every enumeration of the invocation lists runs on that dispatcher (issue 256; the multiple-mode anchor title's flake).
+    public T OnRenderer<T>(Func<T> read) => Renderer.Dispatcher.InvokeAsync(read).GetAwaiter().GetResult();
+
     public const string InteractionsPath = "./_content/Iodine.Headless/js/interactions.js";
 
     public const string CompositePath = "./_content/Iodine.Headless/js/composite.js";
@@ -45,6 +49,7 @@ public abstract class SelectTestBase : BunitContext
     protected SelectTestBase()
     {
         Services.AddIodineHeadless();
+        this.UseInteractiveRendererInfo();
         JSInterop.Mode = JSRuntimeMode.Loose;
         Interactions = JSInterop.SetupModule(InteractionsPath);
         InteractionsHandle = SetupHandle(Interactions);
@@ -151,7 +156,7 @@ public abstract class SelectTestBase : BunitContext
     public async Task SessionRequestAsync(IRenderedComponent<SelectHost> cut, bool open, string reason, string? eventJson = null)
     {
         string json = $$"""{"open":{{(open ? "true" : "false")}},"reason":"{{reason}}","event":{{eventJson ?? Click()}},"triggerId":null}""";
-        InteractionsTwin twin = ((DotNetObjectReference<InteractionsTwin>)Interactions.Invocations["attach"].Last(attach => attach.Arguments[0] is null).Arguments[2]!).Value;
+        InteractionsTwin twin = OnRenderer(() => ((DotNetObjectReference<InteractionsTwin>)Interactions.Invocations["attach"].Last(attach => attach.Arguments[0] is null).Arguments[2]!).Value);
         await cut.InvokeAsync(() => twin.OnRequest(json));
     }
 
@@ -170,14 +175,19 @@ public abstract class SelectTestBase : BunitContext
         string indexJson = index?.ToString(CultureInfo.InvariantCulture) ?? "null";
         string itemJson = itemId is null ? "null" : "\"" + itemId + "\"";
         CompositeTwin twin = PopupCompositeTwin()!;
-        int revision = 0;
-        foreach (JSRuntimeInvocation update in CompositeHandle.Invocations["update"])
+        int revision = OnRenderer(() =>
         {
-            if (update.Arguments[0] is string options && options.Contains("\"highlight\":", StringComparison.Ordinal))
+            int count = 0;
+            foreach (JSRuntimeInvocation update in CompositeHandle.Invocations["update"])
             {
-                revision++;
+                if (update.Arguments[0] is string options && options.Contains("\"highlight\":", StringComparison.Ordinal))
+                {
+                    count++;
+                }
             }
-        }
+
+            return count;
+        });
 
         string json = $$"""{"index":{{indexJson}},"itemId":{{itemJson}},"event":{{Key("ArrowDown")}},"revision":{{revision.ToString(CultureInfo.InvariantCulture)}}}""";
         await cut.InvokeAsync(() => twin.OnListHighlight(json));
@@ -186,7 +196,7 @@ public abstract class SelectTestBase : BunitContext
     /// <summary>Reports the positioner's placement, as the <c>positioning</c> module does after a pass.</summary>
     public async Task PlaceAsync(IRenderedComponent<SelectHost> cut, string side = "bottom", string align = "center")
     {
-        JSRuntimeInvocation attach = Positioning.Invocations["attach"][^1];
+        JSRuntimeInvocation attach = OnRenderer(() => Positioning.Invocations["attach"][^1]);
         PositioningTwin twin = ((DotNetObjectReference<PositioningTwin>)attach.Arguments[2]!).Value;
         string json = $$"""{"side":"{{side}}","align":"{{align}}","anchorHidden":false,"uncentered":false}""";
         await cut.InvokeAsync(() => twin.OnPlacementChange(json));
@@ -209,21 +219,21 @@ public abstract class SelectTestBase : BunitContext
     /// <summary>Gets the twin of the <c>select</c> handle whose options carry <paramref name="marker"/>, or the last one.</summary>
     internal SelectTwin? SelectTwinOf(string? marker)
     {
-        JSRuntimeInvocation[] attaches = [.. Select.Invocations["attach"].Where(invocation => marker is null || (invocation.Arguments[1] is string json && json.Contains(marker, StringComparison.Ordinal)))];
+        JSRuntimeInvocation[] attaches = OnRenderer<JSRuntimeInvocation[]>(() => [.. Select.Invocations["attach"].Where(invocation => marker is null || (invocation.Arguments[1] is string json && json.Contains(marker, StringComparison.Ordinal)))]);
         return attaches.Length == 0 ? null : ((DotNetObjectReference<SelectTwin>)attaches[^1].Arguments[2]!).Value;
     }
 
     /// <summary>Gets the twin of the <c>interactions</c> handle whose options carry <paramref name="marker"/>.</summary>
     internal InteractionsTwin InteractionsTwinOf(string marker)
     {
-        JSRuntimeInvocation attach = Interactions.Invocations["attach"].Last(invocation => invocation.Arguments[1] is string json && json.Contains(marker, StringComparison.Ordinal));
+        JSRuntimeInvocation attach = OnRenderer(() => Interactions.Invocations["attach"].Last(invocation => invocation.Arguments[1] is string json && json.Contains(marker, StringComparison.Ordinal)));
         return ((DotNetObjectReference<InteractionsTwin>)attach.Arguments[2]!).Value;
     }
 
     /// <summary>Gets the twin of the <c>composite</c> handle whose options carry <paramref name="marker"/>, or <see langword="null"/>.</summary>
     internal CompositeTwin? CompositeTwinOf(string marker)
     {
-        JSRuntimeInvocation[] attaches = [.. Composite.Invocations["attach"].Where(invocation => invocation.Arguments[1] is string json && json.Contains(marker, StringComparison.Ordinal))];
+        JSRuntimeInvocation[] attaches = OnRenderer<JSRuntimeInvocation[]>(() => [.. Composite.Invocations["attach"].Where(invocation => invocation.Arguments[1] is string json && json.Contains(marker, StringComparison.Ordinal))]);
         return attaches.Length == 0 ? null : ((DotNetObjectReference<CompositeTwin>)attaches[^1].Arguments[2]!).Value;
     }
 
@@ -233,16 +243,19 @@ public abstract class SelectTestBase : BunitContext
     /// <summary>Gets the options JSON of the <c>select</c> handle whose attach carries <paramref name="marker"/>: its attach's, or its latest update's.</summary>
     public string? LastSelectOptions(string marker)
     {
-        string? options = Select.Invocations["attach"].Select(invocation => invocation.Arguments[1] as string).LastOrDefault(json => json is not null && json.Contains(marker, StringComparison.Ordinal));
-        foreach (JSRuntimeInvocation update in SelectHandle.Invocations["update"])
+        return OnRenderer(() =>
         {
-            if (update.Arguments[0] is string json && json.Contains(marker, StringComparison.Ordinal))
+            string? options = Select.Invocations["attach"].Select(invocation => invocation.Arguments[1] as string).LastOrDefault(json => json is not null && json.Contains(marker, StringComparison.Ordinal));
+            foreach (JSRuntimeInvocation update in SelectHandle.Invocations["update"])
             {
-                options = json;
+                if (update.Arguments[0] is string json && json.Contains(marker, StringComparison.Ordinal))
+                {
+                    options = json;
+                }
             }
-        }
 
-        return options;
+            return options;
+        });
     }
 
     private static string IdsJson(IReadOnlyList<string> ids)

@@ -187,7 +187,6 @@ internal sealed class MenuViewportBehavior : IAsyncDisposable
     private readonly PopupModuleAttachment module;
     private readonly RenderFragment current;
     private MenuRootContext? root;
-    private PopupPortalContext? portal;
     private MenuSubscription? subscription;
     private MenuSelection<MenuInstantType?>? instant;
     private MenuSelection<string?>? activeTriggerId;
@@ -229,6 +228,9 @@ internal sealed class MenuViewportBehavior : IAsyncDisposable
     /// <summary>Gets the instant type the viewport renders.</summary>
     public MenuInstantType? Instant => instant!.Value;
 
+    /// <summary>Gets the token of the menu's interactions session, which the viewport names for the module.</summary>
+    public string? SessionToken => root!.SessionToken;
+
     /// <summary>Attaches the viewport role after the render.</summary>
     /// <param name="element">The viewport's element.</param>
     /// <returns>A task that completes when the handle has its options.</returns>
@@ -239,7 +241,10 @@ internal sealed class MenuViewportBehavior : IAsyncDisposable
             return;
         }
 
-        await PopupPortalContext.WhenMoved(portal);
+        // Issue 176 (audit F3, 2026-12-01; ADR 04 Amendments 2026-12-01): the role attaches at this first after-render, not
+        // after the portal's move, so it is in the page before any later batch's trigger change; in the portal's hidden node
+        // it measures once the move shows the popup. On a page's first popup the attach waits for the module's import, and the
+        // module attaches the role when it loads (data-iodine-viewport); this attach adopts it.
         await module.SyncAsync(target, new PopupOptions
         {
             SessionToken = root!.SessionToken,
@@ -264,9 +269,8 @@ internal sealed class MenuViewportBehavior : IAsyncDisposable
     /// <summary>Checks the part's placement and subscribes to the root's state, once.</summary>
     /// <param name="root">The enclosing root's context, or <see langword="null"/>.</param>
     /// <param name="positioner">The enclosing positioner's context, or <see langword="null"/>.</param>
-    /// <param name="portal">The enclosing portal node's context, or <see langword="null"/>.</param>
     /// <exception cref="InvalidOperationException">The part is outside a root or a positioner.</exception>
-    public void Subscribe(MenuRootContext? root, PositionerContext? positioner, PopupPortalContext? portal)
+    public void Subscribe(MenuRootContext? root, PositionerContext? positioner)
     {
         MenuRootContext menu = MenuRootContext.Require(root, familyName);
         if (positioner is null)
@@ -275,7 +279,6 @@ internal sealed class MenuViewportBehavior : IAsyncDisposable
         }
 
         this.root = menu;
-        this.portal = portal;
         subscription = menu.Subscribe(requestRender);
         instant = subscription.Select(MenuSelectors.InstantType);
         activeTriggerId = subscription.Select(MenuSelectors.ActiveTriggerId);

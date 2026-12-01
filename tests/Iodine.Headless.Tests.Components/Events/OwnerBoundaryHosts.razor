@@ -1,0 +1,38 @@
+@namespace Iodine.Headless.Tests.Components
+@* The trees of the owner titles in AsyncChangeCallbackTests (the review of the audit's fixes, 2026-12-01): an outer
+   boundary around a popover root whose trigger sits in an inner boundary of its own, and an outer boundary around a
+   checkbox the host can remove. *@
+<RecordingErrorBoundary @ref="Outer">
+    @if (Popover)
+    {
+        <PopoverRoot TPayload="int" @ref="PopoverRoot" DefaultOpen="true" OnOpenChange="OnOpenChange">
+            <RecordingErrorBoundary @ref="Inner">
+                <PopoverTrigger TPayload="int" data-testid="trigger">Open</PopoverTrigger>
+            </RecordingErrorBoundary>
+        </PopoverRoot>
+    }
+    @if (Checkbox)
+    {
+        <CheckboxRoot OnCheckedChange="OnCheckedChange" />
+    }
+</RecordingErrorBoundary>
+
+@code {
+    [Parameter]
+    public bool Popover { get; set; }
+
+    [Parameter]
+    public bool Checkbox { get; set; }
+
+    [Parameter]
+    public EventCallback<ValueChangeEventArgs<bool>> OnOpenChange { get; set; }
+
+    [Parameter]
+    public EventCallback<ValueChangeEventArgs<bool>> OnCheckedChange { get; set; }
+
+    public RecordingErrorBoundary? Outer { get; private set; }
+
+    public RecordingErrorBoundary? Inner { get; private set; }
+
+    public PopoverRoot<int>? PopoverRoot { get; private set; }
+}

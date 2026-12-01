@@ -806,6 +806,26 @@ public sealed class NavigationMenuRootTests : IDisposable
         Assert.DoesNotContain("\"reason\":\"trigger-hover\"", test.LastSessionOptions(), StringComparison.Ordinal);
     }
 
+    // ADR 04 Amendments 2026-12-01 (the effective open state; the review of 2026-12-01): a hover on the item already open
+    // changes nothing and relays nothing, and a controlled open the page does not follow relays nothing either. The session
+    // answers each request's number all the same, so the module's request in flight ends at C#'s answer.
+    [Fact(DisplayName = "port: a trigger request that commits no relay, on the open item or for a controlled value the page ignores, is answered by its number")]
+    [Trait("Requirement", "NAV-STA-01")]
+    public async Task A_trigger_request_that_commits_no_relay_is_answered_by_its_number()
+    {
+        IRenderedComponent<NavigationMenuHarness> cut = test.Render();
+        await test.HoverAsync(cut, "trigger-item-1", open: true, request: 1);
+        Assert.Contains("\"ran\":1", test.LastSessionOptions(), StringComparison.Ordinal);
+
+        await test.HoverAsync(cut, "trigger-item-1", open: true, request: 2);
+        Assert.Contains("\"ran\":2", test.LastSessionOptions(), StringComparison.Ordinal);
+
+        IRenderedComponent<NavigationMenuHarness> controlled = test.Render(p => p.Add(x => x.Controlled, true).Add(x => x.FollowControlled, false));
+        await test.HoverAsync(controlled, "trigger-item-1", open: true, request: 3);
+        Assert.Equal("false", Expanded(controlled, "trigger-item-1"));
+        Assert.Contains("\"ran\":3", test.LastSessionOptions(), StringComparison.Ordinal);
+    }
+
     [Fact(DisplayName = "the session joins the enclosing menu's tree and enables the dismissal only while a positioner is registered or closed")]
     [Trait("Requirement", "NAV-STA-08")]
     [Trait("Requirement", "NAV-PTR-16")]

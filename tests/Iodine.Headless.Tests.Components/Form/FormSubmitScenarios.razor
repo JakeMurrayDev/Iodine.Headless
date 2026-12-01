@@ -74,6 +74,37 @@
             </FieldRoot>
         </Form>
         break;
+    case SubmitScenario.Refresh:
+        <Form OnSubmit="Submitted">
+            @if (Checked)
+            {
+                <FieldRoot Name="amount">
+                    <FieldControl Value="@Value" ValueChanged="_ => { }" data-testid="amount" />
+                </FieldRoot>
+            }
+        </Form>
+        break;
+    case SubmitScenario.Checkbox:
+        <Form OnSubmit="Submitted">
+            <FieldRoot Name="terms">
+                <CheckboxRoot Checked="Checked" CheckedChanged="_ => { }" data-testid="terms" />
+            </FieldRoot>
+        </Form>
+        break;
+    case SubmitScenario.Boundary:
+        <ErrorBoundary>
+            <ChildContent>
+                <Form OnSubmit="OnSubmit" OnFormSubmit="OnFormSubmit">
+                    <FieldRoot Name="name">
+                        <FieldControl DefaultValue="Alice" data-testid="name" />
+                    </FieldRoot>
+                </Form>
+            </ChildContent>
+            <ErrorContent>
+                <p data-testid="caught">@context.Message</p>
+            </ErrorContent>
+        </ErrorBoundary>
+        break;
 }
 
 @code {
@@ -88,6 +119,9 @@
         CustomAndNative,
         Values,
         Callbacks,
+        Boundary,
+        Refresh,
+        Checkbox,
     }
 
     [Parameter]
@@ -101,6 +135,9 @@
 
     [Parameter]
     public FormErrors? Errors { get; set; }
+
+    [Parameter]
+    public string? Value { get; set; }
 
     [Parameter]
     public EventCallback<FormSubmitEventArgs> OnSubmit { get; set; }

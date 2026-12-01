@@ -86,7 +86,11 @@ public static class ToastRootCssVars
 // same element writes data-starting-style and data-ending-style from the store's status, with the handover at attach, and
 // its exit completion removes the toast (the M6 plan's decision 19 (a), chosen by the user 2026-11-18). The Root registers
 // its element in the store under its toast's id, for the focus hand-off (DP3 (i), chosen by the user 2026-11-19). The Root
-// publishes a non-generic view of its toast to its parts (ToastRootContext).
+// publishes a non-generic view of its toast to its parts (ToastRootContext). Inside a viewport, the stack variables
+// (`--toast-index`, `--toast-offset-y`, `--toast-height`) leave the root's own options after its attach: the viewport sends
+// every root's values in its one update, which the module writes in the band under the consumer's style, so a write that
+// moves the stack costs one message, not one per toast (audit F4, 2026-12-01; ADR 16). The root's attach carries its
+// values of then; outside a viewport its style carries them, as before.
 // ADR 08 Amendments 2026-11-18 (chosen by the user 2026-11-18): TData is inferred through the Toast parameter.
 /// <summary>Represents one toast. Base UI's <c>Toast.Root</c>; it renders a <c>div</c>.</summary>
 /// <typeparam name="TData">The type of the custom data the toast carries.</typeparam>
@@ -113,6 +117,10 @@ public sealed class ToastRoot<TData> : PartBase<ToastRootState>
     private int appliedRevision;
     private string? sentStyle;
     private ToastOptions? options;
+    private ToastStackOptions? stackValues;
+    private ToastStackOptions? attachStack;
+    private StackSource? stackSource;
+    private int stackRevision;
     private IReadOnlyList<SwipeDirection>? directionsFor;
     private string[] directionLiterals = [];
     private bool disposed;
@@ -147,6 +155,10 @@ public sealed class ToastRoot<TData> : PartBase<ToastRootState>
 
     [CascadingParameter]
     private ToastProviderContext<TData>? ProviderContext { get; set; }
+
+    // Audit F4: the viewport that sends this root's stack variables; null outside a viewport.
+    [CascadingParameter]
+    private ToastViewportStack? ViewportStack { get; set; }
 
     /// <summary>Gets or sets the toast to render.</summary>
     /// <value>
@@ -197,8 +209,12 @@ public sealed class ToastRoot<TData> : PartBase<ToastRootState>
     // For the tests: the part's twin, whose reports the tests send.
     internal ToastTwin? Twin => handle?.Twin;
 
-    // For the tests: the merged style the root sends as the writer's consumer band (the stack variables, then the consumer's).
+    // For the tests: the merged style the root sends as the writer's consumer band: the consumer's, after the stack
+    // variables for a root outside a viewport.
     internal string? SentStyle => sentStyle;
+
+    // For the tests: the stack variables of the root's last render, as its style declares them (audit F4).
+    internal string? StackStyle => stackValues is { } values ? StackDeclarations(values) : null;
 
     /// <inheritdoc />
     protected override void OnInitialized()
@@ -210,6 +226,12 @@ public sealed class ToastRoot<TData> : PartBase<ToastRootState>
         context.DescriptionId.Changed = StateHasChanged;
         handle = new ToastPartHandle(JSRuntime, handsOverStyle: true);
         handle.Twin.Reported += onReport;
+        if (ViewportStack is { } viewportStack)
+        {
+            stackSource = new StackSource(this);
+            viewportStack.Add(stackSource);
+        }
+
         base.OnInitialized();
     }
 
@@ -247,6 +269,7 @@ public sealed class ToastRoot<TData> : PartBase<ToastRootState>
         view = Read();
         rendered = view;
         TrackLifecycle();
+        UpdateStackValues();
         context!.Publish(Current, view.Expanded, view.VisibleIndex);
         builder.OpenComponent<CascadingValue<ToastRootContext>>(0);
         builder.AddComponentParameter(1, nameof(CascadingValue<ToastRootContext>.Value), context);
@@ -265,10 +288,17 @@ public sealed class ToastRoot<TData> : PartBase<ToastRootState>
         }
 
         // The `transitions` update goes first: a re-add can find the element hidden by an exit that a keyed move of the
-        // element cut short, and the re-open shows it again before the `toast` module measures the new lifecycle.
+        // element cut short, and the re-open shows it again before the `toast` module measures the new lifecycle. The stack
+        // variables go last, in the viewport's update unless the viewport's render already sent them (audit F4).
         Task transitions = SyncTransitionsAsync();
         Task module = SyncAsync();
-        return module.IsCompletedSuccessfully ? transitions : transitions.IsCompletedSuccessfully ? module : Task.WhenAll(module, transitions);
+        Task stack = ViewportStack?.FlushAsync() ?? Task.CompletedTask;
+        if (stack.IsCompletedSuccessfully)
+        {
+            return module.IsCompletedSuccessfully ? transitions : transitions.IsCompletedSuccessfully ? module : Task.WhenAll(module, transitions);
+        }
+
+        return Task.WhenAll(module, transitions, stack);
     }
 
     /// <inheritdoc />
@@ -279,6 +309,11 @@ public sealed class ToastRoot<TData> : PartBase<ToastRootState>
             disposed = true;
             subscription?.Dispose();
             subscription = null;
+            if (stackSource is not null)
+            {
+                ViewportStack?.Remove(stackSource);
+            }
+
             if (context is not null)
             {
                 context.TitleId.Changed = null;
@@ -364,23 +399,36 @@ public sealed class ToastRoot<TData> : PartBase<ToastRootState>
             attributes.Set(ToastRootDataAttributes.EndingStyle, string.Empty);
         }
 
-        // TST-DOM-10..12: the visible index, or the DOM index while ending; the offset; the height when positive.
-        int index = toast.TransitionStatus == TransitionStatus.Ending ? view.DomIndex : view.VisibleIndex;
-        string style = toast.Height is > 0 and double height
-            ? string.Create(CultureInfo.InvariantCulture, $"{ToastRootCssVars.Index}: {index}; {ToastRootCssVars.OffsetY}: {view.OffsetY}px; {ToastRootCssVars.Height}: {height}px")
-            : string.Create(CultureInfo.InvariantCulture, $"{ToastRootCssVars.Index}: {index}; {ToastRootCssVars.OffsetY}: {view.OffsetY}px");
-        attributes.Set("style", style);
+        // TST-DOM-10..12: the visible index, or the DOM index while ending; the offset; the height when positive. Inside a
+        // viewport they are not the part's style: FinishAttributes renders them until the attach, and the viewport sends
+        // them from then on (audit F4).
+        if (ViewportStack is null)
+        {
+            attributes.Set("style", StackDeclarations(stackValues!));
+        }
     }
 
-    // The handover of the style: the merged string (the stack variables, then the consumer's) is the writer's consumer band;
-    // the element shows it with the resting movement variables until the attach, and keeps that string from then on.
+    // The handover of the style: the merged string is the writer's consumer band (inside a viewport the consumer's alone, the
+    // stack variables going to the band under it; outside one the stack variables, then the consumer's); the element shows
+    // it after the resting movement variables (and inside a viewport the stack variables) until the attach, and keeps that
+    // string from then on.
     /// <inheritdoc />
     protected override void FinishAttributes(AttributeList attributes)
     {
         string? merged = attributes.TryGetValue(MergeProps.StyleAttribute, out AttributeValue style) && style.TryGetValue(out string text) ? text : null;
         sentStyle = merged;
         // Frozen from the attach on: no merge then. Before it, the resting variables lead, so a consumer declaration wins.
-        string? rendered = handle!.IsFrozen ? handle.RenderStyle(null) : handle.RenderStyle(merged is null ? RestingMovement : $"{RestingMovement}; {merged}");
+        string? rendered;
+        if (handle!.IsFrozen)
+        {
+            rendered = handle.RenderStyle(null);
+        }
+        else
+        {
+            string leading = ViewportStack is null ? RestingMovement : $"{RestingMovement}; {StackDeclarations(stackValues!)}";
+            rendered = handle.RenderStyle(merged is null ? leading : $"{leading}; {merged}");
+        }
+
         if (rendered is null)
         {
             attributes.Remove(MergeProps.StyleAttribute);
@@ -477,7 +525,12 @@ public sealed class ToastRoot<TData> : PartBase<ToastRootState>
             StateHasChanged();
         }
 
-        return SyncAsync();
+        // Audit F4: the report's store write rendered at once, outside a render batch; the stack variables it moved go now,
+        // with the root's own update, not after the render's acknowledgement that the viewport's after-render waits for on
+        // Server.
+        Task sync = SyncAsync();
+        Task stack = ViewportStack?.FlushAsync() ?? Task.CompletedTask;
+        return stack.IsCompletedSuccessfully ? sync : Task.WhenAll(sync, stack);
     }
 
     // TST-ANI-05, TST-ANI-06 (ToastRoot.tsx:105-113): the exit's completion removes the toast if it is still ending.
@@ -497,9 +550,16 @@ public sealed class ToastRoot<TData> : PartBase<ToastRootState>
 
     private Task SyncAsync()
     {
+        // Audit F4: the attach carries the stack variables of then; later values travel in the viewport's update.
+        if (ViewportStack is not null && !handle!.IsFrozen)
+        {
+            attachStack = stackValues;
+        }
+
         // A render that changed nothing the module reads reuses the options it last built (a hover renders every Root).
         if (options is { } built && built.Revision == appliedRevision && built.Lifecycle == lifecycle
-            && string.Equals(built.Style, sentStyle, StringComparison.Ordinal) && ReferenceEquals(EffectiveSwipeDirections, directionsFor))
+            && string.Equals(built.Style, sentStyle, StringComparison.Ordinal) && ReferenceEquals(EffectiveSwipeDirections, directionsFor)
+            && ReferenceEquals(built.Stack, attachStack))
         {
             return handle!.SyncAsync(Element, built, []);
         }
@@ -527,9 +587,30 @@ public sealed class ToastRoot<TData> : PartBase<ToastRootState>
             Directions = directionLiterals,
             Lifecycle = lifecycle,
             Style = sentStyle,
+            Stack = attachStack,
         };
         return handle!.SyncAsync(Element, options, []);
     }
+
+    // TST-DOM-10..12 (audit F4): the values of this render, a new record only when one changed, which marks the viewport's
+    // stack changed.
+    private void UpdateStackValues()
+    {
+        ToastObject<TData> toast = Current;
+        int index = toast.TransitionStatus == TransitionStatus.Ending ? view.DomIndex : view.VisibleIndex;
+        double? height = toast.Height is > 0 and double measured ? measured : null;
+        if (stackValues is { } values && values.Index == index && values.OffsetY.Equals(view.OffsetY) && Nullable.Equals(values.Height, height))
+        {
+            return;
+        }
+
+        stackValues = new ToastStackOptions(null, index, view.OffsetY, height, ++stackRevision);
+        ViewportStack?.MarkChanged();
+    }
+
+    private static string StackDeclarations(ToastStackOptions values) => values.Height is { } height
+        ? string.Create(CultureInfo.InvariantCulture, $"{ToastRootCssVars.Index}: {values.Index}; {ToastRootCssVars.OffsetY}: {values.OffsetY}px; {ToastRootCssVars.Height}: {height}px")
+        : string.Create(CultureInfo.InvariantCulture, $"{ToastRootCssVars.Index}: {values.Index}; {ToastRootCssVars.OffsetY}: {values.OffsetY}px");
 
     // The `transitions` handle: open while the toast is not ending; the status the element was created with at the attach.
     private Task SyncTransitionsAsync()
@@ -630,6 +711,16 @@ public sealed class ToastRoot<TData> : PartBase<ToastRootState>
         {
             StateHasChanged();
         }
+    }
+
+    // Audit F4: what the viewport reads of this root.
+    private sealed class StackSource(ToastRoot<TData> root) : IToastStackSource
+    {
+        /// <inheritdoc />
+        public ElementReference? StackElement => root.Element;
+
+        /// <inheritdoc />
+        public ToastStackOptions? StackValues => root.stackValues;
     }
 
     // What the Root renders from the store; the toast compares as a record, so an equal copy renders nothing new.

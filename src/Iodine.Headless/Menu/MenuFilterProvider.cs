@@ -16,7 +16,7 @@ namespace Iodine.Headless;
 /// Add a <see cref="MenuInput"/> to the popup and place the items in a <see cref="MenuList"/>. A plain submenu inside a
 /// filterable menu stays plain; wrap each searchable submenu in its own provider.
 /// </remarks>
-public sealed class MenuFilterProvider : ComponentBase
+public sealed class MenuFilterProvider : ComponentBase, IConsumerTaskOwner
 {
     private MenuFilterProviderContext? context;
     private bool filterSupplied;
@@ -45,9 +45,19 @@ public sealed class MenuFilterProvider : ComponentBase
     [Parameter]
     public AutoHighlightValue? AutoHighlight { get; set; }
 
-    // MNU-API-56
+    // MNU-API-56; the audit's AUT F10 (2026-12-01; ADR 01's row "UTL-I18N-08 (the browser's locale as the default culture)"):
+    // the menu root directly inside reads the browser's culture (MenuRootBehavior.ApplyFilter), so the provider keeps its
+    // members (its allocation budget measures them).
     /// <summary>Gets or sets the culture of the default filter.</summary>
-    /// <value><see langword="null"/>, the default, for <see cref="CultureInfo.CurrentCulture"/>. A custom <see cref="Filter"/> ignores it.</value>
+    /// <value>
+    /// <see langword="null"/>, the default, for the culture of the browser's default locale, which the library reads once
+    /// per circuit or WebAssembly application after the menu's first interactive render. Until then, and where the runtime
+    /// has no data for that locale, the filter uses <see cref="CultureInfo.CurrentCulture"/>, which on Blazor Server is the
+    /// circuit's culture; the items are filtered again when the browser's culture arrives, and the query is kept. A custom
+    /// <see cref="Filter"/> ignores it.
+    /// On Blazor Server, an app that chooses its language itself (a culture cookie or a language picker) sets it, for
+    /// example to <see cref="CultureInfo.CurrentUICulture"/>, to keep filtering in the app's UI culture.
+    /// </value>
     [Parameter]
     public CultureInfo? Culture { get; set; }
 
@@ -87,6 +97,9 @@ public sealed class MenuFilterProvider : ComponentBase
     public RenderFragment? ChildContent { get; set; }
 
     /// <inheritdoc />
+    ILogger? IConsumerTaskOwner.ConsumerFailureLogger => Logger;
+
+    /// <inheritdoc />
     public override Task SetParametersAsync(ParameterView parameters)
     {
         // Track 10's DP3 (d): a supplied null turns matching off, an omitted Filter is the collator's contains.
@@ -98,7 +111,7 @@ public sealed class MenuFilterProvider : ComponentBase
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
-        context ??= new MenuFilterProviderContext(Logger);
+        context ??= new MenuFilterProviderContext(Logger, this);
         context.Apply(Filter, filterSupplied, AutoHighlight ?? false, Culture, valueSupplied, Value ?? "", DefaultValue, ValueChanged, OnValueChange);
     }
 
@@ -111,6 +124,11 @@ public sealed class MenuFilterProvider : ComponentBase
         builder.AddComponentParameter(3, nameof(CascadingValue<MenuFilterProviderContext>.ChildContent), ChildContent);
         builder.CloseComponent();
     }
+
+    // ADR 05 Amendments 2026-12-01 (re-review item 1): this component owns its value state's requests.
+    /// <inheritdoc />
+    Task IConsumerTaskOwner.DispatchConsumerFailureAsync(Exception exception) => DispatchExceptionAsync(exception);
+
 }
 
 // MNU-STR-14 (MenuRoot.tsx:768-783, MenuSubmenuRoot.tsx:22-32): what the provider cascades, IsFixed. The MenuRoot or
@@ -125,7 +143,8 @@ internal sealed class MenuFilterProviderContext
 
     /// <summary>Initializes a new instance of the <see cref="MenuFilterProviderContext"/> class.</summary>
     /// <param name="logger">The logger of the query's development warnings, or <see langword="null"/>.</param>
-    public MenuFilterProviderContext(ILogger? logger) => query = new Controlled<string>("MenuFilterProvider", "value", logger);
+    /// <param name="owner">The provider, which takes the failures of the query callback's rests; or <see langword="null"/>.</param>
+    public MenuFilterProviderContext(ILogger? logger, IConsumerTaskOwner? owner = null) => query = new Controlled<string>("MenuFilterProvider", "value", logger, owner);
 
     private MenuFilterProviderContext()
     {

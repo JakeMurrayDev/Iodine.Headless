@@ -70,6 +70,10 @@ internal sealed class TestInteractionsRoot : ComponentBase, IAsyncDisposable
     [Parameter]
     public InteractionsDismissOptions? Dismiss { get; set; }
 
+    /// <summary>A family guard that drops a request without a cancel, as Menu's touch guard does; it commits nothing.</summary>
+    [Parameter]
+    public Func<OpenChangeRequest, bool>? Drops { get; set; }
+
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
 
@@ -91,13 +95,14 @@ internal sealed class TestInteractionsRoot : ComponentBase, IAsyncDisposable
     }
 
     /// <summary>The popup store's open-change sequence for one request.</summary>
-    public Task RequestOpenChange(OpenChangeRequest request)
+    /// <returns>A task whose result says whether the request was applied (not canceled).</returns>
+    public async Task<bool> RequestOpenChange(OpenChangeRequest request)
     {
         Requests.Add(request);
         OnOpenChange?.Invoke(request.Open, request.Details);
-        if (request.Details.IsCanceled)
+        if (request.Details.IsCanceled || Drops?.Invoke(request) == true)
         {
-            return Task.CompletedTask;
+            return false;
         }
 
         Open = request.Open;
@@ -109,7 +114,8 @@ internal sealed class TestInteractionsRoot : ComponentBase, IAsyncDisposable
         // The commit path sets the session's inputs before the render, so the behaviour's answer carries them.
         session!.Open = Open;
         session.ActiveTriggerId = ActiveTriggerId;
-        return InvokeAsync(StateHasChanged);
+        await InvokeAsync(StateHasChanged);
+        return true;
     }
 
     /// <summary>Requests a render with the current parameters, for the update and allocation tests.</summary>

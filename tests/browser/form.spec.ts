@@ -1,5 +1,5 @@
-import { type Locator } from '@playwright/test';
-import { test, expect, fixtureUrl, Fixture, type Page, type RenderMode } from './helpers';
+import { type Locator, type Route } from '@playwright/test';
+import { test, expect, fixtureUrl, Fixture, holdCircuit, type Page, type RenderMode } from './helpers';
 
 // The [L4] rows of docs/components/form.md that render only Form and Field parts (PR 2 of M2, issue 78), those that
 // render Field.Error (PR 1c), and the relaxation of FRM-EVT-01 asserted on both render modes: the form module prevents
@@ -8,7 +8,16 @@ import { test, expect, fixtureUrl, Fixture, type Page, type RenderMode } from '.
 // adds to the form, after the module's: it records the submitter, defaultPrevented and the native form data of every
 // submit event and stops the navigation of a re-issued one itself.
 
-type FixtureName = 'form-submit' | 'form-blocked' | 'form-native-validation' | 'form-external-errors' | 'form-errors' | 'form-registration';
+type FixtureName =
+  | 'form-submit'
+  | 'form-blocked'
+  | 'form-native-validation'
+  | 'form-external-errors'
+  | 'form-errors'
+  | 'form-registration'
+  | 'form-actions'
+  | 'form-reset'
+  | 'form-switch';
 
 interface RecordedSubmit {
   prevented: boolean;
@@ -21,8 +30,8 @@ interface RecordedFormData {
 }
 
 /** Opens a Form fixture and waits until every form and control has the form module attached. */
-async function gotoForm(page: Page, mode: RenderMode, name: FixtureName): Promise<Locator> {
-  await page.goto(fixtureUrl(mode, name), { waitUntil: 'commit' });
+async function gotoForm(page: Page, mode: RenderMode, name: FixtureName, query = ''): Promise<Locator> {
+  await page.goto(`${fixtureUrl(mode, name)}${query}`, { waitUntil: 'commit' });
   await page.locator(Fixture.started).waitFor({ state: 'attached' });
   await page.locator(Fixture.interactive(name)).first().waitFor({ state: 'attached' });
   const fixture = page.locator(Fixture.container(name));
@@ -79,6 +88,154 @@ test.describe('Form', () => {
       { prevented: true, submitter: 'second-submitter' },
       { prevented: false, submitter: 'second-submitter' },
     ]);
+  });
+
+  // FRM-EVT-01, FFI-EVT-01 (the field and form audit's F5): Base UI submits inside the submit event, so the browser posts
+  // what was validated. C#'s answer is held while the user types into the field; the re-issued submission must then post a
+  // value C# validated, so the module asks again instead of re-issuing over a changed control.
+  // Server-only bug: on WebAssembly C# answers before the user can type, so the title passes there on the base as well.
+  test('port: a re-issued submission posts only values C# validated', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    const hold = await holdCircuit(page, {
+      armOn: (text) => text.includes('OnSubmitRequest'),
+      // C#'s answer to the request, the verdict's JSON escaped as `\u0022` inside the invocation's result.
+      from: (text) => text.includes('\\u0022verdict\\u0022'),
+    });
+    const fixture = await gotoForm(page, mode, 'form-submit');
+    const scope = fixture.locator('[data-case="onsubmit"]');
+    const email = scope.getByTestId('email');
+    const recorded = await recordFormData(scope.locator('[data-testid="form"]'));
+
+    hold.arm();
+    await scope.locator('#first-submitter').click();
+    if (mode === 'server') {
+      await hold.opened();
+    }
+    await email.press('End');
+    await email.pressSequentially('!');
+    if (mode === 'server') {
+      await hold.release();
+    }
+
+    await expect.poll(async () => (await recorded()).filter((record) => !record.prevented).length).toBe(1);
+    const posted = (await recorded()).find((record) => !record.prevented)!.entries.find(([key]) => key === 'email')![1];
+    await expect(scope).toHaveAttribute('data-validated', posted);
+  });
+
+  // FRM-EVT-01, FRM-EVT-02 (the review of audit F5): Base UI runs onSubmit once per submission, inside the submit event,
+  // with the values the browser then posts. The answer to the submission's request is held while the user types; the
+  // controls changed, so the module asks C# again, and OnSubmit must still run once, with the values that are posted.
+  // Server-only bug: on WebAssembly C# answers before the user can type, so the title passes there on the base as well.
+  test('port: a submission asked again after a change runs OnSubmit once', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    const hold = await holdCircuit(page, {
+      armOn: (text) => text.includes('OnSubmitRequest'),
+      from: (text) => text.includes('\\u0022verdict\\u0022'),
+    });
+    const fixture = await gotoForm(page, mode, 'form-submit');
+    const scope = fixture.locator('[data-case="onsubmit"]');
+    const email = scope.getByTestId('email');
+    const recorded = await recordFormData(scope.locator('[data-testid="form"]'));
+
+    hold.arm();
+    await scope.locator('#first-submitter').click();
+    if (mode === 'server') {
+      await hold.opened();
+    }
+    await email.press('End');
+    await email.pressSequentially('!');
+    if (mode === 'server') {
+      await hold.release();
+    }
+
+    await expect.poll(async () => (await recorded()).filter((record) => !record.prevented).length).toBe(1);
+    const posted = (await recorded()).find((record) => !record.prevented)!.entries.find(([key]) => key === 'email')![1];
+    await expect(scope).toHaveAttribute('data-submits', '1');
+    await expect(scope).toHaveAttribute('data-validated', posted);
+  });
+
+  // FRM-EVT-01, FFI-EVT-01 (the review of audit F5): the commit's answer, after OnSubmit ran, is held while the user types.
+  // The submission must post the values OnSubmit received, and leave the field with what the user typed.
+  // Server-only bug: on WebAssembly C# answers before the user can type, so the title passes there on the base as well.
+  test('port: a change made while OnSubmit runs is not posted', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    const hold = await holdCircuit(page, {
+      armOn: (text) => text.includes('OnSubmitCommit'),
+      from: (text) => text.includes('\\u0022verdict\\u0022'),
+    });
+    const fixture = await gotoForm(page, mode, 'form-submit');
+    const scope = fixture.locator('[data-case="onsubmit"]');
+    const email = scope.getByTestId('email');
+    const recorded = await recordFormData(scope.locator('[data-testid="form"]'));
+
+    hold.arm();
+    await scope.locator('#first-submitter').click();
+    if (mode === 'server') {
+      await hold.opened();
+    }
+    await email.press('End');
+    await email.pressSequentially('!');
+    if (mode === 'server') {
+      await hold.release();
+    }
+
+    await expect.poll(async () => (await recorded()).filter((record) => !record.prevented).length).toBe(1);
+    const posted = (await recorded()).find((record) => !record.prevented)!.entries.find(([key]) => key === 'email')![1];
+    await expect(scope).toHaveAttribute('data-submits', '1');
+    await expect(scope).toHaveAttribute('data-validated', posted);
+    await expect(email).toHaveValue('a@b.co!');
+  });
+
+  // FRM-EVT-01, FRM-DOM-01 (the field and form audit's F6): before the form module attaches, the prerendered form (with
+  // `novalidate`) is live HTML. The runtime is held (the circuit's negotiation on Server, the runtime's WebAssembly binaries
+  // on WebAssembly) while blazor.web.js and the initializers load; Enter must not submit the form natively, which would
+  // navigate to `?name=Ada` with no validation at all.
+  // The review of the field and form audit, item 4: the same with the Form in a component that has no render mode of its
+  // own, below the root the route gives one (a page's form), which is where a Form usually sits.
+  for (const [title, fixtureName] of [
+    ['port: a prerendered form is not submitted natively before the form module attaches', 'form-prerender'],
+    ['port: a prerendered form inside a page component is not submitted natively before the form module attaches', 'form-nested-prerender'],
+  ] as const) {
+    test(title, async ({ page, mode }) => {
+      const held: Route[] = [];
+      await page.route(mode === 'server' ? /\/_blazor\/negotiate/ : /\/_framework\/.*\.wasm(\?|$)/, (route) => {
+        held.push(route);
+      });
+      await page.addInitScript(() => {
+        window.addEventListener('submit', (event) => sessionStorage.setItem('form-prerender-submit', event.defaultPrevented ? 'prevented' : 'submitted'));
+      });
+      await page.goto(fixtureUrl(mode, fixtureName), { waitUntil: 'commit' });
+      await page.locator(Fixture.started).waitFor({ state: 'attached' });
+      const url = page.url();
+      const name = page.getByTestId('name');
+
+      await name.fill('Ada');
+      await name.press('Enter');
+
+      await expect.poll(() => page.evaluate(() => sessionStorage.getItem('form-prerender-submit'))).not.toBeNull();
+      expect(await page.evaluate(() => sessionStorage.getItem('form-prerender-submit'))).toBe('prevented');
+      expect(page.url()).toBe(url);
+      await expect(page.locator(Fixture.interactive(fixtureName))).toHaveCount(0);
+      expect(held.length).toBeGreaterThan(0);
+    });
+  }
+
+  // FFI-FRM-30 (the field and form audit's F7): React keeps a controlled input's `value` attribute equal to its value, so
+  // a native reset changes nothing Base UI owns. Blazor sets only the `value` property, so a reset reverted the inputs
+  // whose value C# owns (a Select's hidden input, a bound Input) to their first or empty attribute while C# kept its own.
+  test('port: a native reset keeps the values C# owns', async ({ page, mode }) => {
+    const fixture = await gotoForm(page, mode, 'form-reset');
+    const hidden = fixture.locator('input[name="country"]');
+    const input = fixture.getByTestId('input');
+    await expect(hidden).toHaveValue('fr');
+    await expect(input).toHaveValue('first');
+
+    await input.fill('second');
+    await expect(fixture).toHaveAttribute('data-value', 'second');
+    await settle(fixture);
+    await fixture.getByText('Reset', { exact: true }).click();
+    await settle(fixture);
+
+    await expect(hidden).toHaveValue('fr');
+    await expect(input).toHaveValue('second');
+    await expect(fixture).toHaveAttribute('data-value', 'second');
   });
 
   test('does not re-issue the submission when OnSubmit calls PreventNativeSubmit', async ({ page, mode }) => {
@@ -339,5 +496,108 @@ test.describe('Form', () => {
     await submit.click();
     await expect(scope).toHaveAttribute('data-submits', '2');
     await expect(scope).toHaveAttribute('data-values', 'control=sent');
+  });
+
+  // FRM-API-05, FRM-FRM-11 (Form.test.tsx "prop: actionsRef", the App verbatim; audit F2): the validation reads every
+  // control's native state, so the untouched required username is valueMissing.
+  test.describe('prop: actionsRef', () => {
+    test('validates the form when the `validate` method is called', async ({ page, mode }) => {
+      const fixture = await gotoForm(page, mode, 'form-actions');
+      await expect(fixture.getByTestId('error')).toHaveCount(0);
+
+      await fixture.getByText('validate', { exact: true }).click();
+
+      await expect(fixture.getByTestId('error')).toHaveCount(2);
+    });
+
+    // Coverage: the quantity's validator answers whatever the native state, so the base passes it too.
+    test('validates a field when the `validate` method is called with the field name', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await gotoForm(page, mode, 'form-actions', '?name=quantity');
+      await expect(fixture.getByTestId('error')).toHaveCount(0);
+
+      await fixture.getByText('validate', { exact: true }).click();
+
+      await expect(fixture.getByTestId('error')).toHaveText('number field error');
+    });
+  });
+
+  // FRM-EVT-02, FRM-FRM-03, FRM-FRM-04, FRM-STA-05, FFI-FRM-18, FFI-FRM-19, FFI-STR-07 (Form.test.tsx's registry titles over
+  // Switch.Root; the field and form audit's F9): an unnamed field still blocks and clears, same-name fields keep their own
+  // validity, and a control that takes over a field replaces its registry entry.
+  test.describe('registry over Switch.Root', () => {
+    test('does not submit if an unnamed registered field control is invalid', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await gotoForm(page, mode, 'form-switch');
+      const scope = fixture.locator('[data-case="unnamed"]');
+
+      await scope.getByRole('button', { name: 'Submit' }).click();
+
+      await expect(scope.getByRole('switch')).toHaveAttribute('aria-invalid', 'true');
+      await expect(scope.getByTestId('error')).toBeAttached();
+      await settle(fixture);
+      await expect(scope).toHaveAttribute('data-submits', '0');
+    });
+
+    test('clears invalid state for an unnamed registered field control on change', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await gotoForm(page, mode, 'form-switch');
+      const scope = fixture.locator('[data-case="unnamed-change"]');
+      const submit = scope.getByRole('button', { name: 'Submit' });
+      const control = scope.getByRole('switch');
+
+      await submit.click();
+      await expect(control).toHaveAttribute('aria-invalid', 'true');
+      await expect(scope.getByTestId('error')).toBeAttached();
+      await expect(scope).toHaveAttribute('data-submits', '0');
+
+      await control.click();
+      await expect(control).not.toHaveAttribute('aria-invalid');
+      await expect(scope.getByTestId('error')).toHaveCount(0);
+
+      await submit.click();
+      await expect(scope).toHaveAttribute('data-submits', '1');
+    });
+
+    test('keeps same-name field validity scoped on submit', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await gotoForm(page, mode, 'form-switch');
+      const scope = fixture.locator('[data-case="same-name"]');
+
+      await scope.getByRole('button', { name: 'Submit' }).click();
+
+      await expect(scope.getByTestId('first')).toHaveAttribute('aria-invalid', 'true');
+      await expect(scope.getByTestId('first-error')).toBeAttached();
+      await settle(fixture);
+      await expect(scope).toHaveAttribute('data-submits', '0');
+      await expect(scope.getByTestId('second')).not.toHaveAttribute('aria-invalid');
+      await expect(scope.getByTestId('second-error')).toHaveCount(0);
+    });
+
+    // FRM-FOC-01, FRM-EDGE-07: the checkboxes' toggles re-register their fields; the focus still goes to the first invalid.
+    test('keeps focusing the first invalid field after a control value changes', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await gotoForm(page, mode, 'form-switch');
+      const scope = fixture.locator('[data-case="focus"]');
+      const checkboxA = scope.getByTestId('a');
+      const submit = scope.getByRole('button', { name: 'Submit' });
+
+      await submit.click();
+      await expect(checkboxA).toBeFocused();
+
+      await checkboxA.click();
+      await checkboxA.click();
+      await settle(fixture);
+
+      await submit.click();
+      await expect(checkboxA).toBeFocused();
+    });
+
+    test('removes the previous registered field id when another control takes over', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+      const fixture = await gotoForm(page, mode, 'form-switch');
+      const scope = fixture.locator('[data-case="takeover"]');
+
+      await scope.getByRole('button', { name: 'Submit' }).click();
+
+      await expect(scope).toHaveAttribute('data-submits', '1');
+      await expect(scope.getByTestId('error')).toHaveCount(0);
+      await expect(scope.getByTestId('first')).not.toHaveAttribute('aria-invalid');
+      await expect(scope.getByTestId('second')).not.toHaveAttribute('aria-invalid');
+    });
   });
 });

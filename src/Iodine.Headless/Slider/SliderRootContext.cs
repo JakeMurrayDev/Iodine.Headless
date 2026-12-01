@@ -72,8 +72,11 @@ internal sealed class SliderRootContext
     public bool ControlPressHandler { get; set; }
 
     /// <summary>Gets or sets the C# chain of the press decision point, which the control sets.</summary>
-    /// <value>The control's decider, or <see langword="null"/>.</value>
-    public Func<EventSnapshot, DecisionPolicy>? PressDecider { get; set; }
+    /// <value>
+    /// The control's decider, which receives the event's snapshot and the press the module handed over (F8 of the slider
+    /// audit, 2026-12-01), or <see langword="null"/>.
+    /// </value>
+    public Func<EventSnapshot, SliderPressHandover?, DecisionPolicy>? PressDecider { get; set; }
 
     /// <summary>Throws the error of a slider part rendered outside a slider root.</summary>
     /// <param name="context">The cascaded context, or <see langword="null"/>.</param>

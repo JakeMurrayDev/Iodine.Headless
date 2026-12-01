@@ -30,7 +30,7 @@ namespace Iodine.Headless;
 //   blur re-commit after the render (ADR 01 decision 3 amendment).
 // - ADR 05 Amendments 2026-10-22: EditContext participation.
 /// <summary>The behavior of a field control: what <see cref="FieldControl"/> and <see cref="Input"/> share.</summary>
-internal sealed class FieldControlBehavior : IDisposable
+internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
 {
     /// <summary>Represents the event the form module reports a value change for.</summary>
     public const string InputEvent = "oninput";
@@ -75,6 +75,8 @@ internal sealed class FieldControlBehavior : IDisposable
     private TwinHandle<FormOptions>? handle;
     private FormOptions? sentOptions;
     private int revision;
+    private int valueRevision;
+    private bool rollback;
     private TaskCompletionSource? refreshSource;
     private int refreshRevision;
     private bool syncPending;
@@ -110,7 +112,7 @@ internal sealed class FieldControlBehavior : IDisposable
         this.invoke = invoke;
         this.dispatchException = dispatchException;
         controlled = new Controlled<string?>(componentName, logger: logger);
-        validationInput = new FieldValidationInput(_ => SendOptions());
+        validationInput = new FieldValidationInput(input => SendOptions(input.Reinstalling));
         participation = new EditContextParticipation(OnEditContextMessages);
         getValue = () => lastValue;
         refresh = RefreshAsync;
@@ -127,6 +129,19 @@ internal sealed class FieldControlBehavior : IDisposable
     // FLD-API-18, ADR 05 Amendments 2026-10-22: the control's own name, else the EditContext identifier's field name.
     private string? OwnName => parameters.Name ?? participation.FieldName;
 
+    // ADR 16 rule 6 (audit F12): the module reports the control's events only while something reads them: a field, a form (its
+    // error for the control's name, FLD-FRM-18), an EditContext, a consumer value (FLD-API-15), a callback or a handler the
+    // module's reports run.
+    private bool ListensForEvents => fieldScope is not null
+        || !ReferenceEquals(form, formless)
+        || participation.IsActive
+        || controlled.IsControlled
+        || parameters.OnValueChange.HasDelegate
+        || parameters.ValueChanged.HasDelegate
+        || consumerHandlers.Has(InputEvent)
+        || consumerHandlers.Has(BlurEvent)
+        || consumerHandlers.Has(KeyDownEvent);
+
     private string? IdParameter => parameters.AdditionalAttributes is not null && parameters.AdditionalAttributes.TryGetValue("id", out object? value) && value is string text ? text : null;
 
     /// <summary>Gets a value indicating whether the consumer owns the value.</summary>
@@ -136,6 +151,14 @@ internal sealed class FieldControlBehavior : IDisposable
     /// <summary>Gets a task that completes when the form module is attached to the element.</summary>
     /// <value>The attach task, for the fixtures.</value>
     public Task TwinAttached => attachedSource.Task;
+
+    // FFI-FRM-04 (audit F4): an uncontrolled element's value is the user's; the module writes C#'s value only for a consumer's
+    // value that differs from the one the element last reported, or a changed default value, until the module answers.
+    /// <inheritdoc />
+    bool? IFieldControlSource.ElementBehind => syncPending
+        || (controlled.IsControlled
+            ? controlled.Value is { } value && !string.Equals(value, lastValue, StringComparison.Ordinal)
+            : !string.Equals(parameters.DefaultValue, defaultValueSynced, StringComparison.Ordinal));
 
     // FLD-STA-03: the field's state with `disabled = fieldDisabled || disabledProp`; outside a field, the default state.
     /// <summary>Gets the control's state.</summary>
@@ -151,6 +174,7 @@ internal sealed class FieldControlBehavior : IDisposable
         }
 
         disposed = true;
+        CompleteRefresh();
         Unmount();
         participation.Dispose();
         fieldScope?.RemoveListener(fieldChanged);
@@ -289,6 +313,7 @@ internal sealed class FieldControlBehavior : IDisposable
                 handle = null;
                 sentOptions = null;
                 valueFrozen = false;
+                CompleteRefresh();
                 await released.DisposeAsync().ConfigureAwait(true);
             }
 
@@ -327,6 +352,18 @@ internal sealed class FieldControlBehavior : IDisposable
         refreshRevision = revision;
         SendOptions();
         return refreshSource.Task;
+    }
+
+    // The review of the field and form audit, item 2: a refresh whose element can no longer answer (the part is disposed, or
+    // its handle released before a new element attaches) ends with the state C# holds, so the commit or the form's
+    // submission waiting on it goes on.
+    private void CompleteRefresh()
+    {
+        if (refreshSource is { } source)
+        {
+            refreshSource = null;
+            source.TrySetResult();
+        }
     }
 
     private RenderKey CurrentKey()
@@ -538,7 +575,7 @@ internal sealed class FieldControlBehavior : IDisposable
         {
             if (options != sentOptions)
             {
-                sentOptions = options;
+                sentOptions = KeptAsSent(options);
                 await handle.UpdateAsync(options).ConfigureAwait(true);
             }
 
@@ -551,7 +588,7 @@ internal sealed class FieldControlBehavior : IDisposable
             twin.ControlReported += reported;
         }
 
-        sentOptions = options;
+        sentOptions = KeptAsSent(options);
         if (element is { } reference)
         {
             handle = await twin.AttachAsync(reference, options).ConfigureAwait(true);
@@ -574,7 +611,9 @@ internal sealed class FieldControlBehavior : IDisposable
         attachedSource.TrySetResult();
     }
 
-    private void SendOptions()
+    // Audit F15: a reinstall of the field's own message is sent even with equal options; the module installs the message on
+    // every update.
+    private void SendOptions(bool force = false)
     {
         if (handle is null)
         {
@@ -582,13 +621,26 @@ internal sealed class FieldControlBehavior : IDisposable
         }
 
         FormOptions options = Options();
-        if (options == sentOptions)
+        if (options == sentOptions && !force)
         {
             return;
         }
 
-        sentOptions = options;
+        sentOptions = KeptAsSent(options);
         Observe(handle.UpdateAsync(options).AsTask());
+    }
+
+    // The review of the field and form audit, item 5: a rollback is sent once. The options kept as sent are those without
+    // it, which the next render's options equal, so no update follows only to clear the flag.
+    private FormOptions KeptAsSent(FormOptions options)
+    {
+        if (!rollback)
+        {
+            return options;
+        }
+
+        rollback = false;
+        return Options();
     }
 
     private FormOptions Options() => new()
@@ -599,11 +651,14 @@ internal sealed class FieldControlBehavior : IDisposable
             CustomValidity = validationInput.OwnMessage,
             Controlled = controlled.IsControlled,
             Value = controlled.IsControlled ? controlled.Value : null,
+            ValueRevision = controlled.IsControlled ? valueRevision : 0,
+            Rollback = rollback,
             DefaultValue = controlled.IsControlled ? null : parameters.DefaultValue,
             Revision = revision,
             ReportKeys = consumerHandlers.Has(KeyDownEvent),
             Disabled = EffectiveDisabled,
             AutoFocus = parameters.AutoFocus,
+            ReportEvents = ListensForEvents,
         },
     };
 
@@ -647,12 +702,15 @@ internal sealed class FieldControlBehavior : IDisposable
         }
     }
 
-    // FLD-EVT-01..05/07, FLD-FRM-18, ADR 05 Amendments 2026-10-18 item 2.
+    // FLD-EVT-01..05/07, FLD-FRM-18, ADR 05 Amendments 2026-10-18 item 2. ADR 04 Amendments 2026-11-18 decision 6, widened to
+    // the form module (Amendments 2026-12-01): once the consumer's callbacks have run, C#'s value answers this report's input
+    // revision, which the next update echoes; an earlier update rendered meanwhile still carries the previous revision.
     private async Task HandleInputAsync(FormControlReport report)
     {
         string value = report.Value ?? string.Empty;
         if (await consumerHandlers.RunAsync(InputEvent, new ChangeEventArgs { Value = value }).ConfigureAwait(true))
         {
+            valueRevision = Math.Max(valueRevision, report.Revision);
             return;
         }
 
@@ -666,9 +724,13 @@ internal sealed class FieldControlBehavior : IDisposable
                 await parameters.ValueChanged.InvokeAsync(value).ConfigureAwait(true);
             }
 
-            // FLD-API-15: an edit the consumer did not apply is reverted (by the next update, which carries the value).
+            valueRevision = Math.Max(valueRevision, report.Revision);
+
+            // FLD-API-15: an edit the consumer did not apply is reverted by the rollback, which the module writes whatever
+            // keys were typed since (their own reports are answered in turn).
             if (!string.Equals(controlled.Value, value, StringComparison.Ordinal))
             {
+                rollback = true;
                 revision++;
                 SendOptions();
             }

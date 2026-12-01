@@ -80,6 +80,7 @@ internal sealed class ComboboxListBehavior<TValue> : IAsyncDisposable
         disposed = true;
         openSubscription?.Dispose();
         composite.ItemsChanged -= OnItemsChanged;
+        store?.ClearRenderedList(composite);
         composite.Dispose();
         if (store is not null && id is not null)
         {
@@ -122,6 +123,9 @@ internal sealed class ComboboxListBehavior<TValue> : IAsyncDisposable
 
         // ComboboxList.tsx:83-99: the list's own Enter clicks the highlighted item for the keydown, as the input's does.
         twin.SelectionEventReported += root.SetSelectionEvent;
+
+        // CMB-EVT-11's rendered-label fallback reads this list's items' labels (audit F1, 2026-12-01).
+        root.SetRenderedList(composite);
     }
 
     /// <summary>Applies the id the part renders (the consumer's, else the floating id), the consumer's attributes and the content.</summary>
@@ -782,6 +786,7 @@ internal sealed class ComboboxItemBehavior<TValue> : IAsyncDisposable
             return;
         }
 
+        store?.ReassertStaleSelectedIndex();
         context.Set(Selected, context.Index);
         await button.AfterRenderAsync(true, element, id, composite: true);
         await item!.AfterRenderAsync(element);
@@ -799,8 +804,11 @@ internal sealed class ComboboxItemBehavior<TValue> : IAsyncDisposable
             index = root.FilteredIndexOf(value, NullItem);
         }
 
+        // CMB-STA-33 (ComboboxItem.tsx:51-56; CompositeList.tsx:77-81): the item registers no label, so the module resolves
+        // its text, as Base UI's CompositeList does; the closed trigger's typeahead with `items` sends the derived labels
+        // itself (ComboboxStore.TriggerTypeahead). Audit F2, 2026-12-01.
         id = index == -1 ? RenderedId.ConsumerId(consumerAttributes) : partId;
-        item!.SetRegistration(id, consumerAttributes, Disabled, focusableWhenDisabled: true, omitTabIndex: true, label: root.LabelOf(value), index: index);
+        item!.SetRegistration(id, consumerAttributes, Disabled, focusableWhenDisabled: true, omitTabIndex: true, index: index);
         root.RegisterRenderedValue(item, value, valueSupplied || ComboboxStore<TValue>.ValueAcceptsNull);
         context.Set(Selected, index ?? -1);
     }

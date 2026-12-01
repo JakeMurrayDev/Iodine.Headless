@@ -1,5 +1,5 @@
 import { type Locator } from '@playwright/test';
-import { expect, isScrollLocked, test, waitForPositioned, type Page, type RenderMode } from './helpers';
+import { delayCircuit, expect, holdCircuit, isScrollLocked, pressWhenShown, test, waitForPositioned, type Page, type RenderMode } from './helpers';
 import { center, clickThrough, fire, holdClock, moveTo, positionerOf, parkPointer, pressCharacter, recorded, runClockUntil, touchTest, withClock } from './menu.helpers';
 import { gotoPopupFixture, openChanges, settle, type PopupFixtureOptions } from './suites/popupFixture';
 
@@ -1320,6 +1320,29 @@ test.describe('<Menu.Root />', () => {
       await expect.poll(async () => (await recorded(fixture, 'data-highlights', '|')).at(-1)).toBe('Two:keyboard:keydown:t');
     });
 
+    // The audit of 2026-12-01 (Composite F2; CMP-KEY-35, MNU-KEY-05): Base UI's list mounts in the open's commit, so the
+    // character typed after a keyboard open meets its items. On Server the list's handle attaches a round trip after the
+    // render that shows the menu; the circuit's messages are held from that attach while the title types, as a user can.
+    // WebAssembly's run is the same flow with an in-process attach, which the base already passed (`@coverage-wasm`).
+    test('port: a character typed after a keyboard open, before the list attaches, highlights its match once it attaches', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+      const hold = await holdCircuit(page, {
+        from: (text) => text.includes('attach') && text.includes('\\u0022list\\u0022:{') && text.includes('\\u0022floating\\u0022:{}'),
+      });
+      const fixture = await render(page, mode, { content: 'highlight' });
+      await trigger(page).focus();
+
+      hold.arm();
+      await page.keyboard.press('Enter');
+      await expect(trigger(page)).toHaveAttribute('aria-expanded', 'true');
+      await page.keyboard.press('t');
+      if (mode === 'server') {
+        await hold.release();
+      }
+
+      await expect(item(page, 'Two')).toBeFocused();
+      await expect.poll(async () => (await recorded(fixture, 'data-highlights', '|')).at(-1)).toBe('Two:keyboard:keydown:t');
+    });
+
     test('passes native mouse and pointer events for pointer highlights', async ({ page, mode }) => {
       const fixture = await render(page, mode, { content: 'highlight' });
       await trigger(page).click();
@@ -1403,5 +1426,42 @@ test.describe('<Menu.Root />', () => {
         await expect.poll(async () => (await fixture.getAttribute('data-highlights'))?.split('|').at(-1)).toMatch(/^:pointer:/);
       });
     });
+  });
+});
+
+// FLT-DIS-01, FLT-DIS-08 (audit 2026-12-01, popup-floating F1 and menu F7): Base UI arms the menu's dismissal in the open's
+// commit. The Positioner's floating handle attaches once the portal has moved, a round trip or more after the menu shows on
+// Server; the session records a press made before it and judges it at the attach (ADR 01's row of 2026-11-24, withdrawn
+// 2026-12-01). The first title presses the moment the menu shows, before any attach on both modes; the second presses at
+// the page's corner right after the trigger press, as a user who does not wait for the menu does.
+test.describe('<Menu.Popup /> before the floating attach', () => {
+  test('port: a press outside a menu as it shows closes it with outside-press', async ({ page, mode }) => {
+    const fixture = await render(page, mode);
+
+    const pressed = pressWhenShown(page, '[data-testid="menu"]', 'body');
+    await trigger(page).click();
+    await pressed;
+
+    await expect(popup(page)).toHaveCount(0);
+    expect(await openChanges(fixture)).toEqual(['true:trigger-press', 'false:outside-press']);
+  });
+
+  // A user who clicks away before the menu appears. Base UI's trigger opens the menu a frame after its `mousedown`
+  // (useClick.ts:180-185), so from that frame the next press is outside an open menu; a press before it meets a closed menu
+  // there too. On Server the open's commit reaches the session a round trip later: the session records a press made while
+  // the trigger's open request is pending and judges it once the menu attaches. On WebAssembly the open commits inside the
+  // request, and the dispatched press above covers the window after it.
+  test('port: a press at the page\'s corner right after the trigger press closes the menu with outside-press once it opens, under circuit latency on Server', async ({ page, mode }) => {
+    test.skip(mode !== 'server', 'circuit latency exists on Server only; the title above presses before the attach on both modes');
+    await delayCircuit(page, 50);
+    const fixture = await render(page, mode);
+
+    await trigger(page).click();
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(trigger(page)).not.toHaveAttribute('aria-expanded', 'true');
+    await page.mouse.click(2, 2);
+
+    await expect(fixture).toHaveAttribute('data-open-changes', 'true:trigger-press false:outside-press');
+    await expect(popup(page)).toHaveCount(0);
   });
 });

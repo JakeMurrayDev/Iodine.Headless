@@ -378,7 +378,7 @@ public sealed class ComboboxChipsTests : IDisposable
     private List<ComboboxTwin> ChipTwins()
     {
         List<ComboboxTwin> twins = [];
-        foreach (JSRuntimeInvocation attach in test.Combobox.Invocations["attach"])
+        foreach (JSRuntimeInvocation attach in test.Snap(test.Combobox, "attach"))
         {
             if (attach.Arguments[1] is string json && json.Contains("\"part\":\"chip\"", StringComparison.Ordinal))
             {
@@ -391,7 +391,7 @@ public sealed class ComboboxChipsTests : IDisposable
 
     private Task ReportOrderAsync(IRenderedComponent<ComboboxHarness> cut, params string[] ids)
     {
-        JSRuntimeInvocation attach = test.Composite.Invocations["attach"].Last(invocation => invocation.Arguments[1] is string json && json.Contains("\"registrationOnly\":true", StringComparison.Ordinal));
+        JSRuntimeInvocation attach = test.Snap(test.Composite, "attach").Last(invocation => invocation.Arguments[1] is string json && json.Contains("\"registrationOnly\":true", StringComparison.Ordinal));
         CompositeTwin twin = ((DotNetObjectReference<CompositeTwin>)attach.Arguments[2]!).Value;
         string payload = "{\"ids\":[" + string.Join(',', ids.Select(id => "\"" + id + "\"")) + "]}";
         return cut.InvokeAsync(() => twin.OnItemsChange(payload));
@@ -405,7 +405,7 @@ public sealed class ComboboxChipsTests : IDisposable
     {
         string marker = "\"part\":\"" + part + "\"";
         List<string> options = [];
-        foreach (JSRuntimeInvocation attach in test.Combobox.Invocations["attach"])
+        foreach (JSRuntimeInvocation attach in test.Snap(test.Combobox, "attach"))
         {
             if (attach.Arguments[1] is string json && json.Contains(marker, StringComparison.Ordinal))
             {
@@ -413,7 +413,7 @@ public sealed class ComboboxChipsTests : IDisposable
             }
         }
 
-        foreach (JSRuntimeInvocation update in test.ComboboxHandle.Invocations["update"])
+        foreach (JSRuntimeInvocation update in test.Snap(test.ComboboxHandle, "update"))
         {
             if (update.Arguments[0] is string json && json.Contains(marker, StringComparison.Ordinal))
             {
@@ -427,7 +427,7 @@ public sealed class ComboboxChipsTests : IDisposable
     private List<ComboboxTwin> RemoveTwins()
     {
         List<ComboboxTwin> twins = [];
-        foreach (JSRuntimeInvocation attach in test.Combobox.Invocations["attach"])
+        foreach (JSRuntimeInvocation attach in test.Snap(test.Combobox, "attach"))
         {
             if (attach.Arguments[1] is string json && json.Contains("\"part\":\"chip-remove\"", StringComparison.Ordinal))
             {

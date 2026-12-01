@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/toolbar/page.mdx` |
 | Prefix | `TLB` |
 | Status | implemented |
-| Revised | 2026-11-30 |
+| Revised | 2026-12-01 |
 | Builds on | none ([separator](separator.md) is reused by `Toolbar.Separator`) |
 | Derived by | none; hosts [toggle-group](toggle-group.md) / [toggle](toggle.md) and any popup trigger via `Toolbar.Button` substitution |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md) (indirectly, through hosted parts), [composite-and-list-navigation](../architecture/composite-and-list-navigation.md), [button-behavior](../architecture/button-behavior.md), [shared-utilities](../architecture/shared-utilities.md) |
@@ -588,6 +588,7 @@ Navigation is the composite root's ([CMP](../architecture/composite-and-list-nav
   Port note 2026-10-29 (M4 track 9, [issue 124](https://github.com/JakeMurrayDev/Iodine.Headless/issues/124); ADR 12 Amendments 2026-10-27 item 4): AlertDialog's "prevents composite keydowns from escaping" runs in `toolbar.spec.ts`, both modes; Menu and Select stay open to M5.
   Port note (2026-11-10, M5 track 6, [issue 172](https://github.com/JakeMurrayDev/Iodine.Headless/issues/172); ADR 12 Amendments 2026-11-03 (4); final review B4): Menu's "handles interactions" runs in `menu.others.spec.ts` (ArrowDown and ArrowUp move within the menu), and passed on both modes in CI run 42829719126 at ba664657. The Select clause stays open to track 9.
   Port note 2026-11-11 (M5 track 9, [issue 173](https://github.com/JakeMurrayDev/Iodine.Headless/issues/173); PR 205's final review B2): Select's half runs at L4, `toolbar.spec.ts` "handles interactions": Tab reaches the trigger, ArrowDown opens on the first item, Enter commits and returns focus; green on Server and WebAssembly. With Menu's (PR 183) both M5 halves run.
+  Port note 2026-12-01 (the Dialog audit's F1, fixed 2026-12-01; ADR 04 Amendments 2026-12-01; DLG-KEY-09's note of this date): the popups' stop is a mark the toolbar's roving root reads (`composite` skips a key a popup inside the root marked), not a native `stopPropagation`, so the keys still reach Blazor's dispatcher and the modules at the document. A consumer's C# `onkeydown` on the ToolbarRoot itself hears a key from a popup inside the toolbar's DOM (the deviation DLG-KEY-09's note records); its navigation does not move. Every title above stays green.
 - **TLB-KEY-16** — MUST. `Toolbar.Link` MUST NOT intercept <kbd>Enter</kbd> or <kbd>Space</kbd> (it does not use the button mechanism): <kbd>Enter</kbd> follows the link natively; <kbd>Space</kbd> has the browser's default behavior on an anchor (no activation).
   Source: `toolbar/link/ToolbarLink.tsx:32-43` (composite item only). Test: none.
   Port note 2026-10-27: the link has no button mechanism; its consumer `onkeydown` runs once through the item gate (`ToolbarLinkTests` "port: a link's C# onkeydown runs once through the item gate").

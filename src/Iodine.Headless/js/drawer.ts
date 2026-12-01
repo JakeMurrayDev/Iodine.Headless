@@ -717,10 +717,19 @@ function attachSwipeArea(
   let popupWatch: MutationObserver | null = null;
   // DRW-PTR-30 on Blazor Server: a release that did not commit while the gesture's open was unanswered closes the drawer
   // once the answer says it opened. With `displacement`, a release that came before the popup had a size (design point
-  // 10-2872 (a)): it closes only when the displacement falls short of the threshold of the popup the answer rendered.
-  let deferredClose: { request: number; event: PointerEvent | TouchEvent; displacement?: number } | null = null;
-  // The wait for that popup's first box, when the answer comes before it has one.
+  // 10-2872 (a), and its other side, the audit of 2026-12-01, F2): it closes only when the displacement falls short of the
+  // threshold of the popup the answer rendered, or, with no popup to find, when it did not commit on the fallback.
+  let deferredClose: { request: number; event: PointerEvent | TouchEvent; displacement?: number; commit?: boolean } | null = null;
+  // That judgment once the answer said the drawer opened, until the popup has a box.
+  let judging: { displacement: number; event: PointerEvent | TouchEvent; commit: boolean } | null = null;
+  // The wait for that popup's first box, and the popup it observes.
   let stopJudging: (() => void) | null = null;
+  let judgedTarget: HTMLElement | null = null;
+  // DRW-PTR-29 after such a release (the audit of 2026-12-01, F7): the popup is held at the release's position, `pending`
+  // until the judgment, then `closing` until the close it asked for is answered, as Base UI's popup closes from where the
+  // finger left it.
+  let hold: 'pending' | 'closing' | null = null;
+  let holdCloseRequest = 0;
 
   const openDirection = (): SwipeDirection => options.swipeDirection;
   const dismissDirection = (): SwipeDirection => OPPOSITE_DIRECTION[openDirection()];
@@ -869,7 +878,7 @@ function attachSwipeArea(
     }
     const doc = ownerDocument(area);
     popupWatch = new View(() => {
-      if (!swipeActive || !openedBySwipe || !options.popupId) {
+      if (!((swipeActive && openedBySwipe) || hold === 'pending') || !options.popupId) {
         return;
       }
       const found = doc.getElementById(options.popupId);
@@ -887,30 +896,77 @@ function attachSwipeArea(
   const cancelJudging = () => {
     stopJudging?.();
     stopJudging = null;
+    judgedTarget = null;
   };
-  // DRW-PTR-30, design point 10-2872 (a): the deferred release is judged against the popup the answer rendered, as soon as
-  // it has a box (C#'s reference to it may arrive an update later, so the popup is found by id too).
-  const judgeRelease = (displacement: number, event: PointerEvent | TouchEvent) => {
-    cancelJudging();
-    const target = popup ?? (options.popupId ? ownerDocument(area).getElementById(options.popupId) : null);
-    if (!target) {
+
+  // F7: the release's hold ends; the popup goes to rest (open), or the close it waited for has been answered.
+  const releaseHold = () => {
+    if (hold === null) {
       return;
     }
-    const decide = (): boolean => {
-      const size = popupSize(target);
-      if (size === null) {
-        return false;
-      }
+    hold = null;
+    stopWatching();
+    deltaX = 0;
+    deltaY = 0;
+    closedOffset = null;
+    clearSwipeStyles();
+  };
+  // F7: a judged close starts from the release's position. The popup keeps its movement, without the gesture's
+  // `transition: none` and `data-swiping`, so the exit animates from there, until the close is answered.
+  const closeFromRelease = (event: PointerEvent | TouchEvent) => {
+    requestOpen(false, event);
+    if (hold !== null) {
+      hold = 'closing';
+      holdCloseRequest = openRequests;
+      stopWatching();
+      movedPopupBand?.remove('transition');
+      movedPopup?.removeAttribute(SWIPING);
+      movedBackdrop?.removeAttribute(SWIPING);
+    }
+  };
+
+  // DRW-PTR-30, design point 10-2872 (a) and the audit of 2026-12-01 (F2): the deferred release is judged against the popup
+  // the answer rendered, as soon as it has a box (C#'s reference to it may arrive an update later, so the popup is found by
+  // id too). With no popup to find, the release keeps the verdict of the fallback threshold, as Base UI's release without
+  // a popup does (DrawerSwipeArea.tsx:202-209).
+  const judgeRelease = () => {
+    if (judging === null) {
+      return;
+    }
+    if (disposed || !options.open) {
+      judging = null;
       cancelJudging();
-      if (!disposed && options.open && displacement < size * DEFAULT_SWIPE_OPEN_RATIO) {
-        requestOpen(false, event);
+      releaseHold();
+      return;
+    }
+    const target = popup ?? (options.popupId ? ownerDocument(area).getElementById(options.popupId) : null);
+    if (!target) {
+      const { commit, event } = judging;
+      judging = null;
+      cancelJudging();
+      if (commit) {
+        releaseHold();
+      } else {
+        closeFromRelease(event);
       }
-      return true;
-    };
-    if (!decide()) {
-      stopJudging = observeResize(target, () => {
-        decide();
-      });
+      return;
+    }
+    const size = popupSize(target);
+    if (size === null) {
+      if (target !== judgedTarget) {
+        cancelJudging();
+        judgedTarget = target;
+        stopJudging = observeResize(target, judgeRelease);
+      }
+      return;
+    }
+    const { displacement, event } = judging;
+    judging = null;
+    cancelJudging();
+    if (displacement < size * DEFAULT_SWIPE_OPEN_RATIO) {
+      closeFromRelease(event);
+    } else {
+      releaseHold();
     }
   };
 
@@ -960,10 +1016,21 @@ function attachSwipeArea(
       disableDismissForSwipe();
       cancelJudging();
       startEvent = event;
-      openedBySwipe = false;
+      // DRW-PTR-28 on Blazor Server (the audit of 2026-12-01, F10): a gesture that starts while the last one's open is
+      // unanswered takes that open over, so its answer asks for no close in the middle of this gesture; Base UI's last
+      // release has closed the drawer already, and this gesture opens it again. A held popup is this gesture's to move.
+      openedBySwipe = deferredClose !== null;
+      deferredClose = null;
+      if (hold !== null) {
+        hold = null;
+        closedOffset = null;
+      }
       setActive(true);
       deltaX = 0;
       deltaY = 0;
+      if (openedBySwipe) {
+        watchForPopup();
+      }
     },
     onSwipingChange: (next: boolean) => {
       area?.toggleAttribute(SWIPING, next);
@@ -996,17 +1063,26 @@ function attachSwipeArea(
     }) => {
       const displacement = getDisplacement(openDirection(), details.deltaX, details.deltaY);
       const velocity = getDisplacement(openDirection(), details.releaseVelocityX, details.releaseVelocityY);
-      const commit = details.direction === openDirection() && (displacement >= threshold() || velocity >= VELOCITY_THRESHOLD) && !options.disabled;
+      const towardOpen = details.direction === openDirection() && !options.disabled;
+      const commit = towardOpen && (displacement >= threshold() || velocity >= VELOCITY_THRESHOLD);
       // An open asked for in this gesture and not answered yet is not asked for again.
       const openPending = openedBySwipe && openRequests > (options.answeredOpen ?? 0);
       // DRW-PTR-30 on Blazor Server (design point 10-2872 (a), chosen by the user 2026-11-30): the popup this gesture's
-      // open renders arrives a round trip later, so a release before it has no size to halve. A commit that rests on the
-      // fallback threshold alone waits for C#'s answer and is judged against the rendered popup then, as Base UI's release
-      // always sees it.
+      // open renders arrives a round trip later, so a release before it has no size to halve. A release toward the open
+      // whose verdict rests on the threshold alone, committing or not (the audit of 2026-12-01, F2), waits for C#'s answer
+      // and is judged against the rendered popup then, as Base UI's release always sees it; meanwhile the popup is held at
+      // the release's position once it renders (F7).
       const sizeUnknown = !popup || popupSize(popup) === null;
-      if (commit && openPending && sizeUnknown && velocity < VELOCITY_THRESHOLD) {
-        deferredClose = { request: openRequests, event: details.event, displacement };
-      } else if (commit) {
+      if (towardOpen && openPending && sizeUnknown && velocity < VELOCITY_THRESHOLD) {
+        deferredClose = { request: openRequests, event: details.event, displacement, commit };
+        finish();
+        hold = 'pending';
+        deltaX = details.deltaX;
+        deltaY = details.deltaY;
+        watchForPopup();
+        return false;
+      }
+      if (commit) {
         if (!isOpen() && !openPending) {
           requestOpen(true, details.event);
         }
@@ -1084,24 +1160,38 @@ function attachSwipeArea(
         providerToken = options.provider;
       }
       tracker.setOptions(trackerOptions());
-      if (deferredClose && (options.answeredOpen ?? 0) >= deferredClose.request) {
-        const { event, displacement } = deferredClose;
+      // F7: while held, the popup C# hands over takes the release's position again.
+      if (hold === 'pending') {
+        applySwipeMovement();
+      }
+      const answered = options.answeredOpen ?? 0;
+      if (deferredClose && answered >= deferredClose.request) {
+        const { event, displacement, commit } = deferredClose;
         deferredClose = null;
-        if (options.open && displacement === undefined) {
+        if (displacement !== undefined) {
+          judging = { displacement, event, commit: commit ?? false };
+        } else if (options.open) {
           requestOpen(false, event);
-        } else if (options.open && displacement !== undefined) {
-          judgeRelease(displacement, event);
         }
+      }
+      // Decides once the popup has a box; a drawer that did not open (a rejected or failed request) releases the hold.
+      judgeRelease();
+      if (hold === 'closing' && (!options.open || answered >= holdCloseRequest)) {
+        releaseHold();
       }
       if (!options.open) {
         cancelJudging();
       }
-      // DrawerSwipeArea.tsx:411-428: an area that is no longer enabled ends its gesture before paint.
+      // DrawerSwipeArea.tsx:411-428: an area that is no longer enabled ends its gesture before paint. A release's hold
+      // outlives its gesture (F7).
       if (!enabled()) {
         if (swipeActive) {
           enableDismissAfterRelease();
         }
         tracker.reset();
+        if (hold !== null) {
+          return;
+        }
         deltaX = 0;
         deltaY = 0;
         clearSwipeStyles();

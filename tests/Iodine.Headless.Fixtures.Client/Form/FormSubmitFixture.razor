@@ -6,16 +6,17 @@
 @*
     The `form-submit` fixture (tests/browser/form.spec.ts): the module's interception and re-issue, observed by the spec
     through a submit listener it adds to each form (the submitter and defaultPrevented of every submit event; it stops the
-    navigation itself). `onsubmit`: OnSubmit only, so the submission is re-issued with requestSubmit(submitter);
+    navigation itself). `onsubmit`: OnSubmit only, so the submission is re-issued with requestSubmit(submitter), and the
+    email OnSubmit last received as data-validated (the field and form audit's F5: the value the re-issue posts);
     `vetoed`: OnSubmit calls PreventNativeSubmit(); `form-submit`: OnFormSubmit, whose values show as data-values.
 *@
 <FixtureContainer Name="form-submit" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync">
     <button type="button" data-sync-button @onclick="() => Sync++">Sync</button>
 
-    <div data-case="onsubmit" data-submits="@submits">
-        <Form @ref="onSubmitForm" OnSubmit="() => submits++" data-testid="form">
+    <div data-case="onsubmit" data-submits="@submits" data-validated="@validated">
+        <Form @ref="onSubmitForm" OnSubmit="Count" data-testid="form">
             <FieldRoot Name="email">
-                <FieldControl @ref="onSubmitControl" DefaultValue="a@b.co" />
+                <FieldControl @ref="onSubmitControl" DefaultValue="a@b.co" data-testid="email" />
             </FieldRoot>
             <button id="first-submitter" type="submit">First</button>
             <button id="second-submitter" type="submit">Second</button>
@@ -45,11 +46,18 @@
     private Form? formSubmitForm;
     private FieldControl? formSubmitControl;
     private int submits;
+    private string? validated;
     private int vetoedSubmits;
     private string values = string.Empty;
 
     /// <inheritdoc />
     protected override IEnumerable<object?> Parts => [onSubmitForm, onSubmitControl, vetoedForm, formSubmitForm, formSubmitControl];
+
+    private void Count(FormSubmitEventArgs args)
+    {
+        submits++;
+        validated = args.Values.TryGetValue("email", out object? email) ? email as string : null;
+    }
 
     private void Veto(FormSubmitEventArgs args)
     {

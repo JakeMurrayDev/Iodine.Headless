@@ -14,6 +14,8 @@ public sealed class FormConformanceTests : PartConformanceTests<Form>
     public FormConformanceTests()
     {
         Context.JSInterop.Mode = JSRuntimeMode.Loose;
+        // Form reads RendererInfo for FRM-DOM-02's marker; an interactive render, as bUnit's in-process runtime stands for.
+        Context.UseInteractiveRendererInfo();
     }
 
     /// <inheritdoc />

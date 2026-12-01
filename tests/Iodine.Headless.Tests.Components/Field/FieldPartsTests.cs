@@ -522,4 +522,43 @@ public sealed class FieldPartsTests : IDisposable
         await radio.ToggleAsync(cut, 1);
         Assert.Equal(["gala-apple"], changes);
     }
+
+    // FieldItem.test.tsx "disables a wrapped checkbox" (the field and form audit's F9; FLD-API-27): a checkbox in a disabled
+    // item is disabled and its toggle reaches no request; one in an enabled item changes the group's value.
+    [Fact(DisplayName = "disables a wrapped checkbox")]
+    [Trait("Requirement", "FLD-API-27")]
+    [Trait("Coverage", "audit-field-form-F9")]
+    public async Task Disables_a_wrapped_checkbox()
+    {
+        using CheckboxTestContext checkbox = new();
+        List<IReadOnlyList<string>> changes = [];
+        IRenderedComponent<FieldRoot> cut = checkbox.Context.Render<FieldRoot>(p => p
+            .Add(x => x.Name, "apple")
+            .AddChildContent<CheckboxGroup>(g => g
+                .Add(x => x.DefaultValue, (IReadOnlyList<string>)[])
+                .Add(x => x.OnValueChange, args => changes.Add(args.Value))
+                .AddChildContent(builder =>
+                {
+                    foreach ((string value, bool disabled, int sequence) in new[] { ("fuji-apple", true, 0), ("gala-apple", false, 10) })
+                    {
+                        builder.OpenComponent<FieldItem>(sequence);
+                        builder.AddComponentParameter(sequence + 1, nameof(FieldItem.Disabled), disabled);
+                        builder.AddComponentParameter(sequence + 2, nameof(FieldItem.ChildContent), (RenderFragment)(item =>
+                        {
+                            item.OpenComponent<CheckboxRoot>(0);
+                            item.AddComponentParameter(1, nameof(CheckboxRoot.Value), value);
+                            item.AddAttribute(2, "data-testid", value);
+                            item.CloseComponent();
+                        }));
+                        builder.CloseComponent();
+                    }
+                })));
+        Assert.Equal("true", cut.Find("[data-testid=fuji-apple]").GetAttribute("aria-disabled"));
+
+        await checkbox.ToggleAsync(cut, "fuji-apple");
+        Assert.Empty(changes);
+
+        await checkbox.ToggleAsync(cut, "gala-apple");
+        Assert.Equal(["gala-apple"], Assert.Single(changes));
+    }
 }

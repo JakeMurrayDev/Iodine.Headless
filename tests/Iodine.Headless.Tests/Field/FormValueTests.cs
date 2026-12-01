@@ -28,6 +28,29 @@ public sealed class FormValueTests : IDisposable
         Assert.Equal(string.Empty, FormValue.Serialize(string.Empty));
     }
 
+    // FFI-ALG-11 (the field and form audit's F14): Base UI's JSON.stringify writes a Date in ISO 8601, which form model
+    // binding reads in any culture; the invariant culture's general format ("01/02/2024") is read as 1 February in en-GB.
+    [Fact(DisplayName = "port: a date or a time is submitted in ISO 8601")]
+    [Trait("Requirement", "FFI-ALG-11")]
+    public void Port_a_date_or_a_time_is_submitted_in_ISO_8601()
+    {
+        Assert.Equal("2024-01-02", FormValue.Serialize(new DateOnly(2024, 1, 2)));
+        Assert.Equal("2024-01-02", FormValue.Serialize<DateOnly?>(new DateOnly(2024, 1, 2)));
+        Assert.Equal("2024-01-02T03:04:05.0000000Z", FormValue.Serialize(new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc)));
+        Assert.Equal("2024-01-02T03:04:05.0000000+01:00", FormValue.Serialize(new DateTimeOffset(2024, 1, 2, 3, 4, 5, TimeSpan.FromHours(1))));
+        Assert.Equal("03:04:05.0000000", FormValue.Serialize(new TimeOnly(3, 4, 5)));
+    }
+
+    // SLD (the field and form audit's F14): a slider's values are written as JavaScript writes numbers (UTL-DOM-37's
+    // NumberSerializer), "1e-7" where double.ToString gives "1E-07".
+    [Fact(DisplayName = "port: a slider's values are written as JavaScript writes numbers")]
+    [Trait("Requirement", "UTL-DOM-37")]
+    public void Port_a_sliders_values_are_written_as_JavaScript_writes_numbers()
+    {
+        Assert.Equal("1e-7", new SliderValues(1e-7).ToString());
+        Assert.Equal("[0.5, 1e+21]", new SliderValues([0.5, 1e21]).ToString());
+    }
+
     [Fact(DisplayName = "port: a null value renders no value attribute")]
     [Trait("Requirement", "RAD-DOM-11")]
     [Trait("Requirement", "RAD-API-01")]

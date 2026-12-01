@@ -1,0 +1,12 @@
+@namespace Iodine.Headless.Fixtures.Client.FormFixtures
+@using Iodine.Headless
+
+@* A component with no render mode of its own between the page's root and the Form (`form-nested-prerender`). *@
+<section>
+    <Form data-testid="form">
+        <FieldRoot Name="name">
+            <FieldControl data-testid="name" required />
+        </FieldRoot>
+        <button type="submit">Submit</button>
+    </Form>
+</section>

@@ -18,7 +18,8 @@ type FixtureName =
   | 'field-edit-form'
   | 'field-error'
   | 'field-custom-validity'
-  | 'field-form';
+  | 'field-form'
+  | 'field-null-dirty';
 
 /** Opens a Field fixture and waits until every control and label has the form module attached. */
 async function gotoField(page: Page, mode: RenderMode, name: FixtureName, query = ''): Promise<Locator> {
@@ -343,6 +344,24 @@ test.describe('Field', () => {
       await expect(scope.locator('[data-testid="error"]')).toHaveCount(0);
     });
 
+    // FFI-FRM-08..10 (useFieldValidation.ts:167-173, the field and form audit's F15): a failing commit installs the field's own
+    // message, so a message a script put in its place is displaced again by the next failing change.
+    test('port: installs its own message again over one set outside the field when it fails again', async ({ page, mode }) => {
+      const fixture = await gotoField(page, mode, 'field-custom-validity');
+      const scope = fixture.locator('[data-case="reinstalls"]');
+      const control = scope.locator('[data-testid="control"]');
+
+      await control.fill('a');
+      await expect.poll(() => validationMessage(control)).toBe('custom error');
+      await setCustomValidity(control, 'external error');
+
+      await control.fill('ab');
+      await expect(scope.locator('[data-testid="error"]')).toHaveText('custom error');
+      await settle(fixture);
+
+      expect(await validationMessage(control)).toBe('custom error');
+    });
+
     test('restores a message its own one displaced', async ({ page, mode }) => {
       const fixture = await gotoField(page, mode, 'field-custom-validity');
       const scope = fixture.locator('[data-case="restores"]');
@@ -483,6 +502,37 @@ test.describe('Field', () => {
 
       await expect(plain).toHaveValue('second');
       expect(await plain.evaluate((input) => (input as HTMLInputElement).defaultValue)).toBe('');
+    });
+  });
+
+  // FFI-STA-04, FFI-STA-05 (FieldRoot.test.tsx; the field and form audit's F9): a control whose initial value is null is
+  // pristine again when it returns to null.
+  test.describe('[data-dirty] with a null initial value', () => {
+    test('should clear [data-dirty] when a null-valued control returns to its empty initial value', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await gotoField(page, mode, 'field-null-dirty');
+      const scope = fixture.locator('[data-case="number"]');
+      const root = scope.getByTestId('root');
+      const control = scope.getByTestId('control');
+      await expect(root).not.toHaveAttribute('data-dirty');
+
+      await control.fill('5');
+      await expect(root).toHaveAttribute('data-dirty', '');
+
+      await control.fill('');
+      await expect(root).not.toHaveAttribute('data-dirty');
+    });
+
+    test('should clear [data-dirty] when a Select returns to its null initial value', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await gotoField(page, mode, 'field-null-dirty');
+      const scope = fixture.locator('[data-case="select"]');
+      const root = scope.getByTestId('root');
+      await expect(root).not.toHaveAttribute('data-dirty');
+
+      await scope.getByText('set', { exact: true }).click();
+      await expect(root).toHaveAttribute('data-dirty', '');
+
+      await scope.getByText('clear', { exact: true }).click();
+      await expect(root).not.toHaveAttribute('data-dirty');
     });
   });
 
@@ -936,5 +986,34 @@ test.describe('<Field.Root />', () => {
 
     await fixture.getByRole('button', { name: 'Toggle' }).click();
     await expect(fixture.getByTestId('checkbox')).toHaveAttribute('aria-labelledby', labelId!);
+  });
+
+  // FLD-EDGE-09 (the field and form audit's F9): with no label, the static response carries no association.
+  test('does not set `aria-labelledby` during SSR when Field.Label is absent', { tag: '@coverage' }, async ({ page, mode }) => {
+    const html = await (await page.request.get(fixtureUrl(mode, 'field-label-prerender'))).text();
+    const absent = html.slice(html.indexOf('data-case="absent"'), html.indexOf('data-case="removed"'));
+    const triggerTag = absent.match(/<[a-z]+[^>]*data-testid="trigger"[^>]*>/)?.[0];
+
+    expect(triggerTag).toBeTruthy();
+    expect(triggerTag).not.toContain('aria-labelledby');
+  });
+
+  // FLD-ARIA-01, FLD-ARIA-06 (the field and form audit's F9), read as the title above it (issue 227's deviation): the static
+  // response already carries the association to the present label; once the label is removed, so is the reference.
+  test('removes `aria-labelledby` when Field.Label is removed after hydration', { tag: '@coverage' }, async ({ page, mode }) => {
+    const html = await (await page.request.get(fixtureUrl(mode, 'field-label-prerender'))).text();
+    const removed = html.slice(html.indexOf('data-case="removed"'));
+    const labelId = removed.match(/<div[^>]*data-testid="label"[^>]*>/)?.[0].match(/ id="([^"]+)"/)?.[1];
+    expect(labelId).toBeTruthy();
+    expect(removed.match(/<[a-z]+[^>]*data-testid="trigger"[^>]*>/)?.[0]).toContain(`aria-labelledby="${labelId}"`);
+
+    const fixture = await gotoFixture(page, mode, 'field-label-prerender');
+    const scope = fixture.locator('[data-case="removed"]');
+    await expect(scope.getByTestId('trigger')).toHaveAttribute('aria-labelledby', labelId!);
+
+    await scope.getByRole('button', { name: 'Remove Label' }).click();
+
+    await expect(scope.getByTestId('label')).toHaveCount(0);
+    await expect(scope.getByTestId('trigger')).not.toHaveAttribute('aria-labelledby');
   });
 });

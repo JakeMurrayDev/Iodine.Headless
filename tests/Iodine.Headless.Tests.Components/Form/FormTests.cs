@@ -29,6 +29,33 @@ public sealed class FormTests : IDisposable
         Assert.True(cut.Find("[data-testid=form]").HasAttribute("novalidate"));
     }
 
+    // FRM-EVT-01, FRM-DOM-02 (the review of the field and form audit, item 4): a Form that renders interactively without an
+    // assigned render mode (a standalone WebAssembly or Server host, Blazor Hybrid) carries the guard marker, so a native
+    // submission before its module attaches is prevented as in a Blazor Web App.
+    [Fact(DisplayName = "port: renders the guard marker on an interactive render without an assigned render mode")]
+    [Trait("Requirement", "FRM-DOM-02")]
+    public void Renders_the_guard_marker_on_an_interactive_render_without_an_assigned_render_mode()
+    {
+        Context.Renderer.SetRendererInfo(new RendererInfo("WebAssembly", isInteractive: true));
+
+        IRenderedComponent<Form> cut = Context.Render<Form>(p => p.AddUnmatched("data-testid", "form"));
+
+        Assert.True(cut.Find("[data-testid=form]").HasAttribute("data-iodine-form"));
+    }
+
+    // FRM-DOM-02 (audit F6): a statically rendered Form never runs the form module, so the browser submits it as any form.
+    [Fact(DisplayName = "port: renders no guard marker on a static render")]
+    [Trait("Requirement", "FRM-DOM-02")]
+    [Trait("Coverage", "audit-field-form-review-4")]
+    public void Renders_no_guard_marker_on_a_static_render()
+    {
+        Context.Renderer.SetRendererInfo(new RendererInfo("Static", isInteractive: false));
+
+        IRenderedComponent<Form> cut = Context.Render<Form>(p => p.AddUnmatched("data-testid", "form"));
+
+        Assert.False(cut.Find("[data-testid=form]").HasAttribute("data-iodine-form"));
+    }
+
     [Fact(DisplayName = "should enable native validation if set to false")]
     [Trait("Requirement", "FRM-API-06")]
     [Trait("Requirement", "FRM-DOM-01")]
@@ -87,6 +114,28 @@ public sealed class FormTests : IDisposable
         calls.Clear();
         cut.InvokeAsync(() => cut.Instance.Form.ValidateAsync("absent"));
         Assert.Empty(calls);
+    }
+
+    // FRM-API-05 (Form.tsx:91-99 calls every field's validate() before awaiting any; audit F13): three fields whose async
+    // validators are pending are all running before the first completes.
+    [Fact(DisplayName = "port: starts every field's validation before awaiting any of them")]
+    [Trait("Requirement", "FRM-API-05")]
+    [Trait("Requirement", "FRM-FRM-11")]
+    public async Task Starts_every_fields_validation_before_awaiting_any_of_them()
+    {
+        List<string> calls = [];
+        TaskCompletionSource<FieldValidationResult?> gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        IRenderedComponent<FormScenarios> cut = Context.Render<FormScenarios>(p => p
+            .Add(x => x.Scenario, Scenario.Concurrent)
+            .Add(x => x.Calls, calls)
+            .Add(x => x.Gate, gate.Task));
+
+        Task validation = cut.InvokeAsync(() => cut.Instance.Form.ValidateAsync());
+
+        Assert.Equal(["first", "second", "third"], calls);
+        Assert.False(validation.IsCompleted);
+        gate.SetResult(null);
+        await validation;
     }
 
     // Issue 78's binding check: Blazor binds component parameters case-insensitively, so Razor's `@onsubmit` directive on
@@ -158,5 +207,25 @@ public sealed class FormTests : IDisposable
 
         Assert.False(cut.Find("[data-testid=email]").HasAttribute("aria-invalid"));
         Assert.Equal("true", cut.Find("[data-testid=name]").GetAttribute("aria-invalid"));
+    }
+
+    // FFI-FRM-05, FFI-FRM-26 (FieldControl.tsx:133-141, useFieldValidation.ts:244-257; the field and form audit's F10): the
+    // change's revalidate pass reads the field's state from before the change cleared its form error, as Base UI's commit
+    // reads the render-time state, so a field invalid only through Errors is published valid by the first change outside
+    // change validation (onSubmit before any submission here).
+    [Fact(DisplayName = "port: a change publishes valid on a field that was invalid only through a form error")]
+    [Trait("Requirement", "FFI-FRM-05")]
+    [Trait("Requirement", "FFI-FRM-26")]
+    public void A_change_publishes_valid_on_a_field_that_was_invalid_only_through_a_form_error()
+    {
+        IRenderedComponent<FormScenarios> cut = Context.Render<FormScenarios>(p => p
+            .Add(x => x.Scenario, Scenario.Errors)
+            .Add(x => x.Errors, new FormErrors { ["email"] = "Email is taken" }));
+        Assert.True(cut.Find("[data-testid=email-root]").HasAttribute("data-invalid"));
+
+        host.Module.Controls[0].Input(cut, "new@example.com");
+
+        Assert.False(cut.Find("[data-testid=email-root]").HasAttribute("data-invalid"));
+        Assert.True(cut.Find("[data-testid=email-root]").HasAttribute("data-valid"));
     }
 }

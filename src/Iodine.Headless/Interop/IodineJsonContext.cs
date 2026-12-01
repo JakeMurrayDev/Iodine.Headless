@@ -57,6 +57,7 @@ namespace Iodine.Headless.Interop;
 [JsonSerializable(typeof(FormAutofillReport))]
 [JsonSerializable(typeof(LabelMismatch))]
 [JsonSerializable(typeof(FormSubmitRequest))]
+[JsonSerializable(typeof(FormControlStates))]
 [JsonSerializable(typeof(FormSubmitAnswer))]
 [JsonSerializable(typeof(ComboboxOptions))]
 [JsonSerializable(typeof(ComboboxInputChange))]

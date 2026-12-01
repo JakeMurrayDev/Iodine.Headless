@@ -44,6 +44,7 @@ internal sealed class ComboboxTestContext : IDisposable
     public ComboboxTestContext()
     {
         Context.Services.AddIodineHeadless();
+        Context.UseInteractiveRendererInfo();
         Context.JSInterop.Mode = JSRuntimeMode.Loose;
         Combobox = Context.JSInterop.SetupModule(ComboboxPath);
         ComboboxHandle = Combobox.SetupModule("attach", _ => true);

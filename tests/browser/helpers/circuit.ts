@@ -72,6 +72,12 @@ export interface CircuitHold {
    * them). Fails when the gate never opened, or when nothing released it (`until`, `release()`) within `maxMs` of the gate.
    */
   released(): Promise<void>;
+  /**
+   * Waits until the gate has opened: a message to the page matched `from` after `arm()`, and the hold has begun. A title
+   * whose next input must come after the server sent the held message (not merely after the page sent its report) waits
+   * for it. Fails when the gate has not opened within `maxMs` of the call.
+   */
+  opened(): Promise<void>;
 }
 
 /**
@@ -109,6 +115,10 @@ export async function holdCircuit(
   let releasedEarly = false;
   let failure: Error | null = null;
   let release: (() => void) | null = null;
+  let signalOpened: () => void = () => {};
+  const openedSignal = new Promise<void>((resolve) => {
+    signalOpened = resolve;
+  });
   let gate: Promise<void> = Promise.resolve();
   let chain: Promise<void> = Promise.resolve();
   await page.routeWebSocket(/_blazor/, (socket) => {
@@ -134,6 +144,7 @@ export async function holdCircuit(
           requested = false;
           armed = false;
           opened = true;
+          signalOpened();
           if (!untilBeforeGate && !releasedEarly) {
             gate = new Promise<void>((resolve) => {
               const timer = setTimeout(() => {
@@ -180,5 +191,16 @@ export async function holdCircuit(
       await released();
     },
     released,
+    opened: async () => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const ceiling = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`holdCircuit: the gate did not open within ${maxMs} ms`)), maxMs);
+      });
+      try {
+        await Promise.race([openedSignal, ceiling]);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
   };
 }

@@ -45,6 +45,7 @@ public abstract class SelectTestBase : BunitContext
     protected SelectTestBase()
     {
         Services.AddIodineHeadless();
+        this.UseInteractiveRendererInfo();
         JSInterop.Mode = JSRuntimeMode.Loose;
         Interactions = JSInterop.SetupModule(InteractionsPath);
         InteractionsHandle = SetupHandle(Interactions);

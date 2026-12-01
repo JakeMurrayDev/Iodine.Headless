@@ -268,6 +268,19 @@ describe('control with reportAutofill', () => {
 });
 
 describe('control', () => {
+  // Review of the field and form audit, item 6: a checkbox's or radio's `value` (and `defaultValue`, which reflects the same
+  // attribute) is the value it submits, not its state; the module's value writes never touch it.
+  it.each(['checkbox', 'radio'])('writes no value or default value to a %s', (kind) => {
+    const element = input(`<input id="control" type="${kind}" value="yes" />`);
+    const { handle } = attachControl(element, { controlled: true, value: 'x' });
+    handle.update(controlJson({ controlled: true, value: 'y', rollback: true }));
+    handle.update(controlJson({ defaultValue: 'z' }));
+    handle.update(controlJson({ defaultValue: 'w' }));
+
+    expect(element.getAttribute('value')).toBe('yes');
+    expect(element.value).toBe('yes');
+  });
+
   it('reports the value and the validity once per change of the value', () => {
     const element = input('<input id="control" required />');
     const { fake } = attachControl(element);
@@ -356,10 +369,89 @@ describe('control', () => {
     expect(element.value).toBe('kept');
 
     type(element, 'typed');
-    handle.update(controlJson({ controlled: true, value: 'kept' }));
+    // C#'s answer to an edit the consumer did not apply: the rollback (decision 6, Amendments 2026-12-01).
+    handle.update(controlJson({ controlled: true, value: 'kept', valueRevision: 1, rollback: true }));
 
     expect(element.value).toBe('kept');
     expect(fake.reported<FormControlReport>('OnControlReport')).toEqual([expect.objectContaining({ type: 'input', value: 'typed' })]);
+  });
+
+  // ADR 04 Amendments 2026-11-18 decision 6, widened to the `form` module (Amendments 2026-12-01): every input report
+  // carries the next input revision, which C# echoes as `valueRevision` with the consumer's value.
+  // ADR 16 rule 6 (audit F12): a control nothing listens to reports nothing; it starts listening when an update asks, and
+  // hands over a value typed meanwhile as the attach does.
+  it('listens for events only while asked, and reports a value changed while it did not', () => {
+    const element = input('<input id="control" value="" />');
+    const { handle, fake } = attachControl(element, { reportEvents: false });
+
+    type(element, 'a');
+    expect(fake.reported('OnControlReport')).toHaveLength(0);
+
+    handle.update(controlJson({ reportEvents: true }));
+    type(element, 'ab');
+
+    expect(fake.reported<FormControlReport>('OnControlReport').map((r) => [r.type, r.value])).toEqual([
+      ['input', 'a'],
+      ['input', 'ab'],
+    ]);
+  });
+
+  it('stamps each input report with the next input revision', () => {
+    const element = input('<input id="control" value="" />');
+    const { fake } = attachControl(element, { controlled: true, value: '' });
+
+    type(element, 'a');
+    type(element, 'ab');
+
+    expect(fake.reported<FormControlReport>('OnControlReport').map((r) => [r.type, r.value, r.revision])).toEqual([
+      ['input', 'a', 1],
+      ['input', 'ab', 2],
+    ]);
+  });
+
+  it('does not write a controlled value older than the last input it reported', () => {
+    const element = input('<input id="control" value="" />');
+    const { handle } = attachControl(element, { controlled: true, value: '' });
+
+    type(element, 'a');
+    type(element, 'ab');
+    handle.update(controlJson({ controlled: true, value: 'a', valueRevision: 1 }));
+    expect(element.value).toBe('ab');
+
+    handle.update(controlJson({ controlled: true, value: 'ab', valueRevision: 2 }));
+    expect(element.value).toBe('ab');
+
+    // A value the consumer sets with no input since (a programmatic change) is written.
+    handle.update(controlJson({ controlled: true, value: 'reset', valueRevision: 2 }));
+    expect(element.value).toBe('reset');
+  });
+
+  // FFI-FRM-30 (audit F7): the default value follows every controlled value the module applies, as React's attribute sync
+  // does, so a native reset leaves the consumer's value in place.
+  it('keeps the default value equal to the controlled value it applies, so a native reset changes nothing', () => {
+    document.body.innerHTML = '<form id="form"><input id="control" /></form>';
+    const element = document.querySelector<HTMLInputElement>('#control')!;
+    element.value = 'first';
+    const { handle } = attachControl(element, { controlled: true, value: 'first' });
+    expect(element.defaultValue).toBe('first');
+
+    type(element, 'second');
+    handle.update(controlJson({ controlled: true, value: 'second', valueRevision: 1 }));
+    document.querySelector<HTMLFormElement>('#form')!.reset();
+
+    expect(element.value).toBe('second');
+  });
+
+  // A guard of FLD-API-15's revert under the revision rule: the base module wrote every value, so this passes there.
+  it('writes a rollback even when it is older than the last input', { tags: ['coverage'] }, () => {
+    const element = input('<input id="control" value="" />');
+    const { handle } = attachControl(element, { controlled: true, value: '' });
+
+    type(element, 'a');
+    type(element, 'ab');
+    handle.update(controlJson({ controlled: true, value: '', valueRevision: 1, rollback: true }));
+
+    expect(element.value).toBe('');
   });
 
   // The handover hands over the element's state: a value that differs at attach from the one C# rendered is the user's
@@ -805,8 +897,49 @@ describe('form submission', () => {
   }
 
   interface SubmitAnswer {
-    verdict: 'submit' | 'blocked' | 'handled';
+    verdict: 'submit' | 'blocked' | 'handled' | 'proceed';
     focus?: string[];
+  }
+
+  /**
+   * A twin whose OnSubmitRequest and OnSubmitCommit record their calls and answer with the next queued answer; an answer
+   * given as a promise resolves when the title resolves it.
+   */
+  function createPhasedTwin(answers: (SubmitAnswer | Promise<SubmitAnswer>)[]): {
+    twin: DotNetTwin;
+    calls: { method: string; request: SubmitRequest }[];
+    settled: () => Promise<void>;
+  } {
+    const calls: { method: string; request: SubmitRequest }[] = [];
+    const twin: DotNetTwin = {
+      invokeMethod<T>(): T {
+        throw new Error('The current dispatcher does not support synchronous calls from JS to .NET.');
+      },
+      invokeMethodAsync<T>(methodName: string, ...args: unknown[]): Promise<T> {
+        if (methodName !== 'OnSubmitRequest' && methodName !== 'OnSubmitCommit') {
+          return Promise.resolve(undefined as T);
+        }
+        calls.push({ method: methodName, request: JSON.parse(args[0] as string) as SubmitRequest });
+        return Promise.resolve(answers.shift() ?? { verdict: 'handled' }).then((answer) => JSON.stringify(answer) as T);
+      },
+    };
+    return {
+      twin,
+      calls,
+      async settled() {
+        for (let i = 0; i < 10; i++) {
+          await Promise.resolve();
+        }
+      },
+    };
+  }
+
+  function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+    let resolve: (value: T) => void = () => {};
+    const promise = new Promise<T>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
   }
 
   /** A twin whose OnSubmitRequest records the request and answers with the next queued answer. */
@@ -882,6 +1015,167 @@ describe('form submission', () => {
     ]);
   });
 
+  // FRM-EVT-01, FRM-EVT-02 (the review of audit F5): on Server C# answers the request `proceed` with no callback run; the
+  // module commits when no control changed since the read, and re-issues the submission on the commit's answer.
+  it('commits a submission whose controls are unchanged since the read, and re-issues it on the answer', async () => {
+    document.body.innerHTML = '<form id="form"><input id="email" value="a@b.co" /><button id="send" type="submit">Send</button></form>';
+    const form = document.querySelector<HTMLFormElement>('#form')!;
+    attachControl(document.querySelector<HTMLInputElement>('#email')!, { formId: 'form-token' });
+    const { twin, calls, settled } = createPhasedTwin([{ verdict: 'proceed' }, { verdict: 'submit' }]);
+    attachForm(form, twin);
+    const seen = recordSubmits(form);
+
+    document.querySelector<HTMLButtonElement>('#send')!.click();
+    await settled();
+
+    expect(calls.map((call) => call.method)).toEqual(['OnSubmitRequest', 'OnSubmitCommit']);
+    expect(calls[1]!.request).toEqual(expect.objectContaining({ event: expect.objectContaining({ type: 'submit' }), submitterId: 'send' }));
+    expect(seen).toEqual([
+      { defaultPrevented: true, submitter: 'send' },
+      { defaultPrevented: false, submitter: 'send' },
+    ]);
+  });
+
+  // FRM-EVT-01, FFI-EVT-01 (audit F5, and its review): a control that changed while C# validated is read again in a new
+  // request rather than committed, so OnSubmit runs once, after a request whose read nothing changed since.
+  it('asks C# again instead of committing when a control changed while C# validated', async () => {
+    document.body.innerHTML = '<form id="form"><input id="email" value="a@b.co" /><button id="send" type="submit">Send</button></form>';
+    const form = document.querySelector<HTMLFormElement>('#form')!;
+    const email = document.querySelector<HTMLInputElement>('#email')!;
+    attachControl(email, { formId: 'form-token' });
+    const { twin, calls, settled } = createPhasedTwin([{ verdict: 'proceed' }, { verdict: 'proceed' }, { verdict: 'submit' }]);
+    attachForm(form, twin);
+    const seen = recordSubmits(form);
+
+    document.querySelector<HTMLButtonElement>('#send')!.click();
+    type(email, 'a@b.co!');
+    await settled();
+
+    expect(calls.map((call) => call.method)).toEqual(['OnSubmitRequest', 'OnSubmitRequest', 'OnSubmitCommit']);
+    expect(calls.slice(0, 2).map((call) => call.request.controls[0]!.value)).toEqual(['a@b.co', 'a@b.co!']);
+    expect(seen).toEqual([
+      { defaultPrevented: true, submitter: 'send' },
+      { defaultPrevented: false, submitter: 'send' },
+    ]);
+  });
+
+  // FRM-EVT-01, FFI-EVT-01 (the review of audit F5): a control changed after the read C# confirmed, while OnSubmit ran
+  // (the commit on Server, the request on WebAssembly), is posted as C# confirmed it, and holds the user's state again after.
+  it.each([
+    ['the commit', [{ verdict: 'proceed' }] as SubmitAnswer[]],
+    ['a request answered submit', [] as SubmitAnswer[]],
+  ])('posts the state C# confirmed when a control changed while %s ran', async (_, before) => {
+    document.body.innerHTML =
+      '<form id="form"><input id="email" name="email" value="a@b.co" /><input id="terms" name="terms" type="checkbox" value="yes" />' +
+      '<button id="send" type="submit">Send</button></form>';
+    const form = document.querySelector<HTMLFormElement>('#form')!;
+    const email = document.querySelector<HTMLInputElement>('#email')!;
+    const terms = document.querySelector<HTMLInputElement>('#terms')!;
+    attachControl(email, { formId: 'form-token' });
+    attachControl(terms, { formId: 'form-token' });
+    const last = deferred<SubmitAnswer>();
+    const { twin, calls, settled } = createPhasedTwin([...before, last.promise]);
+    attachForm(form, twin);
+    const posted: [string, string][][] = [];
+    form.addEventListener('submit', (event) => {
+      if (!event.defaultPrevented) {
+        posted.push([...new FormData(form).entries()].map(([key, value]) => [key, String(value)] as [string, string]));
+      }
+      event.preventDefault();
+    });
+
+    document.querySelector<HTMLButtonElement>('#send')!.click();
+    await settled();
+    expect(calls).toHaveLength(before.length + 1);
+    type(email, 'a@b.co!');
+    terms.checked = true;
+    last.resolve({ verdict: 'submit' });
+    await settled();
+
+    expect(posted).toEqual([[['email', 'a@b.co']]]);
+    expect(email.value).toBe('a@b.co!');
+    expect(terms.checked).toBe(true);
+  });
+
+  // Gaps C and D of the re-review of the two phases: the module puts back only a state it can write exactly. A number
+  // input with bad input shows text its value ("") does not hold, a control composing text (IME) is mid-edit, and a file
+  // input's value cannot be written; such a control is posted as the browser holds it, and nothing is written into it.
+  it.each([
+    ['a number input with bad input', 'number', '5', (field: HTMLInputElement, show: (value: string) => void) => {
+      Object.defineProperty(field, 'validity', { configurable: true, value: { ...field.validity, badInput: true, valid: false } });
+      show('');
+    }],
+    ['a control composing text', 'text', 'a', (field: HTMLInputElement, show: (value: string) => void) => {
+      field.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+      show('ab');
+    }],
+    ['a file input', 'file', '', (_: HTMLInputElement, show: (value: string) => void) => {
+      show('C:\\fakepath\\a.txt');
+    }],
+  ] as const)('writes nothing into %s that changed while OnSubmit ran', async (_, type, initial, change) => {
+    document.body.innerHTML = `<form id="form"><input id="field" name="field" type="${type}" /><button id="send" type="submit">Send</button></form>`;
+    const form = document.querySelector<HTMLFormElement>('#form')!;
+    const field = document.querySelector<HTMLInputElement>('#field')!;
+    // The value the browser shows, and every write the module makes, through the element's own `value`.
+    let shown: string = initial;
+    const writes: string[] = [];
+    Object.defineProperty(field, 'value', {
+      configurable: true,
+      get: () => shown,
+      set: (value: string) => {
+        writes.push(value);
+        shown = value;
+      },
+    });
+    attachControl(field, { formId: 'form-token' });
+    const last = deferred<SubmitAnswer>();
+    const { twin, calls, settled } = createPhasedTwin([{ verdict: 'proceed' }, last.promise]);
+    attachForm(form, twin);
+    const seen = recordSubmits(form);
+    writes.length = 0;
+
+    document.querySelector<HTMLButtonElement>('#send')!.click();
+    await settled();
+    expect(calls.map((call) => call.method)).toEqual(['OnSubmitRequest', 'OnSubmitCommit']);
+    change(field, (value) => {
+      shown = value;
+    });
+    const changed = shown;
+    last.resolve({ verdict: 'submit' });
+    await settled();
+
+    expect(seen.filter((record) => !record.defaultPrevented)).toHaveLength(1);
+    expect(writes).toEqual([]);
+    expect(shown).toBe(changed);
+  });
+
+  // Audit F8: a rejected request is logged unless the circuit is gone.
+  it('logs a rejected submission request, unless the circuit is gone', async () => {
+    document.body.innerHTML = '<form id="form"><button id="send" type="submit">Send</button></form>';
+    const form = document.querySelector<HTMLFormElement>('#form')!;
+    const errors: Error[] = [new Error('boom'), new Error("Cannot send data if the connection is not in the 'Connected' State.")];
+    const twin: DotNetTwin = {
+      invokeMethod<T>(): T {
+        throw new Error('The current dispatcher does not support synchronous calls from JS to .NET.');
+      },
+      invokeMethodAsync<T>(): Promise<T> {
+        return Promise.reject(errors.shift()!);
+      },
+    };
+    attachForm(form, twin);
+    recordSubmits(form);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      document.querySelector<HTMLButtonElement>('#send')!.click();
+      document.querySelector<HTMLButtonElement>('#send')!.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(logged.mock.calls).toEqual([[expect.objectContaining({ message: 'boom' })]]);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
   it('intercepts a second submit started during the pass', async () => {
     document.body.innerHTML = '<form id="form"><button id="send" type="submit">Send</button></form>';
     const form = document.querySelector<HTMLFormElement>('#form')!;
@@ -922,6 +1216,29 @@ describe('form submission', () => {
     expect(requests[0]!.controls).toEqual([
       expect.objectContaining({ id: 'email', value: '', validity: expect.objectContaining({ valueMissing: true, valid: false }) }),
       expect.objectContaining({ id: 'portaled', value: 'written by a script' }),
+    ]);
+  });
+
+  // FRM-API-05, FFI-FRM-04 (audit F2): a validation no submission started reads the controls through the form handle; a
+  // control without an id reports a `sync` to its own twin before the read answers.
+  it('reads every enrolled control through the form handle, and has a control without an id report a sync', () => {
+    document.body.innerHTML = '<form id="form" novalidate><input id="email" required /><input name="hidden" required /></form>';
+    const form = document.querySelector<HTMLFormElement>('#form')!;
+    const email = document.querySelector<HTMLInputElement>('#email')!;
+    const hidden = document.querySelector<HTMLInputElement>('input[name=hidden]')!;
+    const keyed = attachControl(email, { formId: 'form-token' });
+    const unkeyed = attachControl(hidden, { formId: 'form-token', reportEvents: false });
+    const handle = attachForm(form, createSubmitTwin([]).twin) as TwinHandle & { read(): string };
+
+    const states = JSON.parse(handle.read()) as { controls: SubmitRequest['controls'] };
+
+    expect(states.controls).toEqual([
+      expect.objectContaining({ id: 'email', value: '', validity: expect.objectContaining({ valueMissing: true }) }),
+      expect.objectContaining({ id: '', value: '', validity: expect.objectContaining({ valueMissing: true }) }),
+    ]);
+    expect(keyed.fake.reported('OnControlReport')).toHaveLength(0);
+    expect(unkeyed.fake.reported<FormControlReport>('OnControlReport')).toEqual([
+      expect.objectContaining({ type: 'sync', validity: expect.objectContaining({ valueMissing: true }) }),
     ]);
   });
 

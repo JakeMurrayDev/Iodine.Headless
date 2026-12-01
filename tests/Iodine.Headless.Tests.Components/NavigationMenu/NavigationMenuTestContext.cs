@@ -94,11 +94,12 @@ internal sealed class NavigationMenuTestContext : IDisposable
         return cut.InvokeAsync(() => twin.OnRequest(json));
     }
 
-    /// <summary>Reports a trigger's activation as the <c>navigation-menu</c> module does.</summary>
-    public static Task ActivateAsync(IRenderedComponent<NavigationMenuHarness> cut, string testId, string? reason, string? direction = null, string eventJson = MouseEnter)
+    /// <summary>Reports a trigger's activation as the <c>navigation-menu</c> module does; <paramref name="dispatching"/> as it invokes a click's on WebAssembly, inside the click's dispatch.</summary>
+    public static Task ActivateAsync(IRenderedComponent<NavigationMenuHarness> cut, string testId, string? reason, string? direction = null, string eventJson = MouseEnter, bool dispatching = false)
     {
         NavigationMenuTwin twin = TriggerOf(cut, testId).ModuleTwin;
-        string json = $$"""{"reason":{{Literal(reason)}},"direction":{{Literal(direction)}},"event":{{eventJson}}}""";
+        string extra = dispatching ? ",\"dispatching\":true" : string.Empty;
+        string json = $$"""{"reason":{{Literal(reason)}},"direction":{{Literal(direction)}},"event":{{eventJson}}{{extra}}}""";
         return cut.InvokeAsync(() => twin.OnActivate(json));
     }
 

@@ -606,6 +606,24 @@ describe.each([false, true])('the activation (synchronous: %s)', (synchronous) =
     }
   });
 
+  // F7; NavigationMenuTrigger.tsx:571-576, 689-690: the open key reaches handleActivation after its own setValue, and the
+  // activation of an open menu resets the recorded open event for every event but a click.
+  it("resets the session's recorded open event on the open key of an open menu", async () => {
+    const session = acquireSession('nav-session');
+    try {
+      const rendered = renderMenu({ synchronous, open: 'item-1', sessionToken: 'nav-session' });
+      await settle();
+      const opened = new MouseEvent('click');
+      session.dataRef.current.openEvent = opened;
+
+      keyDown(rendered.item('item-2').trigger, 'ArrowDown');
+
+      expect(session.dataRef.current.openEvent).toBeUndefined();
+    } finally {
+      releaseSession(session);
+    }
+  });
+
   it('requests a click switch with trigger-press and nothing for a closed menu', async () => {
     const rendered = renderMenu({ synchronous });
     await settle();

@@ -125,6 +125,8 @@ else
 
     [Parameter] public bool Cancel { get; set; }
 
+    [Parameter] public bool ThrowOnChange { get; set; }
+
     [Parameter] public bool PreventUnmount { get; set; }
 
     public Task SetValueAsync(string? value)
@@ -137,6 +139,11 @@ else
     {
         OpenChangeEventDetails details = (OpenChangeEventDetails)args.Details;
         Changes.Add((args.Value, details));
+        if (ThrowOnChange)
+        {
+            throw new InvalidOperationException("The consumer's OnValueChange threw.");
+        }
+
         if (Cancel)
         {
             details.Cancel();

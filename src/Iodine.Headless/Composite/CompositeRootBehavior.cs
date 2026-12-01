@@ -74,6 +74,7 @@ internal sealed class CompositeRootBehavior : IDisposable
     private int renderDeferrals;
     private bool renderDeferred;
     private bool disposed;
+    private bool orderApplied;
     private string? lateId;
     private ListNavigationContext? list;
     private CompositeListRole listRole;
@@ -755,6 +756,7 @@ internal sealed class CompositeRootBehavior : IDisposable
             ReportHandledKeys = ReportHandledKeys(),
             ReportItems = ReportItems,
             FollowActiveItem = FollowActiveItem,
+            OrderApplied = orderApplied,
             SessionToken = list?.List.SessionToken,
             List = ListOptions(),
             TypeaheadOnly = list is not null && TypeaheadOnly,
@@ -790,6 +792,7 @@ internal sealed class CompositeRootBehavior : IDisposable
             && sent.ReportItems == ReportItems
             && sent.FollowActiveItem == FollowActiveItem
             && sent.TypeaheadOnly == (list is not null && TypeaheadOnly)
+            && sent.OrderApplied == orderApplied
             && ReferenceEquals(sent.List, ListOptions()))
         {
             return null;
@@ -874,6 +877,22 @@ internal sealed class CompositeRootBehavior : IDisposable
         }
 
         ItemsChanged?.Invoke();
+
+        // The audit of 2026-12-01 (Select F3): a list that mounts while closed holds the typeahead keys pressed on its closed
+        // reference until its family applied the first order, whose selected index the search starts from.
+        if (!orderApplied && list is { } context && listRole == CompositeListRole.Floating && context.List.MountsWhileClosed)
+        {
+            orderApplied = true;
+            _ = AcknowledgeOrderAsync();
+        }
+    }
+
+    // The family applies the order from its own handler of this report, on the renderer's dispatcher (Select's selected index),
+    // so the acknowledgement goes out from the dispatcher's next turn, after the options that handler sent.
+    private async Task AcknowledgeOrderAsync()
+    {
+        await Task.Yield();
+        await FlushAsync();
     }
 
     // The decision point `navigate`, on WebAssembly only: the part's chain, then the focused item's and the root's consumer

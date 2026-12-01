@@ -97,6 +97,16 @@ internal sealed record CompositeOptions : TwinOptions
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ReportItems { get; init; }
 
+    // The audit of 2026-12-01 (Select F3; SEL-STA-04, SEL-KEY-04): the selected index a closed list's typeahead starts from is
+    // the family's, computed from the floating handle's first order report a round trip after a force-mounted list attached.
+    /// <summary>Gets a value indicating whether the family applied the floating list handle's first order report.</summary>
+    /// <value>
+    /// <see langword="true"/> once the family's options that follow the order, such as the selected index, went out, on the
+    /// floating handle of a list that mounts while closed; the default is <see langword="false"/>, which is not sent.
+    /// </value>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OrderApplied { get; init; }
+
     /// <summary>Gets a value indicating whether the root is a list that only orders and reports its items.</summary>
     /// <value>
     /// <see langword="true"/> for a list without a roving group, read once on <c>attach</c>: the module keeps the items'

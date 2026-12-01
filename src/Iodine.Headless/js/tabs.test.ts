@@ -210,6 +210,30 @@ function focusIn(target: Element): void {
   target.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
 }
 
+// The Server form with C#'s answers held: each `OnSelect` resolves only when `answer()` lets every held one go, as the
+// circuit's answer arrives a round trip after the report.
+function createHeldTwin(): FakeTwin & { answer(): Promise<void> } {
+  const fake = createFakeTwin();
+  const held: (() => void)[] = [];
+  const twin: DotNetTwin = {
+    invokeMethod: fake.twin.invokeMethod.bind(fake.twin),
+    invokeMethodAsync<T>(methodName: string, ...args: unknown[]): Promise<T> {
+      void fake.twin.invokeMethodAsync<T>(methodName, ...args);
+      return new Promise<T>((resolve) => held.push(() => resolve(undefined as T)));
+    },
+  };
+  return {
+    ...fake,
+    twin,
+    async answer() {
+      for (const resolve of held.splice(0)) {
+        resolve();
+      }
+      await flushMicrotasks();
+    },
+  };
+}
+
 function pointer(type: string, target: EventTarget, button = 0): void {
   // jsdom has no PointerEvent constructor in every version; a MouseEvent of the pointer type carries `button`.
   target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button }));
@@ -251,6 +275,49 @@ describe('the activation', () => {
     click(tabs[1]!, { button: 1 });
 
     expect(fake.reports).toEqual([]);
+  });
+
+  // The Tabs, ScrollArea and OtpField audit of 2026-12-01, F4 (TabsTab.tsx:131-151): React's `active` is already the first
+  // activation's when a second gesture arrives, so a click back on the Tab still marked active activates it, from the first.
+  it('port: on Server a click on the tab still marked active, inside the round trip of another activation, activates it from that one', () => {
+    const { list, tabs } = renderTabs();
+    const fake = createHeldTwin();
+    attachList(list, fake.twin);
+
+    click(tabs[1]!);
+    click(tabs[0]!);
+
+    expect(fake.reported<{ tabId: string; direction: string }>('OnSelect').map((s) => [s.tabId, s.direction])).toEqual([
+      ['tab-1', 'right'],
+      ['tab-0', 'left'],
+    ]);
+  });
+
+  it('port: on Server a focus back on the tab still marked active, inside the round trip of another activation, activates it', () => {
+    const { list, tabs } = renderTabs();
+    const fake = createHeldTwin();
+    attachList(list, fake.twin, { activateOnFocus: true });
+
+    focusIn(tabs[1]!);
+    focusIn(tabs[0]!);
+
+    expect(fake.reported<{ tabId: string; direction: string }>('OnSelect').map((s) => [s.tabId, s.direction])).toEqual([
+      ['tab-1', 'right'],
+      ['tab-0', 'left'],
+    ]);
+  });
+
+  it('port: an activation C# answered without moving the marker is forgotten, so the tab marked active is active again', async () => {
+    const { list, tabs } = renderTabs();
+    const fake = createHeldTwin();
+    attachList(list, fake.twin);
+
+    click(tabs[1]!);
+    await fake.answer();
+    click(tabs[0]!);
+    click(tabs[1]!);
+
+    expect(fake.reported<{ tabId: string }>('OnSelect').map((s) => s.tabId)).toEqual(['tab-1', 'tab-1']);
   });
 
   it('port: a click on the active tab or a disabled tab asks nothing', () => {
@@ -440,6 +507,24 @@ describe('the activation direction', () => {
     tabs[0]!.setAttribute('data-disabled', '');
     await flushMicrotasks();
     expect(fake.reported('OnDirectionChange')).toEqual([{ direction: 'right' }]);
+  });
+
+  it('port: on Server the batches of two activations inside one round trip each take their own direction (audit F4)', async () => {
+    const { root, list, tabs } = renderTabs();
+    const fake = createHeldTwin();
+    attachList(list, fake.twin);
+
+    click(tabs[1]!);
+    click(tabs[0]!);
+    commit(tabs, 1);
+    await flushMicrotasks();
+    expect(root.getAttribute(DIRECTION_ATTRIBUTE)).toBe('right');
+    commit(tabs, 0);
+    await flushMicrotasks();
+    expect(root.getAttribute(DIRECTION_ATTRIBUTE)).toBe('left');
+    await fake.answer();
+
+    expect(fake.reported('OnDirectionChange')).toEqual([{ direction: 'right' }, { direction: 'left' }]);
   });
 
   it('port: a change the module did not start is none in an uncontrolled root', async () => {
@@ -647,7 +732,7 @@ describe('the indicator', () => {
     list.append(indicator);
     const fake = createFakeTwin();
     attachList(list, fake.twin);
-    attachIndicator(indicator, fake.twin, { style: 'color: red' });
+    attachIndicator(indicator, fake.twin, { style: 'color: red', reportMeasurements: true });
 
     expect(indicator.hasAttribute('hidden')).toBe(false);
     expect(indicator.style.getPropertyValue('--active-tab-left')).toBe('100px');
@@ -676,7 +761,7 @@ describe('the indicator', () => {
     list.append(indicator);
     const fake = createFakeTwin();
     attachList(list, fake.twin);
-    const handle = attachIndicator(indicator, fake.twin);
+    const handle = attachIndicator(indicator, fake.twin, { reportMeasurements: true });
 
     tab.removeAttribute(ACTIVE_ATTRIBUTE);
     await flushMicrotasks();
@@ -690,8 +775,29 @@ describe('the indicator', () => {
     expect(indicator.hasAttribute('hidden')).toBe(true);
     expect(indicator.style.getPropertyValue('--active-tab-width')).toBe('0px');
 
-    handle.update(indicatorOptions({ hidden: false }));
+    handle.update(indicatorOptions({ hidden: false, reportMeasurements: true }));
     expect(indicator.hasAttribute('hidden')).toBe(false);
+  });
+
+  // The audit's F6 (ADR 16 rule 8; ScrollArea's precedent): the measurement is JS-written and C# mirrors it only for a state
+  // function, so without one nothing is reported, and the current measurement is reported once one appears.
+  it('port: the indicator reports no measurement while reportMeasurements is off, and the current one once it is on', async () => {
+    const { list, tab } = measuredTabs();
+    const indicator = document.createElement('span');
+    list.append(indicator);
+    const fake = createFakeTwin();
+    attachList(list, fake.twin);
+    const handle = attachIndicator(indicator, fake.twin);
+
+    layout(tab, { style: { width: '120px', height: '38px' }, offsetWidth: 120 });
+    tab.removeAttribute(ACTIVE_ATTRIBUTE);
+    tab.setAttribute(ACTIVE_ATTRIBUTE, '');
+    await flushMicrotasks();
+    expect(indicator.style.getPropertyValue('--active-tab-width')).toBe('120px');
+    expect(fake.reported('OnMeasure')).toEqual([]);
+
+    handle.update(indicatorOptions({ reportMeasurements: true }));
+    expect(fake.reported('OnMeasure')).toEqual([{ position: { left: 100, right: 180, top: 0, bottom: 2 }, size: { width: 120, height: 38 } }]);
   });
 
   it('port: an indicator attached before its list adopts the list when the list attaches', () => {

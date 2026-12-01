@@ -429,11 +429,6 @@
         Assert.Equal(0, popoverOpenChanges);
     }
 
-    // Issue 256: bUnit appends a module call's record on the renderer's dispatcher, which may still be dispatching while a title
-    // reads, so every read of the invocation lists runs on that dispatcher (PR 157's rule; CI run 43256707586's "Collection
-    // was modified").
-    private T OnRenderer<T>(Func<T> read) => Renderer.Dispatcher.InvokeAsync(read).GetAwaiter().GetResult();
-
     // The latest options of the trigger's `interactions` handle: its attach's, or its latest update's.
     private string TriggerInteractionOptions(IRenderedComponent<SelectHost> cut)
     {

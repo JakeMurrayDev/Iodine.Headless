@@ -1,6 +1,7 @@
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
 
 // The namespace is the project's root: a namespace named after a family would hide the part's type.
 namespace Iodine.Headless.Tests.Components;
@@ -18,6 +19,7 @@ public sealed class AsyncChangeCallbackTests : IDisposable
     private readonly ToggleTestContext toggles = new();
     private readonly CheckboxTestContext checkboxes = new();
     private readonly PopoverTestContext popovers = new();
+    private readonly ComboboxTestContext comboboxes = new();
 
     /// <inheritdoc />
     public void Dispose()
@@ -25,6 +27,7 @@ public sealed class AsyncChangeCallbackTests : IDisposable
         toggles.Dispose();
         checkboxes.Dispose();
         popovers.Dispose();
+        comboboxes.Dispose();
     }
 
     [Fact(DisplayName = "port: an OnPressedChange still awaiting its task does not hold the toggle's press")]
@@ -326,6 +329,127 @@ public sealed class AsyncChangeCallbackTests : IDisposable
         Assert.Equal("Circuit B's open change failed on purpose.", error.Message);
         Assert.False(unhandledA.IsCompleted);
         await click;
+    }
+
+    // The re-review of the audit's fixes, item 1: a value state a component that is not a part holds (Combobox's input value,
+    // in its store) still routes its callback's rest to the root, as the input's Observe did before the fixes. A typed change
+    // is the input module's report, outside any part's dispatch.
+    [Fact(DisplayName = "port: the failure of an OnInputValueChange's rest after the input module's report reaches the combobox's error boundary")]
+    [Trait("Requirement", "ADR16-8")]
+    [Trait("Requirement", "EVD-ALG-03")]
+    public async Task The_failure_of_an_OnInputValueChanges_rest_after_the_input_modules_report_reaches_the_comboboxs_error_boundary()
+    {
+        TaskCompletionSource pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        IRenderedComponent<RecordingErrorBoundary> cut = comboboxes.Context.Render<RecordingErrorBoundary>(p => p
+            .AddChildContent<ComboboxHarness>(h => h.Add(x => x.RootParameters, new Dictionary<string, object?>
+            {
+                [nameof(ComboboxRoot<string>.OnInputValueChange)] = EventCallback.Factory.Create<ValueChangeEventArgs<string>>(this, async (ValueChangeEventArgs<string> _) =>
+                {
+                    await pending.Task;
+                    throw new InvalidOperationException("The input value change's rest failed on purpose.");
+                }),
+            })));
+
+        await comboboxes.TypeAsync(cut.FindComponent<ComboboxHarness>(), "a");
+        Assert.Empty(cut.Instance.Errors);
+
+        pending.SetResult();
+        cut.WaitForAssertion(() => Assert.Single(cut.Instance.Errors), TimeSpan.FromSeconds(5));
+        Assert.Equal("The input value change's rest failed on purpose.", cut.Instance.Errors[0].Message);
+    }
+
+    // The re-review, item 2: a part's dispatch whose handler chain and whose callbacks' rests both fail reports both in one
+    // dispatch, because an error boundary disposes its subtree, the part included, at the first exception it receives.
+    [Fact(DisplayName = "port: when the consumer's onclick rest and the OnPressedChange's rest both fail, the boundary receives one error carrying both")]
+    [Trait("Requirement", "ADR16-8")]
+    [Trait("Requirement", "RND-EVT-02")]
+    public async Task When_the_consumers_onclick_rest_and_the_OnPressedChanges_rest_both_fail_the_boundary_receives_one_error_carrying_both()
+    {
+        TaskCompletionSource pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        IRenderedComponent<RecordingErrorBoundary> cut = toggles.Context.Render<RecordingErrorBoundary>(p => p
+            .AddChildContent<Toggle>(t => t
+                .Add(x => x.DefaultPressed, false)
+                .Add(x => x.OnPressedChange, async (ValueChangeEventArgs<bool> _) =>
+                {
+                    await pending.Task;
+                    throw new InvalidOperationException("The pressed change's rest failed on purpose.");
+                })
+                .AddUnmatched("onclick", EventCallback.Factory.Create<MouseEventArgs>(this, async (MouseEventArgs _) =>
+                {
+                    await pending.Task;
+                    throw new InvalidOperationException("The consumer's onclick rest failed on purpose.");
+                }))));
+
+        Task click = cut.Find("button").ClickAsync(new MouseEventArgs());
+        Assert.Equal("true", cut.Find("button").GetAttribute("aria-pressed"));
+        pending.SetResult();
+        await click;
+
+        cut.WaitForAssertion(() => Assert.Single(cut.Instance.Errors), TimeSpan.FromSeconds(5));
+        AggregateException both = Assert.IsAssignableFrom<AggregateException>(cut.Instance.Errors[0]);
+        Assert.Equal(
+            ["The consumer's onclick rest failed on purpose.", "The pressed change's rest failed on purpose."],
+            both.InnerExceptions.Select(error => error.Message));
+        Assert.False(toggles.Context.Renderer.UnhandledException.IsCompleted);
+    }
+
+    // The re-review, item 3: when the part that owns a request is gone by the time its callback's rest fails (removed with
+    // its subtree), the failure is logged as an unhandled error, as Base UI's unhandled rejection is reported; it neither
+    // ends the circuit through the renderer's unhandled path nor vanishes, and the boundary above stays as it is.
+    [Fact(DisplayName = "port: the failure of a callback's rest after its part is gone is logged as an unhandled error, and no boundary or circuit ends")]
+    [Trait("Requirement", "ADR16-8")]
+    public async Task The_failure_of_a_callbacks_rest_after_its_part_is_gone_is_logged_as_an_unhandled_error()
+    {
+        RecordingLoggerFactory logs = new();
+        checkboxes.Context.Services.AddSingleton<Microsoft.Extensions.Logging.ILoggerFactory>(logs);
+        TaskCompletionSource pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<Exception> unhandled = checkboxes.Context.Renderer.UnhandledException;
+        IRenderedComponent<OwnerBoundaryHosts> cut = checkboxes.Context.Render<OwnerBoundaryHosts>(p => p
+            .Add(x => x.Checkbox, true)
+            .Add(x => x.OnCheckedChange, async (ValueChangeEventArgs<bool> _) =>
+            {
+                await pending.Task;
+                throw new InvalidOperationException("The checked change's rest failed after its part was gone.");
+            }));
+        Assert.Equal("run", await checkboxes.DecideToggleAsync(cut));
+
+        cut.Render(p => p.Add(x => x.Checkbox, false));
+        Assert.Empty(cut.FindAll("[role=checkbox]"));
+        pending.SetResult();
+
+        cut.WaitForAssertion(() => Assert.Contains(logs.Entries, entry => entry.Exception?.Message == "The checked change's rest failed after its part was gone."), TimeSpan.FromSeconds(5));
+        Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Error, logs.Entries.Single(entry => entry.Exception is not null).Level);
+        Assert.Empty(cut.Instance.Outer!.Errors);
+        Assert.False(unhandled.IsCompleted);
+    }
+
+    // The re-review, item 4: a popup root owns its open state's requests. The failure of an open callback's rest that no
+    // part's dispatch observes goes to the root's error boundary, not to that of the earliest part reading the store (a
+    // trigger behind a boundary of its own).
+    [Fact(DisplayName = "port: the failure of an OnOpenChange's rest outside a part's dispatch reaches the root's boundary, not the trigger's")]
+    [Trait("Requirement", "ADR16-8")]
+    [Trait("Requirement", "EVD-ALG-04")]
+    public async Task The_failure_of_an_OnOpenChanges_rest_outside_a_parts_dispatch_reaches_the_roots_boundary_not_the_triggers()
+    {
+        TaskCompletionSource pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        IRenderedComponent<OwnerBoundaryHosts> cut = popovers.Context.Render<OwnerBoundaryHosts>(p => p
+            .Add(x => x.Popover, true)
+            .Add(x => x.OnOpenChange, EventCallback.Factory.Create<ValueChangeEventArgs<bool>>(this, async (ValueChangeEventArgs<bool> _) =>
+            {
+                await pending.Task;
+                throw new InvalidOperationException("The open change's rest failed on purpose.");
+            })));
+        PopoverRoot<int> root = cut.Instance.PopoverRoot!;
+
+        await cut.InvokeAsync(() =>
+        {
+            Task<bool> request = root.Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.ImperativeAction));
+        });
+        pending.SetResult();
+
+        cut.WaitForAssertion(() => Assert.Single(cut.Instance.Outer!.Errors), TimeSpan.FromSeconds(5));
+        Assert.Equal("The open change's rest failed on purpose.", cut.Instance.Outer!.Errors[0].Message);
+        Assert.Empty(cut.Instance.Inner!.Errors);
     }
 
     // The review, item 3: a popup open change that a module's report starts returns once it has committed. Its callers'

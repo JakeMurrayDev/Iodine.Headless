@@ -396,6 +396,12 @@ function valueOf(element: Element): string | null {
   return 'value' in element && typeof (element as HTMLInputElement).value === 'string' ? (element as HTMLInputElement).value : null;
 }
 
+// The rejection of an invocation whose circuit is gone (SignalR's and Blazor Server's messages), as opposed to a fault.
+function isDisconnection(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /not in the 'Connected' State|connection being closed|connection was stopped|Circuit has been shut down|disconnected/i.test(message);
+}
+
 // What a submission posts from a control: its value, and for a checkbox or radio whether it is checked.
 function fingerprint(element: Element): string {
   const checked = 'checked' in element && typeof (element as HTMLInputElement).checked === 'boolean' ? ((element as HTMLInputElement).checked ? '1' : '0') : '';
@@ -919,8 +925,12 @@ function attachForm(element: HTMLElement, initial: FormSubmitOptions, twinRefere
     };
     twinReference.invokeMethodAsync<string>('OnSubmitRequest', JSON.stringify(payload)).then(
       (answerJson) => act(JSON.parse(answerJson) as FormSubmitAnswer, submitter, info),
-      () => {
-        // The circuit is gone: nothing to submit.
+      (error: unknown) => {
+        // The circuit is gone: nothing to submit. Anything else is a fault the page should see (audit F8); C# routes the
+        // consumer's own exceptions to the form's error boundary before they get here.
+        if (!isDisconnection(error)) {
+          console.error(error);
+        }
       },
     );
   }

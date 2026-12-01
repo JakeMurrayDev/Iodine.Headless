@@ -332,10 +332,21 @@ public sealed class Form : PartBase<EmptyState>
         scope.SetSubmitted();
         GenericEventDetails details = new(EventReason.None, request.Event);
         FormSubmitEventArgs submitArgs = new(registry.BuildValues(), details);
-        await OnSubmit.InvokeAsync(submitArgs).ConfigureAwait(true);
-        if (OnFormSubmit.HasDelegate)
+        try
         {
-            await OnFormSubmit.InvokeAsync(new FormSubmitEventArgs(registry.BuildValues(), details)).ConfigureAwait(true);
+            await OnSubmit.InvokeAsync(submitArgs).ConfigureAwait(true);
+            if (OnFormSubmit.HasDelegate)
+            {
+                await OnFormSubmit.InvokeAsync(new FormSubmitEventArgs(registry.BuildValues(), details)).ConfigureAwait(true);
+                return new FormSubmitAnswer { Verdict = FormSubmitAnswer.HandledVerdict };
+            }
+        }
+        catch (Exception exception)
+        {
+            // FRM-EVT-02/03 (audit F8): Base UI's handler throws inside the submit event, an uncaught error. The consumer's
+            // callback runs inside the module's invocation here, whose rejection reaches no boundary, so the exception goes
+            // to the form's error boundary as a validator's does (ADR 16 rule 8), and nothing is submitted.
+            await DispatchExceptionAsync(exception).ConfigureAwait(true);
             return new FormSubmitAnswer { Verdict = FormSubmitAnswer.HandledVerdict };
         }
 

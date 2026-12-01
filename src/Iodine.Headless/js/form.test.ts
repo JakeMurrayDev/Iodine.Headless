@@ -949,6 +949,33 @@ describe('form submission', () => {
     ]);
   });
 
+  // Audit F8: a rejected request is logged unless the circuit is gone.
+  it('logs a rejected submission request, unless the circuit is gone', async () => {
+    document.body.innerHTML = '<form id="form"><button id="send" type="submit">Send</button></form>';
+    const form = document.querySelector<HTMLFormElement>('#form')!;
+    const errors: Error[] = [new Error('boom'), new Error("Cannot send data if the connection is not in the 'Connected' State.")];
+    const twin: DotNetTwin = {
+      invokeMethod<T>(): T {
+        throw new Error('The current dispatcher does not support synchronous calls from JS to .NET.');
+      },
+      invokeMethodAsync<T>(): Promise<T> {
+        return Promise.reject(errors.shift()!);
+      },
+    };
+    attachForm(form, twin);
+    recordSubmits(form);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      document.querySelector<HTMLButtonElement>('#send')!.click();
+      document.querySelector<HTMLButtonElement>('#send')!.click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(logged.mock.calls).toEqual([[expect.objectContaining({ message: 'boom' })]]);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
   it('intercepts a second submit started during the pass', async () => {
     document.body.innerHTML = '<form id="form"><button id="send" type="submit">Send</button></form>';
     const form = document.querySelector<HTMLFormElement>('#form')!;

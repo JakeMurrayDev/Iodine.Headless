@@ -307,7 +307,8 @@ describe('the activation', () => {
     ]);
   });
 
-  it('port: an activation C# answered without moving the marker is forgotten, so the tab marked active is active again', async () => {
+  // Coverage (ADR 11 Amendments 2026-11-19): pairs the red held-activation titles: once C# answers, the kept activation is forgotten and the marker rules again.
+  it('port: an activation C# answered without moving the marker is forgotten, so the tab marked active is active again', { tags: ['coverage'] }, async () => {
     const { list, tabs } = renderTabs();
     const fake = createHeldTwin();
     attachList(list, fake.twin);

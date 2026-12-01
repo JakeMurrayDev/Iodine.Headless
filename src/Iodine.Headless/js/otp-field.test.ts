@@ -247,7 +247,8 @@ describe('otp-field: editing keys (OTP-KEY-10..12, OTP-KEY-14..16)', () => {
     ]);
   });
 
-  it('port: a Backspace that removes nothing is reported unadvanced and moves nothing (OTP-KEY-10)', () => {
+  // Coverage (ADR 11 Amendments 2026-11-19): pins what the module's local Backspace must not change, that a press with nothing to delete reports unadvanced and moves no focus.
+  it('port: a Backspace that removes nothing is reported unadvanced and moves nothing (OTP-KEY-10)', { tags: ['coverage'] }, () => {
     const { slots, fake } = mount({ value: '' });
     slots[0].focus();
     key(slots[0], 'Backspace');
@@ -255,7 +256,8 @@ describe('otp-field: editing keys (OTP-KEY-10..12, OTP-KEY-14..16)', () => {
     expect(edits(fake).map((e) => [e.index, e.kind, e.advanced])).toEqual([[0, 'backspace', false]]);
   });
 
-  it('port: a field without the optimistic advance reports Backspace unadvanced and changes nothing before the update', () => {
+  // Coverage (ADR 11 Amendments 2026-11-19): pins that the module's local Backspace act stays off a field without the optimistic advance.
+  it('port: a field without the optimistic advance reports Backspace unadvanced and changes nothing before the update', { tags: ['coverage'] }, () => {
     const { slots, fake } = mount({ value: '123', optimistic: false });
     slots[3].focus();
     key(slots[3], 'Backspace');
@@ -357,7 +359,8 @@ describe('otp-field: typing and the revision rule (variant (ii), decision 6 (a);
     expect(document.activeElement).toBe(slots[1]);
   });
 
-  it('port: a focus request for the last reported edit is performed', () => {
+  // Coverage (ADR 11 Amendments 2026-11-19): pairs the red stale-request title: a request that answers the last reported edit must still be performed.
+  it('port: a focus request for the last reported edit is performed', { tags: ['coverage'] }, () => {
     const attached = mount({ value: '' });
     const { slots } = attached;
     slots[0].focus();

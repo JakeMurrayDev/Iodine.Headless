@@ -1742,7 +1742,7 @@ test.describe('<Tabs /> (relaxations per mode)', () => {
   // the first activation's when a second click arrives, so a click back on the Tab still marked active is the user's last
   // choice, and its direction starts at the first activation's Tab. The first activation's render batch is held; on
   // WebAssembly nothing is held and each click runs inside its dispatch.
-  test('port: a click back on the previous tab inside the round trip of an activation selects it', async ({ page, mode }) => {
+  test('port: a click back on the previous tab inside the round trip of an activation selects it', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
     const hold = await holdCircuit(page, {
       armOn: (text) => text.includes('OnSelect'),
       from: (text) => text.includes('RenderBatch'),

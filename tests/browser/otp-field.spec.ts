@@ -72,7 +72,7 @@ test.describe('OtpField', () => {
   // F1): on a built-in field Backspace is the module's act, as typing is, so a press inside the round trip deletes the
   // character the user sees. The first press's update is held; the second press acts on slot 2. On WebAssembly nothing is
   // held and the same presses run inside their dispatches.
-  test('port: Backspace pressed twice under a held circuit deletes two characters', async ({ page, mode }) => {
+  test('port: Backspace pressed twice under a held circuit deletes two characters', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
     const hold = await holdCircuit(page, {
       armOn: (text) => text.includes('OnEdit'),
       from: (text) => text.includes('update') && text.includes('slotPattern'),
@@ -93,7 +93,7 @@ test.describe('OtpField', () => {
     await expect(field.hidden).toHaveValue('1');
   });
 
-  test('port: holding Backspace under a held circuit clears every character', async ({ page, mode }) => {
+  test('port: holding Backspace under a held circuit clears every character', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
     const hold = await holdCircuit(page, {
       armOn: (text) => text.includes('OnEdit'),
       from: (text) => text.includes('update') && text.includes('slotPattern'),
@@ -120,7 +120,7 @@ test.describe('OtpField', () => {
   // acts on the end slot, where the focus redirect of OTP-FOC-03 would have put it, so none is lost. A controlled value
   // reaches the root through its parent's render, which Blazor Server stops after 10 unacknowledged render batches
   // (MaxBufferedUnacknowledgedRenderBatches) and the held circuit acknowledges none: three presses stay under that limit.
-  test('port: on a controlled field Backspace presses inside the round trip are not lost', async ({ page, mode }) => {
+  test('port: on a controlled field Backspace presses inside the round trip are not lost', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
     const hold = await holdCircuit(page, {
       armOn: (text) => text.includes('OnEdit'),
       from: (text) => text.includes('update') && text.includes('slotPattern'),
@@ -159,7 +159,7 @@ test.describe('OtpField', () => {
 
   // OTP-FOC-10 under the revision rule (audit F3): a focus request answers one edit. The paste's answer is held while a digit
   // is typed into the slot that still has focus; once let go, the paste's focus move is stale and is not performed.
-  test('port: a focus request answering a paste is not performed after a digit typed inside the round trip', async ({ page, mode }) => {
+  test('port: a focus request answering a paste is not performed after a digit typed inside the round trip', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
     const hold = await holdCircuit(page, {
       armOn: (text) => text.includes('OnEdit'),
       from: (text) => text.includes('update') && text.includes('slotPattern'),
@@ -182,7 +182,7 @@ test.describe('OtpField', () => {
 
   // OTP-KEY-15 on a controlled field (audit F7): Base UI focuses and selects the last slot after its commit, so a second
   // key typed there replaces the first. The module selects the last slot's text once it reported the edit.
-  test('port: on a controlled field a second character typed into the last slot inside the round trip replaces the first', async ({ page, mode }) => {
+  test('port: on a controlled field a second character typed into the last slot inside the round trip replaces the first', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
     const hold = await holdCircuit(page, {
       armOn: (text) => text.includes('OnEdit'),
       from: (text) => text.includes('update') && text.includes('slotPattern'),

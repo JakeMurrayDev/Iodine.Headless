@@ -9,10 +9,11 @@ import {
   EDIT_POINT,
   KEY_POINT,
   attach,
-  setEnvironmentForTesting,
+  createAttach,
   type OtpFieldEditReport,
   type OtpFieldOptions,
 } from './otp-field';
+import { detectPlatform, type Platform } from './platform';
 import type { TwinHandle } from './twin';
 import { createFakeTwin, type FakeTwin } from './test-support/fake-twin';
 
@@ -23,10 +24,12 @@ afterEach(() => {
     handle.dispose();
   }
   document.body.replaceChildren();
-  setEnvironmentForTesting(undefined);
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
+
+// The audit of 2026-12-01, F8: the platform is injected through `createAttach`, the `combobox` module's seam.
+const android = detectPlatform({ userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130 Mobile', platform: 'Linux armv8l', maxTouchPoints: 5 }, false);
 
 const ids = (length: number) => Array.from({ length }, (_, i) => (i === 0 ? 'otp' : `otp-${i + 1}`));
 
@@ -88,7 +91,7 @@ interface Attached extends Field {
  */
 function mount(
   overrides: Partial<OtpFieldOptions> = {},
-  twin: { synchronous?: boolean; verdict?: 'run' | 'stop'; onDecide?: (point: string, attached: Attached) => void } = {},
+  twin: { synchronous?: boolean; verdict?: 'run' | 'stop'; onDecide?: (point: string, attached: Attached) => void; platform?: Platform } = {},
 ): Attached {
   const opts = options(overrides);
   const field = render(opts.length, opts.value);
@@ -108,7 +111,7 @@ function mount(
     }
     return result;
   };
-  const handle = attach(field.root, JSON.stringify(opts), fake.twin);
+  const handle = (twin.platform ? createAttach(twin.platform) : attach)(field.root, JSON.stringify(opts), fake.twin);
   handles.push(handle);
   Object.assign(attached, field, {
     fake,
@@ -226,6 +229,43 @@ describe('otp-field: editing keys (OTP-KEY-10..12, OTP-KEY-14..16)', () => {
     expect([backspace, del, clear].map((e) => e.defaultPrevented)).toEqual([true, true, true]);
   });
 
+  // The Tabs, ScrollArea and OtpField audit of 2026-12-01, F1 (decision 6 (a), variant (ii)): Backspace is the module's act
+  // on a built-in field, as typing is, so a second press inside the round trip acts on what the first one left.
+  it('port: on Server a Backspace on a built-in field deletes the character at once and moves focus, so two presses delete two (OTP-KEY-10)', () => {
+    const { slots, fake } = mount({ value: '123' });
+    slots[3].focus();
+    const first = key(slots[3], 'Backspace');
+    expect(slots.map((slot) => slot.value).join('|')).toBe('1|2||||');
+    expect(document.activeElement).toBe(slots[2]);
+    key(slots[2], 'Backspace');
+    expect(slots.map((slot) => slot.value).join('|')).toBe('1|||||');
+    expect(document.activeElement).toBe(slots[1]);
+    expect(first.defaultPrevented).toBe(true);
+    expect(edits(fake).map((e) => [e.index, e.kind, e.advanced, e.revision])).toEqual([
+      [3, 'backspace', true, 1],
+      [2, 'backspace', true, 2],
+    ]);
+  });
+
+  // Coverage (ADR 11 Amendments 2026-11-19): pins what the module's local Backspace must not change, that a press with nothing to delete reports unadvanced and moves no focus.
+  it('port: a Backspace that removes nothing is reported unadvanced and moves nothing (OTP-KEY-10)', { tags: ['coverage'] }, () => {
+    const { slots, fake } = mount({ value: '' });
+    slots[0].focus();
+    key(slots[0], 'Backspace');
+    expect(document.activeElement).toBe(slots[0]);
+    expect(edits(fake).map((e) => [e.index, e.kind, e.advanced])).toEqual([[0, 'backspace', false]]);
+  });
+
+  // Coverage (ADR 11 Amendments 2026-11-19): pins that the module's local Backspace act stays off a field without the optimistic advance.
+  it('port: a field without the optimistic advance reports Backspace unadvanced and changes nothing before the update', { tags: ['coverage'] }, () => {
+    const { slots, fake } = mount({ value: '123', optimistic: false });
+    slots[3].focus();
+    key(slots[3], 'Backspace');
+    expect(slots.map((slot) => slot.value).join('')).toBe('123');
+    expect(document.activeElement).toBe(slots[3]);
+    expect(edits(fake).map((e) => [e.index, e.kind, e.advanced])).toEqual([[3, 'backspace', false]]);
+  });
+
   it('port: a read-only field moves focus with the arrows and reports no editing key', () => {
     const { slots, fake } = mount({ value: '123', readOnly: true });
     slots[1].focus();
@@ -291,6 +331,51 @@ describe('otp-field: typing and the revision rule (variant (ii), decision 6 (a);
     expect(document.activeElement).toBe(slots[2]);
     attached.update({ value: '12', revision: 2 });
     expect([slots[0].value, slots[1].value]).toEqual(['1', '2']);
+  });
+
+  // Audit F1: an edit that changed nothing on the page (a stopped key or a prevented paste) does not hold back the answer to
+  // an earlier one, so on a field without the optimistic advance the answers keep arriving while the presses continue.
+  it('port: a key that made no act on the page does not hold back the update of an earlier edit', () => {
+    const attached = mount({ value: '123456', optimistic: false });
+    const { slots } = attached;
+    slots[5].focus();
+    key(slots[5], 'Backspace');
+    key(slots[5], 'Backspace');
+    attached.update({ value: '12345', revision: 1 });
+    expect(slots.map((slot) => slot.value).join('')).toBe('12345');
+  });
+
+  // Audit F3: a focus request answers one edit; a later edit the module reported makes it stale (C# answers that one).
+  it('port: a focus request for an edit older than the last reported one is not performed (a paste, then a typed digit)', () => {
+    const attached = mount({ value: '' });
+    const { slots } = attached;
+    slots[0].focus();
+    paste(slots[0], () => '123');
+    type(slots[0], '9');
+    expect(document.activeElement).toBe(slots[1]);
+    attached.update({ value: '123', revision: 1, focus: { index: 3, revision: 1 } });
+    attached.update({ value: '923', revision: 2, focus: { index: 3, revision: 1 } });
+    expect(slots.map((slot) => slot.value).join('')).toBe('923');
+    expect(document.activeElement).toBe(slots[1]);
+  });
+
+  // Coverage (ADR 11 Amendments 2026-11-19): pairs the red stale-request title: a request that answers the last reported edit must still be performed.
+  it('port: a focus request for the last reported edit is performed', { tags: ['coverage'] }, () => {
+    const attached = mount({ value: '' });
+    const { slots } = attached;
+    slots[0].focus();
+    paste(slots[0], () => '123');
+    attached.update({ value: '123', revision: 1, focus: { index: 3, revision: 1 } });
+    expect(document.activeElement).toBe(slots[3]);
+  });
+
+  // Audit F7: Base UI focuses and selects the last slot after the commit (focusInput), so the next key replaces its text.
+  it('port: a character typed into the last slot of a field without the optimistic advance stays selected after the report (OTP-KEY-15)', () => {
+    const { slots, fake } = mount({ value: '12345', optimistic: false });
+    slots[5].focus();
+    type(slots[5], '6');
+    expect([slots[5].selectionStart, slots[5].selectionEnd]).toEqual([0, 1]);
+    expect(edits(fake).map((e) => [e.index, e.raw, e.advanced])).toEqual([[5, '6', false]]);
   });
 
   it('port: a rollback is applied even when older, returning focus to the cancelled slot (design point 4 (a))', () => {
@@ -428,8 +513,7 @@ describe('otp-field: paste and composition (OTP-KEY-18..23, OTP-EDGE-05)', () =>
   });
 
   it('port: on Android every input during a composition is committed (OTP-KEY-22, OTP-KEY-23)', () => {
-    setEnvironmentForTesting({ android: true });
-    const { slots, fake } = mount({ value: '', optimistic: false });
+    const { slots, fake } = mount({ value: '', optimistic: false }, { platform: android });
     slots[0].focus();
     slots[0].dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
     type(slots[0], '1');

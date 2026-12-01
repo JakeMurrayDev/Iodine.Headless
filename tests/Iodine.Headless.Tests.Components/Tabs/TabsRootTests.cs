@@ -200,6 +200,45 @@ public sealed class TabsRootTests : IDisposable
         Assert.Equal(["2:active", "0:inactive"], renders);
     }
 
+    // The Tabs, ScrollArea and OtpField audit of 2026-12-01, F6 (ADR 16 rule 8; ScrollArea's precedent): the direction is
+    // written by the `tabs` module on every part and frozen in C#'s render, so the mirror's change renders only a part whose
+    // state function reads it. A Tab's or a Panel's content runs once per render of that part.
+    [Fact(DisplayName = "port: a direction change renders no part without a state function, and a part with one once")]
+    [Trait("Requirement", "TAB-STA-15")]
+    [Trait("Requirement", "TAB-STA-20")]
+    public async Task Port_a_direction_change_renders_only_the_parts_with_a_state_function()
+    {
+        Dictionary<string, int> renders = new(StringComparer.Ordinal);
+        RenderFragment Counted(string part) => builder =>
+        {
+            renders[part] = renders.GetValueOrDefault(part) + 1;
+            builder.AddContent(0, part);
+        };
+        int classed = 0;
+        Func<TabsTabState, string?> countClass = _ =>
+        {
+            classed++;
+            return null;
+        };
+
+        IRenderedComponent<TabsRoot<int>> cut = Context.Render<TabsRoot<int>>(p => p
+            .Add(x => x.DefaultValue, 0)
+            .AddChildContent(Fragments(
+                List(
+                    Tab(0, t => t.AddChildContent(Counted("tab-0"))),
+                    Tab(1, t => t.AddChildContent(Counted("tab-1"))),
+                    Tab(2, t => t.Add(x => x.ClassValue, countClass))),
+                Panel(0, t => t.Add(x => x.KeepMounted, true).AddChildContent(Counted("panel-0"))),
+                Panel(1, t => t.Add(x => x.KeepMounted, true).AddChildContent(Counted("panel-1"))))));
+        renders.Clear();
+        classed = 0;
+
+        await test.ReportDirectionAsync(cut, "left");
+
+        Assert.Empty(renders);
+        Assert.Equal(1, classed);
+    }
+
     [Fact(DisplayName = "should pass selected prop to children")]
     [Trait("Requirement", "TAB-API-01")]
     [Trait("Requirement", "TAB-STA-01")]

@@ -27,9 +27,12 @@ namespace Iodine.Headless;
 //   by its revision so the update restores the slots (the revision rule, ADR 04 Amendments 2026-11-18, decision 6). On
 //   WebAssembly the edit decision runs the slot's consumer handler, then the request, inside the dispatch (design points 1
 //   and 2 (a), chosen by the user 2026-11-19).
-// - Typing and clearing commit regardless of Cancel(), which suppresses the queued focus, the completion and AutoSubmit;
-//   keyboard and paste follow OTP-EVT-04 (ADR 05 Amendments 2026-11-18 item 1, decision 9 (a)). A canceled edit the module
-//   advanced ahead rolls its focus back (design point 4 (a)).
+// - Cancel() keeps the value for every reason, typing and clearing included (OTP-EVT-04 as written; the Tabs, ScrollArea and
+//   OtpField audit of 2026-12-01, F5, and ADR 05 Amendments 2026-12-01, which take OtpField out of decision 9 (a)). A canceled
+//   edit the module acted on ahead rolls the slots and focus back (design point 4 (a)).
+// - Edits run one at a time in the order the module reported them, each after the previous one's request finished, so an
+//   edit reads the value the one before it committed even when the consumer's OnValueChange awaits (audit F2; the Slider's
+//   request queue).
 // - Inside a field the root is the field's control through OtpFieldField (OTP §8; ADR 05 Amendments 2026-11-18 item 2).
 // - aria-labelledby and aria-describedby are read from the consumer's attributes and replaced in FinishAttributes, so they
 //   are consumed rather than forwarded (OTP-ARIA-02..05, OTP-EDGE-13; ADR 08 Amendments 2026-11-18).
@@ -60,6 +63,8 @@ public sealed class OtpFieldRoot : PartBase<OtpFieldRootState>
     private readonly OtpFieldRootContext context;
     private readonly Action fieldChanged;
     private readonly Action<ElementReference> captureHiddenInput;
+    private readonly Func<OtpFieldEditReport, Task> handleEdit;
+    private readonly Func<FormAutofillReport, Task> handleAutofill;
     private Controlled<string>? value;
     private OtpFieldField? fieldHalf;
     private CompositeListBehavior? slots;
@@ -88,14 +93,18 @@ public sealed class OtpFieldRoot : PartBase<OtpFieldRootState>
     private bool rollback;
     private int pendingFocusIndex = -1;
     private string? pendingFocusValue;
+    private int pendingFocusVersion;
+    private int pendingFocusEdit;
     private OtpFieldFocusRequest? focusRequest;
     private string? pendingCompleteValue;
     private GenericEventDetails? pendingCompleteDetails;
+    private int pendingCompleteVersion;
     private int submitRevision;
     private int processedVersion;
     private OtpFieldRootState? state;
     private RenderFragment? cascade;
     private RenderFragment? cascadedContent;
+    private Task edits = Task.CompletedTask;
 
     /// <summary>Initializes a new instance of the <see cref="OtpFieldRoot"/> class.</summary>
     public OtpFieldRoot()
@@ -103,6 +112,8 @@ public sealed class OtpFieldRoot : PartBase<OtpFieldRootState>
         context = new OtpFieldRootContext(this);
         fieldChanged = Refresh;
         captureHiddenInput = element => hiddenInput = element;
+        handleEdit = HandleEditAsync;
+        handleAutofill = HandleAutofillAsync;
     }
 
     [Inject]
@@ -176,8 +187,8 @@ public sealed class OtpFieldRoot : PartBase<OtpFieldRootState>
     /// <value>
     /// The callback, which receives the cleaned next value and the change details, whose reason is
     /// <see cref="EventReason.InputChange"/>, <see cref="EventReason.InputClear"/>, <see cref="EventReason.InputPaste"/> or
-    /// <see cref="EventReason.Keyboard"/>. Calling <see cref="ChangeEventDetails.Cancel"/> keeps the current value for a key
-    /// or a paste; typed text still changes the value, and the cancel then only keeps focus where it is.
+    /// <see cref="EventReason.Keyboard"/>. Calling <see cref="ChangeEventDetails.Cancel"/> keeps the current value: the
+    /// slots show it again and focus stays where it was. The next edit runs once this callback, awaited, has finished.
     /// </value>
     [Parameter]
     public EventCallback<ValueChangeEventArgs<string>> OnValueChange { get; set; }
@@ -663,15 +674,24 @@ public sealed class OtpFieldRoot : PartBase<OtpFieldRootState>
                     await CommitTextAsync(current, edit, edit.Kind == "paste" ? EventReason.InputPaste : EventReason.InputChange).ConfigureAwait(true);
                     break;
                 case "clear":
-                    await SetKeyboardValueAsync(string.Empty, 0, @event).ConfigureAwait(true);
+                    await SetValueAsync(string.Empty, EventReason.Keyboard, @event, 0, edit.Revision).ConfigureAwait(true);
                     break;
                 case "delete":
-                    await SetKeyboardValueAsync(OtpValue.Remove(current, index), index, @event).ConfigureAwait(true);
+                    await SetValueAsync(OtpValue.Remove(current, index), EventReason.Keyboard, @event, index, edit.Revision).ConfigureAwait(true);
                     break;
                 case "backspace":
-                    int target = Math.Max(0, index - 1);
-                    int deleteIndex = index < current.Length ? index : target;
-                    await SetKeyboardValueAsync(OtpValue.Remove(current, deleteIndex), target, @event).ConfigureAwait(true);
+                    // Audit F1. A press can come from a slot past the committed value's end while focus follows the value a round
+                    // trip late (a controlled or custom-normalized field); it acts on the end slot, where OTP-FOC-03's redirect
+                    // would have put focus. Under variant (ii) the module deleted the character and moved focus already.
+                    int at = Math.Min(index, current.Length);
+                    int target = Math.Max(0, at - 1);
+                    int deleteIndex = at < current.Length ? at : target;
+                    string? removed = await SetValueAsync(OtpValue.Remove(current, deleteIndex), EventReason.Keyboard, @event, edit.Advanced ? -1 : target, edit.Revision).ConfigureAwait(true);
+                    if (removed is null && edit.Advanced)
+                    {
+                        RollBack(index);
+                    }
+
                     break;
             }
         }
@@ -696,7 +716,7 @@ public sealed class OtpFieldRoot : PartBase<OtpFieldRootState>
             // update. An empty or fully rejected paste changes nothing.
             if (reason == EventReason.InputChange && edit.Raw.Length == 0)
             {
-                await SetValueAsync(OtpValue.Remove(current, index), EventReason.InputClear, edit.Event, -1).ConfigureAwait(true);
+                await SetValueAsync(OtpValue.Remove(current, index), EventReason.InputClear, edit.Event, -1, edit.Revision).ConfigureAwait(true);
             }
 
             return;
@@ -706,24 +726,26 @@ public sealed class OtpFieldRoot : PartBase<OtpFieldRootState>
             OtpValue.Replace(current, index, digits, Length, EffectiveValidationType, NormalizeValue),
             reason,
             edit.Event,
-            edit.Advanced ? -1 : Math.Min(index + digits.Length, Length - 1)).ConfigureAwait(true);
+            edit.Advanced ? -1 : Math.Min(index + digits.Length, Length - 1),
+            edit.Revision).ConfigureAwait(true);
         if (committed is null && edit.Advanced)
         {
-            // Design point 4 (a): the module moved focus ahead of a request that was canceled; focus returns to the slot.
-            rollback = true;
-            focusRequest = new OtpFieldFocusRequest(index, (focusRequest?.Revision ?? 0) + 1);
+            RollBack(index);
         }
     }
 
-    private async Task SetKeyboardValueAsync(string next, int target, EventSnapshot @event)
+    // Design point 4 (a): the module wrote the slots and moved focus ahead of a request that did not commit, so the update
+    // rolls both back (applied even when older than the module's last act), and focus returns to the slot of the edit.
+    private void RollBack(int index)
     {
-        await SetValueAsync(next, EventReason.Keyboard, @event, target).ConfigureAwait(true);
+        rollback = true;
+        focusRequest = new OtpFieldFocusRequest(index, (focusRequest?.Revision ?? 0) + 1);
     }
 
-    // OTPFieldRoot.tsx:228-266 `setValue`, with decision 9 (a): typing and clearing commit regardless of Cancel(), which
-    // still suppresses the queued focus and the completion. The focus and the completion are queued before the commit, whose
-    // render may run inside it, and dropped again when it is canceled. Returns the committed value, or null.
-    private async Task<string?> SetValueAsync(string next, EventReason reason, EventSnapshot @event, int focusIndex)
+    // OTPFieldRoot.tsx:228-266 `setValue`: Cancel() keeps the value for every reason (OTP-EVT-04; audit F5). The focus and the
+    // completion are queued before the commit, whose render may run inside it, and dropped again when it is canceled. `edit`
+    // is the revision of the report the queued focus answers. Returns the committed value, or null.
+    private async Task<string?> SetValueAsync(string next, EventReason reason, EventSnapshot @event, int focusIndex, int edit)
     {
         string current = normalized;
         string value = OtpValue.Normalize(next, Length, EffectiveValidationType, NormalizeValue);
@@ -742,19 +764,22 @@ public sealed class OtpFieldRoot : PartBase<OtpFieldRootState>
         }
 
         ChangeEventDetails details = new(reason, @event);
-        bool typing = reason is EventReason.InputChange or EventReason.InputClear;
         string? previousComplete = pendingCompleteValue;
         GenericEventDetails? previousDetails = pendingCompleteDetails;
+        int previousCompleteVersion = pendingCompleteVersion;
         if (focusIndex >= 0)
         {
             pendingFocusIndex = focusIndex;
             pendingFocusValue = value;
+            pendingFocusVersion = valueVersion;
+            pendingFocusEdit = edit;
         }
 
         if (complete is not null)
         {
             pendingCompleteValue = value;
             pendingCompleteDetails = complete;
+            pendingCompleteVersion = valueVersion;
         }
         else if (value.Length != Length)
         {
@@ -762,7 +787,7 @@ public sealed class OtpFieldRoot : PartBase<OtpFieldRootState>
             pendingCompleteDetails = null;
         }
 
-        bool accepted = await this.value!.RequestAsync(value, details, OnValueChange, ValueChanged, nativeTextEdit: typing).ConfigureAwait(true);
+        bool accepted = await this.value!.RequestAsync(value, details, OnValueChange, ValueChanged).ConfigureAwait(true);
         if (!accepted)
         {
             if (focusIndex >= 0 && ReferenceEquals(pendingFocusValue, value))
@@ -772,6 +797,7 @@ public sealed class OtpFieldRoot : PartBase<OtpFieldRootState>
 
             pendingCompleteValue = previousComplete;
             pendingCompleteDetails = previousDetails;
+            pendingCompleteVersion = previousCompleteVersion;
             return null;
         }
 
@@ -779,7 +805,9 @@ public sealed class OtpFieldRoot : PartBase<OtpFieldRootState>
     }
 
     // OTPFieldRoot.tsx:201-226 (useValueChanged): after a committed value renders, the queued focus and completion run when
-    // they were queued for that value.
+    // they were queued for that value. Base UI queues and commits inside one dispatch, so the value change after a queue is
+    // always that queue's own; here the render of the previous edit's commit can finish after the next edit queued (on
+    // WebAssembly, with an asynchronous OnValueChange; audit F2), so a queue waits for a value change made after it.
     private async Task ProcessCommittedValueAsync()
     {
         if (processedVersion == valueVersion)
@@ -788,17 +816,21 @@ public sealed class OtpFieldRoot : PartBase<OtpFieldRootState>
         }
 
         processedVersion = valueVersion;
-        if (pendingFocusValue is not null)
+        if (pendingFocusValue is not null && pendingFocusVersion < valueVersion)
         {
             string queued = pendingFocusValue;
             pendingFocusValue = null;
             if (string.Equals(queued, normalized, StringComparison.Ordinal))
             {
+                // The module judges a request by the first update that carries it (audit F3), and this render can come from
+                // inside the request, before the edit's revision is echoed: the value shown is the edit's own, so the update
+                // that carries the request echoes it.
+                editRevision = Math.Max(editRevision, pendingFocusEdit);
                 focusRequest = new OtpFieldFocusRequest(pendingFocusIndex, (focusRequest?.Revision ?? 0) + 1);
             }
         }
 
-        if (pendingCompleteValue is not null)
+        if (pendingCompleteValue is not null && pendingCompleteVersion < valueVersion)
         {
             string queued = pendingCompleteValue;
             GenericEventDetails details = pendingCompleteDetails!;
@@ -824,7 +856,7 @@ public sealed class OtpFieldRoot : PartBase<OtpFieldRootState>
 
     // OTP-FRM-11..13 (OTPFieldRoot.tsx:409-431): an autofill of the hidden input commits like typing, then focuses the last
     // filled slot.
-    private void OnAutofilled(FormAutofillReport report) => _ = InvokeAsync(() => HandleAutofillAsync(report));
+    private void OnAutofilled(FormAutofillReport report) => _ = InvokeAsync(() => Enqueue(handleAutofill, report));
 
     private async Task HandleAutofillAsync(FormAutofillReport report)
     {
@@ -839,11 +871,30 @@ public sealed class OtpFieldRoot : PartBase<OtpFieldRootState>
             await OnValueInvalid.InvokeAsync(new OtpFieldInvalidEventArgs(report.Text, new GenericEventDetails(EventReason.InputChange, report.Event))).ConfigureAwait(true);
         }
 
-        await SetValueAsync(next, EventReason.InputChange, report.Event, next.Length - 1).ConfigureAwait(true);
+        await SetValueAsync(next, EventReason.InputChange, report.Event, next.Length - 1, editRevision).ConfigureAwait(true);
         Refresh();
     }
 
-    private void OnEdited(OtpFieldEditReport edit) => _ = InvokeAsync(() => HandleEditAsync(edit));
+    private void OnEdited(OtpFieldEditReport edit) => _ = InvokeAsync(() => Enqueue(handleEdit, edit));
+
+    // Audit F2 (SliderRoot.Enqueue is the precedent): edits and autofills run one at a time, in the order they
+    // were reported, each after the previous one's request and callbacks finished. Base UI's onValueChange is synchronous, so
+    // its next keystroke reads the committed value; here an awaited OnValueChange would otherwise let the next edit read the
+    // value from before the commit. With nothing queued the work starts at once, inside a WebAssembly dispatch too.
+    private Task Enqueue<T>(Func<T, Task> work, T item)
+    {
+        Task previous = edits;
+        Task next = previous.IsCompleted ? work(item) : RunAfterAsync(previous, work, item);
+        edits = next;
+        return next;
+    }
+
+    private static async Task RunAfterAsync<T>(Task previous, Func<T, Task> work, T item)
+    {
+        // The previous edit's exception reached its own caller; this edit runs regardless.
+        await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+        await work(item).ConfigureAwait(true);
+    }
 
     private void OnSlotFocused(OtpFieldFocusReport report) => _ = InvokeAsync(() => HandleSlotFocus(FindSlot(report.Index) ?? (object)this, report.Index));
 
@@ -893,7 +944,7 @@ public sealed class OtpFieldRoot : PartBase<OtpFieldRootState>
 
         if (edit is not null)
         {
-            Task task = HandleEditAsync(edit);
+            Task task = Enqueue(handleEdit, edit);
             if (task.IsFaulted)
             {
                 _ = DispatchExceptionAsync(task.Exception!.GetBaseException());

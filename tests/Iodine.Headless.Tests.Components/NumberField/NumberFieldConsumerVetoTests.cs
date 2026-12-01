@@ -104,23 +104,23 @@ public sealed class NumberFieldConsumerVetoTests : IDisposable
         Assert.Equal("7", test.Text);
     }
 
-    // The order the two titles above rely on holds when Blazor's document listener for keydown was added before the module's,
-    // which a consumer handler present at the input's first render ensures. A handler first rendered later can put Blazor's
-    // dispatch after the report: the report is then applied, and the late verdict must not answer the next key's report.
-    [Fact(DisplayName = "port: on Server a keydown dispatched after its report leaves no verdict for the next report (F9, NUM-KEY-11)")]
+    // The module sends a step report after the keydown's dispatch has ended (the review of the audit fixes, 2026-12-01;
+    // js/number-field.test.ts "the step report on Server"), so Blazor's dispatch of a keydown always comes before its report.
+    // A keydown that sends no report (a digit) leaves its verdict behind, which must not answer the next step key's report.
+    [Fact(DisplayName = "port: on Server a verdict left by a keydown that sent no report does not answer a step key's report (F9, NUM-KEY-11)")]
     [Trait("Requirement", "NUM-KEY-11")]
     [Trait("Coverage", "audit-F9")]
-    public async Task On_Server_a_keydown_dispatched_after_its_report_leaves_no_verdict_for_the_next_report()
+    public async Task On_Server_a_verdict_left_by_a_keydown_that_sent_no_report_does_not_answer_a_step_keys_report()
     {
         List<double?> changes = [];
         IRenderedComponent<NumberFieldRoot> cut = Render("onkeydown", veto: true, changes, vetoOnlyFirst: true);
         IElement input = cut.Find("input[type=text]");
 
-        await test.KeyAsync(cut, "ArrowUp");
-        await cut.InvokeAsync(() => input.KeyDown(new KeyboardEventArgs { Key = "ArrowUp" }));
+        await cut.InvokeAsync(() => input.KeyDown(new KeyboardEventArgs { Key = "5" }));
         await test.KeyAsync(cut, "ArrowUp");
 
-        Assert.Equal([6d, 7d], changes);
+        Assert.Equal(1, calls);
+        Assert.Equal([6d], changes);
     }
 
     private IRenderedComponent<NumberFieldRoot> Render(string eventName, bool veto, List<double?>? changes = null, bool vetoOnlyFirst = false, List<double?>? commits = null)

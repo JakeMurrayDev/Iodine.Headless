@@ -524,18 +524,9 @@ public sealed class NumberFieldInput : PartBase<NumberFieldInputState>
         Task task = consumer.InvokeAsync(e);
         if (marker.BlazorFirst)
         {
-            string? key = (e as KeyboardEventArgs)?.Key;
-            if (key is not null && string.Equals(marker.LateKey, key, StringComparison.Ordinal))
-            {
-                // This keydown's report came first and was applied: its verdict is not left for the next report.
-                marker.LateKey = null;
-            }
-            else
-            {
-                marker.Ran = true;
-                marker.RanPrevented = e.PartHandlerPrevented();
-                marker.RanKey = key;
-            }
+            marker.Ran = true;
+            marker.RanPrevented = e.PartHandlerPrevented();
+            marker.RanKey = (e as KeyboardEventArgs)?.Key;
         }
 
         return task;
@@ -544,9 +535,10 @@ public sealed class NumberFieldInput : PartBase<NumberFieldInputState>
     // Audit finding F9 (2026-12-01): the consumer's verdict for a report. On WebAssembly the decision took it inside the
     // dispatch, and a vetoed event sent no report. On Server the decision falls back to run without asking, and Blazor's
     // dispatch of the same event reaches C# first on the one circuit (ADR 04's first verification item): onfocus and onblur
-    // from the document in the capture phase, onkeydown from the document in the bubble phase, where Blazor's listener was
-    // added when the consumer's handler first rendered, before the module's. A keydown whose dispatch comes after its report
-    // (a consumer handler first rendered after the module attached) is applied as reported, and its late verdict is dropped.
+    // from the document in the capture phase, before the module's listener on the input; and the module sends a step report
+    // after the keydown's dispatch has ended (js/number-field.ts), so after Blazor's listener whenever it was added. A verdict
+    // left by an event that sent no report (a digit, a key a listener prevented) is replaced by the next event's dispatch,
+    // which comes before its report, and a keydown's is taken only for the same key.
     private static bool TakeVerdict(ConsumerMarker marker, AttributeValue consumer, string? key)
     {
         if (marker.Asked)
@@ -555,10 +547,11 @@ public sealed class NumberFieldInput : PartBase<NumberFieldInputState>
             return false;
         }
 
-        bool matches = marker.Ran && (key is null || string.Equals(marker.RanKey, key, StringComparison.Ordinal));
-        bool vetoed = matches && marker.RanPrevented;
+        bool vetoed = marker.Ran
+            && consumer.IsHandler
+            && (key is null || string.Equals(marker.RanKey, key, StringComparison.Ordinal))
+            && marker.RanPrevented;
         marker.Ran = false;
-        marker.LateKey = !matches && key is not null && consumer.IsHandler ? key : null;
         return vetoed;
     }
 
@@ -578,8 +571,5 @@ public sealed class NumberFieldInput : PartBase<NumberFieldInputState>
 
         // The key of the keydown Blazor's dispatch ran the consumer for; null for the other events.
         public string? RanKey { get; set; }
-
-        // The key of a keydown reported before Blazor's dispatch of it, whose verdict comes too late to keep.
-        public string? LateKey { get; set; }
     }
 }

@@ -1103,26 +1103,37 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
         }
     }
 
-    // The chain of Report: the previous run never faults, as each run routes its exception to the renderer.
+    // The chain of Report. Each run routes its handler's exception to the renderer, and a fault of the run before (the
+    // renderer's own dispatch failing) never stops the chain: the review of the audit fixes, 2026-12-01.
     private async Task RunReportAsync(Task previous, int revision, Func<Task> handler)
     {
-        await previous.ConfigureAwait(true);
+        try
+        {
+            await previous.ConfigureAwait(true);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // The run before reported its own fault, or could not; this report runs either way.
+        }
+
         try
         {
             await handler().ConfigureAwait(true);
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             await DispatchExceptionAsync(exception).ConfigureAwait(true);
-            return;
         }
-
-        // A path that returned before rendering (disabled, a text that does not parse, a canceled request) still echoes the
-        // report's revision, so the module neither drops C#'s next text nor waits for an answer that never comes.
-        if (revision > refreshedRevision)
+        finally
         {
-            echoedRevision = Math.Max(echoedRevision, revision);
-            Refresh();
+            // A path that returned before rendering (disabled, a text that does not parse, a canceled request) or threw still
+            // echoes the report's revision, so the module neither drops C#'s next text nor holds a submit for an answer that
+            // never comes (audit finding F7).
+            if (revision > refreshedRevision)
+            {
+                echoedRevision = Math.Max(echoedRevision, revision);
+                Refresh();
+            }
         }
     }
 }

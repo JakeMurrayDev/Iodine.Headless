@@ -206,6 +206,13 @@ function warnOnce(message: string): void {
   console.warn(message);
 }
 
+/**
+ * How long a submit held for C#'s answer waits, after the answer, for the hidden input to take C#'s value before it goes
+ * with the value the hidden input holds (audit finding F7, bounded by the review of 2026-12-01). The value arrives in the
+ * answer's round trip, so the bound only ends a hold the value never ends.
+ */
+export const HELD_SUBMIT_BOUND_MS = 2000;
+
 // The input handle's revision counter, on the input element, so a scrub step takes the next revision of the same line.
 const inputRevision = Symbol('iodine.numberField.inputRevision');
 type RevisionedInput = HTMLInputElement & { [inputRevision]?: () => number };
@@ -274,14 +281,29 @@ export function attach(
       held.form.requestSubmit();
     }
   };
+  // The review of the audit fixes (2026-12-01): the `form` module's write of C#'s value arrives with C#'s answer, in the same
+  // round trip; a hidden input that never takes it (the browser sanitising the value, no `form` module write) releases the
+  // submit `HELD_SUBMIT_BOUND_MS` after the answer, with the value it holds, so a submit is never held for ever.
+  let boundTimer: ReturnType<typeof setTimeout> | undefined;
+  const clearBound = () => {
+    clearTimeout(boundTimer);
+    boundTimer = undefined;
+  };
   // In a microtask, so the `form` module's update that wrote the value has finished (its report sent) when the submit runs.
   const releaseWhenCurrent = () => {
     if (releaseQueued || pendingSubmit === null || answered < pendingSubmit.revision) {
       return;
     }
     if (hidden !== null && expectedHidden !== null && hidden.value !== expectedHidden) {
+      boundTimer ??= setTimeout(() => {
+        boundTimer = undefined;
+        if (!disposed) {
+          releaseSubmit();
+        }
+      }, HELD_SUBMIT_BOUND_MS);
       return;
     }
+    clearBound();
     releaseQueued = true;
     queueMicrotask(() => {
       releaseQueued = false;
@@ -289,6 +311,40 @@ export function attach(
         releaseSubmit();
       }
     });
+  };
+
+  // The review of the audit fixes (2026-12-01; finding F9): on Server C# reads a C# consumer's keydown verdict from Blazor's
+  // dispatch of the keydown, which must reach C# before the step report. Blazor's listener is on the document, before this
+  // module's when the consumer's handler rendered before attach and after it otherwise, so on Server (no synchronous
+  // decision) the step report is sent when the keydown's dispatch has ended, and before any later report of the field, so
+  // the field's own reports keep their order. On WebAssembly the decision took the verdict, and the report goes at once.
+  // The task is a message on a channel of the handle's own, not a timer: a page whose clock is paused (a test's fake clock)
+  // still sends the report.
+  let deferredStep: NumberFieldKeyStepReport | null = null;
+  const flushStep = () => {
+    const step = deferredStep;
+    deferredStep = null;
+    if (step !== null && !disposed) {
+      twin.report('OnKeyStep', step);
+    }
+  };
+  const stepChannel = typeof MessageChannel === 'function' ? new MessageChannel() : null;
+  if (stepChannel !== null) {
+    stepChannel.port1.onmessage = flushStep;
+    // Node's ports (the L3 runner) keep the process alive unless unreferenced; a browser's have no such method.
+    (stepChannel.port1 as MessagePort & { unref?: () => void }).unref?.();
+  }
+  const deferStep = (step: NumberFieldKeyStepReport) => {
+    deferredStep = step;
+    if (stepChannel !== null) {
+      stepChannel.port2.postMessage(null);
+    } else {
+      setTimeout(flushStep, 0);
+    }
+  };
+  const send = (method: string, payload: object) => {
+    flushStep();
+    twin.report(method, payload);
   };
   // The `form` module writes the hidden input's value through the mirror below, which keeps the attribute equal to it.
   const hiddenWrites = hidden !== null && typeof MutationObserver === 'function' ? new MutationObserver(releaseWhenCurrent) : null;
@@ -324,7 +380,7 @@ export function attach(
     if (event.defaultPrevented || decide(twin, INPUT_FOCUS_POINT, event, 'run') !== 'run') {
       return;
     }
-    twin.report('OnInputFocus', { event: eventInfo(event) } satisfies NumberFieldFocusReport);
+    send('OnInputFocus', { event: eventInfo(event) } satisfies NumberFieldFocusReport);
   };
 
   // NumberFieldInput.tsx:137-150: the blur carries the text the input shows, which C# parses and answers.
@@ -333,7 +389,7 @@ export function attach(
       return;
     }
     revision += 1;
-    twin.report('OnInputBlur', { text: input.value, revision, event: eventInfo(event) } satisfies NumberFieldBlurReport);
+    send('OnInputBlur', { text: input.value, revision, event: eventInfo(event) } satisfies NumberFieldBlurReport);
   };
 
   // The step and bound keys the gate below prevents and reports (NUM-KEY-01/02), whatever the decision point answers.
@@ -414,12 +470,18 @@ export function attach(
     event.stopPropagation();
     if (isStepKey || isBound) {
       revision += 1;
-      twin.report('OnKeyStep', {
+      const step: NumberFieldKeyStepReport = {
         key: event.key as NumberFieldKeyStepReport['key'],
         text: current,
         revision,
         event: eventInfo(event),
-      } satisfies NumberFieldKeyStepReport);
+      };
+      flushStep();
+      if (twin.synchronous) {
+        twin.report('OnKeyStep', step);
+      } else {
+        deferStep(step);
+      }
     }
   };
 
@@ -448,12 +510,12 @@ export function attach(
       // NumberFieldInput.tsx:237 marks the text as typed before the character check (audit finding F13): C# learns of the
       // reverted edit, so the next step parses the text shown instead of stepping from the numeric value.
       revision += 1;
-      twin.report('OnInputChange', { text, revision, rejected: true, event: eventInfo(event) } satisfies NumberFieldChangeReport);
+      send('OnInputChange', { text, revision, rejected: true, event: eventInfo(event) } satisfies NumberFieldChangeReport);
       return;
     }
     text = next;
     revision += 1;
-    twin.report('OnInputChange', { text: next, revision, event: eventInfo(event) } satisfies NumberFieldChangeReport);
+    send('OnInputChange', { text: next, revision, event: eventInfo(event) } satisfies NumberFieldChangeReport);
   };
 
   // NumberFieldInput.tsx:406-445 (NUM-EVT-16, NUM-EDGE-03): the paste is spliced at the selection; C# parses it.
@@ -480,7 +542,7 @@ export function attach(
     const next = current.slice(0, start) + pasted + current.slice(end);
     revision += 1;
     pendingCaret = { revision, text: next, caret: start + pasted.length };
-    twin.report('OnInputPaste', { text: next, revision, event: eventInfo(event) } satisfies NumberFieldPasteReport);
+    send('OnInputPaste', { text: next, revision, event: eventInfo(event) } satisfies NumberFieldPasteReport);
   };
 
   // NumberFieldRoot.tsx's wheel (NUM-PTR-07..09): a non-passive listener while the options allow it.
@@ -499,7 +561,7 @@ export function attach(
     event.preventDefault();
     // A revision like the input's own reports, so a submit right after the wheel waits for C#'s answer (audit finding F7).
     revision += 1;
-    twin.report('OnWheelStep', { direction: delta > 0 ? -1 : 1, revision, event: eventInfo(event) } satisfies NumberFieldWheelReport);
+    send('OnWheelStep', { direction: delta > 0 ? -1 : 1, revision, event: eventInfo(event) } satisfies NumberFieldWheelReport);
   };
   let wheelAttached = false;
   const syncWheel = () => {
@@ -527,7 +589,7 @@ export function attach(
     // An autofill writes the value without the property setter: the attribute follows here.
     syncValueAttribute(hidden);
     const value = hidden.valueAsNumber;
-    twin.report('OnAutofill', { value: Number.isNaN(value) ? null : value, event: eventInfo(event) } satisfies NumberFieldAutofillReport);
+    send('OnAutofill', { value: Number.isNaN(value) ? null : value, event: eventInfo(event) } satisfies NumberFieldAutofillReport);
   };
 
   // Audit finding F7 (2026-12-01): Base UI's hidden input takes each keystroke's value in the keystroke's own commit; here
@@ -589,6 +651,10 @@ export function attach(
       hidden?.removeEventListener('focus', onHiddenFocus, true);
       hidden?.removeEventListener('change', onHiddenChange);
       hiddenWrites?.disconnect();
+      clearBound();
+      deferredStep = null;
+      stepChannel?.port1.close();
+      stepChannel?.port2.close();
       // A submit still held goes ahead: the field that held it is gone, and nothing will answer for it.
       releaseSubmit();
     },

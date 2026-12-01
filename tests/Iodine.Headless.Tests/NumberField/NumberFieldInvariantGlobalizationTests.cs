@@ -17,9 +17,6 @@ public sealed class NumberFieldCulturePathsTests
     /// <summary>The environment variable that marks the invariant child run.</summary>
     internal const string InvariantChildVariable = "IODINE_TESTS_INVARIANT_CHILD";
 
-    /// <summary>The number of tests in this class, which the child run must all pass.</summary>
-    internal const int TestCount = 5;
-
     [Fact(DisplayName = "port: the invariant child run has invariant globalization (F2)")]
     [Trait("Requirement", "NUM-I18N-01")]
     public void The_invariant_child_run_has_invariant_globalization()
@@ -132,13 +129,29 @@ public sealed class NumberFieldInvariantGlobalizationTests
         start.Environment["DOTNET_SYSTEM_GLOBALIZATION_INVARIANT"] = "1";
         start.Environment[NumberFieldCulturePathsTests.InvariantChildVariable] = "1";
 
+        // The review of the audit fixes (2026-12-01): the child is bounded (120 s, linked to the run's cancellation) and never
+        // outlives the test; it passes on its exit code, and the class's test count, read by reflection, shows that the
+        // filter ran the class rather than nothing.
+        using CancellationTokenSource bound = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        bound.CancelAfter(TimeSpan.FromSeconds(120));
         using Process child = Process.Start(start)!;
-        Task<string> output = child.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
-        Task<string> error = child.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
-        await child.WaitForExitAsync(TestContext.Current.CancellationToken);
+        try
+        {
+            Task<string> output = child.StandardOutput.ReadToEndAsync(bound.Token);
+            Task<string> error = child.StandardError.ReadToEndAsync(bound.Token);
+            await child.WaitForExitAsync(bound.Token);
 
-        string log = await output + await error;
-        Assert.True(child.ExitCode == 0, $"The invariant child run exited with {child.ExitCode}:\n{log}");
-        Assert.Contains($"Total: {NumberFieldCulturePathsTests.TestCount}, Errors: 0, Failed: 0, Skipped: 0", log, StringComparison.Ordinal);
+            string log = await output + await error;
+            int tests = typeof(NumberFieldCulturePathsTests).GetMethods().Count(m => m.IsDefined(typeof(FactAttribute), inherit: true));
+            Assert.True(child.ExitCode == 0, $"The invariant child run exited with {child.ExitCode}:\n{log}");
+            Assert.Contains($"Total: {tests},", log, StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (!child.HasExited)
+            {
+                child.Kill(entireProcessTree: true);
+            }
+        }
     }
 }

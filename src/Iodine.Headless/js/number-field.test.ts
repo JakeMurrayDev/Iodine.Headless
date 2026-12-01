@@ -68,6 +68,13 @@ function paste(input: HTMLInputElement, text: string | (() => string)): Event {
   return event;
 }
 
+// Since 2026-12-01 (the review of the audit fixes) a step report on Server, which a fake twin is unless `synchronous`, goes
+// in a task after the keydown's dispatch, or at once before the field's next report: a blur, a report of its own, is the
+// barrier a test reads the step reports after.
+function settle(input: HTMLInputElement): void {
+  input.dispatchEvent(new FocusEvent('blur'));
+}
+
 function wheel(input: HTMLInputElement, init: WheelEventInit): WheelEvent {
   const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init });
   input.dispatchEvent(event);
@@ -192,10 +199,12 @@ describe('number-field module: the input role', () => {
       expect(key(input, { key: 'a', metaKey: true }).defaultPrevented).toBe(false);
       expect(key(input, { key: 'a', altKey: true }).defaultPrevented).toBe(false);
       expect(key(input, { key: 'a', which: 229 }).defaultPrevented).toBe(false);
-      expect(fake.reports).toEqual([]);
+      settle(input);
+      expect(fake.reports.map((r) => r.method)).toEqual(['OnInputBlur']);
       // A step key is intercepted and reported (the red check's positive half).
       expect(key(input, { key: 'ArrowUp' }).defaultPrevented).toBe(true);
-      expect(fake.reports.map((r) => r.method)).toEqual(['OnKeyStep']);
+      settle(input);
+      expect(fake.reports.map((r) => r.method)).toEqual(['OnInputBlur', 'OnKeyStep', 'OnInputBlur']);
     });
 
     it('port: lets a sign through only when the text has none, all of it is selected, or the selection covers the sign (NUM-KEY-08)', () => {
@@ -231,6 +240,7 @@ describe('number-field module: the input role', () => {
 
       const up = key(input, { key: 'ArrowUp' });
       const down = key(input, { key: 'ArrowDown', altKey: true });
+      settle(input);
 
       expect(up.defaultPrevented).toBe(true);
       expect(down.defaultPrevented).toBe(true);
@@ -249,6 +259,7 @@ describe('number-field module: the input role', () => {
       handle.update(optionsJson(gate({ min: true, max: true })));
       expect(key(input, { key: 'Home' }).defaultPrevented).toBe(true);
       expect(key(input, { key: 'End' }).defaultPrevented).toBe(true);
+      settle(input);
       expect(fake.reported<{ key: string }>('OnKeyStep').map((r) => r.key)).toEqual(['Home', 'End']);
     });
 
@@ -261,14 +272,17 @@ describe('number-field module: the input role', () => {
       for (const { input, fake } of [disabled, readOnly]) {
         expect(key(input, { key: 'a' }).defaultPrevented).toBe(false);
         key(input, { key: 'ArrowUp' });
-        expect(fake.reports).toEqual([]);
+        settle(input);
+        expect(fake.reports.map((r) => r.method)).toEqual(['OnInputBlur']);
       }
       key(prevented.input, { key: 'ArrowUp' });
-      expect(prevented.fake.reports).toEqual([]);
+      settle(prevented.input);
+      expect(prevented.fake.reports.map((r) => r.method)).toEqual(['OnInputBlur']);
       // An enabled, editable field with no listener steps (the red check's positive half).
       const active = mount(EN_US);
       key(active.input, { key: 'ArrowUp' });
-      expect(active.fake.reports.map((r) => r.method)).toEqual(['OnKeyStep']);
+      settle(active.input);
+      expect(active.fake.reports.map((r) => r.method)).toEqual(['OnKeyStep', 'OnInputBlur']);
     });
 
     it('port: a C# veto at input-key keeps the key from acting on WebAssembly (design point 1 (a))', () => {
@@ -471,8 +485,6 @@ describe('number-field module: the input role', () => {
   // first rendered after the module attached puts it after the module's). The report goes after the dispatch's task, and
   // before any later report of the field, so the field's own order holds.
   describe('the step report on Server', () => {
-    const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
-
     it('port: is sent after a document listener added after the module has run (F9, NUM-KEY-11)', async () => {
       const { input, fake } = mount(EN_US);
       const seen: number[] = [];
@@ -480,13 +492,13 @@ describe('number-field module: the input role', () => {
       document.addEventListener('keydown', late);
       try {
         key(input, { key: 'ArrowUp' });
-        await nextTask();
       } finally {
         document.removeEventListener('keydown', late);
       }
 
       expect(seen).toEqual([0]);
-      expect(fake.reported('OnKeyStep')).toHaveLength(1);
+      // The task after the dispatch sends it, with no report of the field to flush it.
+      await vi.waitFor(() => expect(fake.reported('OnKeyStep')).toHaveLength(1));
     });
 
     it('port: is sent before a later report of the field (F9)', () => {
@@ -668,11 +680,13 @@ describe('the keydown after the input\'s own listeners', () => {
     input.addEventListener('keydown', (event) => event.preventDefault());
 
     key(input, { key: 'ArrowUp' });
+    settle(input);
 
     expect(fake.reports.filter((r) => r.method === 'OnKeyStep')).toEqual([]);
     // Without the listener's veto the key steps (the red check's positive half).
     const other = mount(EN_US, {}, '5');
     key(other.input, { key: 'ArrowUp' });
+    settle(other.input);
     expect(other.fake.reports.filter((r) => r.method === 'OnKeyStep')).toHaveLength(1);
   });
 });

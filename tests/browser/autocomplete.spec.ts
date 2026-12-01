@@ -523,6 +523,58 @@ test.describe('<Autocomplete.Root />', () => {
 // The attach order (the brief's L4 plan; the lesson of CI run 40461905812): the Input's `combobox` and list handles and the
 // root's session each wait for their module, and a gesture after it arrives runs once. A route holds the module, matched
 // with or without WebAssembly's fingerprint.
+// ADR 01's row "AUT-PTR-03 (the submission of an item press)" (added 2026-12-01, the audit's AUT F10): Base UI fills the
+// input and requests the form's submission inside the item's click (ComboboxItem.tsx:150-161, flushSync then
+// requestSubmit). The port's `combobox` module requests it from the `update` that carries the filled text, so the order
+// holds (fill, then submit) on both modes. On WebAssembly the submission lands inside the click's task (measured
+// 2026-12-01: 10–11 ms after the click, 3 runs); on Server about two round trips later (324–331 ms with the circuit delayed
+// 75 ms each way, 3 runs). A capture `click` listener schedules a 0 ms task: a submission before it ran is inside the
+// click's task.
+test.describe('<Autocomplete.Root /> Server relaxations (ADR 01)', () => {
+  test('port: with submitOnItemClick an item press submits the filled text inside the click on WebAssembly and round trips later on Server', async ({ page, mode }) => {
+    if (mode === 'server') {
+      await delayCircuit(page, 75);
+    }
+    await goto(page, mode, { submit: true });
+    await typeText(page, 'ch');
+    const item = page.getByTestId('item-cherry');
+    await expect(item).toBeVisible();
+    await page.evaluate(() => {
+      const record = window as unknown as { press: { elapsed: number; insideClick: boolean; value: string; input: string } | null };
+      record.press = null;
+      let clickAt = 0;
+      let clickTaskOver = true;
+      document.addEventListener('click', () => {
+        clickAt = performance.now();
+        clickTaskOver = false;
+        setTimeout(() => { clickTaskOver = true; }, 0);
+      }, { capture: true });
+      const form = document.querySelector('[data-testid=form]') as HTMLFormElement;
+      form.addEventListener('submit', () => {
+        record.press = {
+          elapsed: performance.now() - clickAt,
+          insideClick: !clickTaskOver,
+          value: String(new FormData(form).get('tag')),
+          input: (document.querySelector('[data-testid=input]') as HTMLInputElement).value,
+        };
+      });
+    });
+
+    await item.click();
+
+    await expect.poll(() => page.evaluate(() => (window as unknown as { press: { value: string } | null }).press?.value ?? null)).toBe('cherry');
+    const press = await page.evaluate(() => (window as unknown as { press: { elapsed: number; insideClick: boolean; value: string; input: string } }).press);
+    test.info().annotations.push({ type: 'submit after click', description: `${mode}: ${Math.round(press.elapsed)} ms, inside the click's task: ${press.insideClick}` });
+    expect(press.input).toBe('cherry');
+    if (mode === 'server') {
+      expect(press.insideClick).toBe(false);
+      expect(press.elapsed).toBeGreaterThan(150);
+    } else {
+      expect(press.insideClick).toBe(true);
+    }
+  });
+});
+
 test.describe('<Autocomplete.Root /> attach order', () => {
   async function stall(page: Page, module: string): Promise<{ release: () => Promise<void>; held: () => number }> {
     const held: Route[] = [];

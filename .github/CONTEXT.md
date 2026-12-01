@@ -14,7 +14,7 @@ The continuous integration of the repository: workflows, the composite actions t
 
 | Workflow | Trigger | Jobs |
 |---|---|---|
-| `ci.yml` | every pull request (also on `labeled` and `unlabeled`); push to `main` | `changes`, `docs-lint`, `build-and-test`, `browser-server`, `browser-wasm`, `browser-report`, `red-check`, `pack` (push only), `gate` |
+| `ci.yml` | every pull request (also on `labeled` and `unlabeled`): a newer push cancels the older run; push to `main`: every push gets a complete run of its own, its concurrency group being the commit (ADR 11 Amendments 2026-12-01) | `changes`, `docs-lint`, `build-and-test`, `browser-server`, `browser-wasm`, `browser-report`, `red-check`, `pack` (push only), `gate` |
 | `nightly.yml` | 02:17 UTC daily on `main`; manual | `browser-server` (4 shards), `browser-wasm` (8 shards; ADR 11 Amendments 2026-11-18) (full L4, `--repeat-each 3`, each shard's disk report), `report` (merged report and the summary) |
 | `skip-js-build.yml` | manual (run before every tagged release) | `build-without-node` |
 
@@ -78,3 +78,5 @@ Branch protection is a repository setting, not a file. Require the check **`gate
 - A new `docs/components` document is a new family: nothing here changes. A new top-level folder under `src/Iodine.Headless/` that is not a family is full L4 until `classify-paths.mjs` names it.
 - Actions are pinned by major version; a third-party action is pinned by commit SHA.
 - `retries` stay 0; a quarantined test carries `test.fixme`, `@quarantine` and an issue, and is counted in the nightly summary.
+- A quarantine is lifted by the `src/` fix of its cause (red first) or, for a platform limit, by the ADR 01 relaxation row that records it, in the same pull request, with a title that asserts the user-visible outcome under the conditions that made it intermittent and no wait a user would not make. A change to the test alone lifts it only when the test was wrong (it now models the user, or follows Base UI's own test), and the pull request says which (ADR 11 Amendments 2026-12-01, audit F15).
+- `npm run test:js` fails when its include globs match no test file (no `--passWithNoTests`; ADR 11 Amendments 2026-12-01).

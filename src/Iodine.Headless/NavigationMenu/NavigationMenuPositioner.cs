@@ -80,7 +80,8 @@ public static class NavigationMenuPositionerCssVars
 //   input); KeepMounted from the Portal (NAV-POS-06); the anchor the active trigger (NAV-POS-02). The behavior renders
 //   `hidden` while unmounted and `pointer-events: none` while closed (NAV-DOM-26), the handover at attach.
 // - The interactions floating role (NAV-PTR-09): enabled while a trigger is active, with the Root's close delay.
-// - The element registry (NAV-STA-08): its registration enables the dismissal and the click role (NAV-DIS-08).
+// - The element registry (NAV-STA-08): its mount, counted while it renders, enables the dismissal, the hover and click
+//   roles and the interactions' open changes (NAV-DIS-08; G4b, and the audit's F1-F3 2026-12-01).
 // - Instant (NAV-ANI-13, ANI-14; design point 6): true while mounted open at first, cleared 0 ms after; each resize report
 //   sets it and restarts a 100 ms timer, both C#'s, results that are state (ADR 04 §1).
 // - The `navigation-menu` module's positioner handle: focus in and out (NAV-FOC-08) and the resize report.
@@ -243,7 +244,7 @@ public sealed class NavigationMenuPositioner : PartBase<NavigationMenuPositioner
         positioner = new PositionerBehavior(JSRuntime, OnMirrorChanged, InvokeAsync);
         floating = new InteractionsFloatingBehavior(JSRuntime, request => root.RouteAsync(request), DispatchExceptionAsync);
         module = new NavigationMenuModule(JSRuntime);
-        module.Twin.Resized += () => _ = InvokeAsync(OnResized);
+        module.Twin.Resized += () => NavigationMenuReports.Observe(InvokeAsync(OnResized), DispatchExceptionAsync);
         base.OnInitialized();
 
         // NAV-ANI-13: a Positioner that mounts while open starts instant, cleared 0 ms after.
@@ -284,7 +285,6 @@ public sealed class NavigationMenuPositioner : PartBase<NavigationMenuPositioner
     /// <inheritdoc />
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        root!.Store.SetPositioner(Enabled && Element is not null);
         SetFloatingOptions();
         Task floatingSync = floating!.AfterRenderAsync(Enabled, Element, Id);
         Task moduleSync = Element is { } element ? SyncModuleAsync(element) : Task.CompletedTask;
@@ -312,7 +312,6 @@ public sealed class NavigationMenuPositioner : PartBase<NavigationMenuPositioner
                 _ = module.DisposeAsync().AsTask();
             }
 
-            root?.Store.SetPositioner(false);
             if (countedMount)
             {
                 countedMount = false;

@@ -156,8 +156,8 @@ public sealed class NavigationMenuPopup : PartBase<NavigationMenuPopupState>
         NavigationMenuArrow.RequirePositioner(PositionerContext);
         NavigationMenuStore store = root.Store;
         transitions = new NavigationMenuTransitions(JSRuntime);
-        transitions.Twin.StatusChanged += change => _ = InvokeAsync(() => root.Store.MirrorStatus(change.Status));
-        transitions.Twin.TransitionCompleted += opened => _ = InvokeAsync(() => root.Store.CompleteTransitionAsync(opened));
+        transitions.Twin.StatusChanged += change => NavigationMenuReports.Observe(InvokeAsync(() => root.Store.MirrorStatus(change.Status)), DispatchExceptionAsync);
+        transitions.Twin.TransitionCompleted += opened => NavigationMenuReports.Observe(InvokeAsync(() => root.Store.CompleteTransitionAsync(opened)), DispatchExceptionAsync);
         module = new NavigationMenuModule(JSRuntime);
 
         // Issue 147 ((B1)): the opt-out is announced through the transitions module's export ahead of any render of the close.
@@ -167,13 +167,17 @@ public sealed class NavigationMenuPopup : PartBase<NavigationMenuPopupState>
         base.OnInitialized();
     }
 
+    // NAV-ARIA-02, F3 (2026-12-01): the id is registered while the Popup renders, so the render that mounts it gives the
+    // active Trigger its `aria-controls` (Base UI's ref sets popupElement in that commit).
+    /// <inheritdoc />
+    protected override void OnParametersSet() => root!.Store.RegisterPopupId(this, RenderedId);
+
     /// <inheritdoc />
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         NavigationMenuRootContext menu = root!;
         if (Element is { } element && !disposed)
         {
-            menu.Store.SetPopupId(RenderedId);
             await PopupPortalContext.WhenMoved(Portal);
             if (!disposed)
             {
@@ -195,7 +199,7 @@ public sealed class NavigationMenuPopup : PartBase<NavigationMenuPopupState>
             PositionerContext?.RemoveListener(positionerChanged);
             retainRegistration?.Dispose();
             boundaryPart?.Dispose();
-            root?.Store.SetPopupId(null);
+            root?.Store.ReleasePopupId(this);
             if (transitions is not null)
             {
                 _ = transitions.DisposeAsync().AsTask();

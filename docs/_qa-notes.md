@@ -311,3 +311,7 @@ Base UI v1.9.0 run in Chromium through its own vitest browser mode, from a copy 
 - F1 (a fidelity correction of ADR 05 Amendments 2026-11-18 item 3): every Provider without a `Manager` cascaded the one scoped `ToastManager`, so two Providers were not independent (TST-STR-01); the port's title had passed two explicit managers since its first commit. Each Provider now cascades a manager of its own and still acts on the `Manager` parameter or the registered manager. The title runs as Base UI wrote it.
 - Two titles pinned or hid a Server race: `ToastModuleReportTests` asserted the collapse of a leave applied while a toast was ending (F3, now inverted), and issue 318's fix waited for the focus guards after F6 in five L4 titles (F2, waits removed; the guards are tabbable from F6's own event).
 - F4, F5, F6, F8 and F9 are fixed with red titles first (toast.md notes of this date). F7 (a module-side hold of the C# timers) is left as the documented relaxation of decision 19 (a); F10's fixture hook is left, at one null check per report when no fixture listens.
+
+## 2026-12-01, the NavigationMenu audit (fix phase)
+
+- navigation-menu.md: fidelity correction on NAV-DIS-08. It said an open inline nested Root closes "through hover-out"; Base UI's Trigger ignores every interactions open change while the Root is open without a Positioner (`NavigationMenuTrigger.tsx:128, 438`). NAV-PTR-13's wording that implied the close follows it; both carry dated notes.

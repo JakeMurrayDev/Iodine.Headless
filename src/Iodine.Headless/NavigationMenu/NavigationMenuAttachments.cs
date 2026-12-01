@@ -122,6 +122,37 @@ internal sealed class NavigationMenuModule : IAsyncDisposable
     }
 }
 
+// The audit's F4 (2026-12-01): a part runs each module report through InvokeAsync, whose task carries the exception a
+// consumer callback threw (OnValueChange, OnOpenChangeComplete); observed here, it reaches the renderer's error handling
+// through the part's DispatchExceptionAsync, as Base UI's synchronous handlers let it propagate. A report that completed
+// in the call allocates nothing (ADR 16 rule 7).
+/// <summary>Observes the tasks the parts' module reports run, so a consumer exception reaches the renderer.</summary>
+internal static class NavigationMenuReports
+{
+    /// <summary>Observes a report's task.</summary>
+    /// <param name="task">The task <c>InvokeAsync</c> returned for the report.</param>
+    /// <param name="dispatchException">The part's <c>DispatchExceptionAsync</c>.</param>
+    public static void Observe(Task task, Func<Exception, Task> dispatchException)
+    {
+        if (!task.IsCompletedSuccessfully)
+        {
+            _ = ObserveAsync(task, dispatchException);
+        }
+    }
+
+    private static async Task ObserveAsync(Task task, Func<Exception, Task> dispatchException)
+    {
+        try
+        {
+            await task;
+        }
+        catch (Exception exception) when (!task.IsCanceled)
+        {
+            await dispatchException(exception);
+        }
+    }
+}
+
 // The `transitions` handle of an animated part (the Popup, the Backdrop, the Positioner, each Content, the inline Viewport
 // target), the PopoverPopup shape: the options are read once the module is imported, right before the attach (issue 147
 // (B1)), so a close retained while the import was in flight is in them; a later retain is announced through the module's

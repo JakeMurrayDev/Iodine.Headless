@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 namespace Iodine.Headless;
 
 // ADR 05 Amendments 2026-10-18, item 1; EVD-STA-05; EVD-ALG-08, EVD-STA-01..06, UTL-STA-01..06; ADR 05 §1/§2; glossary "Controlled / uncontrolled", "Request"; EVD-EDGE-01
+// ADR 04 §3 and ADR 05 Amendments 2026-12-01: neither callback is waited for beyond its synchronous part.
 /// <summary>
 /// Represents a value that is either controlled by the consumer or held by the part, and runs the requests that change it.
 /// </summary>
@@ -19,8 +20,8 @@ namespace Iodine.Headless;
 /// A request runs <c>OnValueChange(args)</c>, stops if the details were canceled, then runs <c>ValueChanged(value)</c> and
 /// commits when uncontrolled; the caller runs the follow-up effects when <see cref="RequestAsync"/> returns
 /// <see langword="true"/>. <see cref="NotifyAsync"/> and <see cref="CommitAsync"/> are the two halves for a request that
-/// continues into a parent. Neither callback is waited for beyond its synchronous part (ADR 04 §3, ADR 05 Amendments
-/// 2026-12-01): a cancel after the callback's first <see langword="await"/> is too late, as in Base UI.
+/// continues into a parent. Neither callback is waited for beyond its synchronous part: a cancel after the callback's
+/// first <see langword="await"/> is too late, as in Base UI.
 /// </para>
 /// <para>
 /// Development warnings go to the logger only while the <c>Iodine.Headless.DevelopmentWarnings</c> switch is on; each

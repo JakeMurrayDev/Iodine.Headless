@@ -27,13 +27,13 @@ internal sealed class PopupLifecycleRootBehavior<TStore, TState> : IDisposable
     private TStore? store;
     private SelectorSubscription<TState>? subscription;
 
+    // dispatchException: ADR 05 Amendments 2026-12-01, the re-review's item 4 (a popup root owns its store's requests).
     /// <summary>Initializes a new instance of the <see cref="PopupLifecycleRootBehavior{TStore, TState}"/> class.</summary>
     /// <param name="createStore">Creates the family's store from the popup id, the session token and the root's logger.</param>
     /// <param name="requestRender">Asks the root to render, its <c>StateHasChanged</c>.</param>
     /// <param name="dispatchException">
     /// The root's <c>DispatchExceptionAsync</c>, which takes the failures of its callbacks' rests that no part's dispatch
-    /// observes (ADR 05 Amendments 2026-12-01, re-review item 4); or <see langword="null"/>, when the earliest part reading the
-    /// store takes them.
+    /// observes; or <see langword="null"/>, when the earliest part reading the store takes them.
     /// </param>
     public PopupLifecycleRootBehavior(Func<string, string, ILogger?, TStore> createStore, Action requestRender, Func<Exception, Task>? dispatchException = null)
     {

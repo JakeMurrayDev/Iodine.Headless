@@ -11,7 +11,7 @@ import {
   parsePlaywrightCoverage,
   parsePlaywrightList,
   parseVitestList,
-  playwrightOutcomes,
+  playwrightProjectOutcomes,
   summarize,
   vitestCoverage,
   vitestFailedFiles,
@@ -93,7 +93,9 @@ describe('Playwright output lists a test once per project', () => {
     expect(parsePlaywrightList(output)).toEqual(['tests/browser/trial.spec.ts::trial > moves']);
   });
 
-  it('counts a test as passed when it passed in either project, even if it failed in the other', () => {
+  // ADR 11 Amendments 2026-12-01 (audit F7) replaces the best-result scoring of the 2026-11-19 amendment (issue 301):
+  // a pass in one project no longer hides a fail in the other; each project's result is kept and judged apart.
+  it('keeps each project\'s result apart, so a pass in one project does not hide a fail in the other', () => {
     const output = JSON.stringify({
       suites: [
         {
@@ -108,9 +110,10 @@ describe('Playwright output lists a test once per project', () => {
         },
       ],
     });
-    expect(Object.fromEntries(playwrightOutcomes(output))).toEqual({
-      'tests/browser/trial.spec.ts::moves': 'passed',
-      'tests/browser/trial.spec.ts::broken': 'failed',
+    const outcomes = playwrightProjectOutcomes(output);
+    expect(Object.fromEntries([...outcomes].map(([name, byProject]) => [name, Object.fromEntries(byProject)]))).toEqual({
+      'tests/browser/trial.spec.ts::moves': { server: 'failed', wasm: 'passed' },
+      'tests/browser/trial.spec.ts::broken': { server: 'failed', wasm: 'skipped' },
     });
   });
 });
@@ -181,7 +184,7 @@ describe('outcomes', () => {
     });
   });
 
-  it('reads the Playwright JSON reporter; a test that passes in either project counts as passed', () => {
+  it('reads the Playwright JSON reporter per project; a time-out counts as failed', () => {
     const result = (status) => ({ status });
     const json = JSON.stringify({
       suites: [
@@ -202,10 +205,11 @@ describe('outcomes', () => {
         },
       ],
     });
-    expect(Object.fromEntries(playwrightOutcomes(json))).toEqual({
-      'tests/browser/tabs.spec.ts::moves': 'passed',
-      'tests/browser/tabs.spec.ts::broken': 'failed',
-      'tests/browser/tabs.spec.ts::parked': 'skipped',
+    const outcomes = playwrightProjectOutcomes(json);
+    expect(Object.fromEntries([...outcomes].map(([name, byProject]) => [name, Object.fromEntries(byProject)]))).toEqual({
+      'tests/browser/tabs.spec.ts::moves': { server: 'failed', wasm: 'passed' },
+      'tests/browser/tabs.spec.ts::broken': { server: 'failed', wasm: 'failed' },
+      'tests/browser/tabs.spec.ts::parked': { server: 'skipped' },
     });
   });
 });

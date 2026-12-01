@@ -161,6 +161,9 @@ public sealed class PopoverPopup : PartBase<PopoverPopupState>
     [CascadingParameter]
     private ToolbarRootContext? ToolbarContext { get; set; }
 
+    [CascadingParameter]
+    private PopoverPortalContext? PortalState { get; set; }
+
     /// <summary>Gets or sets where focus moves when the popover opens.</summary>
     /// <value>
     /// <see langword="false"/> to move no focus, <see langword="true"/> for the default, an element or an element's id;
@@ -298,7 +301,11 @@ public sealed class PopoverPopup : PartBase<PopoverPopupState>
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         PopoverRootContext root = RootContext!;
-        rendered = true;
+        if (mounted!.Value || PortalState?.KeepMounted == true)
+        {
+            rendered = true;
+        }
+
         if (Element is { } element)
         {
             root.SetPopupElement(element, RenderedId);
@@ -571,6 +578,13 @@ public sealed class PopoverPopup : PartBase<PopoverPopupState>
     // unattached focus manager never sends. A popup rendered before the open (kept mounted) calls it in the open's render.
     private FocusTargetValue? ResolveInitialFocus(InteractionType type)
     {
+        // A popup that unmounts without KeepMounted drops its children (the portal removes it, and a reopen creates it
+        // anew), so its next open waits for them again.
+        if (!mounted!.Value && PortalState?.KeepMounted != true)
+        {
+            rendered = false;
+        }
+
         if (InitialFocusResolver is { } resolver)
         {
             if (!open!.Value)

@@ -1,4 +1,8 @@
 // @vitest-environment node
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
@@ -522,5 +526,74 @@ describe('workflow outputs', () => {
     const full = formatOutputs(run(['playwright.config.ts']));
     expect(full).toContain('l4=full\n');
     expect(full).toContain('specs=\n');
+  });
+});
+
+// Review of the audit F1 change (2026-12-01), on a scratch checkout: what the script reads from git and from the specs.
+describe('reading a checkout', () => {
+  const script = fileURLToPath(new URL('./classify-paths.mjs', import.meta.url));
+  const write = (root, path, text) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  };
+  const git = (root, ...args) =>
+    execFileSync('git', ['-c', 'user.name=classify', '-c', 'user.email=classify@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd: root, encoding: 'utf8' }).trim();
+  const checkout = () => {
+    const root = mkdtempSync(join(tmpdir(), 'classify-paths-'));
+    for (const stem of ['select', 'combobox', 'autocomplete']) write(root, `docs/components/${stem}.md`, `# ${stem}\n`);
+    write(root, 'tests/browser/select.spec.ts', "import { test } from './helpers';\n");
+    write(root, 'tests/browser/combobox.spec.ts', "import { test } from './helpers';\n");
+    git(root, 'init', '-q', '-b', 'main');
+    return root;
+  };
+  const outputs = (root, base, head) =>
+    Object.fromEntries(
+      execFileSync('node', [script, '--event', 'pull_request', '--base', base, '--head', head, '--labels', ''], { cwd: root, encoding: 'utf8' })
+        .split('\n')
+        .filter((line) => /^[a-z0-9-]+=/.test(line))
+        .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]),
+    );
+
+  // `git diff --name-only` detects a rename and prints only the new path, so a file moved out of a family lost that
+  // family's specs.
+  it('a file moved from one family folder to another scopes both families', () => {
+    const root = checkout();
+    try {
+      write(root, 'src/Iodine.Headless/Select/LabeledValue.cs', 'namespace Iodine.Headless;\n\npublic readonly record struct LabeledValue(string Label);\n');
+      git(root, 'add', '-A');
+      git(root, 'commit', '-q', '-m', 'base');
+      const base = git(root, 'rev-parse', 'HEAD');
+      mkdirSync(join(root, 'src/Iodine.Headless/Combobox'), { recursive: true });
+      git(root, 'mv', 'src/Iodine.Headless/Select/LabeledValue.cs', 'src/Iodine.Headless/Combobox/LabeledValue.cs');
+      git(root, 'commit', '-q', '-m', 'move');
+      const result = outputs(root, base, git(root, 'rev-parse', 'HEAD'));
+      expect(result['l4']).toBe('scoped');
+      expect(result['families']).toBe('autocomplete combobox select');
+      expect(result['specs']).toBe('tests/browser/combobox.spec.ts tests/browser/select.spec.ts');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // A spec's local imports in every form TypeScript resolves: `import './x'` for its side effects, double quotes, and a
+  // `.js` suffix that names the `.ts` file.
+  it('reads a spec\'s imports with or without a binding, in either quote, and with a .js suffix', () => {
+    const root = checkout();
+    try {
+      write(
+        root,
+        'tests/browser/autocomplete.spec.ts',
+        ["import './setup-autocomplete';", 'import { gotoCombobox } from "./combobox.helpers";', "import { cases } from './select.cases.js';", ''].join('\n'),
+      );
+      for (const module of ['setup-autocomplete', 'combobox.helpers', 'select.cases']) write(root, `tests/browser/${module}.ts`, 'export {};\n');
+      const imports = readRepository(root).specImports.get('tests/browser/autocomplete.spec.ts');
+      expect([...(imports ?? [])].sort()).toEqual([
+        'tests/browser/combobox.helpers.ts',
+        'tests/browser/select.cases.ts',
+        'tests/browser/setup-autocomplete.ts',
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

@@ -571,3 +571,35 @@ describe('L4 judged per project', () => {
     });
   });
 });
+
+// Review of the audit F7 change (2026-12-01): a project whose run of a title never started (its worker died, the run
+// was interrupted) leaves the title with `results: []`. That is not a skip: the title proves nothing there, so the run
+// is listed and reported as not run, and the check fails, instead of the other project's red passing alone.
+describe('L4 runs that never started', () => {
+  const title = 'tests/browser/select-nav.spec.ts::keeps the placement';
+  const report = JSON.stringify({
+    suites: [
+      {
+        file: 'select-nav.spec.ts',
+        specs: [{ title: 'keeps the placement', tests: [{ projectName: 'server', results: [{ status: 'failed' }] }, { projectName: 'wasm', results: [] }] }],
+        suites: [],
+      },
+    ],
+  });
+
+  it('are read as not run, apart from a skipped result', () => {
+    const outcomes = redCheck.playwrightProjectOutcomes(report);
+    expect(Object.fromEntries(outcomes.get(title) ?? [])).toEqual({ server: 'failed', wasm: 'notrun' });
+  });
+
+  it('keep an entry of their own, which the verdict reports as not run, so the other project\'s red does not pass alone', () => {
+    const split = redCheck.splitByProject({ added: [title], coverage: [], projectCoverage: new Map(), results: redCheck.playwrightProjectOutcomes(report) });
+    expect(split.added).toEqual([`${title} [server]`, `${title} [wasm]`]);
+    expect(judge(split.added, split.outcomes)).toMatchObject({ red: [`${title} [server]`], notRun: [`${title} [wasm]`], ok: false });
+  });
+
+  it('fail a coverage title too', () => {
+    const split = redCheck.splitByProject({ added: [], coverage: [title], projectCoverage: new Map(), results: new Map([[title, new Map([['server', 'passed'], ['wasm', 'notrun']])]]) });
+    expect(judgeCoverage(split.coverage, split.outcomes)).toMatchObject({ passed: [`${title} [server]`], notRun: [`${title} [wasm]`], ok: false });
+  });
+});

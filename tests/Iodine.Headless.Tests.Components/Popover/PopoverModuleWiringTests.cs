@@ -76,6 +76,21 @@ public sealed class PopoverModuleWiringTests : IDisposable
         Assert.True(viewport.Children[0].HasAttribute("data-current"));
     }
 
+    // Issue 176 (audit F3, 2026-12-01; ADR 04 Amendments 2026-12-01): the `popup` module attaches the viewport role at the
+    // element's insertion, from the session the element names, before the attach from OnAfterRender adopts it.
+    [Fact(DisplayName = "port: the viewport names its interactions session in data-iodine-viewport, the token its attach carries")]
+    [Trait("Requirement", "PSH-ANI-05")]
+    [Trait("Requirement", "POP-ANI-10")]
+    public void The_viewport_names_its_session_for_the_attach_at_insertion()
+    {
+        IRenderedComponent<PopupTestHost> cut = Render(new PopoverSpec { DefaultOpen = true, Viewport = true });
+
+        string? token = cut.Find("[data-testid=\"viewport\"]").GetAttribute("data-iodine-viewport");
+        Assert.NotNull(token);
+        Assert.StartsWith("base-ui-", token, StringComparison.Ordinal);
+        Assert.Contains($"\"sessionToken\":\"{token}\"", test.LastPopupOptions("viewport"), StringComparison.Ordinal);
+    }
+
     [Fact(DisplayName = "port: the trigger-change report writes the instant on the positioner, the popup and the viewport while open")]
     [Trait("Requirement", "POP-ANI-07")]
     [Trait("Requirement", "POP-DOM-18")]

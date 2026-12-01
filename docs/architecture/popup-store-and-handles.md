@@ -7,7 +7,7 @@
 | Tests | `packages/react/test/popupConformanceTests.tsx`, `test/detachedTriggersConformanceTests.tsx`, `test/viewportConformanceTests.tsx`, `test/popupFocusPropsTests.tsx`; `utils/popups/{store,popupTriggerMap,popupHandle,inlineRect}.test.ts`, `utils/popups/{popupStoreUtils,useTriggerFocusGuards}.test.tsx`, `utils/popups/popupStoreUtils.spec.ts` (type-level only), `utils/{useSwipeDismiss,usePopupViewport}.test.tsx`, `utils/popupStateMapping.test.ts` |
 | Prefix | `PSH` |
 | Status | approved |
-| Revised | 2026-11-30 |
+| Revised | 2026-12-01 |
 | Used by | `dialog.md` (DLG), `alert-dialog.md` (ADL), `drawer.md` (DRW), `popover.md` (POP), `menu.md` (MNU), `context-menu.md` (CTX), `menubar.md` (MBR), `tooltip.md` (TIP), `preview-card.md` (PRV), `select.md` (SEL), `combobox.md` (CMB), `autocomplete.md` (AUT), `navigation-menu.md` (NAV), `toast.md` (TST). See §6 for which pieces each uses. |
 
 ## 1. Purpose
@@ -323,6 +323,7 @@ Store context (`store.ts:127-144`): `triggerElements` (the trigger registry), `p
 - **PSH-STA-33** — MUST. The registry maps ids to elements in insertion order; adding an id that already exists replaces its element (the old element is no longer registered); deleting removes the id; `size` is the number of ids; lookups by element scan all entries.
   Source: `utils/popups/popupTriggerMap.ts:36-128`. Test: [L1] `popupTriggerMap.test.ts` "adds and retrieves elements by id", "replaces an existing element when the id is reused", "deletes elements by id", "does not duplicate when the same element is added twice with the same id"; `popupStoreUtils.test.tsx` "stores and retrieves elements by id", "replaces a registered element when the id is reused", "deletes an element and no longer matches it".
   Port note 2026-10-27 (M4 track 1, [issue 117](https://github.com/JakeMurrayDev/Iodine.Headless/issues/117)): identity settled by the orchestrator 2026-10-27 (design point 6 of the brief's deliverable 3): an element is the registering part plus its `ElementReference` (`PopupTriggerElement`), registered at the trigger's parameter set with the part alone and re-registered after the render that gives it an element, so two registrations are the same element only when the same part registers the same element reference (L1 `PopupTriggerRegistryTests`, `popupTriggerMap.test.ts` and `popupStoreUtils.test.tsx` titles, and "port: two registrations are the same element only when the same part registers the same element reference").
+  Port note (2026-12-01, audit 2026-12-01 popup-floating F4; ADR 16): Base UI's Map registers, finds and removes a trigger in constant time; the port's registry scanned its list, so many detached triggers sharing one handle mounted in O(n²). Past eight triggers it keeps an id index and leaves holes that a compaction closes, so each operation is constant time amortized, registration order kept; eight or fewer scan as before and allocate nothing more. [L1] `PopupTriggerRegistryTests` "Port_registering_looking_up_and_removing_many_triggers_takes_linear_time".
 
 #### 4.3.7 Handles
 

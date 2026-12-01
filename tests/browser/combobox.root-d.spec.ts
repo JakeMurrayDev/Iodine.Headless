@@ -506,16 +506,13 @@ test.describe('<Combobox.Root />', () => {
       expect((await recorded(fixture, 'data-input-changes')).slice(before)).not.toContain(':input-clear');
     });
 
+    // 1a8ebbd5's wait for the filtered list before the press is removed (the Combobox audit's test-history review,
+    // 2026-12-01): without it the title passed 10 of 10 on Server under 150 ms each way, so the race it hid no longer exists.
     test('shows every item when selection reopens the popup', async ({ page, mode }) => {
-      const fixture = await gotoRoot(page, mode, { case: 'selection-reopen', animations: 1 });
+      await gotoRoot(page, mode, { case: 'selection-reopen', animations: 1 });
 
       const field = input(page);
       await typeInto(field, 'ap');
-      // Deviation (2026-11-11): on Server the popup's `interactions` handle attaches a round trip after the open renders, and a
-      // press before it is an outside press (a logged CI-like run: OutsidePress, no item click); Base UI's click lands on the
-      // settled popup, so the press waits for it, as the fixtures' `data-attached` wait does for the first gesture.
-      await expect(page.getByRole('option')).toHaveCount(2);
-      await settle(fixture);
       await pressOption(option(page, 'apple'));
 
       const popup = page.getByTestId('popup');

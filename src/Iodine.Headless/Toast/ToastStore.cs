@@ -76,6 +76,9 @@ internal sealed class ToastStore<TData> : ComponentStore<ToastStoreState<TData>>
     // Root's element by its toast's id, the latest registration winning (TST-ANI-08, TST-ANI-09); non-notifying.
     private readonly Dictionary<string, ToastElementRegistration> elements = new(StringComparer.Ordinal);
     private bool areTimersPaused;
+    // TST-PTR-03 (audit F3): a leave that reached the store while a toast was ending, applied once none is (Base UI's
+    // markedReadyForMouseLeaveRef with flushMouseLeave's live read, ToastViewport.tsx:136-151); non-notifying.
+    private bool leavePending;
     private int handOffRevision;
     private bool disposed;
 
@@ -338,16 +341,25 @@ internal sealed class ToastStore<TData> : ComponentStore<ToastStoreState<TData>>
     {
         switch (kind)
         {
-            // TST-PTR-01.
+            // TST-PTR-01: an enter also cancels a held leave.
             case "enter":
+                leavePending = false;
                 PauseTimers();
                 SetHovering(true);
                 break;
 
-            // TST-PTR-02..04 (flushMouseLeave).
+            // TST-PTR-02..04 (flushMouseLeave). The module holds a leave while its view says a toast is ending or a touch is
+            // active; its view can be a round trip stale on Server, so the store reads its own list too (audit F3).
             case "leave":
-                SetHovering(false);
-                ResumeUnlessExpandedOrOutOfFocus();
+                if (State.Toasts.HasEnding)
+                {
+                    leavePending = true;
+                }
+                else
+                {
+                    ApplyLeave();
+                }
+
                 break;
 
             // TST-FOC-05, TST-PTR-25.
@@ -468,6 +480,14 @@ internal sealed class ToastStore<TData> : ComponentStore<ToastStoreState<TData>>
 
     // For the tests: whether a timer record exists for the toast.
     internal bool HasTimer(string id) => timers.ContainsKey(id);
+
+    // TST-PTR-02 (flushMouseLeave's write).
+    private void ApplyLeave()
+    {
+        leavePending = false;
+        SetHovering(false);
+        ResumeUnlessExpandedOrOutOfFocus();
+    }
 
     private void ResumeUnlessExpandedOrOutOfFocus()
     {
@@ -611,6 +631,13 @@ internal sealed class ToastStore<TData> : ComponentStore<ToastStoreState<TData>>
         ToastStoreState<TData> state = State;
         ToastList<TData> list = new(toasts);
         SetState(clearInteraction ? state with { Toasts = list, Hovering = false, Focused = false } : state with { Toasts = list });
+
+        // TST-PTR-03: the effect on hasTransitioningToasts (ToastViewport.tsx:151) applies a held leave once no toast is
+        // ending.
+        if (leavePending && !State.Toasts.HasEnding)
+        {
+            ApplyLeave();
+        }
     }
 
     // TST-STA-18, TST-STA-23 (scheduleTimer, store.ts:418-435).

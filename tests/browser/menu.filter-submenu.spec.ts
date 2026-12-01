@@ -906,6 +906,56 @@ test.describe('detached triggers of a filterable menu', () => {
   });
 });
 
+// MNU-KEY-32 (MenuFilterList.tsx:43-73, moveHighlightFrom.ts; the Menu audit's F9, 2026-12-01): a plain submenu closing on
+// its filterable parent's main-axis key hands focus back to the parent's input, and the parent moves on from the trigger in
+// the same dispatch: one keyboard report for the item it lands on, and none at all for a step that would escape the list,
+// whose trigger gets the highlight back from the submenu's return (useVirtualFocusParentHandoff.ts:30-44, reason none).
+test.describe('closing a plain submenu on the filterable parent\'s main-axis key', () => {
+  async function openChild(page: Page, mode: RenderMode, before: boolean): Promise<{ fixture: Locator; reported: () => Promise<string[]> }> {
+    const fixture = await render(page, mode, { child: 'plain', closed: true, orientation: 'horizontal', before: before ? 'First' : '', label: 'More', after: 'Last', children: 'Child' });
+    await page.getByRole('button', { name: 'Actions' }).focus();
+    await page.keyboard.press('Enter');
+    const parentInput = page.getByRole('searchbox', { name: 'Filter actions' });
+    await expect(parentInput).toBeFocused();
+    // The keyboard open highlights the first item.
+    if (before) {
+      await page.keyboard.press('ArrowRight');
+    }
+    await expect(item(page, 'More')).toHaveAttribute('data-highlighted', '');
+    await page.keyboard.press('ArrowDown');
+    await expect(item(page, 'Child')).toBeFocused();
+    // The submenu's real focus cleared the parent's highlight.
+    await expect(parentInput).not.toHaveAttribute('aria-activedescendant', /.+/);
+    await expect.poll(async () => ((await fixture.getAttribute('data-highlights')) ?? '').split('|').at(-1)).toBe('none:none:');
+    const mark = ((await fixture.getAttribute('data-highlights')) ?? '').split('|').filter(Boolean).length;
+    return { fixture, reported: async () => ((await fixture.getAttribute('data-highlights')) ?? '').split('|').filter(Boolean).slice(mark) };
+  }
+
+  test('port: the parent moves on from the trigger with one report', async ({ page, mode }) => {
+    const { reported } = await openChild(page, mode, true);
+
+    await page.keyboard.press('ArrowLeft');
+
+    await expect(item(page, 'Child')).toHaveCount(0);
+    await expect(item(page, 'First')).toHaveAttribute('data-highlighted', '');
+    await expect.poll(reported).toEqual(['First:keyboard:ArrowLeft']);
+    await page.waitForTimeout(100);
+    expect(await reported()).toEqual(['First:keyboard:ArrowLeft']);
+  });
+
+  test('port: a step that would escape the list leaves the trigger highlighted with no keyboard report', async ({ page, mode }) => {
+    const { reported } = await openChild(page, mode, false);
+
+    await page.keyboard.press('ArrowLeft');
+
+    await expect(item(page, 'Child')).toHaveCount(0);
+    await expect(item(page, 'More')).toHaveAttribute('data-highlighted', '');
+    await expect.poll(reported).toEqual(['More:none:']);
+    await page.waitForTimeout(100);
+    expect(await reported()).toEqual(['More:none:']);
+  });
+});
+
 test.describe('closing a filtered submenu portaled into a shadow root', () => {
   // MNU-KEY-32. Playwright's locators pierce the open shadow root.
   test('moves a filterable parent on when a submenu portaled into a shadow root closes', async ({ page, mode }) => {

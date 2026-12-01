@@ -341,6 +341,25 @@ public sealed class NumberFieldRootTypingTests : IDisposable
         Assert.Equal(string.Empty, test.Text);
     }
 
+    // Audit finding F12 (2026-12-01): the browser wrote the autofilled number into the hidden input, and React's controlled
+    // hidden input puts its value back after a canceled change (NumberFieldRoot.tsx:510-530). Outside a field nothing else
+    // re-sends the hidden input's options, so the rejected number stayed and submitted.
+    [Fact(DisplayName = "port: a canceled autofill outside a field puts the stored value back in the hidden input (F12, NUM-FRM-05)")]
+    [Trait("Requirement", "NUM-FRM-05")]
+    [Trait("Requirement", "NUM-EVT-04")]
+    public async Task A_canceled_autofill_outside_a_field_puts_the_stored_value_back_in_the_hidden_input()
+    {
+        Render(p => p.Add(x => x.DefaultValue, 5), cancel: true);
+        int sent = test.FormOptions.Count;
+
+        await test.AutofillAsync(root!, 1000);
+
+        Assert.Equal(1000, Assert.Single(changes).Value);
+        Assert.Equal(5, root!.Instance.CurrentValue);
+        Assert.True(test.FormOptions.Count > sent, "The hidden input's options were not sent again.");
+        Assert.Equal("5", test.FormOptions[^1].Value);
+    }
+
     // Base UI's App keeps the value in useState and sets it from onValueChange: the stepper host's controlled mode.
     [Fact(DisplayName = "prevents the raw value from going below the `min` prop")]
     [Trait("Requirement", "NUM-API-05")]

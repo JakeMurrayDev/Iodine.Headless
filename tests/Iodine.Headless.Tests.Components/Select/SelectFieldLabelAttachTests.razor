@@ -37,7 +37,7 @@
         runtime.Release();
 
         Assert.True(await HeldAttachRuntime.SentUpdateAsync(Renderer.Dispatcher, FormHandle, options => IsLabel(options) && ControlId(options) == "country"));
-        Assert.Single(Form.Invocations["attach"], invocation => IsLabel((string)invocation.Arguments[1]!));
+        Assert.Single(OnRenderer(() => Form.Invocations["attach"].ToArray()), invocation => IsLabel((string)invocation.Arguments[1]!));
     }
 
     private static bool IsLabel(string options) => FieldTestContext.Parse(options).Label is not null;

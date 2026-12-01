@@ -255,6 +255,68 @@ public sealed class AsyncChangeCallbackTests : IDisposable
         Assert.Equal("The open change's rest failed on purpose.", error.Message);
     }
 
+    // The review of the audit's fixes, item 2: a request a module's decision or report starts runs outside any part's event
+    // dispatch, so the callback's rest is unscoped. Before the fixes it faulted the request, which the part's own Observe
+    // routed to DispatchExceptionAsync; it must still reach the part's error boundary, not end the circuit or vanish.
+    [Fact(DisplayName = "port: the failure of an OnCheckedChange's rest after the module's toggle decision reaches the checkbox's error boundary")]
+    [Trait("Requirement", "ADR16-8")]
+    [Trait("Requirement", "CHK-EVT-04")]
+    public async Task The_failure_of_an_OnCheckedChanges_rest_after_the_modules_toggle_decision_reaches_the_checkboxs_error_boundary()
+    {
+        TaskCompletionSource pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        IRenderedComponent<RecordingErrorBoundary> cut = checkboxes.Context.Render<RecordingErrorBoundary>(p => p
+            .AddChildContent<CheckboxRoot>(c => c.Add(x => x.OnCheckedChange, async (ValueChangeEventArgs<bool> _) =>
+            {
+                await pending.Task;
+                throw new InvalidOperationException("The checked change's rest failed on purpose.");
+            })));
+
+        Assert.Equal("run", await checkboxes.DecideToggleAsync(cut));
+        Assert.Equal("true", cut.Find("[role=checkbox]").GetAttribute("aria-checked"));
+        Assert.Empty(cut.Instance.Errors);
+
+        pending.SetResult();
+        cut.WaitForAssertion(() => Assert.Single(cut.Instance.Errors), TimeSpan.FromSeconds(5));
+        Assert.Equal("The checked change's rest failed on purpose.", cut.Instance.Errors[0].Message);
+    }
+
+    // The review, item 3: a popup open change that a module's report starts returns once it has committed. Its callers'
+    // follow-ups (Menu's CloseTreeAsync closing menu after menu, PopupStore clearing the active trigger, Combobox's
+    // close-from-inside notice) neither wait for the consumer's rest nor are skipped when the rest fails.
+    [Fact(DisplayName = "port: a popup open change started outside a part's dispatch returns at its commit, before the callback's rest")]
+    [Trait("Requirement", "POP-EVT-03")]
+    [Trait("Requirement", "EVD-ALG-04")]
+    public async Task A_popup_open_change_started_outside_a_parts_dispatch_returns_at_its_commit()
+    {
+        TaskCompletionSource pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        IRenderedComponent<PopupTestHost> cut = popovers.Render((builder, host) => PopoverTree.Build(builder, new PopoverSpec
+        {
+            DefaultOpen = true,
+            DefaultTriggerId = "trigger-1",
+            OnOpenChange = EventCallback.Factory.Create<ValueChangeEventArgs<bool>>(host, async (ValueChangeEventArgs<bool> _) =>
+            {
+                await pending.Task;
+                throw new InvalidOperationException("The open change's rest failed on purpose.");
+            }),
+        }));
+        PopoverRoot<int> root = cut.FindComponent<PopoverRoot<int>>().Instance;
+        Task<bool>? request = null;
+
+        // A statement lambda: the dispatcher must not wait for the request, whose completion is what the title asserts.
+        await cut.InvokeAsync(() =>
+        {
+            request = root.Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.OutsidePress));
+        });
+
+        Assert.True(request!.IsCompletedSuccessfully);
+        Assert.True(await request);
+        Assert.Equal("false", cut.Find("[data-testid=\"trigger-1\"]").GetAttribute("aria-expanded"));
+
+        pending.SetResult();
+        await cut.InvokeAsync(() => pending.Task);
+        Assert.True(request.IsCompletedSuccessfully);
+    }
+
     private IRenderedComponent<PopupTestHost> RenderPopover(TaskCompletionSource pending, bool cancelAfterAwait, bool cancelFirst) =>
         popovers.Render((builder, host) => PopoverTree.Build(builder, new PopoverSpec
         {

@@ -2677,6 +2677,32 @@ describe('list navigation rows without a Base UI title (port)', () => {
     expect(seen).toEqual([harness.item(0).id]);
   });
 
+  // The audit of 2026-12-01 (Composite F4; CMP-ALG-08's virtualized gaps, AriaCombobox.tsx:1076's `listRef.current.length`):
+  // a virtualized list's padded elements are built once per registry rebuild, not on every read (several per key).
+  it('port: a virtualized list builds its padded elements once per registry rebuild, not once per key', async () => {
+    const itemCount = 10_000;
+    const harness = app({ reference: 'input', floatingRole: 'listbox', items: ['a', 'b', 'c'], session: { open: true }, list: { virtual: true, loopFocus: false, itemCount } });
+    harness.reference.focus();
+    const from = vi.spyOn(Array, 'from');
+    const padded = (): number => from.mock.calls.filter(([source]) => (source as { length?: number }).length === itemCount).length;
+
+    for (let press = 0; press < 3; press += 1) {
+      keyDown(harness.reference, 'ArrowDown');
+    }
+    await waitFor(() => {
+      expect(harness.activeIndex).toBe(2);
+    });
+    const afterKeys = padded();
+    harness.setItems(['a', 'b', 'c', 'd']);
+    keyDown(harness.reference, 'ArrowDown');
+    await waitFor(() => {
+      expect(harness.activeIndex).toBe(3);
+    });
+
+    // At most one build for the keys on the attach's registry, and one for the rebuild that added "d".
+    expect([afterKeys <= 1, padded() - afterKeys <= 1]).toEqual([true, true]);
+  });
+
   it('port: in grid mode a typeable combobox input with no highlight keeps ArrowLeft and ArrowRight for its caret (CMB-KEY-13)', () => {
     const harness = app({
       reference: 'input',

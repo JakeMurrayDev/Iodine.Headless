@@ -2300,6 +2300,48 @@ describe('composite registrations from C# (M5)', () => {
   });
 });
 
+// The audit of 2026-12-01 (Composite F3): C# sends the registrations only when they changed, so an `update` without `items`
+// keeps the module's; one with them replaces them. An element the DOM replaced under a kept id is still picked up.
+describe('composite registrations kept across an update without them (port)', () => {
+  type ItemsChange = { ids: string[] };
+
+  /** Sends `update` with `overrides` and no `items`, as C# does when only an option changed. */
+  function updateWithoutItems(group: Group, overrides: Partial<CompositeOptions> = {}): void {
+    const { items: _items, ...rest } = { ...group.options, ...overrides };
+    group.handle.update(JSON.stringify(rest));
+  }
+
+  it('port: an update without registrations keeps the items, and one with them replaces them', async () => {
+    const group = mountItems(['a', 'b', 'c'], { reportItems: true });
+    const [a, b, c] = ['a', 'b', 'c'].map((testId) => byTestId(testId).id);
+
+    updateWithoutItems(group, { orientation: 'vertical' });
+    byTestId('a').focus();
+    keyDown(byTestId('a'), 'ArrowDown');
+    await flushMicrotasks();
+    expect(document.activeElement).toBe(byTestId('b'));
+
+    byTestId('c').remove();
+    group.update();
+    expect(group.fake.reported<ItemsChange>('OnItemsChange')).toEqual([{ ids: [a, b, c] }, { ids: [a, b] }]);
+  });
+
+  it('port: an update without registrations resolves an item again when its element left the document', async () => {
+    const group = mountItems(['a', 'b'], { reportItems: true });
+    const old = byTestId('b');
+    const replacement = item('b2');
+    replacement.id = old.id;
+    old.replaceWith(replacement);
+
+    updateWithoutItems(group, { orientation: 'vertical' });
+    byTestId('a').focus();
+    keyDown(byTestId('a'), 'ArrowDown');
+    await flushMicrotasks();
+
+    expect(document.activeElement).toBe(replacement);
+  });
+});
+
 // CMP-STA-16 (`guess`, MAY) restated (design point 4 (a), settled by the orchestrator 2026-11-04; [L2] → [L3]): React's
 // first-render guess has no counterpart under registration by id, where an item's index is -1 until the first
 // publication (CMP-STA-15). What the guess buys, a correct index on the first publication with no corrective one, holds

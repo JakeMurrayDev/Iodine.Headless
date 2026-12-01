@@ -13,7 +13,7 @@ namespace Iodine.Headless.Interop;
 /// </param>
 /// <param name="Request">
 /// The number a trigger's handle gave the request, which the session answers in <see cref="InteractionsSessionOptions.Ran"/>
-/// once the popup's store ran it, committed or not (ADR 04 Amendments 2026-12-01); 0, the default, for a request of another
+/// once the popup's store ran it, committed or not; 0, the default, for a request of another
 /// handle.
 /// </param>
 internal sealed record InteractionsRequest(bool Open, string Reason, EventSnapshot? Event, string? TriggerId, bool Instant = false, int Request = 0);
@@ -31,7 +31,7 @@ internal sealed record InteractionsRequest(bool Open, string Reason, EventSnapsh
 /// </param>
 /// <param name="Request">
 /// The number the trigger's handle gave the press, which the session answers in
-/// <see cref="InteractionsSessionOptions.Ran"/> once the press ran, committed, canceled or vetoed (ADR 04 Amendments 2026-12-01).
+/// <see cref="InteractionsSessionOptions.Ran"/> once the press ran, committed, canceled or vetoed.
 /// </param>
 internal sealed record InteractionsPress(bool Open, string Reason, string? TriggerId, string InteractionType, EventSnapshot Event, bool Deferred = false, int Request = 0);
 
@@ -47,7 +47,7 @@ internal sealed record InteractionsPress(bool Open, string Reason, string? Trigg
 /// </param>
 /// <param name="Request">
 /// The number the trigger's handle gave the press, which the session answers in
-/// <see cref="InteractionsSessionOptions.Ran"/> once the press ran, committed, canceled or vetoed (ADR 04 Amendments 2026-12-01).
+/// <see cref="InteractionsSessionOptions.Ran"/> once the press ran, committed, canceled or vetoed.
 /// </param>
 internal sealed record InteractionsPressing(bool Open, string Reason, string? TriggerId, string InteractionType, bool Deferred = false, int Request = 0);
 

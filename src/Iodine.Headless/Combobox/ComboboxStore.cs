@@ -1577,17 +1577,15 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
     // Base UI's `store.set('activeIndex', …)` in the post-commit highlight (AriaCombobox.tsx:1104-1202): the index moves, and
     // the module is asked for it, with no emission; ResolvePendingHighlightAsync's reconciliation emits when the highlighted
     // item changed (the Autocomplete audit's F4, 2026-12-01).
-    private async Task MoveActiveIndexAsync(int? activeIndex)
+    private Task MoveActiveIndexAsync(int? activeIndex)
     {
         if (State.ActiveIndex != activeIndex)
         {
             Write(State with { ActiveIndex = activeIndex });
         }
 
-        if (requestHighlight is not null && listBehavior?.HighlightedIndex != activeIndex)
-        {
-            await requestHighlight(activeIndex);
-        }
+        // No state machine of its own (ADR 16): the request's task is the caller's to await.
+        return requestHighlight is not null && listBehavior?.HighlightedIndex != activeIndex ? requestHighlight(activeIndex) : Task.CompletedTask;
     }
 
     private async Task EmitHighlightAsync(int? index, EventSnapshot? @event)
@@ -2122,7 +2120,13 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
             }
             else
             {
-                await EmitHighlightAsync(null, null);
+                // Base UI's emitHighlight(undefined, -1) is a no-op when nothing was emitted; checked here, so the common
+                // path calls no async method (ADR 16).
+                if (lastHighlight.Emitted)
+                {
+                    await EmitHighlightAsync(null, null);
+                }
+
                 return;
             }
         }

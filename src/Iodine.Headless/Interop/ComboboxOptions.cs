@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Iodine.Headless.Interop;
 
 // ADR 04 Amendments 2026-11-03 (4) and (6) (chosen by the user 2026-11-03): the `combobox` component module under the
@@ -55,6 +57,7 @@ internal sealed record ComboboxOptions : TwinOptions
     /// Gets the number of the last input report C# had processed when it committed <see cref="Value"/>; the writer writes the
     /// value only when no newer report is out (the Combobox audit's F4, 2026-12-01).
     /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int InputAck { get; init; }
 
     /// <summary>Gets a value indicating whether the popup is open, for Enter's activation.</summary>

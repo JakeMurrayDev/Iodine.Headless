@@ -71,7 +71,7 @@ public sealed class ComboboxTwinContractTests
         JSRuntimeInvocation attach = Assert.Single(module.Invocations["attach"]);
         Assert.Equal("base-ui-1", attach.Arguments[0]);
         Assert.Equal(
-            """{"part":"input","insidePopup":false,"inline":false,"disabled":false,"readOnly":false,"multiple":false,"hasValue":false,"virtualized":false,"valueRevision":0,"inputAck":0,"open":false,"mounted":false,"rtl":false,"touchOpened":false,"decidesKeyDown":false,"decidesPress":false,"focusOnAttach":false}""",
+            """{"part":"input","insidePopup":false,"inline":false,"disabled":false,"readOnly":false,"multiple":false,"hasValue":false,"virtualized":false,"valueRevision":0,"open":false,"mounted":false,"rtl":false,"touchOpened":false,"decidesKeyDown":false,"decidesPress":false,"focusOnAttach":false}""",
             attach.Arguments[1]);
         Assert.IsType<DotNetObjectReference<ComboboxTwin>>(attach.Arguments[2]);
         JSRuntimeInvocation update = Assert.Single(handle.Invocations["update"]);

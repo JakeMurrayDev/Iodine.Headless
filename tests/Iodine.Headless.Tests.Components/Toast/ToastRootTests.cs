@@ -123,6 +123,36 @@ public sealed class ToastRootTests : IDisposable
         Assert.Contains("clip-path: inset(50%)", alert.ParentElement!.GetAttribute("style"), StringComparison.Ordinal);
     }
 
+    // Audit F5 (2026-12-01): Base UI renders the toast's `title` and `description`, any node, in the alert
+    // (ToastViewport.tsx:263-272); the port's rich content is its form of a node title, and the Root is aria-hidden, so an
+    // alert that rendered only the strings announced nothing for a toast with rich content alone.
+    [Fact(DisplayName = "port: the alert of a high-priority toast renders its rich title and description content")]
+    [Trait("Requirement", "TST-DOM-05")]
+    [Trait("Requirement", "TST-A11Y-01")]
+    public void The_alert_of_a_high_priority_toast_renders_its_rich_title_and_description_content()
+    {
+        IRenderedComponent<ToastHost> cut = test.RenderHost();
+
+        test.Run(cut, () => test.Manager.Add(new ToastObject
+        {
+            Id = "rich",
+            Priority = ToastPriority.High,
+            TitleContent = builder =>
+            {
+                builder.OpenElement(0, "b");
+                builder.AddContent(1, "Payment failed");
+                builder.CloseElement();
+            },
+            Title = "plain title",
+            DescriptionContent = builder => builder.AddContent(0, "Card declined"),
+        }));
+
+        IElement alert = cut.Find("[role=alert]");
+        Assert.Equal("true", cut.Find("[data-testid=root]").GetAttribute("aria-hidden"));
+        Assert.Equal(["Payment failed", "Card declined"], alert.Children.Select(child => child.TextContent));
+        Assert.Equal("B", alert.Children[0].FirstElementChild?.TagName);
+    }
+
     [Fact(DisplayName = "port: a low-priority toast renders the dialog role and no alert")]
     [Trait("Requirement", "TST-ARIA-02")]
     [Trait("Requirement", "TST-ARIA-06")]

@@ -1,3 +1,5 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
 import { delayCircuit, expect, gotoFixture, test, type Page } from './helpers';
 import { gotoPopupFixture } from './suites/popupFixture';
 
@@ -117,33 +119,30 @@ test.describe('item indicator', () => {
 });
 
 test.describe('collation', () => {
-  // UTL-I18N-09..11 and ADR 01 decision 2's note of 2026-11-04: a subset of the L1 collation table
+  // UTL-I18N-09..11 and ADR 01 decision 2's notes of 2026-11-04 and 2026-12-01: the L1 collation table
   // (tests/Iodine.Headless.Tests/ListValues/Data/collation-table.json) run by the collator filter in the page's runtime, as
-  // `contains,startsWith,endsWith`. The expected answers are the L1 table's, Intl.Collator's.
-  const subset: Record<string, string> = {
-    'en-US|Résumé|resume': 'true,true,true',
-    'en-US|Résumé|resume': 'false,false,false',
-    'en-US|Jean-Luc|jean luc': 'true,true,true',
-    'de-DE|Straße|strasse': 'false,true,false',
-    'en-US|Æther|aether': 'false,true,false',
-    'tr-TR|İstanbul|istanbul': 'true,true,true',
-    'tr-TR|ISPARTA|isparta': 'false,false,false',
-    'en-US|ＡＢＣ|abc': 'true,true,true',
-    'ja-JP|カタカナ|かたかな': 'true,true,true',
-  };
-
+  // `contains,startsWith,endsWith`. The expected answers are the table's, Intl.Collator's.
+  //
   // Restated 2026-11-19 (M6 track 6, issue 277; design point 5 (a), granted by the orchestrator 2026-11-18; the M6 plan's
   // decision 11 (a), chosen by the user 2026-11-18): the fixture host loads all globalization data
   // (BlazorWebAssemblyLoadAllGlobalizationData, for NumberField's cultures), so tr-TR and ja-JP are predefined on WebAssembly
   // too and every row holds on both modes. The `loaded` filter and the title "port: on WebAssembly a culture outside the
   // loaded ICU data compares under the root collation" are gone with the EFIGS-only data they described; the root-collation
   // fallback of a culture outside an application's loaded data stays a consumer fact in ADR 01.
+  //
+  // Restated 2026-12-01 (the audit's AUT F2 and F6): every row of the table, read here and embedded in the fixture, instead
+  // of a subset of nine copied by hand, so the search-collation and symbol rows run on WebAssembly's ICU too.
+  interface CollationRow { locale: string; text: string; query: string; contains: boolean; startsWith: boolean; endsWith: boolean }
+  const table = JSON.parse(readFileSync(new URL('../Iodine.Headless.Tests/ListValues/Data/collation-table.json', import.meta.url), 'utf8')) as { rows: CollationRow[] };
+
   test('port: the collator filter answers the collation table on both modes for every culture the runtime has data for', async ({ page, mode }) => {
     const fixture = await gotoFixture(page, mode, 'list-values-collation');
+    await expect(fixture).toHaveAttribute('data-rows', String(table.rows.length));
 
-    for (const [key, expected] of Object.entries(subset)) {
-      await expect(fixture.locator(`[data-row="${key}"]`)).toHaveText(expected);
-    }
+    const answers = await fixture.locator('[data-row]').evaluateAll((rows) => Object.fromEntries(rows.map((row) => [row.getAttribute('data-row'), row.textContent])));
+    const expected = Object.fromEntries(table.rows.map((row) => [`${row.locale}|${row.text}|${row.query}`, `${row.contains},${row.startsWith},${row.endsWith}`]));
+    test.info().annotations.push({ type: 'globalization', description: (await fixture.getAttribute('data-globalization')) ?? '' });
+    expect(answers).toEqual(expected);
   });
 });
 

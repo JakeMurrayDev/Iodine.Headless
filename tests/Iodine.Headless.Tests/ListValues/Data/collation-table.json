@@ -180,6 +180,195 @@
       "contains": false,
       "startsWith": false,
       "endsWith": false
+    },
+    {
+      "locale": "cs-CZ",
+      "text": "Česko",
+      "query": "cesko",
+      "case": "Czech search folds č to c",
+      "contains": true,
+      "startsWith": true,
+      "endsWith": true
+    },
+    {
+      "locale": "pl-PL",
+      "text": "Łódź",
+      "query": "lodz",
+      "case": "Polish search folds ł, ó and ź",
+      "contains": true,
+      "startsWith": true,
+      "endsWith": true
+    },
+    {
+      "locale": "hu-HU",
+      "text": "Győr",
+      "query": "gyor",
+      "case": "Hungarian search folds ő",
+      "contains": true,
+      "startsWith": true,
+      "endsWith": true
+    },
+    {
+      "locale": "ro-RO",
+      "text": "Timișoara",
+      "query": "timisoara",
+      "case": "Romanian search folds ș",
+      "contains": true,
+      "startsWith": true,
+      "endsWith": true
+    },
+    {
+      "locale": "lt-LT",
+      "text": "Šiauliai",
+      "query": "siauliai",
+      "case": "Lithuanian search folds š",
+      "contains": true,
+      "startsWith": true,
+      "endsWith": true
+    },
+    {
+      "locale": "lv-LV",
+      "text": "Rīga",
+      "query": "riga",
+      "case": "Latvian search folds ī",
+      "contains": true,
+      "startsWith": true,
+      "endsWith": true
+    },
+    {
+      "locale": "et-EE",
+      "text": "Pärnu",
+      "query": "parnu",
+      "case": "Estonian search folds ä",
+      "contains": true,
+      "startsWith": true,
+      "endsWith": true
+    },
+    {
+      "locale": "uk-UA",
+      "text": "Їжак",
+      "query": "іжак",
+      "case": "Ukrainian search folds ї to і",
+      "contains": true,
+      "startsWith": true,
+      "endsWith": true
+    },
+    {
+      "locale": "sl-SI",
+      "text": "Žalec",
+      "query": "zalec",
+      "case": "Slovenian search folds ž",
+      "contains": true,
+      "startsWith": true,
+      "endsWith": true
+    },
+    {
+      "locale": "de-DE",
+      "text": "Müller",
+      "query": "mul",
+      "case": "German search: ü is ue, so mul is no prefix",
+      "contains": false,
+      "startsWith": false,
+      "endsWith": false
+    },
+    {
+      "locale": "de-DE",
+      "text": "Müller",
+      "query": "mueller",
+      "case": "German search: ü matches ue, whole string",
+      "contains": false,
+      "startsWith": true,
+      "endsWith": false
+    },
+    {
+      "locale": "en-US",
+      "text": "Müller",
+      "query": "mul",
+      "case": "English folds ü to u",
+      "contains": true,
+      "startsWith": true,
+      "endsWith": false
+    },
+    {
+      "locale": "sv-SE",
+      "text": "Malmö",
+      "query": "malmo",
+      "case": "Swedish search keeps ö a letter of its own",
+      "contains": false,
+      "startsWith": false,
+      "endsWith": false
+    },
+    {
+      "locale": "es-ES",
+      "text": "España",
+      "query": "espana",
+      "case": "Spanish search keeps ñ a letter of its own",
+      "contains": false,
+      "startsWith": false,
+      "endsWith": false
+    },
+    {
+      "locale": "tr-TR",
+      "text": "Çanakkale",
+      "query": "canakkale",
+      "case": "Turkish search keeps ç a letter of its own",
+      "contains": false,
+      "startsWith": false,
+      "endsWith": false
+    },
+    {
+      "locale": "en-US",
+      "text": "C++",
+      "query": "c#",
+      "case": "a symbol is not punctuation",
+      "contains": false,
+      "startsWith": false,
+      "endsWith": false
+    },
+    {
+      "locale": "en-US",
+      "text": "a+b",
+      "query": "a$b",
+      "case": "plus sign against dollar sign",
+      "contains": false,
+      "startsWith": false,
+      "endsWith": false
+    },
+    {
+      "locale": "en-US",
+      "text": "€5",
+      "query": "$5",
+      "case": "currency signs",
+      "contains": false,
+      "startsWith": false,
+      "endsWith": false
+    },
+    {
+      "locale": "en-US",
+      "text": "apple pie",
+      "query": "$",
+      "case": "a symbol-only query",
+      "contains": false,
+      "startsWith": false,
+      "endsWith": false
+    },
+    {
+      "locale": "en-US",
+      "text": "a#b",
+      "query": "a-b",
+      "case": "the number sign is punctuation",
+      "contains": true,
+      "startsWith": true,
+      "endsWith": true
+    },
+    {
+      "locale": "en-US",
+      "text": "a°b",
+      "query": "a-b",
+      "case": "the degree sign is a symbol",
+      "contains": false,
+      "startsWith": false,
+      "endsWith": false
     }
   ]
 }

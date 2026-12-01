@@ -25,6 +25,29 @@ const rows = [
   ['ja-JP', 'ｶﾀｶﾅ', 'カタカナ', 'half-width katakana against katakana'],
   ['en-US', 'apple', '', 'empty query'],
   ['en-US', 'pie', 'apple pie', 'query longer than the item'],
+  // 2026-12-01 (the audit's AUT F2 and F6): `usage: 'search'` selects CLDR's search collation, which folds letters the
+  // standard collation keeps apart, and `ignorePunctuation` ignores punctuation, not symbols or currency signs.
+  ['cs-CZ', 'Česko', 'cesko', 'Czech search folds č to c'],
+  ['pl-PL', 'Łódź', 'lodz', 'Polish search folds ł, ó and ź'],
+  ['hu-HU', 'Győr', 'gyor', 'Hungarian search folds ő'],
+  ['ro-RO', 'Timișoara', 'timisoara', 'Romanian search folds ș'],
+  ['lt-LT', 'Šiauliai', 'siauliai', 'Lithuanian search folds š'],
+  ['lv-LV', 'Rīga', 'riga', 'Latvian search folds ī'],
+  ['et-EE', 'Pärnu', 'parnu', 'Estonian search folds ä'],
+  ['uk-UA', 'Їжак', 'іжак', 'Ukrainian search folds ї to і'],
+  ['sl-SI', 'Žalec', 'zalec', 'Slovenian search folds ž'],
+  ['de-DE', 'Müller', 'mul', 'German search: ü is ue, so mul is no prefix'],
+  ['de-DE', 'Müller', 'mueller', 'German search: ü matches ue, whole string'],
+  ['en-US', 'Müller', 'mul', 'English folds ü to u'],
+  ['sv-SE', 'Malmö', 'malmo', 'Swedish search keeps ö a letter of its own'],
+  ['es-ES', 'España', 'espana', 'Spanish search keeps ñ a letter of its own'],
+  ['tr-TR', 'Çanakkale', 'canakkale', 'Turkish search keeps ç a letter of its own'],
+  ['en-US', 'C++', 'c#', 'a symbol is not punctuation'],
+  ['en-US', 'a+b', 'a$b', 'plus sign against dollar sign'],
+  ['en-US', '€5', '$5', 'currency signs'],
+  ['en-US', 'apple pie', '$', 'a symbol-only query'],
+  ['en-US', 'a#b', 'a-b', 'the number sign is punctuation'],
+  ['en-US', 'a°b', 'a-b', 'the degree sign is a symbol'],
 ];
 
 function filter(locale) {

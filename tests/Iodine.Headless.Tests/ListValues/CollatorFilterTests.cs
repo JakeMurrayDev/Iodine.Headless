@@ -61,15 +61,22 @@ public sealed class CollatorFilterTests
 
     // ICU's `base` strength ignores width and kana type too, so they join the defaults on the collation table's evidence
     // (design point 3 of M5 track 4, settled by the orchestrator 2026-11-04): without them three rows differed.
-    [Fact(DisplayName = "port: the default comparison ignores case, non-spacing marks, symbols, kana type and width, and caller options replace it")]
+    // Restated 2026-12-01 (the audit's AUT F2 and F6; ADR 01 decision 2's note of 2026-12-01): Intl's `usage: 'search'` and
+    // `ignorePunctuation` belong to the comparer, the culture's search collation with ignorable punctuation, so
+    // IgnoreSymbols, which also ignores symbols and currency signs, left the defaults.
+    [Fact(DisplayName = "port: the default comparison is the culture's search collation with ignorable punctuation, ignoring case, non-spacing marks, kana type and width, and caller options replace the options")]
     [Trait("Requirement", "UTL-I18N-08")]
-    public void The_default_comparison_ignores_case_marks_symbols_kana_type_and_width_and_caller_options_replace_it()
+    public void The_default_comparison_is_the_search_collation_with_ignorable_punctuation_and_caller_options_replace_the_options()
     {
         CultureInfo culture = new("en-US");
+        CollatorFilter filter = CollatorFilter.Create(culture);
 
-        Assert.Equal(CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace | CompareOptions.IgnoreSymbols | CompareOptions.IgnoreKanaType | CompareOptions.IgnoreWidth, CollatorFilter.Create(culture).Options);
+        Assert.Equal(CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace | CompareOptions.IgnoreKanaType | CompareOptions.IgnoreWidth, filter.Options);
+        Assert.True(filter.Contains("Jean-Luc", "jean luc"));
+        Assert.False(filter.Contains("C++", "c#"));
+        Assert.True(CollatorFilter.Create(new CultureInfo("cs-CZ")).Contains("Česko", "cesko"));
         Assert.False(CollatorFilter.Create(culture, CompareOptions.None).Contains("Résumé", "resume"));
-        Assert.NotEqual(CollatorFilter.Create(culture), CollatorFilter.Create(culture, CompareOptions.IgnoreCase));
+        Assert.NotEqual(filter, CollatorFilter.Create(culture, CompareOptions.IgnoreCase));
     }
 
     [Theory(DisplayName = "port: the collation table row agrees with Intl.Collator")]

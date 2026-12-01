@@ -1,14 +1,16 @@
 @namespace Iodine.Headless.Fixtures.Client.ListValuesFixtures
 @using System.Globalization
+@using System.Text.Json
 @using Iodine.Headless.Utilities
 
 @*
-    The `list-values-collation` fixture (tests/browser/list-values.spec.ts; UTL-I18N-09..11, ADR 01 decision 2's note of
-    2026-11-04): a subset of the L1 collation table (tests/Iodine.Headless.Tests/ListValues/Data/collation-table.json) run by
-    the collator filter in the page's runtime, so WebAssembly's ICU data is measured beside Server's CoreCLR. Each row renders
-    its three predicates as `contains,startsWith,endsWith`, or `culture-not-found` when the runtime has no data for it.
+    The `list-values-collation` fixture (tests/browser/list-values.spec.ts; UTL-I18N-09..11, ADR 01 decision 2's notes of
+    2026-11-04 and 2026-12-01): every row of the L1 collation table (tests/Iodine.Headless.Tests/ListValues/Data/
+    collation-table.json, embedded in this assembly) run by the collator filter in the page's runtime, so WebAssembly's ICU
+    data is measured beside Server's CoreCLR. Each row renders its three predicates as `contains,startsWith,endsWith`, or
+    `culture-not-found` when the runtime has no data for it. Restated 2026-12-01 from a hand-copied subset of nine rows.
 *@
-<FixtureContainer Name="list-values-collation" data-globalization="@globalization">
+<FixtureContainer Name="list-values-collation" data-globalization="@globalization" data-rows="@s_rows.Length">
     <dl>
         @foreach ((string locale, string text, string query) in s_rows)
         {
@@ -19,18 +21,7 @@
 </FixtureContainer>
 
 @code {
-    private static readonly (string Locale, string Text, string Query)[] s_rows =
-    [
-        ("en-US", "Résumé", "resume"),
-        ("en-US", "Résumé", "resume"),
-        ("en-US", "Jean-Luc", "jean luc"),
-        ("de-DE", "Straße", "strasse"),
-        ("en-US", "Æther", "aether"),
-        ("tr-TR", "İstanbul", "istanbul"),
-        ("tr-TR", "ISPARTA", "isparta"),
-        ("en-US", "ＡＢＣ", "abc"),
-        ("ja-JP", "カタカナ", "かたかな"),
-    ];
+    private static readonly (string Locale, string Text, string Query)[] s_rows = ReadRows();
 
     private string globalization = string.Empty;
 
@@ -38,6 +29,20 @@
     {
         // What the runtime's globalization data is, for the report: the current culture and whether invariant mode is on.
         globalization = $"{CultureInfo.CurrentCulture.Name}|{(CultureInfo.GetCultures(CultureTypes.AllCultures).Length > 1 ? "icu" : "invariant")}";
+    }
+
+    private static (string Locale, string Text, string Query)[] ReadRows()
+    {
+        using Stream stream = typeof(ListValuesCollationFixture).Assembly.GetManifestResourceStream("collation-table.json")
+            ?? throw new InvalidOperationException("The collation table is not embedded.");
+        using JsonDocument table = JsonDocument.Parse(stream);
+        List<(string, string, string)> rows = [];
+        foreach (JsonElement row in table.RootElement.GetProperty("rows").EnumerateArray())
+        {
+            rows.Add((row.GetProperty("locale").GetString()!, row.GetProperty("text").GetString()!, row.GetProperty("query").GetString()!));
+        }
+
+        return [.. rows];
     }
 
     private static string Evaluate(string locale, string text, string query)

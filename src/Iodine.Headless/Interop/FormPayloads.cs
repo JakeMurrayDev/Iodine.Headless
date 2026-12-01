@@ -151,6 +151,16 @@ internal sealed record FormSubmitRequest
     public IReadOnlyList<FormControlState> Controls { get; init; } = [];
 }
 
+// FRM-API-05, FFI-FRM-04 (audit F2): a form element handle's `read`, the state of every enrolled control as a submission reads
+// it, for a validation no submission started.
+/// <summary>The state the module read from every control enrolled on a form, answering the form handle's <c>read</c>.</summary>
+internal sealed record FormControlStates
+{
+    /// <summary>Gets the state of every control enrolled on the form.</summary>
+    /// <value>The states, in the order the controls attached.</value>
+    public IReadOnlyList<FormControlState> Controls { get; init; } = [];
+}
+
 /// <summary>C#'s answer to a submission.</summary>
 internal sealed record FormSubmitAnswer
 {

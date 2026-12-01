@@ -30,6 +30,8 @@ public sealed class FieldTestContext : IDisposable
         FormHandle = FormModule.SetupModule("attach", _ => true);
         FormHandle.SetupVoid("update", _ => true).SetVoidResult();
         FormHandle.SetupVoid("dispose", _ => true).SetVoidResult();
+        // A form element's read answers nothing until a title primes it with the controls' states (FormModuleStandIn.PrimeRead).
+        FormRead = FormHandle.Setup<string?>("read", _ => true).SetResult(null);
         TransitionsModule = Context.JSInterop.SetupModule(TransitionsModulePath);
         TransitionsHandle = TransitionsModule.SetupModule("attach", _ => true);
         TransitionsHandle.SetupVoid("update", _ => true).SetVoidResult();
@@ -44,6 +46,9 @@ public sealed class FieldTestContext : IDisposable
     public BunitJSModuleInterop FormModule { get; }
 
     public BunitJSModuleInterop FormHandle { get; }
+
+    /// <summary>The planned answer of a form element handle's <c>read</c>: every enrolled control's state as JSON.</summary>
+    public JSRuntimeInvocationHandler<string?> FormRead { get; }
 
     public BunitJSModuleInterop TransitionsModule { get; }
 
@@ -233,6 +238,29 @@ internal sealed class FormModuleStandIn(FieldTestContext host)
         }
 
         /// <summary>
+        /// Primes the form element handle's <c>read</c> with every attached control's state as the module reads it, and
+        /// has each control without an id report a <c>sync</c> to its own twin, as the module's read does.
+        /// </summary>
+        public void PrimeRead<TComponent>(IRenderedComponent<TComponent> cut)
+            where TComponent : IComponent
+        {
+            List<FormControlState> controls = [];
+            foreach (Attached control in host.Module.Controls)
+            {
+                if (control.ElementId(cut) is { Length: > 0 } id)
+                {
+                    controls.Add(new FormControlState { Id = id, Value = control.DomValue, Validity = control.Native });
+                }
+                else
+                {
+                    control.Sync(cut);
+                }
+            }
+
+            host.FormRead.SetResult(JsonSerializer.Serialize(new FormControlStates { Controls = controls }, IodineJsonContext.Default.FormControlStates));
+        }
+
+        /// <summary>
         /// A native submission that reads every attached control as the module would: its id, the value it keeps and its
         /// native state.
         /// </summary>
@@ -311,6 +339,13 @@ internal sealed class FormModuleStandIn(FieldTestContext host)
         {
             Report(cut, "enter", null, sameForm);
             Settle(cut);
+        }
+
+        /// <summary>The module's <c>sync</c> report with the element's current state, as a form element's read asks for.</summary>
+        public void Sync<TComponent>(IRenderedComponent<TComponent> cut)
+            where TComponent : IComponent
+        {
+            Report(cut, "sync", null);
         }
 
         /// <summary>The module's report that the element already had focus when it was attached or enabled.</summary>

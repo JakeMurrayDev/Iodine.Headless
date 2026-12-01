@@ -159,6 +159,7 @@ public static class FixtureCatalog
         ["form-external-errors"] = new(typeof(FormExternalErrorsFixture)),
         ["form-errors"] = new(typeof(FormErrorsFixture)),
         ["form-registration"] = new(typeof(FormRegistrationFixture)),
+        ["form-actions"] = new(typeof(FormActionsFixture)),
         ["switch-basic"] = new(typeof(SwitchBasicFixture)),
         ["switch-labels"] = new(typeof(SwitchLabelsFixture)),
         ["switch-form"] = new(typeof(SwitchFormFixture)),

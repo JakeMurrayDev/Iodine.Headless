@@ -89,6 +89,28 @@ public sealed class FormTests : IDisposable
         Assert.Empty(calls);
     }
 
+    // FRM-API-05 (Form.tsx:91-99 calls every field's validate() before awaiting any; audit F13): three fields whose async
+    // validators are pending are all running before the first completes.
+    [Fact(DisplayName = "port: starts every field's validation before awaiting any of them")]
+    [Trait("Requirement", "FRM-API-05")]
+    [Trait("Requirement", "FRM-FRM-11")]
+    public async Task Starts_every_fields_validation_before_awaiting_any_of_them()
+    {
+        List<string> calls = [];
+        TaskCompletionSource<FieldValidationResult?> gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        IRenderedComponent<FormScenarios> cut = Context.Render<FormScenarios>(p => p
+            .Add(x => x.Scenario, Scenario.Concurrent)
+            .Add(x => x.Calls, calls)
+            .Add(x => x.Gate, gate.Task));
+
+        Task validation = cut.InvokeAsync(() => cut.Instance.Form.ValidateAsync());
+
+        Assert.Equal(["first", "second", "third"], calls);
+        Assert.False(validation.IsCompleted);
+        gate.SetResult(null);
+        await validation;
+    }
+
     // Issue 78's binding check: Blazor binds component parameters case-insensitively, so Razor's `@onsubmit` directive on
     // Form sets the OnSubmit parameter itself, with an EventCallback<EventArgs> it cannot take. Nothing named onsubmit can
     // reach Form's forwarded attributes, so no second Blazor handler runs for the submit event the form module owns.

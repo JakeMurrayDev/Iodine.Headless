@@ -64,8 +64,10 @@ public sealed class FormNumberFieldTests : IDisposable
     [Trait("Requirement", "FRM-FRM-11")]
     public async Task Validates_the_form_when_the_validate_method_is_called()
     {
+        // Base UI renders and clicks "validate", nothing else. The stand-in module computes no validity: the empty required
+        // username's native state is declared, as the browser has it from the first render; nothing is reported.
         IRenderedComponent<FormNumberFieldScenarios> cut = Render(Scenario.Validate);
-        Username().Blur(cut, Native.ValueMissing);
+        Username().Native = Native.ValueMissing;
         Assert.Empty(cut.FindAll("[data-testid=error]"));
 
         await Validate(cut, null);
@@ -80,7 +82,7 @@ public sealed class FormNumberFieldTests : IDisposable
     public async Task Validates_a_field_when_the_validate_method_is_called_with_the_field_name()
     {
         IRenderedComponent<FormNumberFieldScenarios> cut = Render(Scenario.Validate, "number field error");
-        Username().Blur(cut, Native.ValueMissing);
+        Username().Native = Native.ValueMissing;
         Assert.Empty(cut.FindAll("[data-testid=error]"));
 
         await Validate(cut, "quantity");
@@ -135,8 +137,8 @@ public sealed class FormNumberFieldTests : IDisposable
         Assert.Empty(cut.FindAll("[data-testid=error]"));
     }
 
-    // The required username is empty: the module reports its native state with the blur, which in the default onSubmit mode
-    // shows nothing (Base UI reads the DOM's validity at validate time). The username control is the one whose kept value is empty; the number field's hidden input keeps "5".
+    // The required username is empty. The username control is the one whose kept value is empty; the number field's hidden
+    // input keeps "5".
     private FormModuleStandIn.Attached Username() => host.Module.Controls.Single(control => control.DomValue.Length == 0);
 
     // A single-action click on the increment, as the button module reports a keyboard click or a tap.
@@ -152,10 +154,11 @@ public sealed class FormNumberFieldTests : IDisposable
     private IRenderedComponent<FormNumberFieldScenarios> Render(Scenario scenario, string quantityError = "error") =>
         Context.Render<FormNumberFieldScenarios>(p => p.Add(x => x.Scenario, scenario).Add(x => x.QuantityError, quantityError));
 
-    // Base UI's button calls actionsRef.validate(); the port's ValidateAsync first asks each control for a fresh report,
-    // which the stand-in module answers (FieldRootFormTests' pattern).
+    // Base UI's button calls actionsRef.validate(), which reads every control's DOM validity. The stand-in module answers the
+    // form handle's read with each control's state (FFI-FRM-04's submit read; audit F2).
     private async Task Validate(IRenderedComponent<FormNumberFieldScenarios> cut, string? name)
     {
+        host.Module.FormElement.PrimeRead(cut);
         Task validation = cut.InvokeAsync(() => cut.Instance.Form.ValidateAsync(name));
         host.Module.Settle(cut);
         await validation;

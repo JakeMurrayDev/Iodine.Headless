@@ -8,7 +8,14 @@ import { test, expect, fixtureUrl, Fixture, type Page, type RenderMode } from '.
 // adds to the form, after the module's: it records the submitter, defaultPrevented and the native form data of every
 // submit event and stops the navigation of a re-issued one itself.
 
-type FixtureName = 'form-submit' | 'form-blocked' | 'form-native-validation' | 'form-external-errors' | 'form-errors' | 'form-registration';
+type FixtureName =
+  | 'form-submit'
+  | 'form-blocked'
+  | 'form-native-validation'
+  | 'form-external-errors'
+  | 'form-errors'
+  | 'form-registration'
+  | 'form-actions';
 
 interface RecordedSubmit {
   prevented: boolean;
@@ -21,8 +28,8 @@ interface RecordedFormData {
 }
 
 /** Opens a Form fixture and waits until every form and control has the form module attached. */
-async function gotoForm(page: Page, mode: RenderMode, name: FixtureName): Promise<Locator> {
-  await page.goto(fixtureUrl(mode, name), { waitUntil: 'commit' });
+async function gotoForm(page: Page, mode: RenderMode, name: FixtureName, query = ''): Promise<Locator> {
+  await page.goto(`${fixtureUrl(mode, name)}${query}`, { waitUntil: 'commit' });
   await page.locator(Fixture.started).waitFor({ state: 'attached' });
   await page.locator(Fixture.interactive(name)).first().waitFor({ state: 'attached' });
   const fixture = page.locator(Fixture.container(name));
@@ -339,5 +346,27 @@ test.describe('Form', () => {
     await submit.click();
     await expect(scope).toHaveAttribute('data-submits', '2');
     await expect(scope).toHaveAttribute('data-values', 'control=sent');
+  });
+
+  // FRM-API-05, FRM-FRM-11 (Form.test.tsx "prop: actionsRef", the App verbatim; audit F2): the validation reads every
+  // control's native state, so the untouched required username is valueMissing.
+  test.describe('prop: actionsRef', () => {
+    test('validates the form when the `validate` method is called', async ({ page, mode }) => {
+      const fixture = await gotoForm(page, mode, 'form-actions');
+      await expect(fixture.getByTestId('error')).toHaveCount(0);
+
+      await fixture.getByText('validate', { exact: true }).click();
+
+      await expect(fixture.getByTestId('error')).toHaveCount(2);
+    });
+
+    test('validates a field when the `validate` method is called with the field name', async ({ page, mode }) => {
+      const fixture = await gotoForm(page, mode, 'form-actions', '?name=quantity');
+      await expect(fixture.getByTestId('error')).toHaveCount(0);
+
+      await fixture.getByText('validate', { exact: true }).click();
+
+      await expect(fixture.getByTestId('error')).toHaveText('number field error');
+    });
   });
 });

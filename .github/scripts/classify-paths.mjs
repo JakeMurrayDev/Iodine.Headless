@@ -549,9 +549,11 @@ function specModules(root, spec) {
     seen.add(file);
     const text = readFileSync(file, 'utf8');
     texts.set(relative(root, file).split('\\').join('/'), text);
-    for (const match of text.matchAll(/\bfrom\s+'(\.{1,2}\/[^']+)'/g)) {
-      const target = join(dirname(file), match[1] ?? '');
-      for (const candidate of [target, `${target}.ts`, join(target, 'index.ts')]) {
+    // `import ... from './x'`, `import './x'` and `import('./x')`, in either quote; a `.js` suffix names the `.ts` file.
+    for (const match of text.matchAll(/\b(?:from|import)\s*\(?\s*(['"])(\.{1,2}\/[^'"\n]+)\1/g)) {
+      const target = join(dirname(file), match[2] ?? '');
+      const stem = target.endsWith('.js') ? target.slice(0, -'.js'.length) : target;
+      for (const candidate of [target, `${target}.ts`, `${stem}.ts`, join(target, 'index.ts')]) {
         if (existsSync(candidate) && candidate.endsWith('.ts')) queue.push(candidate);
       }
     }
@@ -624,9 +626,10 @@ function readOptions(argv) {
   return options;
 }
 
-// Three dots: what the pull request changed since it forked, not what the base branch gained meanwhile.
+// Three dots: what the pull request changed since it forked, not what the base branch gained meanwhile. No renames: a
+// detected rename prints only the new path, and a file moved out of a family must scope that family too.
 function gitChangedPaths(base, head) {
-  return execFileSync('git', ['diff', '--name-only', `${base}...${head}`], { encoding: 'utf8' })
+  return execFileSync('git', ['diff', '--name-only', '--no-renames', `${base}...${head}`], { encoding: 'utf8' })
     .split('\n')
     .filter((line) => line.length > 0);
 }

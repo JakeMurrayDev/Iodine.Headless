@@ -190,10 +190,11 @@ export function vitestFailedFiles(text, root) {
 
 /**
  * Each Playwright title's result in each project it was listed in (ADR 11 Amendments 2026-12-01): `passed`, `skipped`,
- * or `failed` for any other status (a time-out, an interruption). The JSON report has one spec per title with a test per
- * project, or one spec per project.
+ * `notrun` for a run that never started (no result: its worker died, the run was interrupted), or `failed` for any other
+ * status (a time-out, an interruption). The JSON report has one spec per title with a test per project, or one spec per
+ * project.
  * @param {string} text the Playwright JSON report
- * @returns {Map<string, Map<string, 'passed'|'failed'|'skipped'>>}
+ * @returns {Map<string, Map<string, 'passed'|'failed'|'skipped'|'notrun'>>}
  */
 export function playwrightProjectOutcomes(text) {
   const outcomes = new Map();
@@ -202,8 +203,10 @@ export function playwrightProjectOutcomes(text) {
       const key = `tests/browser/${fileSuite.file}::${titles.join(' > ')}`;
       if (!outcomes.has(key)) outcomes.set(key, new Map());
       for (const test of spec.tests ?? []) {
-        const status = test.results?.at(-1)?.status ?? 'skipped';
-        outcomes.get(key).set(test.projectName ?? '', status === 'passed' ? 'passed' : status === 'skipped' ? 'skipped' : 'failed');
+        const status = test.results?.at(-1)?.status;
+        outcomes
+          .get(key)
+          .set(test.projectName ?? '', status === undefined ? 'notrun' : status === 'passed' ? 'passed' : status === 'skipped' ? 'skipped' : 'failed');
       }
     }
   }
@@ -213,8 +216,9 @@ export function playwrightProjectOutcomes(text) {
 /**
  * The entries an added L4 title is judged by (ADR 11 Amendments 2026-12-01, audit F7): one per project it ran in,
  * `file::title [project]`. A run is a coverage run when the title is marked `@coverage`, or `@coverage-<project>` for
- * that project, and an ordinary one otherwise. A title skipped in every project stays one skipped entry; one with no
- * result stays one entry with no outcome, so it is reported as not run.
+ * that project, and an ordinary one otherwise. A run that never started keeps its entry with no outcome, so it is
+ * reported as not run and fails the check. A title skipped in every project stays one skipped entry; one absent from
+ * the report stays one entry with no outcome, so it is reported as not run.
  * @param {{ added: string[], coverage: string[], projectCoverage: Map<string, Set<string>>,
  *   results: Map<string, Map<string, string>> }} input
  * @returns {{ added: string[], coverage: string[], outcomes: Map<string, string> }}
@@ -234,7 +238,7 @@ export function splitByProject({ added, coverage, projectCoverage, results }) {
       const key = `${name} [${project}]`;
       const isCoverage = marked.has(name) || (projectCoverage.get(name)?.has(project) ?? false);
       (isCoverage ? split.coverage : split.added).push(key);
-      split.outcomes.set(key, status);
+      if (status !== 'notrun') split.outcomes.set(key, status);
     }
   }
   return split;

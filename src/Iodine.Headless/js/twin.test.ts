@@ -103,6 +103,48 @@ describe('report after the twin is lost', () => {
     channel.onLost(late);
     expect(late).toHaveBeenCalledTimes(1);
   });
+
+  // The review of the audit's fixes, item 5: only Blazor's own phrases mark a channel lost. A failure of the twin's handler
+  // whose text merely contains a similar phrase (a consumer's exception, with DetailedErrors or on WebAssembly) is reported
+  // and leaves the channel live, or one exception would mute the module for good.
+  it.each([
+    { name: 'a phrase inside a consumer message', message: 'The order is no longer available.' },
+    { name: 'a tracked-object phrase without Blazor\'s sentence', message: 'There is no tracked object for this order.' },
+  ])('port: a report rejected with $name is reported and leaves the channel live', async ({ message }) => {
+    const reported = vi.fn();
+    vi.stubGlobal('reportError', reported);
+    const { twin, calls } = losingTwin(message);
+    const channel = createTwinChannel(twin);
+    const lost = vi.fn();
+    channel.onLost(lost);
+
+    channel.report('OnPlacement', { side: 'top' });
+    await settle();
+    channel.report('OnPlacement', { side: 'bottom' });
+    await settle();
+
+    expect(calls()).toBe(2);
+    expect(lost).not.toHaveBeenCalled();
+    expect(reported).toHaveBeenCalledTimes(2);
+    expect((reported.mock.calls[0]![0] as Error).message).toBe(message);
+  });
+
+  it('port: the disposed-reference message as WebAssembly and DetailedErrors deliver it, with the exception type and stack, marks the channel lost', async () => {
+    const { twin, calls } = losingTwin(
+      "System.ArgumentException: There is no tracked object with id '12'. Perhaps the DotNetObjectReference instance was already disposed. (Parameter 'dotNetObjectId')\n   at Microsoft.JSInterop.Infrastructure.DotNetObjectReferenceManager.FindDotNetObject(Int64 dotNetObjectId)",
+    );
+    const channel = createTwinChannel(twin);
+    const lost = vi.fn();
+    channel.onLost(lost);
+
+    channel.report('OnPlacement', { side: 'top' });
+    await settle();
+    channel.report('OnPlacement', { side: 'bottom' });
+    await settle();
+
+    expect(calls()).toBe(1);
+    expect(lost).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('decisionPolicies', () => {

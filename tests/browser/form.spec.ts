@@ -16,7 +16,8 @@ type FixtureName =
   | 'form-errors'
   | 'form-registration'
   | 'form-actions'
-  | 'form-reset';
+  | 'form-reset'
+  | 'form-switch';
 
 interface RecordedSubmit {
   prevented: boolean;
@@ -446,6 +447,86 @@ test.describe('Form', () => {
       await fixture.getByText('validate', { exact: true }).click();
 
       await expect(fixture.getByTestId('error')).toHaveText('number field error');
+    });
+  });
+
+  // FRM-EVT-02, FRM-FRM-03, FRM-FRM-04, FRM-STA-05, FFI-FRM-18, FFI-FRM-19, FFI-STR-07 (Form.test.tsx's registry titles over
+  // Switch.Root; the field and form audit's F9): an unnamed field still blocks and clears, same-name fields keep their own
+  // validity, and a control that takes over a field replaces its registry entry.
+  test.describe('registry over Switch.Root', () => {
+    test('does not submit if an unnamed registered field control is invalid', async ({ page, mode }) => {
+      const fixture = await gotoForm(page, mode, 'form-switch');
+      const scope = fixture.locator('[data-case="unnamed"]');
+
+      await scope.getByRole('button', { name: 'Submit' }).click();
+
+      await expect(scope.getByRole('switch')).toHaveAttribute('aria-invalid', 'true');
+      await expect(scope.getByTestId('error')).toBeAttached();
+      await settle(fixture);
+      await expect(scope).toHaveAttribute('data-submits', '0');
+    });
+
+    test('clears invalid state for an unnamed registered field control on change', async ({ page, mode }) => {
+      const fixture = await gotoForm(page, mode, 'form-switch');
+      const scope = fixture.locator('[data-case="unnamed-change"]');
+      const submit = scope.getByRole('button', { name: 'Submit' });
+      const control = scope.getByRole('switch');
+
+      await submit.click();
+      await expect(control).toHaveAttribute('aria-invalid', 'true');
+      await expect(scope.getByTestId('error')).toBeAttached();
+      await expect(scope).toHaveAttribute('data-submits', '0');
+
+      await control.click();
+      await expect(control).not.toHaveAttribute('aria-invalid');
+      await expect(scope.getByTestId('error')).toHaveCount(0);
+
+      await submit.click();
+      await expect(scope).toHaveAttribute('data-submits', '1');
+    });
+
+    test('keeps same-name field validity scoped on submit', async ({ page, mode }) => {
+      const fixture = await gotoForm(page, mode, 'form-switch');
+      const scope = fixture.locator('[data-case="same-name"]');
+
+      await scope.getByRole('button', { name: 'Submit' }).click();
+
+      await expect(scope.getByTestId('first')).toHaveAttribute('aria-invalid', 'true');
+      await expect(scope.getByTestId('first-error')).toBeAttached();
+      await settle(fixture);
+      await expect(scope).toHaveAttribute('data-submits', '0');
+      await expect(scope.getByTestId('second')).not.toHaveAttribute('aria-invalid');
+      await expect(scope.getByTestId('second-error')).toHaveCount(0);
+    });
+
+    // FRM-FOC-01, FRM-EDGE-07: the checkboxes' toggles re-register their fields; the focus still goes to the first invalid.
+    test('keeps focusing the first invalid field after a control value changes', async ({ page, mode }) => {
+      const fixture = await gotoForm(page, mode, 'form-switch');
+      const scope = fixture.locator('[data-case="focus"]');
+      const checkboxA = scope.getByTestId('a');
+      const submit = scope.getByRole('button', { name: 'Submit' });
+
+      await submit.click();
+      await expect(checkboxA).toBeFocused();
+
+      await checkboxA.click();
+      await checkboxA.click();
+      await settle(fixture);
+
+      await submit.click();
+      await expect(checkboxA).toBeFocused();
+    });
+
+    test('removes the previous registered field id when another control takes over', async ({ page, mode }) => {
+      const fixture = await gotoForm(page, mode, 'form-switch');
+      const scope = fixture.locator('[data-case="takeover"]');
+
+      await scope.getByRole('button', { name: 'Submit' }).click();
+
+      await expect(scope).toHaveAttribute('data-submits', '1');
+      await expect(scope.getByTestId('error')).toHaveCount(0);
+      await expect(scope.getByTestId('first')).not.toHaveAttribute('aria-invalid');
+      await expect(scope.getByTestId('second')).not.toHaveAttribute('aria-invalid');
     });
   });
 });

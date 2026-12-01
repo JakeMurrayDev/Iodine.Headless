@@ -1,0 +1,120 @@
+@namespace Iodine.Headless.Fixtures.Client.FormFixtures
+@using Iodine.Headless
+@using Iodine.Headless.Fixtures.Client.SwitchFixtures
+@inherits SwitchFixtureBase
+
+@*
+    The `form-switch` fixture (tests/browser/form.spec.ts; the field and form audit's F9): Form.test.tsx's registry titles over
+    Switch.Root, one case per title, each Form's OnSubmit counted as data-submits and the native submission prevented (Base
+    UI's event.preventDefault()). `unnamed` and `unnamed-change`: an unnamed field with a required switch ("does not submit if
+    an unnamed registered field control is invalid", "clears invalid state for an unnamed registered field control on
+    change"); `same-name`: two fields named `shared`, the second switch on ("keeps same-name field validity scoped on
+    submit"); `takeover`: one field with two required switches, the second on ("removes the previous registered field id when
+    another control takes over"); `focus`: two required checkboxes in fields `a` and `b` ("keeps focusing the first invalid
+    field after a control value changes", whose toggles update the field control registration).
+*@
+<FixtureContainer Name="form-switch" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync">
+    <button type="button" data-sync-button @onclick="() => Sync++">Sync</button>
+    @* An unstyled switch has no content and no size; the specs click it with a real pointer. *@
+    <style>[role=switch], [role=checkbox] { display: inline-block; width: 2rem; height: 1rem; border: 1px solid; }</style>
+
+    <div data-case="unnamed" data-submits="@unnamedSubmits">
+        <Form @ref="unnamedForm" OnSubmit="args => Count(args, ref unnamedSubmits)">
+            <FieldRoot>
+                <SwitchRoot @ref="unnamedSwitch" Required="true" data-testid="switch" />
+                <FieldError data-testid="error" />
+            </FieldRoot>
+            <button type="submit">Submit</button>
+        </Form>
+    </div>
+
+    <div data-case="unnamed-change" data-submits="@unnamedChangeSubmits">
+        <Form @ref="unnamedChangeForm" OnSubmit="args => Count(args, ref unnamedChangeSubmits)">
+            <FieldRoot>
+                <SwitchRoot @ref="unnamedChangeSwitch" Required="true" data-testid="switch" />
+                <FieldError data-testid="error" />
+            </FieldRoot>
+            <button type="submit">Submit</button>
+        </Form>
+    </div>
+
+    <div data-case="same-name" data-submits="@sameNameSubmits">
+        <Form @ref="sameNameForm" OnSubmit="args => Count(args, ref sameNameSubmits)">
+            <FieldRoot Name="shared">
+                <SwitchRoot @ref="firstShared" Required="true" data-testid="first" />
+                <FieldError data-testid="first-error" />
+            </FieldRoot>
+            <FieldRoot Name="shared">
+                <SwitchRoot @ref="secondShared" Required="true" DefaultChecked="true" data-testid="second" />
+                <FieldError data-testid="second-error" />
+            </FieldRoot>
+            <button type="submit">Submit</button>
+        </Form>
+    </div>
+
+    <div data-case="takeover" data-submits="@takeoverSubmits">
+        <Form @ref="takeoverForm" OnSubmit="args => Count(args, ref takeoverSubmits)">
+            <FieldRoot>
+                <SwitchRoot @ref="firstTakeover" Required="true" data-testid="first" />
+                <SwitchRoot @ref="secondTakeover" Required="true" DefaultChecked="true" data-testid="second" />
+                <FieldError data-testid="error" />
+            </FieldRoot>
+            <button type="submit">Submit</button>
+        </Form>
+    </div>
+
+    <div data-case="focus">
+        <Form @ref="focusForm" OnSubmit="args => args.PreventNativeSubmit()">
+            <FieldRoot Name="a">
+                <CheckboxRoot @ref="checkboxA" Required="true" data-testid="a" />
+            </FieldRoot>
+            <FieldRoot Name="b">
+                <CheckboxRoot @ref="checkboxB" Required="true" data-testid="b" />
+            </FieldRoot>
+            <button type="submit">Submit</button>
+        </Form>
+    </div>
+</FixtureContainer>
+
+@code {
+    private Form? unnamedForm;
+    private Form? unnamedChangeForm;
+    private Form? sameNameForm;
+    private Form? takeoverForm;
+    private SwitchRoot? unnamedSwitch;
+    private SwitchRoot? unnamedChangeSwitch;
+    private SwitchRoot? firstShared;
+    private SwitchRoot? secondShared;
+    private SwitchRoot? firstTakeover;
+    private SwitchRoot? secondTakeover;
+    private int unnamedSubmits;
+    private int unnamedChangeSubmits;
+    private int sameNameSubmits;
+    private int takeoverSubmits;
+    private Form? focusForm;
+    private CheckboxRoot? checkboxA;
+    private CheckboxRoot? checkboxB;
+
+    /// <inheritdoc />
+    protected override IEnumerable<SwitchRoot?> Switches => [unnamedSwitch, unnamedChangeSwitch, firstShared, secondShared, firstTakeover, secondTakeover];
+
+    /// <inheritdoc />
+    protected override IEnumerable<object?> OtherParts => [unnamedForm, unnamedChangeForm, sameNameForm, takeoverForm, focusForm];
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && RendererInfo.IsInteractive)
+        {
+            await Task.WhenAll(checkboxA!.TwinAttached, checkboxB!.TwinAttached);
+        }
+
+        await base.OnAfterRenderAsync(firstRender);
+    }
+
+    private static void Count(FormSubmitEventArgs args, ref int submits)
+    {
+        submits++;
+        args.PreventNativeSubmit();
+    }
+}

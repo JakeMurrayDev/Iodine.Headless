@@ -1,0 +1,47 @@
+@namespace Iodine.Headless.Fixtures.Client.FieldFixtures
+@using Iodine.Headless
+
+@*
+    The `field-label-prerender` fixture (tests/browser/field.spec.ts; the field and form audit's F9), prerendered:
+    FieldRoot.test.tsx's two Select titles about the field label's association across server rendering (FLD-EDGE-09,
+    FLD-ARIA-01, FLD-ARIA-06). `absent`: a Field with a Select and no label ("does not set `aria-labelledby` during SSR when
+    Field.Label is absent"); `removed`: a non-native label rendered as a `div` and a Select, with a button that removes the
+    label ("removes `aria-labelledby` when Field.Label is removed after hydration").
+*@
+<FixtureContainer Name="field-label-prerender">
+    <div data-case="absent">
+        <FieldRoot>
+            <SelectRoot TValue="string">
+                <SelectTrigger data-testid="trigger">
+                    <SelectValue>
+                        <Placeholder>Pick one</Placeholder>
+                    </SelectValue>
+                </SelectTrigger>
+            </SelectRoot>
+        </FieldRoot>
+    </div>
+
+    <div data-case="removed">
+        <FieldRoot>
+            @if (showLabel)
+            {
+                <FieldLabel NativeLabel="false" data-testid="label">
+                    <Render><div></div></Render>
+                    <ChildContent>Label</ChildContent>
+                </FieldLabel>
+            }
+            <SelectRoot TValue="string">
+                <SelectTrigger data-testid="trigger">
+                    <SelectValue>
+                        <Placeholder>Pick one</Placeholder>
+                    </SelectValue>
+                </SelectTrigger>
+            </SelectRoot>
+        </FieldRoot>
+        <button type="button" @onclick="() => showLabel = false">Remove Label</button>
+    </div>
+</FixtureContainer>
+
+@code {
+    private bool showLabel = true;
+}

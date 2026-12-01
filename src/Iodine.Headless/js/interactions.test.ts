@@ -631,6 +631,27 @@ describe('useFocus', () => {
     expect(droppedSession.dataRef.current[COLLAPSED_REOPEN_KEY]).toBeUndefined();
   });
 
+  // Restored from 004a331a, adapted (audit 2026-12-01, composite F5): a reopen C# cancels commits no open, so its mark would
+  // wait for a later open of the same type and reason and settle onto it, skipping that open's initial focus. C# names the
+  // declined request in its answer (ADR 04 Amendments 2026-12-01), which an answered-only update does not (PR 410).
+  it('port: a reopen C# cancels leaves no collapsed-reopen mark for a later open', async () => {
+    let cancelOpen = false;
+    const popup = harness({ onOpenChange: (open, details) => (open && cancelOpen ? details.cancel() : undefined) });
+    popup.attachSession();
+    const button = element('button');
+    popup.attachTrigger(button, { trigger: { focus: {} } });
+    popup.setReference(button);
+    const session = getSession(popup.token)!;
+
+    noteCloseRequest(session);
+    cancelOpen = true;
+    button.focus();
+
+    expect(popup.changes.at(-1)?.details.isCanceled).toBe(true);
+    expect(popup.open).toBe(false);
+    expect(session.dataRef.current[COLLAPSED_REOPEN_KEY]).toBeUndefined();
+  });
+
   // Issue 297 (design point 10e-1 (a), chosen by the user 2026-11-25): React applies a re-render's props after the event
   // handler that caused it, so a focus inside that handler still meets the old listener (useListNavigation.ts:771-792
   // focuses a bar trigger after its menu's close, while the trigger still has its bar-open `useFocus`). On WebAssembly
@@ -1099,16 +1120,16 @@ describe.each([false, true])('useClick (synchronous: %s)', (synchronous) => {
 
     if (synchronous) {
       expect(popup.pressings).toEqual([
-        { open: true, reason: 'trigger-press', triggerId: reference.id, interactionType: 'pen' },
-        { open: false, reason: 'trigger-press', triggerId: reference.id, interactionType: 'keyboard' },
+        { open: true, reason: 'trigger-press', triggerId: reference.id, interactionType: 'pen', request: 1 },
+        { open: false, reason: 'trigger-press', triggerId: reference.id, interactionType: 'keyboard', request: 2 },
       ]);
       expect(popup.decisions.map((decision) => decision.point)).toEqual(['press', 'press']);
       expect(popup.requests.filter((request) => request.method === 'OnPress')).toEqual([]);
     } else {
       const presses = popup.requests.filter((request) => request.method === 'OnPress').map((request) => request.payload);
-      expect(presses.map(({ open, interactionType, triggerId }) => ({ open, interactionType, triggerId }))).toEqual([
-        { open: true, interactionType: 'pen', triggerId: reference.id },
-        { open: false, interactionType: 'keyboard', triggerId: reference.id },
+      expect(presses.map(({ open, interactionType, triggerId, request }) => ({ open, interactionType, triggerId, request }))).toEqual([
+        { open: true, interactionType: 'pen', triggerId: reference.id, request: 1 },
+        { open: false, interactionType: 'keyboard', triggerId: reference.id, request: 2 },
       ]);
       expect((presses[0]?.event as { type: string }).type).toBe('click');
       expect(popup.pressings).toEqual([]);
@@ -4372,6 +4393,30 @@ describe('useHoverReferenceInteraction', () => {
       expect(popup.open).toBe(true);
     });
 
+    // TIP-PTR-19, TIP-PTR-20 (TooltipTrigger.tsx:186-200; audit 2026-12-01, popover-tooltip F3): the local reopen is
+    // scheduled only while the tooltip is not open, and it is a no-op when the tooltip was opened by other means before it
+    // fires, so the consumer hears no second open. No move is made, so only the local reopen could open.
+    it('port: the local reopen is not scheduled for an open tooltip, and one opened from outside before it fires stays unannounced', { tags: ['coverage'] }, async () => {
+      const { popup, outer, label, nested } = nestedTriggers({ restMs: 100 });
+      hoverPointer(outer, 'pointerenter', 'mouse');
+      hoverMouse(outer, 'mouseenter');
+
+      // Scheduled, then the tooltip opens from outside (a controlled `open`) before the reopen is due.
+      hoverMouse(nested, 'mouseover');
+      hoverMouse(label, 'mouseover');
+      popup.setOpen(true, 'none', outer.id);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(popup.requests).toEqual([]);
+
+      // Not scheduled while open: closed from outside after the move back, nothing reopens it.
+      hoverMouse(nested, 'mouseover');
+      hoverMouse(label, 'mouseover');
+      popup.setOpen(false, 'none');
+      await vi.advanceTimersByTimeAsync(100);
+      expect(popup.requests).toEqual([]);
+      expect(popup.open).toBe(false);
+    });
+
     it('port: a mouseleave of the outer trigger cancels the scheduled reopen and clears the nested state', async () => {
       const { popup, outer, label, nested } = nestedTriggers({ restMs: 100 });
 
@@ -4438,6 +4483,29 @@ describe('useHoverReferenceInteraction', () => {
       expect(popup.open).toBe(false);
     });
 
+    // TooltipRoot.test.tsx:2405 (TIP-PTR-21; audit 2026-12-01, popover-tooltip F4). Base UI's `fireEvent.mouseEnter` also
+    // fires a `mouseover`, which reaches the outer trigger from itself, not a nested one.
+    it('falls back to the event target when the composed path is empty', { tags: ['coverage'] }, async () => {
+      const { popup, outer, nested } = nestedTriggers({ restMs: 100 });
+
+      // Start the outer open delay so only nested trigger detection keeps it closed.
+      hoverPointer(outer, 'pointerdown', 'mouse');
+      hoverPointer(outer, 'pointerenter', 'mouse');
+      hoverMouse(outer, 'mouseenter');
+      hoverMouse(outer, 'mouseover');
+      hoverMouse(outer, 'mousemove');
+
+      // `composedPath()` is empty once an event has finished dispatching.
+      const mouseOverEvent = new MouseEvent('mouseover', { bubbles: true, composed: true });
+      Object.defineProperty(mouseOverEvent, 'composedPath', { value: () => [] });
+      nested.dispatchEvent(mouseOverEvent);
+
+      await vi.advanceTimersByTimeAsync(100);
+
+      expect(popup.open).toBe(false);
+      expect(popup.requests).toEqual([]);
+    });
+
     // Tooltip's nested triggers: an outer trigger (with the marker C# renders) holding a label and a nested trigger.
     function nestedTriggers(hover: HoverTestOptions) {
       const popup = harness();
@@ -4453,6 +4521,210 @@ describe('useHoverReferenceInteraction', () => {
       popup.attachFloating(element('div'), { floating: { hover: {} } });
       return { popup, outer, label, nested };
     }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// The effective open state (ADR 04 Amendments 2026-12-01; audit 2026-12-01, popover-tooltip F1, F2 and composite F1). On
+// Server a trigger's request reaches C# a round trip before the relay of its commit. Base UI's store holds a change from
+// its `setOpen`, so the next input already meets it. Each title holds the request uncommitted (`held.commit`), makes the
+// input inside that window, and checks the requests against Base UI's synchronous sequence.
+// ---------------------------------------------------------------------------------------------------------------
+
+describe('port: a trigger request in flight (Server)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  const summary = (popup: PopupHarness) => popup.requests.map((request) => [request.method, request.payload.open, request.payload.reason]);
+
+  // Tooltip's trigger (TooltipTrigger.tsx:146-164, 247-258): rest-only hover, nested triggers and the press cancel. A
+  // closed tooltip has no active trigger, and its root mounts no dismissal (TooltipRoot.tsx:137).
+  function tooltip(options: { commit: boolean; onOpenChange?: (open: boolean, details: HarnessChangeDetails) => void }) {
+    const popup = harness(options);
+    popup.attachSession();
+    const outer = element('div');
+    outer.setAttribute('data-base-ui-tooltip-trigger', '');
+    const label = document.createElement('span');
+    const nested = document.createElement('span');
+    nested.setAttribute('data-base-ui-tooltip-trigger', '');
+    outer.append(label, nested);
+    popup.attachTrigger(outer, {
+      trigger: { cancelPendingOpenOnPress: true, hover: { mouseOnly: true, move: false, restMs: 100, nestedTooltipTriggers: true } },
+    });
+    popup.attachFloating(element('div'), { floating: { hover: {} } });
+    return { popup, outer, label, nested };
+  }
+
+  // The rest timer fires and the trigger requests the open.
+  async function restUntilRequested(outer: HTMLElement, label: HTMLElement): Promise<void> {
+    hoverPointer(outer, 'pointerenter', 'mouse');
+    hoverMouse(outer, 'mouseenter');
+    hoverMouse(label, 'mousemove', { movementX: 10 });
+    await vi.advanceTimersByTimeAsync(100);
+  }
+
+  // TIP-PTR-10, TIP-PTR-11: Base UI's tooltip is open from the rest timer's `setOpen`, so the press closes it through the
+  // root's reference press (useDismiss.ts:187-199) with `trigger-press`; no pending open is left to cancel.
+  it('port: a press on the trigger while its hover open awaits the commit closes the tooltip with trigger-press', async () => {
+    const held = { commit: false };
+    const { popup, outer, label } = tooltip(held);
+    await restUntilRequested(outer, label);
+    expect(summary(popup)).toEqual([['OnRequest', true, 'trigger-hover']]);
+
+    const down = hoverPointer(outer, 'pointerdown', 'mouse');
+    hoverMouse(outer, 'click');
+
+    expect(summary(popup)).toEqual([
+      ['OnRequest', true, 'trigger-hover'],
+      ['OnRequest', false, 'trigger-press'],
+    ]);
+    expect((popup.requests[1]?.payload.event as { type: string }).type).toBe(down.type);
+
+    // C# runs them in order: the open commits, then the close.
+    held.commit = true;
+    popup.setOpen(true, 'trigger-hover', outer.id, 'mousemove');
+    popup.setOpen(false, 'trigger-press', null, 'pointerdown');
+    expect(popup.open).toBe(false);
+  });
+
+  // FLT-PTR-16 (useHoverReferenceInteraction.ts:454-456): after Base UI's open a move over the open trigger returns early.
+  it('port: a move over the trigger while its hover open awaits the commit requests no second open', async () => {
+    const held = { commit: false };
+    const { popup, outer, label } = tooltip(held);
+    await restUntilRequested(outer, label);
+
+    hoverMouse(label, 'mousemove', { movementX: 10 });
+    held.commit = true;
+    popup.setOpen(true, 'trigger-hover', outer.id, 'mousemove');
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(summary(popup)).toEqual([['OnRequest', true, 'trigger-hover']]);
+  });
+
+  // TIP-PTR-18 (TooltipTrigger.tsx:177-184): the tooltip is open by hover, so a nested trigger closes it.
+  it('port: a nested trigger entered while the hover open awaits the commit closes the tooltip with trigger-hover', async () => {
+    const held = { commit: false };
+    const { popup, outer, label, nested } = tooltip(held);
+    await restUntilRequested(outer, label);
+
+    hoverMouse(nested, 'mouseover');
+
+    expect(summary(popup)).toEqual([
+      ['OnRequest', true, 'trigger-hover'],
+      ['OnRequest', false, 'trigger-hover'],
+    ]);
+  });
+
+  // The in-flight state ends with C#'s answer: a hover open the consumer cancels leaves the tooltip closed, so the next rest
+  // requests it again, as Base UI's canceled `setOpen` leaves its store closed.
+  it('port: a hover open C# declines leaves the tooltip closed for the next rest, which requests it again', { tags: ['coverage'] }, async () => {
+    const { popup, outer, label } = tooltip({ commit: true, onOpenChange: (open, details) => (open ? details.cancel() : undefined) });
+    await restUntilRequested(outer, label);
+    expect(popup.open).toBe(false);
+
+    hoverMouse(label, 'mousemove', { movementX: 10 });
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(summary(popup)).toEqual([
+      ['OnRequest', true, 'trigger-hover'],
+      ['OnRequest', true, 'trigger-hover'],
+    ]);
+  });
+
+  // FLT-ALG-16 (useClick.ts:94-122, 187-210): Base UI's second press reads the open state its first press set.
+  it('port: a second press before the first press commits toggles the popup back, both ways', () => {
+    const press = (target: Element) => target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+    const presses = (popup: PopupHarness) => popup.requests.filter((request) => request.method === 'OnPress').map((request) => request.payload.open);
+
+    const closed = { commit: false };
+    const opening = harness(closed);
+    opening.attachSession();
+    const first = element('button');
+    opening.attachTrigger(first, { trigger: { click: {} } });
+    press(first);
+    press(first);
+    expect(presses(opening)).toEqual([true, false]);
+
+    const open = { commit: true };
+    const closing = harness(open);
+    closing.attachSession();
+    const second = element('button');
+    closing.attachTrigger(second, { trigger: { click: {} } });
+    press(second);
+    expect(closing.open).toBe(true);
+    open.commit = false;
+    press(second);
+    press(second);
+    expect(presses(closing)).toEqual([true, false, true]);
+  });
+
+  // The review of 2026-12-01: a request C# runs without a relay and without a cancel (a NavigationMenu value it already
+  // holds, a controlled root whose page ignores the value) must not stay in flight: C# answers every request it ran.
+  const press = (target: Element) => target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+  const presses = (popup: PopupHarness) => popup.requests.filter((request) => request.method === 'OnPress').map((request) => request.payload.open);
+
+  it('port: a press C# runs and commits nothing, with no cancel, ends at its answer, so the next press reads the committed state', { tags: ['coverage'] }, () => {
+    const popup = harness({ ignore: true });
+    popup.attachSession();
+    const button = element('button');
+    popup.attachTrigger(button, { trigger: { click: {} } });
+
+    press(button);
+    expect(popup.open).toBe(false);
+    press(button);
+
+    expect(presses(popup)).toEqual([true, true]);
+  });
+
+  // Two answers that reach the session in one update: the earlier one, a canceled reopen's, must still remove its mark.
+  it('port: answers that reach the session in one update end every request they answer, the collapsed reopen an earlier one marked included', () => {
+    const popup = harness({ onOpenChange: (open, details) => (open ? details.cancel() : undefined) });
+    popup.attachSession();
+    const button = element('button');
+    popup.attachTrigger(button, { trigger: { focus: {}, click: {} } });
+    popup.setReference(button);
+    const session = getSession(popup.token)!;
+
+    popup.coalesce(() => {
+      noteCloseRequest(session);
+      button.focus();
+      expect(session.dataRef.current[COLLAPSED_REOPEN_KEY]).toBeDefined();
+      press(button);
+    });
+
+    expect(popup.requests.map((request) => request.payload.request)).toEqual([1, 2]);
+    expect(session.dataRef.current[COLLAPSED_REOPEN_KEY]).toBeUndefined();
+    // Neither request is in flight: the next press opens.
+    press(button);
+    expect(presses(popup)).toEqual([true, true]);
+  });
+
+  // WebAssembly: a consumer callback that awaits commits after the decision returns, so the press stays in flight until C#
+  // answers it.
+  it('port: on WebAssembly a press whose commit comes after its decision stays in flight until C# answers it', () => {
+    const popup = harness({ synchronous: true, commit: false });
+    popup.attachSession();
+    const button = element('button');
+    popup.attachTrigger(button, { trigger: { click: {} } });
+
+    press(button);
+    press(button);
+
+    expect(popup.pressings.map((pressing) => pressing.open)).toEqual([true, false]);
+  });
+
+  it('port: a request whose invocation fails is no longer in flight', { tags: ['coverage'] }, async () => {
+    const popup = harness({ reject: true });
+    popup.attachSession();
+    const button = element('button');
+    popup.attachTrigger(button, { trigger: { click: {} } });
+
+    press(button);
+    await vi.advanceTimersByTimeAsync(0);
+    press(button);
+
+    expect(presses(popup)).toEqual([true, true]);
   });
 });
 

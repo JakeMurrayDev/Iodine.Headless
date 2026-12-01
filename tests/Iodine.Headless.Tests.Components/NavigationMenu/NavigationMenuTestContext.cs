@@ -77,11 +77,12 @@ internal sealed class NavigationMenuTestContext : IDisposable
         return cut.InvokeAsync(() => twin.OnPress(json));
     }
 
-    /// <summary>Hovers a trigger as the module reports a hover open or leave.</summary>
-    public Task HoverAsync(IRenderedComponent<NavigationMenuHarness> cut, string testId, bool open)
+    /// <summary>Hovers a trigger as the module reports a hover open or leave, with the number the module gave it (0 for none).</summary>
+    public Task HoverAsync(IRenderedComponent<NavigationMenuHarness> cut, string testId, bool open, int request = 0)
     {
         string triggerId = IdOf(cut, testId);
-        string json = $$"""{"open":{{(open ? "true" : "false")}},"reason":"trigger-hover","event":{{MouseEnter}},"triggerId":"{{triggerId}}"}""";
+        string number = request == 0 ? string.Empty : ",\"request\":" + request;
+        string json = $$"""{"open":{{(open ? "true" : "false")}},"reason":"trigger-hover","event":{{MouseEnter}},"triggerId":"{{triggerId}}"{{number}}}""";
         InteractionsTwin twin = TriggerTwin(triggerId);
         return cut.InvokeAsync(() => twin.OnRequest(json));
     }

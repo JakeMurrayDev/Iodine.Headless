@@ -558,6 +558,20 @@ test.describe('<Popover.Trigger /> hover', () => {
     await expect(trigger).not.toHaveAttribute('data-pressed');
   });
 
+  // Audit 2026-12-01 (popover-tooltip F8): POP-DOM-01, POP-PTR-04 (popover.md §16 item 8: the title is historical; it
+  // asserts that `data-popup-open` is present). With `delay=0` the hover opens on the entry, and Base UI's `trigger.click()`
+  // is a click with no press before it, inside the patient-click window, so the popover sticks.
+  test('should not have the data-popup-open and data-pressed attributes when open by click when `openOnHover=true` and `delay=0`', { tag: '@coverage' }, async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'popover-hover', { delay: 0 });
+    const trigger = page.getByTestId('trigger-1');
+
+    await trigger.hover();
+    await trigger.evaluate((element) => (element as HTMLElement).click());
+    await settle(fixture);
+
+    await expect(trigger).toHaveAttribute('data-popup-open');
+  });
+
   test('should toggle closed with Enter or Space when rendering a <div>', async ({ page, mode }) => {
     await gotoPopupFixture(page, mode, 'popover-hover', { openOnHover: false, nativeButton: false });
     const trigger = page.getByTestId('trigger-1');
@@ -2361,3 +2375,44 @@ for (const [variant, name] of [['contained', 'contained triggers'], ['detached',
     });
   });
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The effective open state (ADR 04 Amendments 2026-12-01; audit 2026-12-01, composite F1): on Server a press's request
+// reaches C# a round trip before its commit comes back. Base UI's next press reads the state the first press set
+// (useClick.ts:94-122), so a double click inside the round trip toggles twice.
+// ---------------------------------------------------------------------------------------------------------------------
+
+// On WebAssembly each press is decided inside its click, so the base toggles twice as well: those runs are coverage
+// (ADR 11 Amendments 2026-12-01, `@coverage-wasm`).
+test.describe('<Popover.Trigger /> presses inside the round trip', () => {
+  test('port: a double click on the trigger of a closed popover opens and closes it, under circuit latency on Server', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    if (mode === 'server') {
+      await delayCircuit(page, 150);
+    }
+    const fixture = await gotoPopupFixture(page, mode, 'popover-root', {});
+    const trigger = page.getByTestId('trigger');
+
+    await trigger.dblclick();
+    await settle(fixture);
+
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(await openChanges(fixture)).toEqual(['true:trigger-press', 'false:trigger-press']);
+  });
+
+  test('port: a double click on the trigger of an open popover closes and reopens it, under circuit latency on Server', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    if (mode === 'server') {
+      await delayCircuit(page, 150);
+    }
+    const fixture = await gotoPopupFixture(page, mode, 'popover-root', {});
+    const trigger = page.getByTestId('trigger');
+    await trigger.click();
+    await expect(page.getByTestId('popover-popup')).toBeVisible();
+    await settle(fixture);
+
+    await trigger.dblclick();
+    await settle(fixture);
+
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(await openChanges(fixture)).toEqual(['true:trigger-press', 'false:trigger-press', 'true:trigger-press']);
+  });
+});

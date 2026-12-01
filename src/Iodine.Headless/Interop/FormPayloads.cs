@@ -108,7 +108,7 @@ internal sealed record FormControlReport
     /// <summary>Gets the refresh the report answers, or the input revision of an <c>input</c> report.</summary>
     /// <value>
     /// For <c>sync</c>: the revision of the options that asked for it. For <c>input</c>: the module's input revision, one
-    /// more than the last, which <see cref="FormControlOptions.ValueRevision"/> echoes (ADR 04 Amendments 2026-12-01).
+    /// more than the last, which <see cref="FormControlOptions.ValueRevision"/> echoes.
     /// </value>
     public int Revision { get; init; }
 }

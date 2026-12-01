@@ -211,15 +211,60 @@ internal sealed class MenuItemBehavior : IDisposable
 
     /// <summary>Determines whether the part forwards a consumer handler of the given event.</summary>
     /// <param name="eventName">The event's attribute name, such as <c>onclick</c>.</param>
-    /// <returns><see langword="false"/> for a handler the item runs from its own.</returns>
-    public bool ForwardsConsumerHandler(string eventName) => (button?.ForwardsConsumerHandler(eventName) ?? true) && item!.ForwardsConsumerHandler(eventName);
+    /// <returns><see langword="false"/> for a handler the item runs from its own: the consumer's <c>onclick</c>, always.</returns>
+    public bool ForwardsConsumerHandler(string eventName) =>
+        !string.Equals(eventName, "onclick", StringComparison.Ordinal) && (button?.ForwardsConsumerHandler(eventName) ?? true) && item!.ForwardsConsumerHandler(eventName);
 
+    // MNU-PTR-15, MNU-DIS-07 (the Menu audit's F1, 2026-12-01): Base UI's events are serial and its `item-press` close is
+    // synchronous (useMenuItemCommonProps.ts:103), and the closed Positioner is inert (MenuPositioner.tsx:261), so no click
+    // after an item press reaches an item of the tree. On Server a second click (a double click, a second Enter) the browser
+    // sent before C#'s close landed reaches the still-mounted item, and a click arrives while an earlier activation awaits the
+    // consumer. Each activation therefore waits for the one before it in the tree, and does nothing, the consumer's handler
+    // included (declined by ForwardsConsumerHandler, run here), once its menu is no longer open.
     /// <summary>Handles the item's <c>click</c>: the consumer's handler, the activation work and the tree's close.</summary>
     /// <param name="args">The click.</param>
     /// <returns>A task that completes when the activation has run.</returns>
-    public async Task HandleClickAsync(MouseEventArgs args)
+    public Task HandleClickAsync(MouseEventArgs args)
     {
         if (Disabled)
+        {
+            return Task.CompletedTask;
+        }
+
+        MenuRootContext tree = root!.TreeRoot;
+        Task activation = ActivateAfterAsync(tree.ItemActivation, args);
+        tree.ItemActivation = activation;
+        return activation;
+    }
+
+    /// <summary>Handles the item's <c>keydown</c>.</summary>
+    /// <param name="args">The key.</param>
+    /// <returns>A task that completes when the key has run.</returns>
+    public Task HandleKeyDownAsync(KeyboardEventArgs args) =>
+        button is not null && MenuKeys.IsButtonKey(args.Key) ? button.HandleKeyDownAsync(args) : item!.HandleKeyDownAsync(args);
+
+    /// <summary>Handles the item's <c>keyup</c>.</summary>
+    /// <param name="args">The key.</param>
+    /// <returns>A task that completes when the key has run.</returns>
+    public Task HandleKeyUpAsync(KeyboardEventArgs args) => button?.HandleKeyUpAsync(args) ?? Task.CompletedTask;
+
+    private async Task ActivateAfterAsync(Task previous, MouseEventArgs args)
+    {
+        if (!previous.IsCompleted)
+        {
+            // The earlier activation's fault is its own click's; this one only waits for it to end.
+            await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+        }
+
+        if (!root!.State.Open)
+        {
+            return;
+        }
+
+        // The consumer's `onclick`, ahead of the part's work as the render pipeline's chain runs it (RND-EVT-02); its
+        // PreventBaseUIHandler() keeps the menu open.
+        await button.HandleClickAsync(args);
+        if (args.PartHandlerPrevented())
         {
             return;
         }
@@ -236,17 +281,6 @@ internal sealed class MenuItemBehavior : IDisposable
             await root!.CloseTreeAsync(EventReason.ItemPress, snapshot);
         }
     }
-
-    /// <summary>Handles the item's <c>keydown</c>.</summary>
-    /// <param name="args">The key.</param>
-    /// <returns>A task that completes when the key has run.</returns>
-    public Task HandleKeyDownAsync(KeyboardEventArgs args) =>
-        button is not null && MenuKeys.IsButtonKey(args.Key) ? button.HandleKeyDownAsync(args) : item!.HandleKeyDownAsync(args);
-
-    /// <summary>Handles the item's <c>keyup</c>.</summary>
-    /// <param name="args">The key.</param>
-    /// <returns>A task that completes when the key has run.</returns>
-    public Task HandleKeyUpAsync(KeyboardEventArgs args) => button?.HandleKeyUpAsync(args) ?? Task.CompletedTask;
 
     // useMenuItem.ts:29-35: focusable when disabled, composite (Space activates on keydown), native only on request.
     private void Register()

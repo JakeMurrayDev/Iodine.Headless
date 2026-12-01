@@ -32,7 +32,7 @@ public sealed class MenuSubmenuTreeTests : BunitContext
     {
         IRenderedComponent<MenuSubmenuCloseHost> cut = Render<MenuSubmenuCloseHost>(p => p.Add(x => x.AsyncHandler, asyncHandler));
 
-        await cut.Find("[data-testid=copy]").ClickAsync(new MouseEventArgs { Detail = 1 });
+        await cut.Find("[data-testid=copy]").ClickAsync(new MouseEventArgs { Type = "click", Detail = 1 });
 
         cut.WaitForAssertion(() => Assert.False(cut.FindComponent<MenuSubmenuRoot>().Instance.Store.State.Popup.EffectiveOpen));
         OpenChangeEventDetails change = Assert.Single(cut.Instance.SubmenuChanges);

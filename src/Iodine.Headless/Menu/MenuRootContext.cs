@@ -54,6 +54,31 @@ internal abstract class MenuRootContext
     /// <summary>Gets the registered submenus, for the tree's closes.</summary>
     internal IReadOnlyList<MenuRootContext> ChildMenus => Children;
 
+    /// <summary>Gets the outermost menu of the tree: this menu, or the menu its chain of submenu parents starts from.</summary>
+    internal MenuRootContext TreeRoot
+    {
+        get
+        {
+            MenuRootContext root = this;
+            while (root.Parent is { Kind: MenuParentKind.Menu, Menu: { } parent })
+            {
+                root = parent;
+            }
+
+            return root;
+        }
+    }
+
+    // The Menu audit's F1 (2026-12-01): kept on the tree's root, so an item press anywhere in the tree runs after the one
+    // before it (MenuItemBehavior.HandleClickAsync).
+    /// <summary>Gets or sets the last item activation started in the tree, which the next one waits for.</summary>
+    internal Task ItemActivation { get; set; } = Task.CompletedTask;
+
+    // The Menu audit's F4 (2026-12-01): while a tree close runs, each of its menus is closed by it, with its event, so the
+    // parent-close cascade leaves them alone (MenuPopup.tsx:109-116 runs before MenuPositioner.tsx:161-167).
+    /// <summary>Gets or sets the number of tree closes in progress that close this menu themselves.</summary>
+    internal int ClosingWithTree { get; set; }
+
     // MBR-ARIA-04 (MenuPortal.tsx:29-32): the Portal's owner role is decided by where the Root sits, not by the parent a
     // detached trigger forwards to the store, which Parent reports.
     /// <summary>Gets the parent the root resolved from its position.</summary>
@@ -331,18 +356,31 @@ internal sealed class MenuRootContext<TPayload> : MenuRootContext
     /// <inheritdoc />
     public override async Task CloseTreeAsync(EventReason reason, EventSnapshot? snapshot)
     {
-        MenuRootContext root = this;
-        while (root.Parent is { Kind: MenuParentKind.Menu, Menu: { } parent })
-        {
-            root = parent;
-        }
-
         List<MenuRootContext> tree = [];
-        CollectOpen(root, tree);
+        CollectOpen(TreeRoot, tree);
+
+        // MenuPopup.tsx:109-116: every popup of the tree hears the `close` and closes with the reason and the event. A parent's
+        // commit would close its open children through the cascade, without the event and, while a child's own request
+        // awaits its consumer, a second time; the cascade skips the menus this close requests itself (the Menu audit's F4).
         foreach (MenuRootContext menu in tree)
         {
-            OpenChangeEventDetails details = snapshot is null ? new OpenChangeEventDetails(reason) : new OpenChangeEventDetails(reason, snapshot);
-            await menu.RequestOpenAsync(false, details);
+            menu.ClosingWithTree++;
+        }
+
+        try
+        {
+            foreach (MenuRootContext menu in tree)
+            {
+                OpenChangeEventDetails details = snapshot is null ? new OpenChangeEventDetails(reason) : new OpenChangeEventDetails(reason, snapshot);
+                await menu.RequestOpenAsync(false, details);
+            }
+        }
+        finally
+        {
+            foreach (MenuRootContext menu in tree)
+            {
+                menu.ClosingWithTree--;
+            }
         }
     }
 
@@ -481,7 +519,7 @@ internal sealed class MenuRootContext<TPayload> : MenuRootContext
             store.ClearSeededInstantType();
             foreach (MenuRootContext child in children.ToArray())
             {
-                if (child.State.Open)
+                if (child.State.Open && child.ClosingWithTree == 0)
                 {
                     Run(child.RequestOpenAsync(false, new OpenChangeEventDetails(reason)));
                 }

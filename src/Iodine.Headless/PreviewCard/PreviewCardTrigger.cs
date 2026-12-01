@@ -223,7 +223,7 @@ public sealed class PreviewCardTrigger<TPayload> : PartBase<PreviewCardTriggerSt
         }
     }
 
-    private Task<bool> RequestAsync(OpenChangeRequest request) => popup.Store.RequestOpenAsync(request.Open, request.Details);
+    private Task RequestAsync(OpenChangeRequest request) => popup.Store.RequestOpenAsync(request.Open, request.Details);
 
     private readonly record struct OptionInputs(string? Id, int OpenDelay, int CloseDelay);
 }

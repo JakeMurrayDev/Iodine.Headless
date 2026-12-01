@@ -134,10 +134,10 @@ export interface SessionRoleOptions {
   /** The number of requests C# answered, canceled ones included; a move re-arms a session that requested a close. */
   answered?: number | null;
   /**
-   * The number a trigger handle gave the last request the popup's store declined (canceled by the consumer or vetoed),
-   * which ends that request's effective open state (ADR 04 Amendments 2026-12-01).
+   * The highest number a trigger handle gave a request the popup's store has run, committed or not, every lower number
+   * included, which ends those requests' effective open state (ADR 04 Amendments 2026-12-01).
    */
-  declined?: number | null;
+  ran?: number | null;
   /** Dismissal; `null` turns it off. */
   dismiss?: DismissOptions | null;
 }
@@ -709,10 +709,10 @@ interface PendingRequest {
 
 // ADR 04 Amendments 2026-12-01 (the effective open state; audit 2026-12-01, popover-tooltip F1, F2 and composite F1).
 /**
- * A trigger handle's request C# has neither committed nor declined. Base UI's store applies a `setOpen` at once, so the
- * next input on a trigger reads the state the request asked for; on Server the commit's relay comes a round trip later.
- * The request is in flight from its send until the first relay (C# ran it, and everything before it) or until C# names
- * it declined (`declined`).
+ * A trigger handle's request C# has not run yet. Base UI's store applies a `setOpen` at once, so the next input on a
+ * trigger reads the state the request asked for; on Server the commit's relay comes a round trip later. The request is in
+ * flight from its send until the session's `ran` reaches its number (C# ran it: the update carries the commit's relay when
+ * it committed one) or its invocation fails.
  */
 interface InFlightRequest {
   readonly open: boolean;
@@ -757,8 +757,8 @@ interface SessionRecord extends InteractionSession {
   pressOpen: PendingRequest | null;
   /** The trigger request in flight, the session's effective open state (`effectiveOpen`), or `null`. */
   inFlight: InFlightRequest | null;
-  /** The `declined` number last applied. */
-  declined: number;
+  /** The `ran` number last applied. */
+  ran: number;
   /** The number of the request the collapsed-reopen mark names while that request is unanswered, else 0. */
   collapsedReopenRequest: number;
   /** Whether an outside press may dismiss; `false` while the Drawer SwipeArea's gesture holds it closed. */
@@ -786,7 +786,7 @@ interface SessionRecord extends InteractionSession {
 const sessions = new Map<string, SessionRecord>();
 let openCounter = 0;
 // ADR 04 Amendments 2026-12-01: the numbers of trigger requests, unique on the page, so a session C# keeps across a new
-// session record never meets a number it already declined.
+// session record never meets a number it already answered.
 let requestCounter = 0;
 
 function createTriggerMap(triggers: Map<string, Element>): SessionTriggerMap {
@@ -868,7 +868,7 @@ function createSessionRecord(token: string): SessionRecord {
     optimisticOpenEvent: null,
     pressOpen: null,
     inFlight: null,
-    declined: 0,
+    ran: 0,
     collapsedReopenRequest: 0,
     outsidePressEnabled: true,
     namedTrigger: null,
@@ -1100,8 +1100,6 @@ function applySessionOptions(record: SessionRecord, options: InteractionsOptions
     if (open && relay.coalescedCloseRevision != null && relay.coalescedCloseRevision > previousRevision && record.open) {
       replayClose(record, relay.coalescedCloseReason ?? 'none');
     }
-    // ADR 04 Amendments 2026-12-01: C# ran the trigger request in flight, and every request before it.
-    record.inFlight = null;
     if (!first || relay.revision > 0) {
       const event = relayedEvent(record, open, relay);
       // Only the open's commit the press raced: a press made while the session held the open is never kept.
@@ -1155,11 +1153,11 @@ function applySessionOptions(record: SessionRecord, options: InteractionsOptions
     rollBackOptimisticOpenEvent(record);
     rearmDismiss(record);
   }
-  // ADR 04 Amendments 2026-12-01: C# names the trigger request its store declined.
-  const declined = role.declined ?? 0;
-  if (declined !== record.declined) {
-    record.declined = declined;
-    applyDeclined(record, declined);
+  // ADR 04 Amendments 2026-12-01: C# ran the trigger requests up to `ran`, after the relay of any commit they made.
+  const ran = role.ran ?? 0;
+  if (ran > record.ran) {
+    record.ran = ran;
+    answerRequests(record, ran);
   }
   // A press that landed before this open's commit (a hover open on Server) comes after it, as Base UI's click upgrades
   // the open its store already holds: its click-like open event is recorded again on its request, still pending.
@@ -1195,11 +1193,26 @@ function reconcileCollapsedReopen(record: SessionRecord, reason: string, event: 
   delete record.dataRef.current[COLLAPSED_REOPEN_KEY];
 }
 
-// ADR 04 Amendments 2026-12-01 (audit 2026-12-01, composite F5): the store declined the trigger request `number` names. It
-// is no longer in flight, and a collapsed-reopen mark it set names an open that never commits, so the mark goes before a
-// later open of the same type and reason can settle it (PR 410 keeps an answered-only update from clearing it: that
-// counter does not say which request it answered).
-function applyDeclined(record: SessionRecord, number: number): void {
+// ADR 04 Amendments 2026-12-01 (audit 2026-12-01, composite F5): C# ran every trigger request up to `ran`, or one failed to
+// reach it. A request in flight among them is no longer, and a collapsed-reopen mark one of them set, still unsettled (its
+// open's commit, which the same update relays first, settles it), names an open that never commits, so the mark goes before
+// a later open of the same type and reason can settle it (PR 410 keeps an answered-only update from clearing it: that counter
+// does not say which request it answered).
+function answerRequests(record: SessionRecord, ran: number): void {
+  if (record.inFlight !== null && record.inFlight.number <= ran) {
+    record.inFlight = null;
+  }
+  if (record.collapsedReopenRequest !== 0 && record.collapsedReopenRequest <= ran) {
+    record.collapsedReopenRequest = 0;
+    delete record.dataRef.current[COLLAPSED_REOPEN_KEY];
+  }
+}
+
+// A request whose invocation failed (a dropped circuit, a payload C# refused) never runs: it ends as if answered, alone.
+function forgetRequest(record: SessionRecord, number: number): void {
+  if (number === 0) {
+    return;
+  }
   if (record.inFlight !== null && record.inFlight.number === number) {
     record.inFlight = null;
   }
@@ -1249,8 +1262,8 @@ function effectiveOpenEvent(record: SessionRecord): Event | undefined {
 }
 
 /**
- * Starts a request's effective state: a trigger handle's request is numbered and in flight until C# runs or declines it;
- * a request of another handle, which C# does not answer by number, ends the tracking, so the committed state counts.
+ * Starts a request's effective state: a trigger handle's request is numbered and in flight until C# answers that it ran
+ * it; a request of another handle, which C# does not answer by number, ends the tracking, so the committed state counts.
  * @returns The number the request's payload carries, or 0 for an unnumbered one.
  */
 function beginRequest(record: SessionRecord, channel: HandleChannel, open: boolean, reason: string, event: Event | undefined, trigger: Element | null): number {
@@ -1451,14 +1464,14 @@ function requestOpenChange(
     // hand-off row): an open naming another trigger while open makes that trigger the session's reference at once, as
     // Base UI's store does inside `setOpen`, until C# answers the request (the boundary of a close in flight above).
     if (!trigger || !record.open || trigger === record.domReferenceElement) {
-      channel.report('OnRequest', payload);
+      void channel.request(payload).catch(() => forgetRequest(record, number));
       return true;
     }
     const anchor = {};
     record.pendingAnchor = trigger;
     record.pendingAnchorMark = anchor;
     notifyPositionListeners(record);
-    void channel.request(payload).finally(() => {
+    void channel.request(payload).catch(() => forgetRequest(record, number)).finally(() => {
       if (record.pendingAnchorMark === anchor) {
         const reference = record.domReferenceElement;
         record.pendingAnchor = null;
@@ -1472,7 +1485,7 @@ function requestOpenChange(
   }
   noteCloseRequest(record);
   record.pending = { open, reason, event };
-  void channel.request(payload).finally(release);
+  void channel.request(payload).catch(() => forgetRequest(record, number)).finally(release);
   return true;
 }
 
@@ -1504,8 +1517,8 @@ export function claimSessionClose(session: InteractionSession): (() => void) | n
 /** A handle's channel to its twin, with the request path whose invocation settles once C# ran the request. */
 interface HandleChannel extends TwinChannel {
   /**
-   * Whether C# answers the handle's requests by number: a trigger's twin names a request its store declined in the
-   * session's `declined` (ADR 04 Amendments 2026-12-01), so its requests are tracked in flight.
+   * Whether C# answers the handle's requests by number: a trigger's twin answers each request it ran in the session's
+   * `ran` (ADR 04 Amendments 2026-12-01), so its requests are tracked in flight.
    */
   readonly numbered: boolean;
   /**
@@ -1513,12 +1526,18 @@ interface HandleChannel extends TwinChannel {
    * @returns The invocation, settled once C# ran the request, committed or canceled.
    */
   request(payload: unknown): Promise<void>;
+  /**
+   * Invokes one of the twin's report methods.
+   * @returns The invocation, which rejects when the call cannot reach C#.
+   */
+  invoke(methodName: string, payload: unknown): Promise<void>;
 }
 
 function createHandleChannel(twin: DotNetTwin, numbered: boolean): HandleChannel {
   return Object.assign(createTwinChannel(twin), {
     numbered,
     request: (payload: unknown) => twin.invokeMethodAsync<void>('OnRequest', JSON.stringify(payload)),
+    invoke: (methodName: string, payload: unknown) => twin.invokeMethodAsync<void>(methodName, JSON.stringify(payload)),
   });
 }
 
@@ -2716,15 +2735,13 @@ function createClickController(context: HandleContext): Controller {
     if (channel.synchronous) {
       twinReference.invokeMethod<void>('OnPressing', JSON.stringify(payload));
       decide(channel, PRESS_POINT, event, 'run');
-      // C# ran the press inside the decision: committed (the commit-path update ended the count) or not.
+      // C# ran the press inside the decision: committed (the commit-path update ended the count) or not. The press stays in
+      // flight until C# answers it (`ran`): with a consumer callback that awaits, its commit comes after the decision.
       setPressOpen(record, null);
-      if (record.inFlight?.number === number) {
-        record.inFlight = null;
-      }
       return;
     }
     decide(channel, PRESS_POINT, event, 'run');
-    channel.report('OnPress', { ...payload, event: eventInfo(event) });
+    void channel.invoke('OnPress', { ...payload, event: eventInfo(event) }).catch(() => forgetRequest(record, number));
   };
 
   // FLT-PTR-04: a touch open waits `touchOpenDelay`; a close never waits.

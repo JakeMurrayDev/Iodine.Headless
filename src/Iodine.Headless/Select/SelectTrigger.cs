@@ -457,7 +457,7 @@ public sealed class SelectTrigger<TValue> : PartBase<SelectTriggerState<TValue>>
         store?.ForceMount();
     });
 
-    private Task<bool> RouteAsync(OpenChangeRequest request)
+    private Task RouteAsync(OpenChangeRequest request)
     {
         SelectStore<TValue> current = store!;
         if (request.InteractionType is { } type)

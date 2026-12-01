@@ -138,11 +138,8 @@ internal abstract class NavigationMenuRootContext
 
     /// <summary>Routes an interactions request: an open names its trigger, whose Item's value it requests; a close requests <see langword="null"/>.</summary>
     /// <param name="request">The request.</param>
-    /// <returns>
-    /// A task whose result is <see langword="true"/> if the request ran and was not canceled; <see langword="false"/> for a
-    /// canceled request, or an open naming no Item's trigger, which runs nothing.
-    /// </returns>
-    public abstract Task<bool> RouteAsync(OpenChangeRequest request);
+    /// <returns>A task that completes when the request has run.</returns>
+    public abstract Task RouteAsync(OpenChangeRequest request);
 
     // NAV-FOC-10, NAV-FOC-11, NAV-KEY-11; ADR 04 Amendments 2026-10-28: the module's focus-out report is answered, committed
     // or canceled, so it sends the next one.
@@ -248,7 +245,7 @@ internal sealed class NavigationMenuRootContext<TValue> : NavigationMenuRootCont
     public override Task<bool> RequestCloseAsync(OpenChangeEventDetails details) => request(default, details);
 
     /// <inheritdoc />
-    public override Task<bool> RouteAsync(OpenChangeRequest request)
+    public override Task RouteAsync(OpenChangeRequest request)
     {
         if (!request.Open)
         {
@@ -264,7 +261,7 @@ internal sealed class NavigationMenuRootContext<TValue> : NavigationMenuRootCont
             }
         }
 
-        return Task.FromResult(false);
+        return Task.CompletedTask;
     }
 
     // NAV-PTR-18, NAV-STA-06, NAV-KEY-01: the direction first, then the request, as Base UI's handleActivation sets the

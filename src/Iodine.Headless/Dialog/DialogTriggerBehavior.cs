@@ -179,7 +179,7 @@ internal sealed class DialogTriggerBehavior<TPayload> : IAsyncDisposable
     }
 
     // PSH-PTR-01/02: the press's interaction type is recorded while closed, then the press runs the store's sequence.
-    private Task<bool> RequestAsync(OpenChangeRequest request)
+    private Task RequestAsync(OpenChangeRequest request)
     {
         DialogStore<TPayload> store = trigger.Store;
         if (request.InteractionType is { } type)

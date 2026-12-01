@@ -383,7 +383,7 @@ public sealed class PopoverTrigger<TPayload> : PartBase<PopoverTriggerState>, IP
     }
 
     // A press or a hover of this trigger reaches its store; a press's interaction type is the open method (PSH-PTR-01/02).
-    private Task<bool> RouteAsync(OpenChangeRequest request)
+    private Task RouteAsync(OpenChangeRequest request)
     {
         PopoverStore<TPayload> store = behavior.Store;
         if (request.InteractionType is { } type)

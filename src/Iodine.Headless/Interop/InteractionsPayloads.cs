@@ -12,9 +12,9 @@ namespace Iodine.Headless.Interop;
 /// state in the same render as its open state; the default is <see langword="false"/>.
 /// </param>
 /// <param name="Request">
-/// The number a trigger's handle gave the request, which the session names in
-/// <see cref="InteractionsSessionOptions.Declined"/> when the popup's store declines it (ADR 04 Amendments 2026-12-01);
-/// 0, the default, for a request of another handle.
+/// The number a trigger's handle gave the request, which the session answers in <see cref="InteractionsSessionOptions.Ran"/>
+/// once the popup's store ran it, committed or not (ADR 04 Amendments 2026-12-01); 0, the default, for a request of another
+/// handle.
 /// </param>
 internal sealed record InteractionsRequest(bool Open, string Reason, EventSnapshot? Event, string? TriggerId, bool Instant = false, int Request = 0);
 
@@ -30,8 +30,8 @@ internal sealed record InteractionsRequest(bool Open, string Reason, EventSnapsh
 /// the trigger; the default is <see langword="false"/>.
 /// </param>
 /// <param name="Request">
-/// The number the trigger's handle gave the press, which the session names in
-/// <see cref="InteractionsSessionOptions.Declined"/> when the press is declined (ADR 04 Amendments 2026-12-01).
+/// The number the trigger's handle gave the press, which the session answers in
+/// <see cref="InteractionsSessionOptions.Ran"/> once the press ran, committed, canceled or vetoed (ADR 04 Amendments 2026-12-01).
 /// </param>
 internal sealed record InteractionsPress(bool Open, string Reason, string? TriggerId, string InteractionType, EventSnapshot Event, bool Deferred = false, int Request = 0);
 
@@ -46,8 +46,8 @@ internal sealed record InteractionsPress(bool Open, string Reason, string? Trigg
 /// the trigger; the default is <see langword="false"/>.
 /// </param>
 /// <param name="Request">
-/// The number the trigger's handle gave the press, which the session names in
-/// <see cref="InteractionsSessionOptions.Declined"/> when the press is declined (ADR 04 Amendments 2026-12-01).
+/// The number the trigger's handle gave the press, which the session answers in
+/// <see cref="InteractionsSessionOptions.Ran"/> once the press ran, committed, canceled or vetoed (ADR 04 Amendments 2026-12-01).
 /// </param>
 internal sealed record InteractionsPressing(bool Open, string Reason, string? TriggerId, string InteractionType, bool Deferred = false, int Request = 0);
 

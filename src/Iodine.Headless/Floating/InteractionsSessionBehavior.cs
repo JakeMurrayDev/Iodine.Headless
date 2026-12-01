@@ -33,7 +33,7 @@ internal sealed class InteractionsSessionBehavior : IAsyncDisposable
     private readonly Func<Exception, Task> dispatchException;
     private readonly InteractionsAttachment attachment;
     private int answered;
-    private int declined;
+    private int ran;
     private bool disposed;
 
     /// <summary>Initializes a new instance of the <see cref="InteractionsSessionBehavior"/> class with a token it draws.</summary>
@@ -157,19 +157,18 @@ internal sealed class InteractionsSessionBehavior : IAsyncDisposable
     // open event only after an accepted change (PopoverStore.ts:139-145), so the answer also rolls back the press's
     // optimistic open event (gap 16). An accepted press that changes nothing (a click on an open NavigationMenu item) is
     // not answered: its click upgrade stands, as Base UI's dispatchOpenChange keeps it.
-    // ADR 04 Amendments 2026-12-01 (the effective open state): the module counts a trigger's request in flight until its
-    // commit's relay or until the session names it declined, so every request the store did not apply is named by the
-    // number the module gave it; a press the consumer declined also moves the answered counter, as above.
-    /// <summary>
-    /// Answers a trigger's request that its store did not apply: the session names it in <c>Declined</c>, moves the answered
-    /// counter when asked, and sends its options.
-    /// </summary>
+    // ADR 04 Amendments 2026-12-01 (the effective open state): the module counts a trigger's request in flight until the
+    // session answers that it ran, committed or not: a store that changes nothing (a NavigationMenu value it already holds) or
+    // a controlled root whose page ignores the value commits no relay and declines nothing. The answer is the highest number
+    // run so far, sent after the store's sequence, so it travels with the relay a commit set in the commit path. A press the
+    // consumer declined also moves the answered counter, as above.
+    /// <summary>Answers a trigger's request once its store ran it: the session's <c>Ran</c> number moves, and the answered counter when asked.</summary>
     /// <param name="jsRuntime">The trigger's runtime.</param>
     /// <param name="token">The session token the trigger's handle joins, or <see langword="null"/> without one.</param>
     /// <param name="request">The number the module gave the request, or 0 for none.</param>
     /// <param name="moveAnswered"><see langword="true"/> for a press the consumer canceled or vetoed, which moves the answered counter.</param>
     /// <returns>A task that completes once the session sent its answer, at once without a session or anything to send.</returns>
-    internal static Task AnswerDeclinedAsync(IJSRuntime jsRuntime, string? token, int request, bool moveAnswered)
+    internal static Task AnswerRunAsync(IJSRuntime jsRuntime, string? token, int request, bool moveAnswered)
     {
         InteractionsSessionBehavior? session = null;
         if (token is not null && s_sessions.TryGetValue(jsRuntime, out Dictionary<string, InteractionsSessionBehavior>? sessions))
@@ -180,7 +179,7 @@ internal sealed class InteractionsSessionBehavior : IAsyncDisposable
             }
         }
 
-        if (session is null || session.disposed || (!moveAnswered && request == 0))
+        if (session is null || session.disposed || (!moveAnswered && request <= session.ran))
         {
             return Task.CompletedTask;
         }
@@ -190,11 +189,7 @@ internal sealed class InteractionsSessionBehavior : IAsyncDisposable
             session.answered++;
         }
 
-        if (request != 0)
-        {
-            session.declined = request;
-        }
-
+        session.ran = Math.Max(session.ran, request);
         return session.attachment.SyncAsync(new InteractionsTarget(null, null, session.Token), session.Unchanged, session.BuildOptions);
     }
 
@@ -217,7 +212,7 @@ internal sealed class InteractionsSessionBehavior : IAsyncDisposable
         && string.Equals(session.ParentToken, ParentToken, StringComparison.Ordinal)
         && string.Equals(session.FloatingId, FloatingId, StringComparison.Ordinal)
         && session.Answered == answered
-        && session.Declined == declined
+        && session.Ran == ran
         && Equals(session.Dismiss, Dismiss)
         && Equals(sent.Relay, Relay);
 
@@ -234,7 +229,7 @@ internal sealed class InteractionsSessionBehavior : IAsyncDisposable
             Ending = Ending,
             Mounted = Mounted,
             Answered = answered,
-            Declined = declined,
+            Ran = ran,
             Dismiss = Dismiss,
         },
     };

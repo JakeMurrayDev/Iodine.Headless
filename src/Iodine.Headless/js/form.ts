@@ -605,6 +605,7 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
   let enterTimer: ReturnType<typeof setTimeout> | undefined;
   // ADR 04 Amendments 2026-11-18 decision 6 (widened to this module 2026-12-01): the revision of the last `input` report.
   let inputRevision = 0;
+  const checkable = isCheckable(element);
 
   function report(type: FormControlReport['type'], event: Event | undefined, extra?: Partial<FormControlReport>): void {
     channel.report('OnControlReport', {
@@ -625,7 +626,9 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
   }
 
   function apply(next: FormControlOptions, previous: FormControlOptions | null, keepLiveValue = false): void {
-    if (next.controlled) {
+    if (checkable) {
+      // The review of the field and form audit, item 6: nothing writes a checkable input's value (its submitted value).
+    } else if (next.controlled) {
       // FLD-API-15: the element shows the consumer's value; an edit it did not apply is reverted (the rollback). Decision 6:
       // a value older than the module's last input report is C#'s echo of an earlier keystroke, so it is not written over
       // the keys typed since; their own reports bring the value C# settles on.
@@ -798,7 +801,7 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
     }
     const text = valueOf(element) ?? '';
     channel.report('OnAutofill', { text, defaultPrevented: event.defaultPrevented, event: eventInfo(event) });
-    if (options.controlled) {
+    if (options.controlled && !checkable) {
       setValue(options.value ?? '');
       if ('defaultValue' in element) {
         (element as HTMLInputElement).defaultValue = options.value ?? '';

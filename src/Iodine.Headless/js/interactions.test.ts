@@ -1611,6 +1611,24 @@ describe('useDismiss', () => {
       expect(dragged.open).toBe(true);
     });
 
+    // FLT-DIS-04: in a closed shadow root only the floating element's own handlers tell an inside press, and they were not
+    // attached: a press the document saw on the host is not judged (the base dropped it too, so this is coverage).
+    it('port: a press inside a popup in a closed shadow root before its floating element attaches leaves it open', { tags: ['coverage'] }, async () => {
+      const popup = harness({ open: true });
+      popup.attachSession({ session: { dismiss: {} } });
+      const host = element('div');
+      const shadow = host.attachShadow({ mode: 'closed' });
+      const floating = document.createElement('div');
+      const inside = document.createElement('button');
+      floating.append(inside);
+      shadow.append(floating);
+
+      userClick(inside);
+      popup.attachFloating(floating);
+      await Promise.resolve();
+      expect(popup.open).toBe(true);
+    });
+
     // A press belongs to the open it was made in: a close before the attach drops it. Coverage: the base recorded nothing.
     it('port: a press recorded before the floating element attaches is dropped when the popup closes first', { tags: ['coverage'] }, async () => {
       const popup = harness({ open: true });
@@ -6940,9 +6958,13 @@ describe('a bar trigger\'s blur before its menu\'s initial focus (issue 367)', (
     expect(closes(file.popup)).toEqual(['outside-press']);
   });
 
-  // PR 414's verifier: a window whose arm never comes must not outlive its trigger or its session.
+  // PR 414's verifier: a window whose arm never comes must not outlive its trigger or its session. The session's own
+  // recorder of the presses before the floating attach (audit 2026-12-01, popup-floating F1) is a capture `pointerdown`
+  // listener too, and is told apart by its name.
   function windowListener(add: { mock: { calls: unknown[][] } }): unknown {
-    return add.mock.calls.filter(([type, , options]) => type === 'pointerdown' && options === true).at(-1)?.[1];
+    return add.mock.calls
+      .filter(([type, listener, options]) => type === 'pointerdown' && options === true && (listener as { name?: string }).name !== 'recordPressEvent')
+      .at(-1)?.[1];
   }
 
   it('port: a bar trigger detached in the window ends it: its press listener is removed and its held close is never sent', async () => {

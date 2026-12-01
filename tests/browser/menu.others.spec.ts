@@ -185,8 +185,9 @@ test.describe('useTriggerFocusGuards', () => {
 
 test.describe('<Dialog.Root /> with a nested menu', () => {
   // Issue 392 (its CI sightings: the nightly run 45806350985 and PR 390's run 45858561582, both on WebAssembly): the corner
-  // press came 4 ms after the menu showed, before its Positioner's floating handle attached, so it dismissed nothing.
-  // Outside press arms with that handle (ADR 01's row of 2026-11-24, issue 268), so the press waits for the marker.
+  // press came 4 ms after the menu showed, before its Positioner's floating handle attached, and dismissed nothing. The
+  // session now judges such a press at the attach (FLT-DIS-01's note of 2026-12-01), so the title presses as soon as the
+  // menu shows; 543df00e's wait for the marker is withdrawn.
   test('should not dismiss the dialog when dismissing outside a nested modal menu', async ({ page, mode }) => {
     const fixture = await gotoPopupFixture(page, mode, 'menu-nesting', { case: 'dialog' });
     await page.getByTestId('dialog-trigger').click();
@@ -194,7 +195,6 @@ test.describe('<Dialog.Root /> with a nested menu', () => {
 
     await page.getByTestId('menu-trigger').click();
     await expect(page.getByRole('menu')).toBeVisible();
-    await expect(fixture).toHaveAttribute('data-positioner-attached', 'true');
 
     // A real press at the page's corner lands on the topmost internal backdrop: the menu's, then the dialog's.
     await page.mouse.click(2, 2);

@@ -1695,11 +1695,24 @@ interface DismissState {
   graceTimeout: Timer;
   /** Re-runs the session handle's listener effect when a press-requested open starts or ends; `null` without one. */
   resync: (() => void) | null;
-  /** Issue 367: runs a recorded `pointerdown` through the outside-press listener while it is installed, else `null`. */
-  replayPress: ((event: PointerEvent) => void) | null;
-  /** Issue 367: a recorded `pointerdown` waiting for the outside-press listener; any open change drops it. */
-  pendingPress: PointerEvent | null;
+  /**
+   * Runs a recorded press event through the outside-press listeners, as their capture and target phases would have run
+   * it, while they are installed; `null` otherwise (issue 367; audit 2026-12-01, popup-floating F1).
+   */
+  replayPress: ((event: Event) => void) | null;
+  /** The press events recorded while the session was open with no floating element, in order; a close drops them. */
+  pendingPresses: RecordedPress[];
 }
+
+/** A press event recorded before the outside-press listeners were installed (`withComposedPath`'s view of it). */
+interface RecordedPress {
+  readonly event: Event;
+  /** The document the recorder listened on; `null` for a press another path recorded (issue 367's held blur). */
+  readonly doc: Document | null;
+}
+
+/** The most press events a session keeps while its floating element is not attached; the oldest go first. */
+const MAX_RECORDED_PRESSES = 32;
 
 // Issue 367 (design point 10-367a (1), chosen by the user 2026-11-27): a held bar trigger blur that a press outside caused
 // is replayed through the outside-press path, with the same gates, once the listener is installed (the floating attach).
@@ -1708,8 +1721,38 @@ function replayOutsidePress(record: SessionRecord, event: PointerEvent): void {
   if (state.replayPress !== null) {
     state.replayPress(event);
   } else {
-    state.pendingPress = event;
+    recordPress(state, { event, doc: null });
   }
+}
+
+/**
+ * Whether a press the document saw may have been inside an element that a closed shadow root hides from it: the path
+ * reaches the host of a shadow root holding the element, and not the root itself (an open root is in the path).
+ * @param event The press, as the document saw it.
+ * @param element The element.
+ * @returns `true` when the document cannot tell.
+ */
+function mayBeInsideClosedRoot(event: Event, element: Element | null): boolean {
+  const path = event.composedPath();
+  let node: Node | null = element;
+  while (node !== null) {
+    const root = node.getRootNode();
+    if (!isShadowRootNode(root)) {
+      return false;
+    }
+    if (path.includes(root.host) && !path.includes(root)) {
+      return true;
+    }
+    node = root.host;
+  }
+  return false;
+}
+
+function recordPress(state: DismissState, press: RecordedPress): void {
+  if (state.pendingPresses.length >= MAX_RECORDED_PRESSES) {
+    state.pendingPresses.shift();
+  }
+  state.pendingPresses.push(press);
 }
 
 /** Re-arms a session that requested a close: C# answered a request (canceled ones included). */
@@ -1763,7 +1806,7 @@ function dismissState(record: SessionRecord): DismissState {
     graceTimeout: createTimer(),
     resync: null,
     replayPress: null,
-    pendingPress: null,
+    pendingPresses: [],
     cancelDismissOnEndTimeout: createTimer(),
     clearInsideReactTreeTimeout: createTimer(),
     compositionTimeout: createTimer(),
@@ -2076,9 +2119,9 @@ function createSessionDismissController(context: HandleContext): Controller {
   // FLT-DIS-14: a same-batch close and reopen never renders closed, so only `openchange` observes that boundary; only
   // the closing half ends it, since a redundant open (hovering an inactive trigger) must not drop a press mid-gesture.
   const onOpenChange = (details: SessionOpenChangeDetails) => {
-    // Issue 367: a replay waits for the open it was recorded in.
-    state.pendingPress = null;
     if (!details.open) {
+      // A recorded press belongs to the open it was made in (issue 367's replay too).
+      state.pendingPresses = [];
       state.sawPressWhileOpen = false;
       state.graceTimeout.clear();
     } else {
@@ -2094,16 +2137,45 @@ function createSessionDismissController(context: HandleContext): Controller {
     }
   };
 
+  // Audit 2026-12-01 (popup-floating F1): records the press events on `doc` while the outside-press listeners are not
+  // installed and the session counts as open, for `install` to replay once they are. ContextMenu's grace ignores the
+  // presses made while it runs (passesOutsidePressGuard reads it when a press is judged), so one made then is not kept for
+  // a judgement after it ended.
+  const recordPresses = (doc: Document): Cleanup => {
+    const recordPressEvent = (event: Event) => {
+      if (!state.graceTimeout.isStarted()) {
+        recordPress(state, { event: withComposedPath(event, event.composedPath()), doc });
+      }
+    };
+    return mergeCleanups(
+      listen(doc, 'click', recordPressEvent, true),
+      listen(doc, 'pointerdown', recordPressEvent, true),
+      listen(doc, 'pointerup', recordPressEvent, true),
+      listen(doc, 'pointercancel', recordPressEvent, true),
+      listen(doc, 'mousedown', recordPressEvent, true),
+      listen(doc, 'mouseup', recordPressEvent, true),
+      listen(doc, 'touchstart', recordPressEvent, { capture: true, passive: true }),
+      listen(doc, 'touchmove', recordPressEvent, { capture: true, passive: true }),
+      listen(doc, 'touchend', recordPressEvent, { capture: true, passive: true }),
+    );
+  };
+
   // useDismiss.ts:297-753: Base UI's effect, re-run when one of its inputs changes.
   const install = (options: DismissOptions | null): Cleanup => {
     // ADR 04 Amendments 2026-11-11: a press-requested open installs the Escape listeners, not the outside-press ones.
     if (!isOpenForDismissal(record) || options === null) {
       // Reset in the effect body, not the cleanup, which also runs when a dependency changes mid-gesture.
       if (!isOpenForDismissal(record)) {
+        // A press-requested open C# declined records nothing more (the presses it recorded go with it).
+        state.pendingPresses = [];
         state.sawPressWhileOpen = false;
         state.isComposing = false;
         state.currentPointerType = '';
         state.touchState = null;
+      } else if (!record.open) {
+        // A root that sends its dismissal with the open (Popover's, while closed and unmounted): the press-requested
+        // open's presses are recorded all the same, and judged with the options the open brings.
+        return mergeCleanups(recordPresses(ownerDocument(record.floatingElement)), () => clearInsideReactTree(record));
       }
       return () => clearInsideReactTree(record);
     }
@@ -2141,6 +2213,18 @@ function createSessionDismissController(context: HandleContext): Controller {
     function resetPressStartState() {
       state.pressStartedInside = false;
       state.pressStartPrevented = false;
+    }
+
+    // A replayed press runs its target phase right after its capture phase (`replayPress`); a live one on its target,
+    // after the target's own handlers and the floating element's capture handlers (FLT-DIS-02).
+    let replayTarget: (() => void) | null = null;
+    let replaying = false;
+    function onTarget<E extends Event>(event: E, listener: (event: E) => void) {
+      if (replaying) {
+        replayTarget = () => listener(event);
+      } else {
+        addTargetEventListenerOnce(event, listener);
+      }
     }
 
     // FLT-API-02: resolved at each event; `touch` selects the touch type, any other pointer type the mouse type.
@@ -2313,7 +2397,7 @@ function createSessionDismissController(context: HandleContext): Controller {
 
     function handleTouchStartCapture(event: TouchEvent) {
       state.currentPointerType = 'touch';
-      addTargetEventListenerOnce(event, handleTouchStart);
+      onTarget(event, handleTouchStart);
     }
 
     // FLT-DIS-02: the capture listener only records; the decision runs on the target, after its own handlers and the
@@ -2332,7 +2416,7 @@ function createSessionDismissController(context: HandleContext): Controller {
       if (event.type === 'mousedown' && state.touchState && !state.touchState.dismissOnMouseDown) {
         return;
       }
-      addTargetEventListenerOnce(event, (targetEvent) => {
+      onTarget(event, (targetEvent) => {
         if (targetEvent.type === 'pointerdown') {
           handlePointerDown(targetEvent as PointerEvent);
         } else {
@@ -2401,7 +2485,7 @@ function createSessionDismissController(context: HandleContext): Controller {
     }
 
     function handleTouchMoveCapture(event: TouchEvent) {
-      addTargetEventListenerOnce(event, handleTouchMove);
+      onTarget(event, handleTouchMove);
     }
 
     function handleTouchEnd(event: TouchEvent) {
@@ -2416,21 +2500,60 @@ function createSessionDismissController(context: HandleContext): Controller {
     }
 
     function handleTouchEndCapture(event: TouchEvent) {
-      addTargetEventListenerOnce(event, handleTouchEnd);
+      onTarget(event, handleTouchEnd);
     }
 
-    // FLT-DIS-01, FLT-DIS-08 (issue 268; design point 3 (a) of M6 track 10, chosen by the user 2026-11-24): outside press arms only once the
-    // floating element is set, so a press inside the popup is never read as outside before its handle attaches (on
-    // Server, no outside dismissal before the floating attach: ADR 01's row of 2026-11-24).
-    const outsidePressArmed = options.outsidePress !== false && record.open && record.floatingElement !== null;
+    // FLT-DIS-01, FLT-DIS-08 (audit 2026-12-01, popup-floating F1; ADR 04 Amendments 2026-12-01, superseding issue 268's
+    // design point 3 (a)): Base UI's listeners are armed in the open's commit, where a ref sets the floating element. The
+    // popup's floating handle attaches a round trip or more after the open's render on Server (and after the module
+    // imports on WebAssembly), and before it a press inside the popup cannot be told from one outside. So until it
+    // attaches the session records the press events (a press-requested open counts, as it does for Escape: Base UI's
+    // popup is open from its press's commit), and once the listeners are installed replays them through them, in order,
+    // with the gates of a press made then: the floating element and the forest decide inside or outside.
+    const outsidePressOn = options.outsidePress !== false;
+    const outsidePressArmed = outsidePressOn && record.open && record.floatingElement !== null;
+    const recordsPresses = outsidePressOn && !outsidePressArmed;
 
-    // Issue 367: a recorded press runs as the capture listener and the target listener would have run it.
-    const replayPress = (event: PointerEvent) => {
-      if (event.button === 0) {
-        state.sawPressWhileOpen = true;
+    // The capture listeners by event type, shared by the live listeners and the replay.
+    const captureListeners: Record<string, (event: Event) => void> = {
+      click: closeOnPressOutsideCapture as (event: Event) => void,
+      pointerdown: closeOnPressOutsideCapture as (event: Event) => void,
+      pointerup: handlePressEndCapture as (event: Event) => void,
+      pointercancel: handlePressEndCapture as (event: Event) => void,
+      mousedown: closeOnPressOutsideCapture as (event: Event) => void,
+      mouseup: handlePressEndCapture as (event: Event) => void,
+      touchstart: handleTouchStartCapture as (event: Event) => void,
+      touchmove: handleTouchMoveCapture as (event: Event) => void,
+      touchend: handleTouchEndCapture as (event: Event) => void,
+    };
+
+    // Runs a press event as the capture listener, the floating element's own marks (createFloatingDismissController's
+    // capture and bubble handlers, which were not attached when it happened) and the target listener would have.
+    const replayPress = (event: Event) => {
+      const capture = captureListeners[event.type];
+      // In a closed shadow root only the floating element's own handlers tell an inside press (FLT-DIS-04's marker), and
+      // they were not attached when it happened: a press the document saw on a host that holds the popup in a closed root
+      // may have been inside it, so it is not judged.
+      if (capture === undefined || mayBeInsideClosedRoot(event, record.floatingElement)) {
+        return;
       }
-      state.currentPointerType = event.pointerType;
-      handlePointerDown(event);
+      replaying = true;
+      replayTarget = null;
+      try {
+        capture(event);
+      } finally {
+        replaying = false;
+      }
+      const target = replayTarget as (() => void) | null;
+      replayTarget = null;
+      const pressStart = (event.type === 'pointerdown' || event.type === 'mousedown') && isEventTargetWithin(event, record.floatingElement);
+      if (pressStart) {
+        markPressStartedInsideReactTree(record, event as MouseEvent);
+      }
+      target?.();
+      if (pressStart) {
+        markInsidePressStartPrevented(record, event as MouseEvent);
+      }
     };
 
     // FLT-DIS-01, FLT-DIS-16.
@@ -2453,15 +2576,23 @@ function createSessionDismissController(context: HandleContext): Controller {
           listen(doc, 'touchmove', handleTouchMoveCapture, { capture: true, passive: true }),
           listen(doc, 'touchend', handleTouchEndCapture, { capture: true, passive: true }),
         ),
+      recordsPresses && recordPresses(doc),
     );
 
     if (outsidePressArmed) {
       state.replayPress = replayPress;
-      const pending = state.pendingPress;
-      if (pending !== null) {
-        state.pendingPress = null;
-        // After the install that runs inside a session change, so the close request does not re-enter it.
-        queueMicrotask(() => state.replayPress?.(pending));
+      const pending = state.pendingPresses;
+      if (pending.length > 0) {
+        state.pendingPresses = [];
+        // After the install that runs inside a session change, so the close request does not re-enter it. A press the
+        // recorder heard on another document than the floating element's is not one Base UI's listeners would hear.
+        queueMicrotask(() => {
+          for (const press of pending) {
+            if (press.doc === null || press.doc === doc) {
+              state.replayPress?.(press.event);
+            }
+          }
+        });
       }
     }
 

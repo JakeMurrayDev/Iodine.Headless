@@ -10,10 +10,11 @@ import type { Page } from '@playwright/test';
  * @param page The page.
  * @param shown A selector for the popup (or the element whose visibility shows it).
  * @param target A selector for the element to press, resolved once `shown` is visible.
- * @returns The pressed element's test id, or its tag name, once the press is dispatched.
+ * @returns Once the press is dispatched: the pressed element's test id (or its tag name), and the page's
+ * `performance.now()` at the press.
  */
-export function pressWhenShown(page: Page, shown: string, target: string): Promise<string> {
-  return page.evaluate(({ shown, target }) => new Promise<string>((resolve) => {
+export function pressWhenShown(page: Page, shown: string, target: string): Promise<{ target: string; at: number }> {
+  return page.evaluate(({ shown, target }) => new Promise<{ target: string; at: number }>((resolve) => {
     const tryPress = (): boolean => {
       const popup = document.querySelector(shown);
       if (popup === null || !popup.checkVisibility()) {
@@ -23,6 +24,7 @@ export function pressWhenShown(page: Page, shown: string, target: string): Promi
       if (element === null) {
         return false;
       }
+      const at = performance.now();
       const box = element.getBoundingClientRect();
       const init = {
         bubbles: true,
@@ -38,7 +40,7 @@ export function pressWhenShown(page: Page, shown: string, target: string): Promi
       element.dispatchEvent(new PointerEvent('pointerup', { ...init, pointerType: 'mouse', isPrimary: true }));
       element.dispatchEvent(new MouseEvent('mouseup', init));
       element.dispatchEvent(new MouseEvent('click', init));
-      resolve(element.dataset.testid ?? element.tagName.toLowerCase());
+      resolve({ target: element.dataset.testid ?? element.tagName.toLowerCase(), at });
       return true;
     };
     const observer = new MutationObserver(() => {

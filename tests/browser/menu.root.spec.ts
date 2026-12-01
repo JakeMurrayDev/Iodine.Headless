@@ -1423,16 +1423,19 @@ test.describe('<Menu.Popup /> before the floating attach', () => {
     expect(await openChanges(fixture)).toEqual(['true:trigger-press', 'false:outside-press']);
   });
 
-  // A user who clicks away before the menu appears: Base UI's menu shows in the trigger press's commit, so the next press is
-  // outside an open menu. On Server the session records a press made while the trigger press's open is pending and judges
-  // it once the menu attaches. On WebAssembly the open commits inside the trigger press, and the dispatched press above
-  // covers the window after it.
+  // A user who clicks away before the menu appears. Base UI's trigger opens the menu a frame after its `mousedown`
+  // (useClick.ts:180-185), so from that frame the next press is outside an open menu; a press before it meets a closed menu
+  // there too. On Server the open's commit reaches the session a round trip later: the session records a press made while
+  // the trigger's open request is pending and judges it once the menu attaches. On WebAssembly the open commits inside the
+  // request, and the dispatched press above covers the window after it.
   test('port: a press at the page\'s corner right after the trigger press closes the menu with outside-press once it opens, under circuit latency on Server', async ({ page, mode }) => {
     test.skip(mode !== 'server', 'circuit latency exists on Server only; the title above presses before the attach on both modes');
     await delayCircuit(page, 50);
     const fixture = await render(page, mode);
 
     await trigger(page).click();
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(trigger(page)).not.toHaveAttribute('aria-expanded', 'true');
     await page.mouse.click(2, 2);
 
     await expect(fixture).toHaveAttribute('data-open-changes', 'true:trigger-press false:outside-press');

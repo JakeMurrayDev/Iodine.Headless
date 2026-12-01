@@ -795,6 +795,8 @@ export interface CompositeRegistry {
   // CMP-STA-06, CMP-STA-07.
   /** The items' labels, aligned with `elements`, resolved on every rebuild. */
   readonly labels: Array<string | null>;
+  /** The number of rebuilds that rewrote `elements` and `labels`, so a value derived from them can be kept until the next. */
+  readonly revision: number;
   /**
    * Registers an element, replacing its earlier registration.
    * @param element The item's element.
@@ -934,12 +936,14 @@ export function createCompositeRegistry(): CompositeRegistry {
   let previousItems: readonly RegistryItem[] | null = null;
   let latest = new Map<Element, CompositeMetadata>();
   let mutationObserver: MutationObserver | null = null;
+  let revision = 0;
 
   // CMP-STA-05: the elements and labels arrays are rewritten in place. CMP-STA-06/07 (M5 track 1): each label is
   // resolved again on every rebuild, the explicit label first (an explicit `null` never falls back), then the text
   // element's text, then the item element's.
   const syncRefs = (items: readonly RegistryItem[]): Map<Element, CompositeMetadata> => {
     const nextMap = new Map<Element, CompositeMetadata>();
+    revision += 1;
     elements.length = 0;
     labels.length = 0;
     for (const item of items) {
@@ -1038,6 +1042,9 @@ export function createCompositeRegistry(): CompositeRegistry {
   return {
     elements,
     labels,
+    get revision() {
+      return revision;
+    },
     register(element, registration = {}) {
       if (disposed) {
         return;
@@ -1082,6 +1089,7 @@ export function createCompositeRegistry(): CompositeRegistry {
       disposed = true;
       mutationObserver?.disconnect();
       mutationObserver = null;
+      revision += 1;
       elements.length = 0;
       labels.length = 0;
       map.clear();
@@ -1272,6 +1280,12 @@ export interface CompositeListOptions {
   highlight?: CompositeHighlightRequest | undefined;
   /** The typeahead; absent for none. */
   typeahead?: CompositeTypeaheadOptions | undefined;
+  // The audit of 2026-12-01 (Select F3; SEL-STA-09, SEL-FOC-11): Select's trigger focus force-mounts the closed list.
+  /**
+   * Whether the list's floating element mounts while the list is closed, as Select's trigger focus force-mounts it; absent
+   * for `false`. Until it attaches, the typeahead keys pressed on the closed reference wait for its items.
+   */
+  mountsWhileClosed?: boolean | undefined;
 }
 
 /** The reference role: the active trigger, or the input under virtual focus, which carries `aria-activedescendant`. */
@@ -1347,7 +1361,10 @@ export interface CompositeOptions extends TwinOptions {
   deriveDisabledIndices?: boolean | undefined;
   /** The reading direction. */
   direction: TextDirection;
-  /** The items, by element id. */
+  /**
+   * The items, by element id. Absent from an `update` whose registrations did not change (the audit of 2026-12-01,
+   * Composite F3): the module keeps the last ones.
+   */
   items: CompositeItemRegistration[];
   /** Whether an item an arrow key focuses is selected by clicking the input that follows it. */
   selectOnNavigation: boolean;
@@ -1359,6 +1376,11 @@ export interface CompositeOptions extends TwinOptions {
   reportHandledKeys?: boolean | undefined;
   /** Whether the module reports the items' ids in index order on each publication that changed them. */
   reportItems?: boolean | undefined;
+  /**
+   * Whether the family applied the floating list handle's first order report, so the selected index it sent follows the
+   * items; sent on the floating handle of a list that mounts while closed; absent for `false`.
+   */
+  orderApplied?: boolean | undefined;
   /**
    * Whether the root is a list without a roving group: read once at `attach`. The module keeps the registry and reports
    * the order, and installs no listener, writes no `tabindex` and keeps no highlight.
@@ -1405,12 +1427,17 @@ const listEdgeHighlight = Symbol('iodine.composite.list-edge');
 const listItemHighlight = Symbol('iodine.composite.list-item');
 const listMoveFrom = Symbol('iodine.composite.list-move-from');
 
+// The audit of 2026-12-01 (Combobox F3): a reference list handle publishes, on its element, the hold of a key another
+// module's handle on the same element acts on, so that key keeps its place among the keys the list holds.
+const listKeyHold = Symbol('iodine.composite.list-key-hold');
+
 interface AttachedElement extends HTMLElement {
   [attachedHandle]?: TwinHandle;
   [keyboardRelay]?: (event: KeyboardEvent) => boolean;
   [listEdgeHighlight]?: (edge: 'first' | 'last' | null, event: Event | undefined) => boolean;
   [listItemHighlight]?: (item: Element, event: Event | undefined) => boolean;
   [listMoveFrom]?: (item: Element, event: KeyboardEvent) => boolean;
+  [listKeyHold]?: (event: KeyboardEvent, replay: () => void) => boolean;
 }
 
 /**
@@ -1437,6 +1464,35 @@ interface FollowState {
   active: boolean;
   index: number;
   disabled: boolean;
+}
+
+// The audit of 2026-12-01 (Composite F3): C# sends the registrations only when they changed, so an `update` without them
+// keeps the last ones. Every `update` resolved them again before, which also picked up an element the DOM replaced or an id
+// that resolved late; the registrations are resolved again on such an update only when that could have happened.
+/**
+ * Reads an `update`'s options, keeping the previous registrations when it carries none.
+ * @returns The options and whether they carry registrations.
+ */
+function parseUpdate(json: string, previous: CompositeOptions): { options: CompositeOptions; itemsSent: boolean } {
+  const options = parseOptions<CompositeOptions>(json);
+  const itemsSent = (options as Partial<CompositeOptions>).items !== undefined;
+  if (!itemsSent) {
+    options.items = previous.items;
+  }
+  return { options, itemsSent };
+}
+
+/** Whether the attached items need resolving again: an id resolved no element, or an element left the document. */
+function itemsNeedResolving(registrations: ReadonlyArray<CompositeItemRegistration>, items: ReadonlyMap<string, AttachedItem>): boolean {
+  if (items.size !== registrations.length) {
+    return true;
+  }
+  for (const attached of items.values()) {
+    if (!attached.element.isConnected) {
+      return true;
+    }
+  }
+  return false;
 }
 
 interface AttachedItem {
@@ -2091,8 +2147,9 @@ function attachGroup(
         return;
       }
       const previousDisabledIndices = disabledIndicesOf(options);
-      options = parseOptions<CompositeOptions>(nextOptionsJson);
-      if (syncItems(options.items)) {
+      const next = parseUpdate(nextOptionsJson, options);
+      options = next.options;
+      if ((next.itemsSent || itemsNeedResolving(options.items, items)) && syncItems(options.items)) {
         registry.flush();
       }
       if (registrationOnly) {
@@ -2221,6 +2278,22 @@ export function moveListHighlightFrom(element: Element | null | undefined, item:
   return move ? move(item, event) : false;
 }
 
+// The audit of 2026-12-01 (Combobox F3; ADR 01's row of a popup element the opening render creates): Base UI's list mounts
+// in the open's commit, so a key another part acts on, Combobox's Enter, always meets the highlight the keys before it made.
+/**
+ * Holds a keydown another module acts on, on the reference of an open list whose floating handle has not attached yet:
+ * the key is prevented and stopped, keeps its place among the keys the list holds, and `replay` runs once the list
+ * attaches, after the keys before it, while the same open lasts. A close drops it.
+ * @param element The element with an attached reference list handle, such as Combobox's input.
+ * @param event The keydown.
+ * @param replay The module's handling of the key, run at the replay.
+ * @returns `true` when the key was held; `false` when the list is closed, attached, or has no reference handle here.
+ */
+export function holdListKey(element: Element | null | undefined, event: KeyboardEvent, replay: () => void): boolean {
+  const hold = (element as AttachedElement | null | undefined)?.[listKeyHold];
+  return hold ? hold(event, replay) : false;
+}
+
 // CMP-ALG-20 (useListNavigation.ts:59-100), exported for Menu's filter keydown (fact sheet A contradiction 8).
 /**
  * Determines whether a key moves along a list's orientation.
@@ -2328,6 +2401,8 @@ interface ListFloating {
   // CMP-KEY-27.
   /** Runs the floating handle's keydown handling for a keydown a portaled child list handed up. */
   keyDown(event: KeyboardEvent): void;
+  /** Whether the list mounts while closed and its family has not applied the handle's first order report yet. */
+  awaitsOrder(): boolean;
 }
 
 /** A reference or trigger handle's half of a list. */
@@ -2382,8 +2457,16 @@ interface ListState {
    * (MNU-STA-19, CMP-STA-32; issue 271).
    */
   acts: number;
-  /** A navigation key pressed on an open reference before the list attached, the newest only; `null` otherwise. */
-  pendingKey: { readonly handle: ListHandle; readonly event: KeyboardEvent } | null;
+  /** The keys a reference held while the list's floating handle had not attached, in the order they were pressed. */
+  heldKeys: HeldKey[];
+  /** The open state the held keys were pressed under: a change of it drops them. */
+  heldOpen: boolean;
+  /** The bound on the held keys' wait (HELD_KEYS_LIMIT_MS), running while any key is held; `null` otherwise. */
+  heldTimer: ReturnType<typeof setTimeout> | null;
+  /** The initial sync of the open that waits for the list (a frame, or the batch that shows it); `null` while none waits. */
+  initialSync: object | null;
+  /** A virtualized list's elements padded to its item count, with the registry rebuild they were built from. */
+  paddedElements: { readonly registry: CompositeRegistry; readonly revision: number; readonly elements: Array<HTMLElement | null> } | null;
   /** The highlight last reported, so a report goes out once per change; `undefined` before any. */
   reportedIndex: number | null | undefined;
   /** The item element of the highlight last reported, as an index can come to point at another element. */
@@ -2402,6 +2485,19 @@ interface ListState {
   staleHighlight: boolean;
   /** The event of the stale highlight's deferred report. */
   staleHighlightEvent: Event | undefined;
+}
+
+// ADR 01's row of a popup element the opening render creates (issue 174; the ordered queue of the audit of 2026-12-01).
+/** A key a reference held for the list's floating handle, replayed once it attaches. */
+interface HeldKey {
+  readonly handle: ListHandle;
+  readonly event: KeyboardEvent;
+  /** The handle's own handling of the key at the replay; `null` when the handle handled it as it was pressed. */
+  run: ((event: KeyboardEvent) => void) | null;
+  /** Another module's handling of the key on the same element, run after the handle's (Combobox's Enter). */
+  readonly followers: Array<() => void>;
+  /** Whether the key is a typeahead character, so a Space after it continues its search. */
+  readonly typeahead: boolean;
 }
 
 /** One list handle as the shared logic sees it: its element, its channel and its current options. */
@@ -2452,13 +2548,22 @@ function focusItemOnOpenOf(list: CompositeListOptions): boolean | 'auto' {
 }
 
 function elementsOf(state: ListState): Array<HTMLElement | null> {
-  const elements = state.floating?.registry.elements ?? [];
-  // A virtualized list's unrendered indices are empty slots of its full length (CMP-ALG-08's virtualized gaps).
+  const registry = state.floating?.registry;
+  const elements = registry?.elements ?? [];
+  // A virtualized list's unrendered indices are empty slots of its full length (CMP-ALG-08's virtualized gaps). The audit of
+  // 2026-12-01 (Composite F4): the padded array is built once per registry rebuild and item count, where every call built
+  // one of the list's full length (several per key).
   const itemCount = currentHandle(state)?.list().itemCount;
-  if (itemCount != null && itemCount > elements.length) {
-    return Array.from({ length: itemCount }, (_, index) => elements[index] ?? null);
+  if (registry == null || itemCount == null || itemCount <= elements.length) {
+    return elements;
   }
-  return elements;
+  const padded = state.paddedElements;
+  if (padded !== null && padded.registry === registry && padded.revision === registry.revision && padded.elements.length === itemCount) {
+    return padded.elements;
+  }
+  const next = Array.from({ length: itemCount }, (_, index) => elements[index] ?? null);
+  state.paddedElements = { registry, revision: registry.revision, elements: next };
+  return next;
 }
 
 // CMP-ALG-13 (M5 track 1; floating-ui-react/hooks/gridNavigation.ts:17-47): the popup grid's navigator, uniform 1x1
@@ -2788,7 +2893,20 @@ function syncActiveIndex(state: ListState, handle: ListHandle, activeIndex: numb
     const focusOnOpen = state.focusItemOnOpen;
     if ((!state.previousOpen || !state.previousMounted) && focusOnOpen && (state.key != null || (focusOnOpen === true && state.key == null))) {
       let runs = 0;
+      // The keys held for the list replay after this sync, as Base UI's keys follow the open's commit; while it waits for
+      // the list, the replay waits with it.
+      const sync = {};
+      state.initialSync = sync;
+      const done = (): void => {
+        if (state.initialSync === sync) {
+          state.initialSync = null;
+          replayHeldKeys(state, handle.session);
+        }
+      };
       const waitForListPopulated = (): void => {
+        if (state.initialSync !== sync) {
+          return;
+        }
         if (elementsOf(state)[0] == null) {
           // Before paint if possible, then one frame; no more than that (CMP-FOC-09: give up silently).
           if (runs < 2) {
@@ -2797,12 +2915,15 @@ function syncActiveIndex(state: ListState, handle: ListHandle, activeIndex: numb
             } else {
               queueMicrotask(waitForListPopulated);
             }
+          } else {
+            done();
           }
           runs += 1;
           return;
         }
         // The search below skips invisible items, so a hidden list waits for the batch that shows it (waitForShow).
         if (!isOpen(state, handle.session)) {
+          done();
           return;
         }
         if (state.floating && !isElementVisible(state.floating.element)) {
@@ -2818,6 +2939,7 @@ function syncActiveIndex(state: ListState, handle: ListHandle, activeIndex: numb
             : getMaxListIndex(elementsOf(state));
         state.key = null;
         navigateTo(state, handle);
+        done();
       };
       waitForListPopulated();
     }
@@ -2852,6 +2974,10 @@ function syncOpenAndMount(state: ListState, handle: ListHandle): void {
     clearOpenFocus(handle.session);
     // A close ends a wait to show (CMP-ALG-24's dated note), so the open it belonged to runs no search later.
     state.stopWaitForShow?.();
+  }
+  // A close or an unmount ends the initial sync that waited for the list, and the held keys' wait for it.
+  if (!open || !mounted) {
+    state.initialSync = null;
   }
   if (enabledOf(list)) {
     // :389-403, CMP-STA-33
@@ -2915,15 +3041,20 @@ function createListState(session: InteractionSession, list: CompositeListOptions
     handles: new Set(),
     appliedRevision: 0,
     acts: 0,
-    pendingKey: null,
+    heldKeys: [],
+    heldOpen: session.open,
+    heldTimer: null,
+    initialSync: null,
+    paddedElements: null,
     reportedIndex: null,
     reportedElement: null,
     descendantTargets: new Set(),
     typeahead: { text: '', prevIndex: selectedIndexOf(list) ?? -1, matchIndex: null, timer: null, typing: false },
     // FLT-STA-02: the session emits before it applies the state, so the effects read the emitted value.
     onOpenChange: (details) => {
-      if (!details.open) {
-        state.pendingKey = null;
+      // The held keys belong to the open state they were pressed under.
+      if (details.open !== state.heldOpen) {
+        dropHeldKeys(state);
       }
       const handle = currentHandle(state);
       if (!handle) {
@@ -2949,6 +3080,7 @@ function releaseListState(state: ListState, session: InteractionSession): void {
   session.events.off('openchange', state.onOpenChange);
   state.focusFrame.cancel();
   state.waitFrame.cancel();
+  dropHeldKeys(state);
   if (state.typeahead.timer !== null) {
     clearTimeout(state.typeahead.timer);
   }
@@ -2996,6 +3128,18 @@ function applyHighlightRequest(state: ListState, handle: ListHandle): void {
 
 function setTyping(state: ListState, typing: boolean): void {
   state.typeahead.typing = typing;
+}
+
+// useTypeahead.ts:183-188 and :206-221: the end of a search, by its reset timer or by focus leaving.
+function endTypeaheadSearch(state: ListState): void {
+  const t = state.typeahead;
+  if (t.timer !== null) {
+    clearTimeout(t.timer);
+    t.timer = null;
+  }
+  t.text = '';
+  t.prevIndex = t.matchIndex;
+  setTyping(state, false);
 }
 
 // useTypeahead.ts:223-235, CMP-STA-44: a reset on open, and on a close that has no selected index.
@@ -3100,9 +3244,7 @@ function typeaheadKeyDown(state: ListState, handle: ListHandle, event: KeyboardE
   }
   t.timer = setTimeout(() => {
     t.timer = null;
-    t.text = '';
-    t.prevIndex = t.matchIndex;
-    setTyping(state, false);
+    endTypeaheadSearch(state);
   }, options.resetMs);
 
   const prevIndex = isNewSession ? (selectedIndex ?? state.activeIndex ?? -1) : t.prevIndex;
@@ -3133,23 +3275,20 @@ function onTypeaheadMatch(state: ListState, handle: ListHandle, index: number, e
 
 // useTypeahead.ts:205-221: focus leaving the reference and the floating element ends the session.
 function typeaheadFocusOut(state: ListState, handle: ListHandle, event: FocusEvent): void {
-  if (!handle.list().typeahead) {
-    return;
-  }
   const next = isElement(event.relatedTarget) ? event.relatedTarget : null;
   const reference = referenceElementOf(state, handle.session);
   const floating = state.floating?.element ?? handle.session.floatingElement;
   if (contains(reference, next) || contains(floating, next)) {
     return;
   }
-  const t = state.typeahead;
-  if (t.timer !== null) {
-    clearTimeout(t.timer);
-    t.timer = null;
+  // The review of 2026-12-01: a closed list's held characters belong to the focused reference; once focus leaves it, a late
+  // attach must not change the value behind the user's back. An open list's keys end with its close.
+  if (!state.heldOpen) {
+    dropHeldKeys(state);
   }
-  t.text = '';
-  t.prevIndex = t.matchIndex;
-  setTyping(state, false);
+  if (handle.list().typeahead) {
+    endTypeaheadSearch(state);
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -3345,20 +3484,6 @@ function triggerKeyDown(state: ListState, handle: ListHandle, dispatch: KeyDispa
   const isMainKey = isMainOrientationKey(event.key, currentOpen ? orientation : triggerOrientation);
   const isNavigationKey = (list.nested ? isParentCrossOpenKey : isMainKey) || event.key === 'Enter' || event.key.trim() === '';
 
-  // `:45`/`:63` (settled by the orchestrator 2026-11-11, option (a); ADR 01's "a popup element the opening render creates"
-  // row): on Server the floating list attaches a round trip after the open, where Base UI's list mounts in the open's commit.
-  // A navigation key pressed on the open reference meanwhile is kept, the newest only, and replayed once the list attaches
-  // while the same open lasts; a close or any newer key drops it (PR 193 delta review F1). The key stops here as its
-  // navigation would.
-  if (currentOpen && state.floating === null) {
-    if (isKeptNavigationKey(event, list, currentTarget)) {
-      stopEvent(event);
-      state.pendingKey = { handle, event };
-      return;
-    }
-    state.pendingKey = null;
-  }
-
   if (list.virtual && currentOpen && (!list.nested || isTypeableElement(currentTarget))) {
     commonKeyDown(state, handle, dispatch, currentTarget);
     return;
@@ -3430,14 +3555,221 @@ function isKeptNavigationKey(event: KeyboardEvent, list: CompositeListOptions, r
   return isArrow && (list.grid === true || isMainOrientationKey(event.key, orientationOf(list)));
 }
 
-// The kept key's replay once the list attached, through its reference's keydown, while the same open lasts.
-function replayPendingKey(state: ListState, session: InteractionSession): void {
-  const pending = state.pendingKey;
-  state.pendingKey = null;
-  if (pending === null || state.floating === null || !state.handles.has(pending.handle) || !isOpen(state, session)) {
+// ---------------------------------------------------------------------------------------------------------------
+// The keys held for an unattached list (`:45`/`:63`, settled by the orchestrator 2026-11-11, option (a); the ordered queue
+// of the audit of 2026-12-01; ADR 01's row of a popup element the opening render creates). Base UI's list mounts in the
+// open's commit, so every key meets a mounted list; on Server the floating handle attaches a round trip or more after
+// the render that shows the list, and Select's force-mount on the trigger's focus registers its closed list as late.
+// A reference holds the keys the list acts on meanwhile, in order, and replays them once the list attaches, after the
+// open's initial highlight, while the same open state lasts.
+// ---------------------------------------------------------------------------------------------------------------
+
+/** The most keys a list holds; a key past it drops them all, as a key the list cannot hold does. */
+const MAX_HELD_KEYS = 64;
+
+// The review of 2026-12-01: an attach or an order report that never comes (lost, or a list no render shows) must not hold
+// the keys for ever. Past this bound, counted from the first key held, the held keys run as they would have without the
+// hold: against the list as it is. ADR 01 measures the attach at up to 1,246 ms at 150 ms one way; the bound leaves room
+// for slower circuits and ends only a wait that has gone wrong.
+/** The longest the held keys wait for their list, in milliseconds. */
+const HELD_KEYS_LIMIT_MS = 5_000;
+
+// Keys pressed alone to modify the next one: they neither join the held keys nor drop them (Shift before a capital).
+const MODIFIER_ONLY_KEYS: ReadonlySet<string> = new Set([...MODIFIER_KEYS, 'AltGraph', 'CapsLock', 'Dead']);
+
+// useTypeahead.ts:148-150: a printable character without Control, Meta or Alt.
+function isTypeaheadCharacter(event: KeyboardEvent): boolean {
+  return event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
+}
+
+/**
+ * The open state under which a reference holds the list's keys, or `null` while it holds none: the list is open and its
+ * floating handle has not attached; or the list mounts while closed (Select), its typeahead reads the registered items'
+ * labels, and its floating handle has not attached or its family has not applied the first order (the selected index the
+ * search starts from).
+ */
+function holdingOpenOf(state: ListState, handle: ListHandle): boolean | null {
+  if (isOpen(state, handle.session)) {
+    return state.floating === null ? true : null;
+  }
+  const list = handle.list();
+  if (list.mountsWhileClosed !== true || list.typeahead == null || list.typeahead.labels != null) {
+    return null;
+  }
+  return state.floating === null || state.floating.awaitsOrder() ? false : null;
+}
+
+// What the list makes of a key while it holds them: a navigation key of the open list (stopped, as its navigation stops
+// it), a typeahead character (stopped while open, as useTypeahead.ts:156-160 stops it, and left to the element while
+// closed), a Space that continues a held search (stopped, :143-146), and, once a closed list holds a key, the arrow that
+// opens it, so the open follows the search; `null` for a key the list does not act on.
+function heldKindOf(state: ListState, handle: ListHandle, event: KeyboardEvent, open: boolean): { readonly typeahead: boolean; readonly prevent: boolean } | null {
+  const list = handle.list();
+  const navigates = enabledOf(list);
+  // A typed character is the input's own on a typeable reference (Combobox's input), never the typeahead's.
+  if (list.typeahead != null && !isTypeableElement(handle.element) && isTypeaheadCharacter(event)) {
+    if (event.key !== ' ') {
+      return { typeahead: true, prevent: open };
+    }
+    return state.heldKeys.at(-1)?.typeahead === true ? { typeahead: true, prevent: true } : null;
+  }
+  if (!navigates || event.ctrlKey || event.metaKey || event.altKey) {
+    return null;
+  }
+  if (open) {
+    return isKeptNavigationKey(event, list, handle.element) ? { typeahead: false, prevent: true } : null;
+  }
+  const opens = state.heldKeys.length > 0 && !list.nested && list.openOnArrowKeyDown !== false && isMainOrientationKey(event.key, list.triggerOrientation ?? orientationOf(list));
+  return opens ? { typeahead: false, prevent: true } : null;
+}
+
+// Drops the held keys and their bound.
+function dropHeldKeys(state: ListState): void {
+  state.heldKeys = [];
+  if (state.heldTimer !== null) {
+    clearTimeout(state.heldTimer);
+    state.heldTimer = null;
+  }
+}
+
+// Holds one more key; the first starts the bound on the wait.
+function pushHeldKey(state: ListState, key: HeldKey): void {
+  state.heldKeys.push(key);
+  if (state.heldTimer === null) {
+    const session = key.handle.session;
+    state.heldTimer = setTimeout(() => {
+      state.heldTimer = null;
+      runHeldKeys(state, session, true);
+    }, HELD_KEYS_LIMIT_MS);
+  }
+}
+
+// Drops held keys pressed under another open state; the list now holds keys under `open`.
+function beginHolding(state: ListState, open: boolean): void {
+  if (state.heldOpen !== open) {
+    state.heldOpen = open;
+    dropHeldKeys(state);
+  }
+}
+
+// CMP-KEY-25 (useListNavigation.ts:557-560) and the review of 2026-12-01: a keydown an input method owns navigates its
+// candidates; the list neither holds it nor drops the keys it holds.
+function isComposingKey(event: KeyboardEvent): boolean {
+  return event.isComposing || (event as KeyboardEvent & { which?: number }).which === 229;
+}
+
+/**
+ * Holds a key a reference's own handling acts on while the list holds keys. The consumer's verdict is asked as the key is
+ * pressed, as for any key, so a vetoed key is never held; a held key that stops here is handled, and the caller's
+ * handled-key report goes out for it now.
+ * @returns `true` when the key was held; otherwise the caller handles it now, with the verdict `dispatch` carries.
+ */
+function holdKey(state: ListState, handle: ListHandle, dispatch: KeyDispatch, run: (event: KeyboardEvent) => void): boolean {
+  const event = dispatch.event;
+  if (isComposingKey(event)) {
+    return false;
+  }
+  const open = holdingOpenOf(state, handle);
+  if (open === null) {
+    return false;
+  }
+  beginHolding(state, open);
+  // Another module held the key first (holdListKey): the handle's own handling joins it.
+  const existing = state.heldKeys.find((held) => held.event === event);
+  if (existing) {
+    existing.run = run;
+    return true;
+  }
+  if (MODIFIER_ONLY_KEYS.has(event.key)) {
+    return false;
+  }
+  const kind = heldKindOf(state, handle, event, open);
+  if (kind === null) {
+    // On the open list a key the list cannot hold drops the held keys, as their replay would follow it (a character typed
+    // into Combobox's input changes the items they would move over); Enter is the element's and its other modules'
+    // (Combobox's input holds it itself) and leaves them in place. A closed list's held characters only wait for its
+    // items, so they survive the keys the list leaves alone, such as the Tab that moves on; an open drops them.
+    if (open && event.key !== 'Enter') {
+      dropHeldKeys(state);
+    }
+    return false;
+  }
+  if (state.heldKeys.length >= MAX_HELD_KEYS) {
+    dropHeldKeys(state);
+    return false;
+  }
+  const proceeds = kind.typeahead ? typeaheadProceeds(dispatch, handle, event) : proceed(dispatch, handle);
+  if (!proceeds) {
+    return false;
+  }
+  if (kind.prevent) {
+    stopDispatch(dispatch);
+  }
+  pushHeldKey(state, { handle, event, run, followers: [], typeahead: kind.typeahead });
+  return true;
+}
+
+// The hold of a key another module acts on (holdListKey), on the open list only.
+function holdFollowedKey(state: ListState, handle: ListHandle, event: KeyboardEvent, replay: () => void): boolean {
+  if (isComposingKey(event) || holdingOpenOf(state, handle) !== true) {
+    return false;
+  }
+  beginHolding(state, true);
+  const existing = state.heldKeys.find((held) => held.event === event);
+  if (existing) {
+    existing.followers.push(replay);
+  } else if (state.heldKeys.length < MAX_HELD_KEYS) {
+    pushHeldKey(state, { handle, event, run: null, followers: [replay], typeahead: false });
+  } else {
+    dropHeldKeys(state);
+    return false;
+  }
+  stopEvent(event);
+  return true;
+}
+
+// The held keys' replay once the list attached: in order, while the open state they were pressed under lasts, after the
+// open's initial highlight (a wait for the list ends with the replay), and with useTypeahead's reset timer applied
+// between the characters as it ran while they were held.
+function replayHeldKeys(state: ListState, session: InteractionSession): void {
+  runHeldKeys(state, session, false);
+}
+
+// The replay, or, `expired`, the bound's: then the keys run against the list as it is, attached or not, as they would have
+// without the hold.
+function runHeldKeys(state: ListState, session: InteractionSession, expired: boolean): void {
+  if (state.heldKeys.length === 0) {
     return;
   }
-  triggerKeyDown(state, pending.handle, { event: pending.event, vetoed: null, stopped: false });
+  if (!expired && (state.floating === null || state.initialSync !== null || (!state.heldOpen && state.floating.awaitsOrder()))) {
+    return;
+  }
+  const held = state.heldKeys;
+  dropHeldKeys(state);
+  if (state.heldOpen !== isOpen(state, session)) {
+    return;
+  }
+  let previous: KeyboardEvent | null = null;
+  for (const key of held) {
+    if (!state.handles.has(key.handle)) {
+      continue;
+    }
+    if (key.typeahead) {
+      const resetMs = key.handle.list().typeahead?.resetMs;
+      if (previous !== null && resetMs != null && key.event.timeStamp - previous.timeStamp >= resetMs) {
+        endTypeaheadSearch(state);
+      }
+      previous = key.event;
+    }
+    key.run?.(key.event);
+    for (const follower of key.followers) {
+      follower();
+    }
+    // A replayed key can end the open state the rest were pressed under (WebAssembly's close inside the keydown).
+    if ((!expired && state.floating === null) || state.heldOpen !== isOpen(state, session)) {
+      return;
+    }
+  }
 }
 
 // The floating element's keydown (useListNavigation.ts:769-797): Shift+Tab's `leave`, then the common handling.
@@ -3770,6 +4102,9 @@ function attachList(
       idOf: (item) => (item ? (itemsByElement.get(item)?.id ?? null) : null),
       derivedDisabledIndices: () => derived,
       keyDown: (event) => onKeyDown(event),
+      // The review of 2026-12-01: a list with no items has no order to wait for.
+      awaitsOrder: () =>
+        options.reportItems === true && handle.list().mountsWhileClosed === true && options.orderApplied !== true && registry.elements.length > 0,
     };
     // CMP-EVT-03 (E2): the ids in index order on each publication that changed them, when asked.
     registry.subscribe(() => {
@@ -3827,22 +4162,9 @@ function attachList(
   }
 
   // Listeners. One keydown per handle runs the list navigation, then the typeahead, after the consumer's veto.
-  const onKeyDown = (event: KeyboardEvent): void => {
-    // A key another module owns (skipListNavigation): no handle acts on it, but it still ends the pointer modality, as
-    // useListNavigation.ts:551-553's commonOnKeyDown does first for every key on the reference (MNU-KEY-22): a typed key
-    // keeps a later pointer leave from resetting the highlight.
-    if (skippedListKeys.has(event)) {
-      state.pointerModality = false;
-      return;
-    }
-    // CMP-KEY-22's note of 2026-11-10 (found by TLB-STR-05): useButton returns from a disabled trigger's keydown before
-    // the merged list navigation and typeahead run (internals/use-button/useButton.ts:116-119), whether it renders the
-    // `disabled` attribute or, focusable when disabled, `aria-disabled="true"`; no key is handled and nothing is asked.
-    if (!isFloating && isElementDisabled(element)) {
-      return;
-    }
+  const handleKeyDown = (dispatch: KeyDispatch): void => {
+    const event = dispatch.event;
     const list = handle.list();
-    const dispatch: KeyDispatch = { event, vetoed: null, stopped: false };
     const typeaheadOnly = options.typeaheadOnly === true;
     if (enabledOf(list) && !typeaheadOnly) {
       if (isFloating) {
@@ -3858,6 +4180,32 @@ function attachList(
         dispatch.stopped = true;
       }
     }
+  };
+
+  // A held key's replay: its verdict was asked, and its handled-key report sent, as it was pressed.
+  const runHeldKey = (event: KeyboardEvent): void => {
+    handleKeyDown({ event, vetoed: false, stopped: false });
+  };
+
+  const onKeyDown = (event: KeyboardEvent): void => {
+    // A key another module owns (skipListNavigation): no handle acts on it, but it still ends the pointer modality, as
+    // useListNavigation.ts:551-553's commonOnKeyDown does first for every key on the reference (MNU-KEY-22): a typed key
+    // keeps a later pointer leave from resetting the highlight.
+    if (skippedListKeys.has(event)) {
+      state.pointerModality = false;
+      return;
+    }
+    // CMP-KEY-22's note of 2026-11-10 (found by TLB-STR-05): useButton returns from a disabled trigger's keydown before
+    // the merged list navigation and typeahead run (internals/use-button/useButton.ts:116-119), whether it renders the
+    // `disabled` attribute or, focusable when disabled, `aria-disabled="true"`; no key is handled and nothing is asked.
+    if (!isFloating && isElementDisabled(element)) {
+      return;
+    }
+    const dispatch: KeyDispatch = { event, vetoed: null, stopped: false };
+    // ADR 01's row of a popup element the opening render creates: a key the unattached list acts on waits for it.
+    if (isFloating || options.typeaheadOnly === true || !holdKey(state, handle, dispatch, runHeldKey)) {
+      handleKeyDown(dispatch);
+    }
     // Option (i) (ADR 04 Amendments 2026-10-22, 2026-11-03 (3)): a key stopped here never reaches Blazor's dispatcher.
     if (dispatch.stopped && options.reportHandledKeys && !channel.lastDecisionWasSynchronous) {
       channel.report('OnKeyHandled', { event: eventInfo(event) });
@@ -3865,7 +4213,7 @@ function attachList(
     // CMP-KEY-14 (Deliverable 7; MenuRoot.tsx:692-699): a menubar's root does not hear the keydowns of a menu portaled
     // outside it, so the floating handle relays one no listener stopped to the root its `relayElement` names; the root
     // stops what it handles.
-    const relayElement = list.relayElement;
+    const relayElement = handle.list().relayElement;
     if (isFloating && relayElement != null && !event.cancelBubble) {
       relayKeyboardEvent(resolveReference<Element>(references, relayElement, referenceCaptures), event);
     }
@@ -3935,7 +4283,7 @@ function attachList(
   applyHighlightRequest(state, handle);
   if (registry) {
     syncOpenAndMount(state, handle);
-    replayPendingKey(state, session);
+    replayHeldKeys(state, session);
   } else {
     session.dataRef.current.orientation = orientationOf(handle.list());
     writeHighlight(state, handle);
@@ -3951,7 +4299,8 @@ function attachList(
         clearOpenFocus(session);
       }
       const previous = handle.list();
-      options = parseOptions<CompositeOptions>(nextOptionsJson);
+      const next = parseUpdate(nextOptionsJson, options);
+      options = next.options;
       if (nextReferences !== undefined) {
         references = nextReferences;
         referenceCaptures = nextCaptures;
@@ -3960,7 +4309,7 @@ function attachList(
       if (!sameWarningInputs(previous, list)) {
         warnListOptions(list);
       }
-      if (registry && syncListItems(options.items)) {
+      if (registry && (next.itemsSent || itemsNeedResolving(options.items, items)) && syncListItems(options.items)) {
         registry.flush();
       }
       if (registry) {
@@ -3975,6 +4324,10 @@ function attachList(
       }
       applyHighlightRequest(state, handle);
       writeHighlight(state, handle);
+      // The family's first order applied: the closed keys held for it replay.
+      if (registry) {
+        replayHeldKeys(state, session);
+      }
     },
     labels() {
       const ids: string[] = [];
@@ -4000,6 +4353,7 @@ function attachList(
       delete element[listEdgeHighlight];
       delete element[listItemHighlight];
       delete element[listMoveFrom];
+      delete element[listKeyHold];
       for (const [type, listener, capture] of listeners) {
         element.removeEventListener(type, listener, capture);
       }
@@ -4057,6 +4411,9 @@ function attachList(
     commonKeyDown(state, handle, { event, vetoed: false, stopped: false }, element);
     return true;
   };
+  if (!isFloating) {
+    element[listKeyHold] = (event, replay) => holdFollowedKey(state, handle, event, replay);
+  }
   element[attachedHandle] = twinHandle;
   return twinHandle;
 }

@@ -51,7 +51,37 @@ public sealed class ListNavigationAllocationBudgetTests : IDisposable
         AllocationSampler.AssertWithinBudget(allocated, RerenderBudgetBytes, "a re-render");
     }
 
-    // The labels are the consumer's data, made once; each item's child content is new on every render of the content.
+    // The audit of 2026-12-01 (Composite F3): a C# highlight request sends the list's options to each handle, never the item
+    // registrations, so what it allocates does not grow with the items: before, every request serialized all of them (about
+    // 50 KB at 1,000 items). Measured against the same list at 10 items, so the figure is the growth alone, in place of a pin.
+    [Fact(DisplayName = "port: a C# highlight request on a 1,000-item list allocates no more than on a 10-item list")]
+    [Trait("Requirement", "ADR16-7")]
+    [Trait("Requirement", "CMP-STA-32")]
+    public void A_highlight_request_on_a_1000_item_list_allocates_no_more_than_on_a_10_item_list()
+    {
+        long small = HighlightRequestBytes(10);
+        long large = HighlightRequestBytes(1000);
+
+        // The 10-item figure is the pin: the 1,000-item request may exceed it only by a budget's tolerance.
+        AllocationSampler.AssertWithinBudget(large, small, "a highlight request at 1,000 items (the pin is the same request at 10 items)");
+    }
+
+    private static long HighlightRequestBytes(int count)
+    {
+        using CompositeTestContext context = new();
+        IRenderedComponent<TestListRoot> cut = context.Context.Render<TestListRoot>(p => p.AddChildContent(Handles(count)));
+        cut.WaitForAssertion(() => Assert.Equal(2, context.Attaches.Count));
+        int request = 0;
+        void Request() => cut.InvokeAsync(() => cut.Instance.List.RequestHighlightAsync(request++ % count)).GetAwaiter().GetResult();
+        for (int i = 0; i < 20; i++)
+        {
+            Request();
+        }
+
+        return AllocationSampler.LeastOfFive(Request);
+    }
+
+    // The labels are the consumer's data, made once; each item's child content is new on every render of the content.    // The labels are the consumer's data, made once; each item's child content is new on every render of the content.
     private static RenderFragment Handles(int count)
     {
         string[] labels = [.. Enumerable.Range(0, count).Select(i => "Item " + i.ToString(System.Globalization.CultureInfo.InvariantCulture))];

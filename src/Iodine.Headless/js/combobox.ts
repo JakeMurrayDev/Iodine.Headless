@@ -17,6 +17,7 @@
 //   clear's: the press default; the chip removes': the press default and the `remove` point.
 // Transcribed from Base UI v1.9.0: combobox/input/ComboboxInput.tsx:212-430, combobox/root/AriaCombobox.tsx:681-707,
 // combobox/popup/ComboboxPopup.tsx:85-99, combobox/item/ComboboxItem.tsx:146-185, combobox/utils/parts.ts:46-58.
+import { holdListKey } from './composite';
 import { closest, contains, getTarget, isHTMLElement, isMouseWithinBounds, isScrollableY, platform as runtimePlatform } from './dom';
 import { eventInfo } from './event-info';
 import { dropReferenceFocusOut, noteReferenceFocusOut } from './focus-manager';
@@ -176,6 +177,62 @@ export function resolveCommittedValue(pending: string[], committed: string, live
 function stopEvent(event: Event): void {
   event.preventDefault();
   event.stopPropagation();
+}
+
+// The input types whose fields block the implicit submission of a form without a submit button (HTML's "implicit
+// submission").
+const IMPLICIT_SUBMISSION_BLOCKERS: ReadonlySet<string> = new Set([
+  'text',
+  'search',
+  'email',
+  'url',
+  'tel',
+  'password',
+  'date',
+  'month',
+  'week',
+  'time',
+  'datetime-local',
+  'number',
+]);
+
+function isSubmitButton(element: Element): element is HTMLButtonElement | HTMLInputElement {
+  if (element instanceof HTMLButtonElement) {
+    return element.type === 'submit';
+  }
+  return element instanceof HTMLInputElement && (element.type === 'submit' || element.type === 'image');
+}
+
+/**
+ * Submits an input's form as the browser's implicit submission of an Enter in it would (HTML's "implicit submission"):
+ * a click on the form's default button unless it is disabled; without one, the form itself unless another field blocks it.
+ * @param input The input the Enter was pressed in.
+ */
+export function submitImplicitly(input: HTMLInputElement): void {
+  const form = input.form;
+  if (!form) {
+    return;
+  }
+  const fields = Array.from(form.elements);
+  // The default button is the first submit button the form owns in tree order; `form.elements` leaves out image inputs.
+  let button: HTMLButtonElement | HTMLInputElement | undefined;
+  for (const candidate of input.ownerDocument.querySelectorAll('button, input')) {
+    if (isSubmitButton(candidate) && candidate.form === form) {
+      button = candidate;
+      break;
+    }
+  }
+  if (button) {
+    // A disabled default button, its own or its fieldset's, blocks the submission.
+    if (!button.matches(':disabled')) {
+      button.click();
+    }
+    return;
+  }
+  const blockers = fields.filter((field) => field instanceof HTMLInputElement && IMPLICIT_SUBMISSION_BLOCKERS.has(field.type)).length;
+  if (blockers <= 1) {
+    form.requestSubmit();
+  }
 }
 
 // Base UI's `baseUIHandlerPrevented` (handleInputPress.ts:14-16; mergeProps' preventBaseUIHandler()): the keydowns and
@@ -358,14 +415,38 @@ function attachInput(element: HTMLInputElement, initial: ComboboxOptions, channe
       return;
     }
     if (event.key === 'Enter' && options.open) {
-      if (clickHighlighted(event)) {
+      // The audit of 2026-12-01 (Combobox F3; ADR 01's row of a popup element the opening render creates): Base UI's list
+      // mounts in the open's commit, so its Enter meets the highlight the keys before it made. While the popup list's handle
+      // has not attached (Server), the Enter waits with the keys the list holds, prevented so the form does not submit
+      // ahead of the selection, and runs after them once the list attaches; a close drops it.
+      // The review of 2026-12-01: only a list the open rendered is waited for; a popup with no List part, or a list not in
+      // the document, has no attach coming, so the Enter closes at once and stays the form's.
+      const submits = !event.defaultPrevented;
+      const listRendered = options.listId != null && doc.getElementById(options.listId) !== null;
+      if (!options.inline && listRendered && holdListKey(element, event, () => replayEnter(event, submits))) {
         return;
       }
-      if (options.inline) {
-        return;
-      }
+      enterOnOpenList(event);
+    }
+  };
+
+  // ComboboxInput.tsx:404-418; whether the Enter clicked the highlighted item.
+  const enterOnOpenList = (event: KeyboardEvent): boolean => {
+    if (clickHighlighted(event)) {
+      return true;
+    }
+    if (!options.inline) {
       // Enter without a highlight closes with `none` and leaves the keydown to the form (FRM-07).
       channel.report('OnEnterClose', { event: eventInfo(event) });
+    }
+    return false;
+  };
+
+  // A held Enter once the list attached: with a highlight it clicks the item; without one it closes and, as it was
+  // prevented while held, submits the form the way the browser's implicit submission would have.
+  const replayEnter = (event: KeyboardEvent, submits: boolean): void => {
+    if (options.open && !enterOnOpenList(event) && submits) {
+      submitImplicitly(element);
     }
   };
 

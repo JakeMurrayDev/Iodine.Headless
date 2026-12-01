@@ -580,6 +580,10 @@ public sealed class SelectRoot<TValue> : ComponentBase, IAsyncDisposable
 
         // SEL-KEY-04, SEL-KEY-12 (SelectRoot.tsx:391): on while open, or closed in single mode while not read-only.
         navigation.SetTypeahead(!state.Disabled && (state.Lifecycle.EffectiveOpen || (!state.ReadOnly && !state.Multiple)), TypeaheadResetMs, TypeaheadSkip);
+
+        // SEL-STA-09, SEL-FOC-11 (the audit of 2026-12-01, Select F3): the trigger's focus force-mounts the closed list, so a
+        // character typed before the list attaches waits for its items.
+        navigation.MountsWhileClosed = true;
     }
 
     private void RenderListContent(RenderTreeBuilder builder)

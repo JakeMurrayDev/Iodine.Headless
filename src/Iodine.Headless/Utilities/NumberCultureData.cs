@@ -16,6 +16,23 @@ internal static class NumberCultureData
     private static readonly Lazy<Dictionary<string, CultureInfo[]>> s_culturesByCurrency = new(IndexCulturesByCurrency);
     private static readonly ConcurrentDictionary<(string Culture, string Code, NumberFormatCurrencyDisplay Display), string> s_currencyTexts = new();
 
+    // Audit finding F2 (2026-12-01): under invariant globalization only the invariant culture exists, and creating any other
+    // throws (ADR 01 Amendments 2026-11-04). Base UI names locales Intl always has ('en-US', 'ar', 'zh'); the port asks.
+    /// <summary>Finds a predefined culture by name.</summary>
+    /// <param name="name">The culture name.</param>
+    /// <returns>The culture, or <see langword="null"/> when the runtime has no such culture (invariant globalization).</returns>
+    public static CultureInfo? FindCulture(string name)
+    {
+        try
+        {
+            return CultureInfo.GetCultureInfo(name);
+        }
+        catch (CultureNotFoundException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Gets the digits the culture's default numbering system writes, or <see langword="null"/> for the ASCII digits.</summary>
     /// <param name="format">The culture's number format.</param>
     /// <returns>The ten native digits, or <see langword="null"/>.</returns>

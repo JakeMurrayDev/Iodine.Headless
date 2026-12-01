@@ -32,7 +32,9 @@ internal sealed class ToastProviderContext<TData>(ToastStore<TData> store)
 // - Timeout and Limit are written to the store in OnParametersSet, before any descendant renders (TST-API-04; ADR 01's
 //   UTL-STA-19..22 row), and a parameter set that fails before OnParametersSet writes nothing (TST-EDGE-09, design point
 //   9, settled by the orchestrator 2026-11-18);
-// - the timers run on the scope's TimeProvider, else the system's, and its disposal clears them (TST-EDGE-06).
+// - the timers run on the scope's TimeProvider, else the system's, and its disposal clears them (TST-EDGE-06);
+// - an exception from work posted to the renderer that no caller can observe, a manager call made off its context, a
+//   timer's close or a task's settlement, goes to the renderer's exception dispatch (audit F9).
 // Its generic shape is M6 track 9a design point 5, pending the user.
 /// <summary>
 /// Provides toasts to its content: it holds its toasts and cascades a manager that acts on them. Base UI's
@@ -68,6 +70,7 @@ public sealed class ToastProvider<TData> : ComponentBase, IDisposable
     private bool registeredResolved;
     private RenderFragment? cascadedContent;
     private RenderFragment? cascade;
+    private Func<Exception, Task>? fault;
 
     [Inject]
     private IServiceProvider Services { get; set; } = null!;
@@ -108,12 +111,13 @@ public sealed class ToastProvider<TData> : ComponentBase, IDisposable
     protected override void OnInitialized()
     {
         TimeProvider time = Services.GetService<TimeProvider>() ?? TimeProvider.System;
-        store = new ToastStore<TData>(ToastStore<TData>.ProviderTimeout(Timeout), Limit, time, InvokeAsync);
+        fault = DispatchExceptionAsync;
+        store = new ToastStore<TData>(ToastStore<TData>.ProviderTimeout(Timeout), Limit, time, Post);
         context = new ToastProviderContext<TData>(store);
 
         // TST-STR-01, TST-API-05: the useToastManager equivalent, whose only subscriber is this provider.
         own = new ToastManager<TData>();
-        ownLink = RendererInfo.IsInteractive ? new ToastProviderLink<TData>(own, store, InvokeAsync) : null;
+        ownLink = RendererInfo.IsInteractive ? new ToastProviderLink<TData>(own, store, InvokeAsync, fault) : null;
     }
 
     /// <inheritdoc />
@@ -126,7 +130,7 @@ public sealed class ToastProvider<TData> : ComponentBase, IDisposable
         {
             outside = next;
             outsideLink?.Dispose();
-            outsideLink = RendererInfo.IsInteractive && next is not null ? new ToastProviderLink<TData>(next, store, InvokeAsync) : null;
+            outsideLink = RendererInfo.IsInteractive && next is not null ? new ToastProviderLink<TData>(next, store, InvokeAsync, fault) : null;
         }
 
         if (cascade is null || !ReferenceEquals(cascadedContent, ChildContent))
@@ -165,6 +169,29 @@ public sealed class ToastProvider<TData> : ComponentBase, IDisposable
         }));
         builder.CloseComponent();
     };
+
+    // Audit F9: the store's own work on the renderer, a timer's close or a task's settlement, which no caller observes: an
+    // exception it throws, at once (on the context, or WebAssembly's inline dispatcher) or in the posted task, goes to the
+    // renderer's exception dispatch, so an error boundary receives it.
+    private Task Post(Action action)
+    {
+        Task task;
+        try
+        {
+            task = InvokeAsync(action);
+        }
+        catch (Exception exception)
+        {
+            return fault!(exception);
+        }
+
+        if (!task.IsCompletedSuccessfully)
+        {
+            ToastProviderLink<TData>.ObserveFault(task, fault!);
+        }
+
+        return task;
+    }
 
     // The scope's manager for this data type, read once: the default ToastManager that AddIodineHeadless registers, or a
     // consumer's own registration of ToastManager<TData>; null when there is none.

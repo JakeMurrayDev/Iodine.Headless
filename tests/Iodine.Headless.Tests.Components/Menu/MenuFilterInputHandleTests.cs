@@ -116,6 +116,36 @@ public sealed class MenuFilterInputHandleTests : BunitContext
         Assert.Contains("\"valueRevision\":1", update, StringComparison.Ordinal);
     }
 
+    // MNU-STA-18 on Server (menu.filter.spec.ts:1837 on CI, 2026-12-01): the module holds a list key pressed after a typed edit
+    // until the edit's query has rendered, which it learns from C# echoing the edit's sequence once its request ran, whether
+    // the query changed, stayed the same or was canceled.
+    [Fact(DisplayName = "port: the input's handle hears the sequence of each typed edit once its request ran")]
+    [Trait("Requirement", "MNU-STA-18")]
+    [Trait("Requirement", "MNU-EVT-16")]
+    public async Task The_input_handle_hears_each_edits_sequence()
+    {
+        bool cancel = false;
+        IRenderedComponent<MenuFilterInputHost> cut = Render<MenuFilterInputHost>(p => p
+            .Add(x => x.OnValueChange, (ValueChangeEventArgs<string> args) =>
+            {
+                if (cancel)
+                {
+                    args.Details.Cancel();
+                }
+            }));
+        MenuFilterTwin twin = Twin();
+
+        await cut.InvokeAsync(() => twin.OnValueChange("""{"value":"d","reason":"input-change","seq":1,"event":null}"""));
+        Assert.Contains("\"inputAck\":1", LastUpdate(), StringComparison.Ordinal);
+
+        await cut.InvokeAsync(() => twin.OnValueChange("""{"value":"d","reason":"input-change","seq":2,"event":null}"""));
+        Assert.Contains("\"inputAck\":2", LastUpdate(), StringComparison.Ordinal);
+
+        cancel = true;
+        await cut.InvokeAsync(() => twin.OnValueChange("""{"value":"du","reason":"input-change","seq":3,"event":null}"""));
+        Assert.Contains("\"inputAck\":3", LastUpdate(), StringComparison.Ordinal);
+    }
+
     [Fact(DisplayName = "port: mirrors the module's focus ring into the input's state")]
     [Trait("Requirement", "MNU-STA-22")]
     public async Task Mirrors_the_focus_ring_into_the_state()

@@ -1,5 +1,5 @@
 import { type Locator } from '@playwright/test';
-import { delayCircuit, expect, Fixture, holdCircuit, test, type Page, type RenderMode } from './helpers';
+import { delayCircuit, delayCircuitMessages, expect, Fixture, holdCircuit, test, type Page, type RenderMode } from './helpers';
 
 // The titles of MenuFilterRoot.test.tsx and MenuFilterRoot.scoping.test.tsx that need the items' rendered text, which
 // only a browser renders (design point 2 (b′): the menu-filter List handle reports it), and do not depend on virtual
@@ -170,6 +170,28 @@ test.describe('virtual focus', () => {
     await expect(fixture).toHaveAttribute('data-value-changes', 'd:input-change|de:input-change|del:input-change');
     await expect(input(page)).toHaveValue('del');
     await expect(item(page, 'Delete')).toBeVisible();
+  });
+
+  // MNU-STA-18 (FilterDropdownRoot.tsx:98-184): Base UI filters in the input's change event, so an arrow key moves through
+  // the items of the query typed before it. On Server that query reaches C# and comes back filtered a round trip later; an
+  // ArrowDown pressed meanwhile highlighted Delete, which "du" then removed, leaving no highlight (menu.filter.spec.ts:1837
+  // on CI, 2026-12-01). The query's report is held here so the key always lands in that window; on WebAssembly the query
+  // renders inside its own input event, so the title is coverage there.
+  test('port: an arrow key pressed while the typed query is on its way to C# moves through the items that query leaves', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    if (mode === 'server') {
+      await delayCircuitMessages(page, 0, 'OnValueChange', 400);
+    }
+    await render(page, mode);
+    await input(page).focus();
+    await input(page).pressSequentially('d');
+    await expect(item(page, 'Rename')).toHaveCount(0);
+
+    await input(page).pressSequentially('u');
+    await page.keyboard.press('ArrowDown');
+
+    await expect(item(page, 'Delete')).toHaveCount(0);
+    await expect(input(page)).toHaveAttribute('aria-activedescendant', (await item(page, 'Duplicate').getAttribute('id')) ?? 'missing');
+    await expect(item(page, 'Duplicate')).toHaveAttribute('data-highlighted', '');
   });
 });
 

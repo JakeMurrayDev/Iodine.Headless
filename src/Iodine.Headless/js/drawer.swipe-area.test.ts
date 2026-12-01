@@ -312,12 +312,16 @@ describe('drawer module: the swipe area (DrawerSwipeArea.test.tsx)', () => {
   });
 
   // DRW-PTR-30 (DrawerSwipeArea.tsx:180-209), the review of 2026-12-01: Base UI's release judges a popup without a size by
-  // the 40 px fallback. A popup C# hands over is rendered, so one still without a box then has none to wait for: 20 px
+  // the 40 px fallback. A popup laid out with no width (a layout box, no size along the axis) has none to wait for: 20 px
   // closes, 45 px stays open, and neither leaves the popup held. A coverage title against main, which closed the 20 px
-  // release unconditionally; red against this branch's F2 change, whose wait for a box never ended.
-  it('port: a release judged against a popup C# hands over without a box keeps the fallback verdict', { tags: ['coverage'] }, () => {
+  // release unconditionally; red against this branch's F2 change, whose wait for a size never ended.
+  it('port: a release judged against a popup laid out without a size keeps the fallback verdict', { tags: ['coverage'] }, () => {
+    const laidOut = (popup: HTMLElement) => {
+      Object.defineProperty(popup, 'offsetWidth', { value: 0, configurable: true });
+      Object.defineProperty(popup, 'getClientRects', { value: () => [new DOMRect(0, 0, 0, 100)], configurable: true });
+    };
     const short = swipeArea();
-    Object.defineProperty(short.popup, 'offsetWidth', { value: 0, configurable: true });
+    laidOut(short.popup);
     pointer('pointerdown', short.area, 200, 0);
     pointer('pointermove', short.area, 190, 0, 200);
     pointer('pointermove', short.area, 180, 0, 200);
@@ -326,7 +330,7 @@ describe('drawer module: the swipe area (DrawerSwipeArea.test.tsx)', () => {
     expect(short.requests().map((request) => request.open)).toEqual([true, false]);
 
     const far = swipeArea();
-    Object.defineProperty(far.popup, 'offsetWidth', { value: 0, configurable: true });
+    laidOut(far.popup);
     pointer('pointerdown', far.area, 200, 0);
     pointer('pointermove', far.area, 190, 0, 200);
     pointer('pointermove', far.area, 155, 0, 200);
@@ -347,7 +351,7 @@ describe('drawer module: the swipe area (DrawerSwipeArea.test.tsx)', () => {
     pointer('pointermove', area, 190, 0, 200);
     pointer('pointermove', area, 180, 0, 200);
     pointer('pointerup', area, 180, 0, 400);
-    // Answered open, the popup not handed over yet and not found with a box: the judgment waits.
+    // Answered open, the popup not handed over yet and without a layout box (jsdom lays nothing out): the judgment waits.
     opened({ answeredOpen: 1, popup: null, backdrop: null });
     const asked = requests().length;
 

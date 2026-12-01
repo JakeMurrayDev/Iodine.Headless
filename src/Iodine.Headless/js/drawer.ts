@@ -939,9 +939,8 @@ function attachSwipeArea(
       releaseHold();
       return;
     }
-    const target = popup ?? (options.popupId ? ownerDocument(area).getElementById(options.popupId) : null);
-    if (!target) {
-      const { commit, event } = judging;
+    const keepFallbackVerdict = () => {
+      const { commit, event } = judging!;
       judging = null;
       cancelJudging();
       if (commit) {
@@ -949,9 +948,21 @@ function attachSwipeArea(
       } else {
         closeFromRelease(event);
       }
+    };
+    const target = popup ?? (options.popupId ? ownerDocument(area).getElementById(options.popupId) : null);
+    if (!target) {
+      keepFallbackVerdict();
       return;
     }
     const size = popupSize(target);
+    // A popup laid out with no size along the axis has none to wait for: Base UI's release judges a size of 0 by the
+    // fallback (DrawerSwipeArea.tsx:180-209). Only a popup without a layout box yet, inside the portal's node that stays
+    // `display: none` until the `portal` module moves it, is waited for. The review of 2026-12-01: the wait otherwise
+    // lasted, with the popup held, for as long as the drawer stayed open.
+    if (size === null && target.getClientRects().length > 0) {
+      keepFallbackVerdict();
+      return;
+    }
     if (size === null) {
       if (target !== judgedTarget) {
         cancelJudging();
@@ -1014,7 +1025,10 @@ function attachSwipeArea(
     },
     onSwipeStart: (event: PointerEvent | TouchEvent) => {
       disableDismissForSwipe();
+      // A judgment waits only after C# answered that the drawer opened, when the area takes no gesture (DRW-PTR-26), so
+      // none is pending here; it is dropped with its observer all the same (the review of 2026-12-01).
       cancelJudging();
+      judging = null;
       startEvent = event;
       // DRW-PTR-28 on Blazor Server (the audit of 2026-12-01, F10): a gesture that starts while the last one's open is
       // unanswered takes that open over, so its answer asks for no close in the middle of this gesture; Base UI's last
@@ -1174,7 +1188,7 @@ function attachSwipeArea(
           requestOpen(false, event);
         }
       }
-      // Decides once the popup has a box; a drawer that did not open (a rejected or failed request) releases the hold.
+      // Decides once the popup is laid out; a drawer that did not open (a rejected or failed request) releases the hold.
       judgeRelease();
       if (hold === 'closing' && (!options.open || answered >= holdCloseRequest)) {
         releaseHold();

@@ -240,3 +240,9 @@ Base UI v1.9.0 run in Chromium through its own vitest browser mode, from a copy 
 - Lane B's run of `docs/_tools/migrate-citations.mjs` (PR 387) left 107 `Source:` citations unresolved against v1.9.0. 42 were the tool's limits: 27 docs pages in `Docs:` clauses, 2 `CHANGELOG.md`, 3 `reference/` paths, 2 port document names and 8 code identifiers such as `Object.is`; the tool now resolves or ignores each per conventions §3.1 (dated note there).
 - 65 were wrong paths in 14 documents (a file without its folder, a folder relative to a section's base such as `composite/`, a stale folder or a wrong extension). Each is corrected to its full path with its line numbers unchanged, and each document carries a dated "Citation paths" note listing the IDs. Line ranges were spot-checked against the pin.
 - After the fix, a run at the pin reports 0 unresolved of 10,245 citations (25 `vendor/` skipped).
+
+## 2026-12-01, Menu, ContextMenu and Menubar audit fixes
+
+- Fidelity correction, context-menu.md CTX-STR-07 and §16 Q15, menubar.md §16 Q7: a ContextMenu root inside a Menubar has the store parent `'context-menu'` after `menu/root/MenuRoot.tsx:283-294`'s layout effect; the 2026-11-11 reading and the 2026-11-30 ruling took `MenuRoot.tsx:94-122` alone. Each row carries a dated note.
+- Fidelity corrections, menu.md: MNU-ARIA-13 (a submenu trigger's `aria-controls` names its popup), MNU-KEY-15 (an open submenu trigger under a filterable parent keeps `tabindex="-1"`), MNU-PTR-06 (a trigger's own parent decides its options), MNU-STA-17 (deviation (i) withdrawn; a hidden item's children stand in for its text). menubar.md MBR-STA-03: a stale `Test:` citation and open clause (issue 239 fixed by PR 425), and the absent-reason clause.
+- MNU-EDGE-11 restored from §14 as SHOULD: render and subscription counts are observable in the port.

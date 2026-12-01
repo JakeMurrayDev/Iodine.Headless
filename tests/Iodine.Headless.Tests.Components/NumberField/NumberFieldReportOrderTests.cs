@@ -116,6 +116,31 @@ public sealed class NumberFieldReportOrderTests : IDisposable
         Assert.Equal("commit failed", Assert.IsType<InvalidOperationException>(fault).Message);
     }
 
+    // The review of the audit fixes (2026-12-01): a report whose handler throws (here the consumer's OnValueChange) still
+    // echoes its revision, or the module would wait for ever for an answer to it, and with it every submit it holds (F7).
+    [Fact(DisplayName = "port: a report whose handler throws still echoes its revision (F5, F7)")]
+    [Trait("Requirement", "NUM-EVT-15")]
+    [Trait("Requirement", "NUM-FRM-01")]
+    public async Task A_report_whose_handler_throws_still_echoes_its_revision()
+    {
+        using NumberFieldTestContext test = new();
+        IRenderedComponent<NumberFieldRoot> cut = test.Context.Render<NumberFieldRoot>(p => p
+            .Add(x => x.DefaultValue, 5)
+            .Add(x => x.Culture, s_enUs)
+            .Add(x => x.OnValueChange, (ValueChangeEventArgs<double?> _) => throw new InvalidOperationException("change failed"))
+            .Add(x => x.ChildContent, (RenderFragment)(b =>
+            {
+                b.OpenComponent<NumberFieldInput>(0);
+                b.CloseComponent();
+            })));
+
+        await test.ChangeAsync(cut, "7");
+
+        Exception fault = await test.Context.Renderer.UnhandledException.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+        Assert.Equal("change failed", Assert.IsType<InvalidOperationException>(fault).Message);
+        Assert.Equal(1, JsonDocument.Parse(test.NumberFieldOptions[^1]).RootElement.GetProperty("revision").GetInt32());
+    }
+
     // Failure scenario B of F5: an async consumer callback suspends the press's sync of the dirty text; the press's first tick
     // must step from the synced value, not run in the middle of the sync.
     [Fact(DisplayName = "port: a hold's first tick waits for the press's sync when the consumer's callback is async (F5, NUM-PTR-05)")]

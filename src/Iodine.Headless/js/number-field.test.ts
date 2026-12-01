@@ -442,6 +442,69 @@ describe('number-field module: the input role', () => {
 
       expect(submits).toHaveLength(1);
     });
+
+    // The review of the audit fixes (2026-12-01): a hidden input that never takes C#'s value (a browser that sanitises it, a
+    // `form` module that does not write it) must not hold the submit for ever; after 2 s from C#'s answer it goes with the
+    // value the hidden input holds.
+    it('port: a held submit goes 2 s after C#\'s answer with the value the hidden input holds when it never takes C#\'s (F7)', () => {
+      vi.useFakeTimers();
+      try {
+        const { input, hidden, handle } = mount({ ...EN_US, hidden: '' });
+        const { button, submits } = form(input, hidden);
+        type(input, '50');
+        button.click();
+        handle.update(optionsJson({ value: '50', revision: 1, hidden: '50' }));
+
+        vi.advanceTimersByTime(1999);
+        expect(submits).toEqual([]);
+        vi.advanceTimersByTime(1);
+
+        expect(submits).toEqual([{ value: '', submitter: 'go' }]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  // The review of the audit fixes (2026-12-01; finding F9): on Server the step report must reach C# after Blazor's dispatch
+  // of the same keydown, whose consumer verdict C# reads, whenever Blazor's document listener was added (a consumer handler
+  // first rendered after the module attached puts it after the module's). The report goes after the dispatch's task, and
+  // before any later report of the field, so the field's own order holds.
+  describe('the step report on Server', () => {
+    const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    it('port: is sent after a document listener added after the module has run (F9, NUM-KEY-11)', async () => {
+      const { input, fake } = mount(EN_US);
+      const seen: number[] = [];
+      const late = () => seen.push(fake.reported('OnKeyStep').length);
+      document.addEventListener('keydown', late);
+      try {
+        key(input, { key: 'ArrowUp' });
+        await nextTask();
+      } finally {
+        document.removeEventListener('keydown', late);
+      }
+
+      expect(seen).toEqual([0]);
+      expect(fake.reported('OnKeyStep')).toHaveLength(1);
+    });
+
+    it('port: is sent before a later report of the field (F9)', () => {
+      const { input, fake } = mount(EN_US);
+
+      key(input, { key: 'ArrowUp' });
+      input.dispatchEvent(new FocusEvent('blur'));
+
+      expect(fake.reports.map((r) => r.method)).toEqual(['OnKeyStep', 'OnInputBlur']);
+    });
+
+    it('port: is sent in the dispatch on WebAssembly, where the decision took the verdict (F9)', () => {
+      const { input, fake } = mount(EN_US, { synchronous: true });
+
+      key(input, { key: 'ArrowUp' });
+
+      expect(fake.reported('OnKeyStep')).toHaveLength(1);
+    });
   });
 
   describe('paste', () => {

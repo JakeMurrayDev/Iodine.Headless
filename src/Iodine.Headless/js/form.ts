@@ -97,9 +97,13 @@ export interface FormElementTwinHandle extends TwinHandle {
   read(): string;
 }
 
-/** C#'s answer to a submission; mirrors `FormSubmitAnswer` in C#. */
+/**
+ * C#'s answer to a submission's request or commit; mirrors `FormSubmitAnswer` in C#. `proceed` answers a request that
+ * validated on a runtime that is not in-process (Server): no callback has run, and the module commits when no control
+ * changed since the read, or asks again.
+ */
 export interface FormSubmitAnswer {
-  verdict: 'submit' | 'blocked' | 'handled';
+  verdict: 'submit' | 'blocked' | 'handled' | 'proceed';
   focus?: string[] | null;
 }
 
@@ -405,10 +409,44 @@ function isDisconnection(error: unknown): boolean {
   return /not in the 'Connected' State|connection being closed|connection was stopped|Circuit has been shut down|disconnected/i.test(message);
 }
 
-// What a submission posts from a control: its value, and for a checkbox or radio whether it is checked.
-function fingerprint(element: Element): string {
-  const checked = 'checked' in element && typeof (element as HTMLInputElement).checked === 'boolean' ? ((element as HTMLInputElement).checked ? '1' : '0') : '';
-  return `${checked}:${valueOf(element) ?? ''}`;
+// A checkbox or a radio: its `value` (and `defaultValue`, which reflects the same attribute) is what it submits, not its state.
+function isCheckable(element: Element): boolean {
+  return element.tagName === 'INPUT' && ((element as HTMLInputElement).type === 'checkbox' || (element as HTMLInputElement).type === 'radio');
+}
+
+// What a submission posts from a control: whether a checkbox or radio is checked, any other control's value.
+interface HeldState {
+  readonly value: string | null;
+  readonly checked: boolean | null;
+}
+
+function heldState(element: Element): HeldState {
+  return isCheckable(element) ? { value: null, checked: (element as HTMLInputElement).checked } : { value: valueOf(element), checked: null };
+}
+
+function sameState(a: HeldState | undefined, b: HeldState): boolean {
+  return a !== undefined && a.value === b.value && a.checked === b.checked;
+}
+
+// Writes a held state back without an event: no report leaves, as for any script's write.
+function writeState(element: Element, state: HeldState): void {
+  if (state.checked !== null) {
+    (element as HTMLInputElement).checked = state.checked;
+  } else if (state.value !== null && valueOf(element) !== state.value) {
+    (element as HTMLInputElement).value = state.value;
+  }
+}
+
+// A text control's selection, kept across a write that puts its own value back; null where the type has none.
+function selectionOf(element: Element): [number, number, 'forward' | 'backward' | 'none'] | null {
+  const control = element as HTMLInputElement;
+  try {
+    return typeof control.selectionStart === 'number' && typeof control.selectionEnd === 'number'
+      ? [control.selectionStart, control.selectionEnd, control.selectionDirection ?? 'none']
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 // FRM-DOM-03: the form element registered under the token, or null when the form is not attached.
@@ -906,7 +944,10 @@ function attachLabel(element: HTMLElement, initial: FormLabelOptions, channel: T
 // FRM-EVT-01, FFI-ALG-05, FFI-FOC-01/02, FRM-FOC-01/02 (ADR 04 Amendments 2026-10-18, the form row; the submit half of
 // M2 track 2). The native submit is always prevented and reported with the state of every enrolled control; C#'s answer
 // re-issues it with requestSubmit(submitter) behind a one-shot pass flag, focuses the first invalid control, or does
-// nothing (design point F1: the answer is the result of the OnSubmitRequest invocation).
+// nothing (design point F1: the answer is the result of the OnSubmitRequest invocation). On a runtime that is not
+// in-process (Server) a request that validated answers `proceed` with no callback run, and the module sends the commit
+// (OnSubmitCommit) only when no control changed since the read, so OnSubmit runs once, with the values C# validated; a
+// change sends the request again (the review of audit F5).
 function attachForm(element: HTMLElement, initial: FormSubmitOptions, twinReference: DotNetTwin): FormElementTwinHandle {
   let options = initial;
   let pass = false;
@@ -917,19 +958,19 @@ function attachForm(element: HTMLElement, initial: FormSubmitOptions, twinRefere
   }
   (element as HTMLElement & { [formAttached]?: boolean })[formAttached] = true;
 
-  // FRM-EVT-01, FFI-EVT-01 (audit F5): what each enrolled control held when it was last read for C#, so a re-issued
-  // submission posts only values C# validated.
-  let lastRead = new Map<EnrolledControl, string>();
+  // FRM-EVT-01, FFI-EVT-01 (audit F5): what each enrolled control held when it was last read for C#, so a submission
+  // posts only values C# validated.
+  let lastRead = new Map<EnrolledControl, HeldState>();
 
   // FFI-FRM-04: every enrolled control's state, in enrolment order. A read no submission started (audit F2) also has each
   // control without an id report a `sync`, since C# finds a state by its id; those reports go before the read's answer.
   function readControls(syncUnkeyed: boolean): FormControlState[] {
     const states: FormControlState[] = [];
-    const read = new Map<EnrolledControl, string>();
+    const read = new Map<EnrolledControl, HeldState>();
     for (const control of record?.controls ?? []) {
       const state = control.read();
       states.push(state);
-      read.set(control, fingerprint(control.element));
+      read.set(control, heldState(control.element));
       if (syncUnkeyed && state.id === '') {
         control.sync();
       }
@@ -945,20 +986,20 @@ function attachForm(element: HTMLElement, initial: FormSubmitOptions, twinRefere
       return true;
     }
     for (const control of controls) {
-      if (lastRead.get(control) !== fingerprint(control.element)) {
+      if (!sameState(lastRead.get(control), heldState(control.element))) {
         return true;
       }
     }
     return false;
   }
 
-  function request(info: EventInfo, submitter: HTMLElement | null): void {
+  function send(method: 'OnSubmitRequest' | 'OnSubmitCommit', info: EventInfo, submitter: HTMLElement | null): void {
     const payload: FormSubmitRequest = {
       event: info,
       submitterId: submitter?.id || null,
-      controls: readControls(false),
+      controls: method === 'OnSubmitRequest' ? readControls(false) : [],
     };
-    twinReference.invokeMethodAsync<string>('OnSubmitRequest', JSON.stringify(payload)).then(
+    twinReference.invokeMethodAsync<string>(method, JSON.stringify(payload)).then(
       (answerJson) => act(JSON.parse(answerJson) as FormSubmitAnswer, submitter, info),
       (error: unknown) => {
         // The circuit is gone: nothing to submit. Anything else is a fault the page should see (audit F8); C# routes the
@@ -977,7 +1018,7 @@ function attachForm(element: HTMLElement, initial: FormSubmitOptions, twinRefere
       return;
     }
     event.preventDefault();
-    request(eventInfo(event), (event as SubmitEvent).submitter ?? null);
+    send('OnSubmitRequest', eventInfo(event), (event as SubmitEvent).submitter ?? null);
   }
 
   function act(answer: FormSubmitAnswer, submitter: HTMLElement | null, info: EventInfo): void {
@@ -985,21 +1026,49 @@ function attachForm(element: HTMLElement, initial: FormSubmitOptions, twinRefere
       focusFirstInvalid(element, record, answer.focus ?? []);
       return;
     }
-    if (answer.verdict !== 'submit' || !(element instanceof HTMLFormElement) || !element.isConnected) {
+    if (!(element instanceof HTMLFormElement) || !element.isConnected) {
       return;
     }
-    if (changedSinceRead()) {
-      // Audit F5: a control changed while C# validated (a round trip on Server); the browser would post its new value, which
-      // nothing validated, so C# is asked again with the event of the submission and the controls as they are now.
-      request(info, submitter);
+    if (answer.verdict === 'proceed') {
+      // Audit F5 and its review: a control changed while C# validated (a round trip on Server); C# is asked again with the
+      // controls as they are now, and no callback has run yet. Otherwise C# runs the callbacks once, on the commit.
+      send(changedSinceRead() ? 'OnSubmitRequest' : 'OnSubmitCommit', info, submitter);
       return;
     }
-    const button = submitter && submitter.isConnected && (submitter as HTMLButtonElement).form === element ? (submitter as HTMLButtonElement) : undefined;
+    if (answer.verdict === 'submit') {
+      const button = submitter && submitter.isConnected && (submitter as HTMLButtonElement).form === element ? (submitter as HTMLButtonElement) : undefined;
+      submitConfirmed(element, button);
+    }
+  }
+
+  // FRM-EVT-01, FFI-EVT-01 (the review of audit F5): the browser posts what the controls hold when the re-issued
+  // submission builds its entry list, inside requestSubmit. A control that changed after the read C# confirmed (while
+  // OnSubmit ran, or while its answer travelled) holds the confirmed state for that synchronous submission, and the user's
+  // state, with a text control's selection, is put back after it; so the post carries the values OnSubmit received.
+  function submitConfirmed(form: HTMLFormElement, button: HTMLButtonElement | undefined): void {
+    const changed: [Element, HeldState, ReturnType<typeof selectionOf>][] = [];
+    for (const [control, confirmed] of lastRead) {
+      const current = heldState(control.element);
+      if (control.element.isConnected && !sameState(confirmed, current)) {
+        changed.push([control.element, current, selectionOf(control.element)]);
+        writeState(control.element, confirmed);
+      }
+    }
     pass = true;
     try {
-      element.requestSubmit(button);
+      form.requestSubmit(button);
     } finally {
       pass = false;
+      for (const [control, current, selection] of changed) {
+        writeState(control, current);
+        if (selection) {
+          try {
+            (control as HTMLInputElement).setSelectionRange(selection[0], selection[1], selection[2]);
+          } catch {
+            // A type without a selection.
+          }
+        }
+      }
     }
   }
 

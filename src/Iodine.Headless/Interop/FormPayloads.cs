@@ -161,11 +161,18 @@ internal sealed record FormControlStates
     public IReadOnlyList<FormControlState> Controls { get; init; } = [];
 }
 
-/// <summary>C#'s answer to a submission.</summary>
+/// <summary>C#'s answer to a submission's request or commit.</summary>
 internal sealed record FormSubmitAnswer
 {
     /// <summary>Represents the verdict that re-issues the submission.</summary>
     public const string SubmitVerdict = "submit";
+
+    // FRM-EVT-01, FRM-EVT-02 (the review of the field and form audit, item 1).
+    /// <summary>
+    /// Represents the verdict of a request that passed validation on a runtime that is not in-process: no callback has run,
+    /// and the module sends the commit when no control changed since its read, or the request again.
+    /// </summary>
+    public const string ProceedVerdict = "proceed";
 
     /// <summary>Represents the verdict of a submission that validation blocked.</summary>
     public const string BlockedVerdict = "blocked";
@@ -174,7 +181,10 @@ internal sealed record FormSubmitAnswer
     public const string HandledVerdict = "handled";
 
     /// <summary>Gets the verdict.</summary>
-    /// <value><see cref="SubmitVerdict"/>, <see cref="BlockedVerdict"/> or <see cref="HandledVerdict"/>.</value>
+    /// <value>
+    /// <see cref="SubmitVerdict"/>, <see cref="BlockedVerdict"/>, <see cref="HandledVerdict"/> or, for a request,
+    /// <see cref="ProceedVerdict"/>.
+    /// </value>
     public string Verdict { get; init; } = HandledVerdict;
 
     /// <summary>Gets the ids of the invalid fields' controls, in registration order.</summary>

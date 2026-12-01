@@ -603,3 +603,44 @@ describe('L4 runs that never started', () => {
     expect(judgeCoverage(split.coverage, split.outcomes)).toMatchObject({ passed: [`${title} [server]`], notRun: [`${title} [wasm]`], ok: false });
   });
 });
+
+// PR 474's run 46613703984 (2026-12-01): when a pull request's L2 project does not build against the base's src/ (its
+// other added tests use new APIs), every added title of the layer counts as red, and a coverage title, which must pass
+// there, failed the check although it never ran. A coverage title that cannot run against the base is not judged:
+// listed apart, it neither passes nor fails the check, and it is judged whenever its project builds (ADR 11 Amendments
+// 2026-12-01).
+describe('coverage titles that cannot run against the base', () => {
+  it('are not judged when the project does not build against the base, and do not fail the check', () => {
+    const verdict = judgeCoverage(['ported', 'also ported'], new Map(), { buildFailed: true });
+    expect(verdict).toMatchObject({ unjudged: ['ported', 'also ported'], passed: [], red: [], notRun: [], ok: true });
+  });
+
+  it('are not judged when their vitest file does not load against the base', () => {
+    const verdict = judgeCoverage(
+      ['src/Iodine.Headless/js/dom.test.ts::ported', 'src/Iodine.Headless/js/twin.test.ts::filtered out'],
+      new Map(),
+      { failedFiles: ['src/Iodine.Headless/js/dom.test.ts'] },
+    );
+    expect(verdict.unjudged).toEqual(['src/Iodine.Headless/js/dom.test.ts::ported']);
+    // One that produced no result for another reason still fails.
+    expect(verdict.notRun).toEqual(['src/Iodine.Headless/js/twin.test.ts::filtered out']);
+    expect(verdict.ok).toBe(false);
+  });
+
+  it('are named in the summary as not judged, beside the layer\'s red titles, and the check passes', () => {
+    const { ok, markdown } = summarize([
+      {
+        layer: 'l2',
+        added: ['new title'],
+        coverage: ['ported'],
+        exempt: [],
+        verdict: judge(['new title'], new Map(), { buildFailed: true }),
+        coverageVerdict: judgeCoverage(['ported'], new Map(), { buildFailed: true }),
+      },
+    ]);
+    expect(ok).toBe(true);
+    expect(markdown).toContain('not judged (the project does not build against the base)');
+    expect(markdown).toContain('`ported`');
+    expect(markdown).not.toContain('drop the marker');
+  });
+});

@@ -278,6 +278,36 @@ public sealed class FormSubmitTests : IDisposable
         Assert.True(submit.Details.Event.DefaultPrevented);
     }
 
+    // FRM-EVT-02, FRM-EVT-03 (the field and form audit's F8): Base UI's handlers run inside the submit event, so a throw
+    // surfaces as an uncaught error. The consumer's callbacks ran inside the module's invocation, whose rejection the
+    // module discarded; they now reach the form's error boundary, as a validator's do (ADR 16 rule 8), and the module is
+    // answered "handled".
+    [Theory(DisplayName = "port: an exception thrown by OnSubmit or OnFormSubmit reaches the error boundary")]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Requirement", "FRM-EVT-02")]
+    [Trait("Requirement", "FRM-EVT-03")]
+    public void An_exception_thrown_by_OnSubmit_or_OnFormSubmit_reaches_the_error_boundary(bool formSubmit)
+    {
+        EventCallback<FormSubmitEventArgs> throwing = EventCallback.Factory.Create<FormSubmitEventArgs>(this, (Action<FormSubmitEventArgs>)(_ => throw new InvalidOperationException("submit failed")));
+        IRenderedComponent<FormSubmitScenarios> cut = Render(Scenario.Boundary, p =>
+        {
+            if (formSubmit)
+            {
+                p.Add(x => x.OnFormSubmit, throwing);
+            }
+            else
+            {
+                p.Add(x => x.OnSubmit, throwing);
+            }
+        });
+
+        FormSubmitAnswer answer = Submit(cut, Read(cut, "name", "Alice"));
+
+        Assert.Equal(FormSubmitAnswer.HandledVerdict, answer.Verdict);
+        Assert.Equal("submit failed", cut.Find("[data-testid=caught]").TextContent);
+    }
+
     private IRenderedComponent<FormSubmitScenarios> Render(Scenario scenario, Action<ComponentParameterCollectionBuilder<FormSubmitScenarios>>? parameters = null) =>
         Context.Render<FormSubmitScenarios>(p =>
         {

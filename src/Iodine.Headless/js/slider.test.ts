@@ -17,8 +17,8 @@ import {
   validateMinimumDistance,
   type SliderOptions,
 } from './slider';
-import type { DecisionPolicy, TwinHandle } from './twin';
-import { createFakeTwin, type FakeTwin } from './test-support/fake-twin';
+import type { TwinHandle } from './twin';
+import { createFakeTwin, type FakeTwin, type FakeTwinOptions } from './test-support/fake-twin';
 
 describe('roundValueToStep', () => {
   it('preserves precision from the step origin', () => {
@@ -345,7 +345,7 @@ function baseOptions(count: number, overrides: Partial<SliderOptions>): SliderOp
 }
 
 // A 100 px control at the origin with 10 px thumbs centred on their values.
-function mount(overrides: Partial<SliderOptions> = {}, twinOptions: { synchronous?: boolean; verdict?: DecisionPolicy } = {}): Mounted {
+function mount(overrides: Partial<SliderOptions> = {}, twinOptions: FakeTwinOptions = {}): Mounted {
   const values = overrides.values ?? [25];
   const root = document.createElement('div');
   const control = document.createElement('div');
@@ -382,7 +382,8 @@ function mount(overrides: Partial<SliderOptions> = {}, twinOptions: { synchronou
     handle,
     captured,
     update(next) {
-      options = { ...options, ...next };
+      // `rollback` and `stale` belong to one update, as C# sends them; the other options persist.
+      options = { ...options, rollback: false, stale: false, ...next };
       handle.update(JSON.stringify(options), [control]);
     },
   };
@@ -553,13 +554,31 @@ describe('slider module', () => {
   });
 
   it('port: the press decision answering stop keeps the gesture from starting', () => {
-    const { control, fake } = mount({ pressHandler: true }, { synchronous: true, verdict: 'stop' });
+    const { control, fake } = mount({ pressHandler: true }, { synchronous: true, verdict: 'stop', handovers: ['OnPressHandover'] });
 
     pointer(control, 'pointerdown', 80);
 
     expect(fake.decisions.map((d) => d.point)).toEqual([PRESS_POINT]);
     expect(fake.reported('OnGesture')).toEqual([]);
     expect(fake.reported('OnValueRequest')).toEqual([]);
+  });
+
+  // F8 of the slider audit (2026-12-01): on WebAssembly the press is handed over before the decision, so the consumer's
+  // handler receives the coordinates, the button and the pointer; the decision runs before the part's guards (Base UI's
+  // mergeProps order), so a press the part ignores (a right button) still reaches it.
+  it('port: hands the press over before the press decision, for every button', () => {
+    const { control, fake } = mount({ pressHandler: true }, { synchronous: true, handovers: ['OnPressHandover'] });
+
+    pointer(control, 'pointerdown', 80, { pointerId: 7 });
+    pointer(document, 'pointerup', 80);
+    pointer(control, 'pointerdown', 40, { button: 2, buttons: 2 });
+
+    expect(fake.decisions.map((d) => d.point)).toEqual([PRESS_POINT, PRESS_POINT]);
+    expect(fake.handovers.map((h) => h.payload)).toMatchObject([
+      { clientX: 80, clientY: 5, button: 0, pointerId: 7 },
+      { clientX: 40, clientY: 5, button: 2, pointerId: 1 },
+    ]);
+    expect(fake.reported<Request>('OnValueRequest').map((r) => r.values[0])).toEqual([80]);
   });
 
   it('port: the key decision answering stop leaves the key to the browser', () => {
@@ -678,7 +697,7 @@ describe('slider module', () => {
     expect(inputs[0]!.value).toBe('26');
   });
 
-  it('port: a dropped act that a later act superseded is not computed again', () => {
+  it('port: a dropped act that a later act superseded is not computed again', { tags: ['coverage'] }, () => {
     const { inputs, fake, update } = mount();
     key(inputs[0]!, 'ArrowRight');
     key(inputs[0]!, 'ArrowRight');
@@ -732,12 +751,12 @@ describe('slider module', () => {
 
   // F4 of the slider audit: the input may be any descendant of the thumb element (SLD-STR-02); a render function that wraps
   // the content in an inner element must not make the module position that inner element.
-  it('port: positions the thumb element the options name, not the input\'s parent', () => {
+  it('port: positions the thumb element that carries the thumb\'s index, not the input\'s parent', () => {
     const root = document.createElement('div');
     const control = document.createElement('div');
     control.getBoundingClientRect = () => rect(0, 0, 100, 10);
     const thumb = document.createElement('div');
-    thumb.id = 'thumb-0';
+    thumb.setAttribute('data-index', '0');
     const knob = document.createElement('span');
     knob.style.cssText = 'display: block';
     const input = document.createElement('input');
@@ -749,7 +768,7 @@ describe('slider module', () => {
     root.append(control);
     document.body.append(root);
     const fake = createFakeTwin();
-    const options = baseOptions(1, { thumbs: [{ inputId: 'input-0', thumbId: 'thumb-0', disabled: false } as SliderOptions['thumbs'][number]] });
+    const options = baseOptions(1, {});
     mountedHandles.push(attach(root, JSON.stringify(options), fake.twin, [control]));
 
     key(input, 'ArrowRight');

@@ -87,7 +87,10 @@ public static class SliderRootDataAttributes
 //   (EVD-ALG-03, SLD-EVT-01..12). Requests run one at a time, in the order the module sent them; a request's answering
 //   update is sent, not awaited (issue 411), so the next request does not wait a round trip. The module moves the
 //   thumb before it reports (the optimistic move, ADR 04 Amendments 2026-11-18): the answering update carries the
-//   report's revision, and a refused request rolls the module back.
+//   report's revision, and a refused request rolls the module back. A request names the last update the module applied
+//   (its base revision); one computed before the module applied the rollback of a refused request was computed on that
+//   request's optimistic value and is dropped, which its answer says (F1 of the slider audit, 2026-12-01). A request or a
+//   release that reaches C# after the slider was disabled changes and commits nothing (F3).
 // - The thumbs register in a registration-only composite list (SLD §11's CMP row), with their explicit index when given
 //   (decision 23, the Composite/ grant; SLD-EDGE-14's dated deviation).
 // - SliderField is the field half (ADR 05 Amendments 2026-11-18 item 2).
@@ -132,6 +135,8 @@ public sealed class SliderRoot : PartBase<SliderRootState>
     private Task requests = Task.CompletedTask;
     private int revision;
     private bool rollbackPending;
+    private int refusedRevision;
+    private bool stalePending;
     private bool gestureActive;
     private SliderValues? gestureValue;
     private EventReason lastChangeReason = EventReason.None;
@@ -662,6 +667,7 @@ public sealed class SliderRoot : PartBase<SliderRootState>
         if (next2.Disabled && !current.Disabled)
         {
             next2 = next2 with { ActiveThumbIndex = -1 };
+            ForgetGesture();
         }
 
         if (!SliderStoreState.ShallowEquals(next2, current))
@@ -789,8 +795,17 @@ public sealed class SliderRoot : PartBase<SliderRootState>
         SetStore(s => s with { Field = field!.Snapshot, Disabled = field.Disabled, Name = field.Name, LabelledBy = ResolveLabelledBy(rootId) });
         if (before.Disabled != context.State.Disabled && context.State.Disabled)
         {
+            ForgetGesture();
             SetStore(s => s with { ActiveThumbIndex = -1 });
         }
+    }
+
+    // F3 of the slider audit (2026-12-01), SLD-PTR-17, SLD-EDGE-15: Base UI's disable effect stops listening, which discards
+    // the interaction value (SliderControl.tsx:479-483), so a release that reaches C# after the disable commits nothing.
+    private void ForgetGesture()
+    {
+        gestureActive = false;
+        gestureValue = null;
     }
 
     private void OnLabelChanged()
@@ -912,9 +927,36 @@ public sealed class SliderRoot : PartBase<SliderRootState>
         revision = Math.Max(revision, request.Revision);
         EventReason reason = ParseReason(request.Reason);
         SliderStoreState current = context!.State;
+        bool userInput = reason is EventReason.Keyboard or EventReason.InputChange;
+
+        // F3 of the slider audit (2026-12-01), SLD-PTR-17, SLD-EDGE-15, SLD-KEY-14: on Server a request the module sent before
+        // the render that disabled the slider reached it arrives after the disable. Base UI stops listening when the slider is
+        // disabled, and a disabled input takes no key, so nothing changes; the module's optimistic move is rolled back.
+        if (current.Disabled || (userInput && context.FindThumb(request.ActiveThumbIndex) is { OwnDisabled: true }))
+        {
+            Refuse(request, current);
+            Flush();
+            return;
+        }
+
+        // F1 of the slider audit: a request computed before the module applied the rollback of a refused one was computed on
+        // that request's optimistic value, which Base UI never computes from (its baseline and its value change only once a
+        // change is applied). It is dropped with no callback, and its answer says so: the module computes its newest such act
+        // again from the restored values. A key or a native change still marks the field touched (SLD-FRM-05 (a)).
+        if (request.BaseRevision < refusedRevision)
+        {
+            stalePending = true;
+            if (userInput)
+            {
+                field!.MarkTouched();
+            }
+
+            Flush();
+            return;
+        }
+
         SliderValues raw = RawValue;
         SliderValues candidate = current.Range ? new SliderValues(CopyOf(request.Values)) : new SliderValues(request.Values.Count > 0 ? request.Values[0] : double.NaN);
-        bool userInput = reason is EventReason.Keyboard or EventReason.InputChange;
 
         bool applied = false;
         bool dropped = (!current.Range && candidate.TryGetValue(out double number) && double.IsNaN(number)) || SameRaw(candidate, raw);
@@ -943,14 +985,16 @@ public sealed class SliderRoot : PartBase<SliderRootState>
         AfterRenderField();
         SliderValues after = RawValue;
         bool shown = applied && SameRaw(candidate, after);
-        if (!shown && !SameNormalizedList(request.Values, context.State.Values))
+        if (!shown)
         {
-            rollbackPending = true;
+            Refuse(request, context.State);
         }
 
         if (applied)
         {
-            if (gestureActive)
+            // F7 of the slider audit: only the pointer's own changes are the gesture's interaction value (Base UI sets
+            // `currentInteractionValueRef` in `setValueFromPointer` only); a key pressed mid-drag is committed by itself.
+            if (gestureActive && reason is EventReason.TrackPress or EventReason.Drag)
             {
                 gestureValue = candidate;
             }
@@ -968,6 +1012,17 @@ public sealed class SliderRoot : PartBase<SliderRootState>
 
     private static bool SameNormalizedList(IReadOnlyList<double> sent, IReadOnlyList<double> values) => SameList(sent, values);
 
+    // A request whose optimistic move the module shows and C# does not: the module is rolled back, and the acts it computed
+    // on that move before the rollback reached it are dropped (F1).
+    private void Refuse(SliderValueRequest request, SliderStoreState current)
+    {
+        if (!SameNormalizedList(request.Values, current.Values))
+        {
+            rollbackPending = true;
+            refusedRevision = Math.Max(refusedRevision, request.Revision);
+        }
+    }
+
     private static double[] CopyOf(IReadOnlyList<double> values)
     {
         double[] copy = new double[values.Count];
@@ -984,6 +1039,12 @@ public sealed class SliderRoot : PartBase<SliderRootState>
     {
         if (report.Active)
         {
+            // F3: a gesture the module started before the render that disabled the slider reached it does not show as one.
+            if (context!.State.Disabled)
+            {
+                return;
+            }
+
             if (!gestureActive)
             {
                 gestureActive = true;
@@ -999,7 +1060,7 @@ public sealed class SliderRoot : PartBase<SliderRootState>
         SliderValues? committed = gestureValue;
         gestureValue = null;
         SetStore(s => s with { Dragging = false, ActiveThumbIndex = report.Commit ? -1 : s.ActiveThumbIndex });
-        if (!wasActive || !report.Commit || committed is not { } value)
+        if (!wasActive || !report.Commit || committed is not { } value || context!.State.Disabled)
         {
             return;
         }
@@ -1072,7 +1133,12 @@ public sealed class SliderRoot : PartBase<SliderRootState>
         return args.PartHandlerPrevented() ? DecisionPolicy.Stop : DecisionPolicy.Run;
     }
 
-    private DecisionPolicy DecidePress(EventSnapshot snapshot) => context!.PressDecider is { } decider ? decider(snapshot) : DecisionPolicy.Run;
+    // F8 of the slider audit: the press the module handed over just before it asked, taken whether or not a control decides.
+    private DecisionPolicy DecidePress(EventSnapshot snapshot)
+    {
+        SliderPressHandover? press = twin?.TakePendingPress();
+        return context!.PressDecider is { } decider ? decider(snapshot, press) : DecisionPolicy.Run;
+    }
 
     private void RunSynchronousPart(Task task)
     {
@@ -1099,12 +1165,11 @@ public sealed class SliderRoot : PartBase<SliderRootState>
         }
     }
 
-    private static EventReason ParseReason(string literal) => literal switch
+    private static EventReason ParseReason(SliderRequestReason reason) => reason switch
     {
-        "input-change" => EventReason.InputChange,
-        "keyboard" => EventReason.Keyboard,
-        "track-press" => EventReason.TrackPress,
-        "drag" => EventReason.Drag,
+        SliderRequestReason.Keyboard => EventReason.Keyboard,
+        SliderRequestReason.TrackPress => EventReason.TrackPress,
+        SliderRequestReason.Drag => EventReason.Drag,
         _ => EventReason.InputChange,
     };
 
@@ -1236,13 +1301,14 @@ public sealed class SliderRoot : PartBase<SliderRootState>
         }
 
         (SliderOptions options, TwinReferences references) = BuildOptions();
-        if (options == sentOptions && !options.Rollback)
+        if (options == sentOptions && !options.Rollback && !options.Stale)
         {
             return;
         }
 
         sentOptions = options;
         rollbackPending = false;
+        stalePending = false;
         Task sending = handle.UpdateAsync(options, references).AsTask();
         if (!sending.IsCompletedSuccessfully)
         {
@@ -1320,6 +1386,7 @@ public sealed class SliderRoot : PartBase<SliderRootState>
             Indicators = indicators,
             Revision = revision,
             Rollback = rollbackPending,
+            Stale = stalePending,
             RawDiffers = !SameRaw(RawValue, s.Range ? new SliderValues(s.Values) : new SliderValues(s.Values.Count > 0 ? s.Values[0] : Min)),
             KeyHandlers = AnyKeyHandler(),
             PressHandler = context.ControlPressHandler,

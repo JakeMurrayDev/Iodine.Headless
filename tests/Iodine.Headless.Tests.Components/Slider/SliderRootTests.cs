@@ -436,6 +436,7 @@ public sealed class SliderRootTests : IDisposable
 
     [Fact(DisplayName = "port: a request computed after the module applied the rollback is handled")]
     [Trait("Requirement", "SLD-EVT-03")]
+    [Trait("Coverage", "audit-slider-F1")]
     public async Task Port_a_request_computed_after_the_module_applied_the_rollback_is_handled()
     {
         List<double> changes = [];
@@ -479,13 +480,17 @@ public sealed class SliderRootTests : IDisposable
         await test.RequestAsync(cut, "track-press", 0, [21]);
 
         cut.Render(p => Parameters(p, disabled: true));
-        await test.RequestAsync(cut, "drag", 0, [30], baseRevision: 1);
+        int dropped = await test.RequestAsync(cut, "drag", 0, [30], baseRevision: 1);
         await test.GestureAsync(cut, active: false, dragging: false, commit: true);
 
         Assert.Equal([21], changes);
         Assert.Empty(commits);
         Assert.Equal("21", Inputs(cut)[0].GetAttribute("aria-valuenow"));
-        Assert.True(test.LastOptions.GetProperty("rollback").GetBoolean());
+        Assert.Contains(test.SliderUpdates, json =>
+        {
+            JsonElement update = JsonDocument.Parse(json).RootElement;
+            return update.GetProperty("rollback").GetBoolean() && update.GetProperty("revision").GetInt32() == dropped && update.GetProperty("values")[0].GetDouble() == 21;
+        });
     }
 
     // F7 of the slider audit: Base UI's release commits the last value of the pointer interaction
@@ -531,6 +536,43 @@ public sealed class SliderRootTests : IDisposable
         await cut.Find("[data-testid=control]").PointerDownAsync(new Microsoft.AspNetCore.Components.Web.PointerEventArgs { Type = "pointerdown", Button = 2, PointerType = "mouse" });
 
         Assert.Equal([0L, 2L], buttons);
+    }
+
+    // F8 of the slider audit: on WebAssembly the module hands the press over through the twin's [JSInvokable] method just
+    // before it asks the `press` point (invoked by name here, as the module does), so the Control's consumer onpointerdown
+    // receives the coordinates, the button and the pointer; Blazor's own dispatch of the same press is then skipped.
+    [Fact(DisplayName = "port: the press decision gives the Control's consumer onpointerdown the press the module handed over")]
+    [Trait("Requirement", "SLD-API-28")]
+    [Trait("Requirement", "SLD-EVT-09")]
+    public async Task Port_the_press_decision_gives_the_Controls_consumer_onpointerdown_the_press_the_module_handed_over()
+    {
+        List<string> downs = [];
+        IRenderedComponent<SliderRoot> cut = Context.Render<SliderRoot>(p => p.Add(x => x.DefaultValue, 0).AddChildContent(
+            Part<SliderControl>(c => c
+                .AddUnmatched("data-testid", "control")
+                .AddUnmatched("onpointerdown", EventCallback.Factory.Create<Microsoft.AspNetCore.Components.Web.PointerEventArgs>(this, e =>
+                    downs.Add(string.Create(CultureInfo.InvariantCulture, $"{e.ClientX}:{e.ClientY}:{e.Button}:{e.PointerId}:{e.IsPrimary}"))))
+                .AddChildContent(Thumb()))));
+        object twin = test.SliderTwin();
+        const string press = """{"detail":0,"screenX":110,"screenY":220,"clientX":68.5,"clientY":58,"offsetX":60,"offsetY":5,"pageX":68.5,"pageY":58,"movementX":0,"movementY":0,"button":0,"pointerId":7,"width":1,"height":1,"pressure":0.5,"tiltX":0,"tiltY":0,"isPrimary":true}""";
+
+        await cut.InvokeAsync(() =>
+        {
+            twin.GetType().GetMethod("OnPressHandover")!.Invoke(twin, [press]);
+            test.SliderTwin().Decide(Iodine.Headless.Interop.SliderTwin.PressPoint, PointerJson());
+        });
+        await cut.Find("[data-testid=control]").PointerDownAsync(new Microsoft.AspNetCore.Components.Web.PointerEventArgs
+        {
+            Type = "pointerdown",
+            ClientX = 68.5,
+            ClientY = 58,
+            Button = 0,
+            PointerId = 7,
+            PointerType = "mouse",
+            IsPrimary = true,
+        });
+
+        Assert.Equal(["68.5:58:0:7:True"], downs);
     }
 
     [Fact(DisplayName = "positions the thumb when the controlled value changes externally")]

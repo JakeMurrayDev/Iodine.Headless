@@ -322,6 +322,8 @@ export interface SliderOptions extends TwinOptions {
   indicators: SliderIndicatorOptions[];
   revision: number;
   rollback: boolean;
+  // F1 of the slider audit: C# dropped the request this update answers, computed on a value it refused.
+  stale?: boolean;
   keyHandlers: boolean;
   pressHandler: boolean;
   rawDiffers?: boolean;
@@ -371,6 +373,40 @@ interface FingerState {
   didSwap: boolean;
 }
 
+/** One act C# has not answered yet (ADR 04 Amendments 2026-11-18, the revision rule; F1 of the slider audit, 2026-12-01). */
+interface PendingAct {
+  /** The pressed thumb before a swap the act applied optimistically, which a rollback restores; `null` when it swapped none. */
+  swapFrom: number | null;
+  /** Computes the act again from the module's current values, once C# dropped it as computed on a value it refused. */
+  replay: (() => void) | null;
+}
+
+/** The fields of a `pointerdown` the press decision hands over to C# on WebAssembly; mirrors `SliderPressHandover`. */
+interface PressHandover {
+  detail: number;
+  screenX: number;
+  screenY: number;
+  clientX: number;
+  clientY: number;
+  offsetX: number;
+  offsetY: number;
+  pageX: number;
+  pageY: number;
+  movementX: number;
+  movementY: number;
+  button: number;
+  pointerId: number;
+  width: number;
+  height: number;
+  pressure: number;
+  tiltX: number;
+  tiltY: number;
+  isPrimary: boolean;
+}
+
+// F8 of the slider audit: the `[JSInvokable]` method the press is handed over through before the `press` decision.
+const PRESS_HANDOVER = 'OnPressHandover';
+
 /** One element whose style the module owns: its writer's `component-under` layer and the properties written last. */
 interface OwnedStyle {
   layer: StyleLayer;
@@ -404,6 +440,42 @@ function getControlOffset(styles: CSSStyleDeclaration | null, vertical: boolean)
   return {
     start: parseSize(read(`border${start}Width`)) + parseSize(read(`padding${start}`)),
     end: parseSize(read(`border${end}Width`)) + parseSize(read(`padding${end}`)),
+  };
+}
+
+function sameElements(a: readonly (Element | null)[], b: readonly (Element | null)[]): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function pressOf(event: PointerEvent): PressHandover {
+  return {
+    detail: event.detail,
+    screenX: event.screenX,
+    screenY: event.screenY,
+    clientX: event.clientX,
+    clientY: event.clientY,
+    offsetX: event.offsetX,
+    offsetY: event.offsetY,
+    pageX: event.pageX,
+    pageY: event.pageY,
+    movementX: event.movementX,
+    movementY: event.movementY,
+    button: event.button,
+    pointerId: event.pointerId,
+    width: event.width,
+    height: event.height,
+    pressure: event.pressure,
+    tiltX: event.tiltX,
+    tiltY: event.tiltY,
+    isPrimary: event.isPrimary,
   };
 }
 
@@ -451,8 +523,11 @@ export function attach(
   let values: number[] = options.values.slice();
   // ADR 04 Amendments 2026-11-18 (the revision rule): the revision of the module's last act.
   let actRevision = options.revision;
-  // The pressed index before each swap the module applied optimistically, by the act's revision, for a rollback.
-  const swaps = new Map<number, number>();
+  // F1 of the slider audit (2026-12-01): the revision of the last update whose values the module applied, sent with each
+  // request as the value it was computed on, so C# can drop a request computed on the optimistic value of one it refused.
+  let appliedRevision = options.revision;
+  // The acts C# has not answered yet, by revision.
+  const pending = new Map<number, PendingAct>();
 
   let active = -1;
   let lastUsed = -1;
@@ -479,9 +554,14 @@ export function attach(
   let pointerGesture = false;
   let listening = false;
   let dragging = false;
+  // Changes at each gesture's start and end, so a pointer act's replay knows whether its gesture still runs.
+  let gesture = 0;
   const focusFrame = createFrameSlot();
 
   let unobserveResize: (() => void)[] = [];
+  // F5 of the slider audit: the elements the inset observers watch, so an update that changes none keeps them.
+  let observedInset = false;
+  let observedElements: (Element | null)[] = [];
 
   // -------------------------------------------------------------------------------------------------------------
   // Elements and styles
@@ -511,7 +591,7 @@ export function attach(
       const found = scope.getElementById(thumb.inputId);
       return found instanceof HTMLInputElement ? found : null;
     });
-    thumbElements = inputs.map((input) => input?.parentElement ?? null);
+    const nextThumbs = inputs.map((input, index) => thumbElementOf(input, index));
 
     const nextIndicators: HTMLElement[] = [];
     for (const indicator of options.indicators) {
@@ -520,6 +600,13 @@ export function attach(
         nextIndicators.push(element);
       }
     }
+
+    // F5 of the slider audit: an update that changes no element (every value step) keeps the owned styles and the observers.
+    if (sameElements(nextThumbs, thumbElements) && sameElements(nextIndicators, indicatorElements)) {
+      observeInset();
+      return;
+    }
+    thumbElements = nextThumbs;
     indicatorElements = nextIndicators;
 
     // Elements no longer owned give their style back to nothing: their part left, or a render replaced them.
@@ -532,6 +619,20 @@ export function attach(
     }
 
     observeInset();
+  }
+
+  // F4 of the slider audit (2026-12-01): the thumb element is the part's own element, which renders the thumb's `data-index`
+  // (SLD-DOM-08) in every substitution form; the input may be any descendant of it (SLD-STR-02), so a render function that
+  // wraps the content in an inner element still positions the part. The nearest ancestor of the input with the thumb's
+  // index; before a range thumb's index is published (`-1`), the nearest with any; else the input's parent. Read from the
+  // DOM rather than sent as the part's id, so a value step allocates nothing more (ADR 16 rule 7).
+  function thumbElementOf(input: HTMLInputElement | null, index: number): HTMLElement | null {
+    const parent = input?.parentElement ?? null;
+    if (!parent) {
+      return null;
+    }
+    const marked = parent.closest(`[data-index="${index}"]`) ?? parent.closest('[data-index]');
+    return marked instanceof HTMLElement && contains(root, marked) ? marked : parent;
   }
 
   // ADR 04 Amendments 2026-10-18 (the handover) and 2026-11-18 (the bands): from the first write the element's whole style
@@ -687,8 +788,16 @@ export function attach(
     render();
   }
 
-  // SLD-ANI-01: a ResizeObserver over the control and each thumb, so a slider revealed from `display: none` positions itself.
+  // SLD-ANI-01: a ResizeObserver over the control and each thumb, so a slider revealed from `display: none` positions itself;
+  // attached again only when inset mode or one of those elements changed (F5 of the slider audit; Base UI's per-thumb
+  // effect keys on the control, the inset flag and the thumb).
   function observeInset(): void {
+    const elements = [control, ...thumbElements];
+    if (observedInset === options.inset && sameElements(observedElements, elements)) {
+      return;
+    }
+    observedInset = options.inset;
+    observedElements = elements;
     for (const stop of unobserveResize) {
       stop();
     }
@@ -696,13 +805,11 @@ export function attach(
     if (!options.inset) {
       return;
     }
-    const observe = (element: Element | null) => {
+    for (const element of elements) {
       if (element) {
         unobserveResize.push(observeResize(element, () => refresh()));
       }
-    };
-    observe(control);
-    thumbElements.forEach(observe);
+    }
   }
 
   // -------------------------------------------------------------------------------------------------------------
@@ -714,9 +821,13 @@ export function attach(
   }
 
   // The optimistic move (ADR 04 Amendments 2026-11-18): the thumbs move and the inputs show the candidate at once; C#
-  // answers with an update carrying this act's revision, or a rollback.
-  function act(next: number[], reason: SliderReason, thumbIndex: number, event: Event | undefined): number {
+  // answers with an update carrying this act's revision, a rollback, or (F1 of the slider audit) a `stale` update when the
+  // act was computed on the optimistic value of an act C# refused. The act is recorded before the report: on WebAssembly C#
+  // may answer inside it.
+  function act(next: number[], reason: SliderReason, thumbIndex: number, event: Event | undefined, replay: (() => void) | null, swapFrom: number | null = null): number {
     actRevision += 1;
+    const revision = actRevision;
+    pending.set(revision, { swapFrom, replay });
     values = next;
     refresh();
     // SLD-EVT-04: the request's target is redefined as `{ value, name }`, the candidate in the value's shape.
@@ -727,9 +838,10 @@ export function attach(
       activeThumbIndex: thumbIndex,
       values: next,
       event: eventInfo(event, { id: null, tagName: null, value, name }),
-      revision: actRevision,
+      revision,
+      baseRevision: appliedRevision,
     });
-    return actRevision;
+    return revision;
   }
 
   function differs(next: number[]): boolean {
@@ -737,7 +849,7 @@ export function attach(
   }
 
   // SliderRoot.tsx:228-247 (SLD-STA-16/17, SLD-KEY-07, SLD-EVT-02): a keyboard or native-input candidate.
-  function handleInputChange(valueInput: number, index: number, reason: 'keyboard' | 'input-change', event: Event): void {
+  function handleInputChange(valueInput: number, index: number, reason: 'keyboard' | 'input-change', event: Event, replay: () => void): void {
     const candidate = getSliderValue(valueInput, index, options.min, options.max, options.range, values);
     if (!validateMinimumDistance(candidate, options.step, options.minStepsBetweenValues)) {
       return;
@@ -747,7 +859,12 @@ export function attach(
       return;
     }
     // SLD-FRM-05 (a): an equal candidate is still reported, so C# marks the field touched; C# drops it (SLD-STA-09).
-    act(next, reason, index, event);
+    act(next, reason, index, event, replay);
+  }
+
+  // F1: a key or a native change is computed again only while its thumb still takes input.
+  function takesInput(index: number): boolean {
+    return !disposed && !options.disabled && options.thumbs[index]?.disabled !== true && inputs[index] != null;
   }
 
   // -------------------------------------------------------------------------------------------------------------
@@ -786,13 +903,44 @@ export function attach(
       event.stopPropagation();
     }
 
+    const keyName = event.key;
+    const shift = event.shiftKey;
+    const newValue = keyCandidate(index, keyName, shift);
+    if (newValue === null) {
+      return;
+    }
+
+    // SLD-KEY-11: a pointer-focused input is blurred and focused again, so `:focus-visible` shows; the pair is not reported.
+    if (!matchesFocusVisible(input)) {
+      restoringFocusVisible = true;
+      input.blur();
+      input.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
+      restoringFocusVisible = false;
+    }
+
+    // F1: computed again from the module's values, once C# dropped it as computed on a value it refused.
+    const replay = (): void => {
+      if (!takesInput(index)) {
+        return;
+      }
+      const again = keyCandidate(index, keyName, shift);
+      if (again !== null) {
+        handleInputChange(again, index, 'keyboard', event, replay);
+      }
+    };
+    handleInputChange(newValue, index, 'keyboard', event, replay);
+    event.preventDefault();
+  }
+
+  // SliderThumb.tsx:381-424 (SLD-KEY-02..06): the value a handled key requests for the thumb, from the module's values.
+  function keyCandidate(index: number, keyName: string, shift: boolean): number | null {
     const range = values.length > 1;
     const thumbValue = values[index]!;
     let newValue: number | null = null;
     let direction = 0;
-    let increment = event.shiftKey ? options.largeStep : options.step;
+    let increment = shift ? options.largeStep : options.step;
     const roundedValue = roundValueToStep(thumbValue, options.step, options.min);
-    switch (event.key) {
+    switch (keyName) {
       case 'ArrowUp':
         direction = 1;
         break;
@@ -831,20 +979,7 @@ export function attach(
     if (direction !== 0) {
       newValue = getNewValue(roundedValue, increment, direction, options.min, options.max);
     }
-    if (newValue === null) {
-      return;
-    }
-
-    // SLD-KEY-11: a pointer-focused input is blurred and focused again, so `:focus-visible` shows; the pair is not reported.
-    if (!matchesFocusVisible(input)) {
-      restoringFocusVisible = true;
-      input.blur();
-      input.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
-      restoringFocusVisible = false;
-    }
-
-    handleInputChange(newValue, index, 'keyboard', event);
-    event.preventDefault();
+    return newValue;
   }
 
   // SLD-EVT-02: a change of the native input by something other than the keys (assistive technology, scripts).
@@ -858,7 +993,12 @@ export function attach(
     if (event.type === 'change' && Object.is(valueAsNumber, values[index])) {
       return;
     }
-    handleInputChange(valueAsNumber, index, 'input-change', event);
+    const replay = (): void => {
+      if (takesInput(index)) {
+        handleInputChange(valueAsNumber, index, 'input-change', event, replay);
+      }
+    };
+    handleInputChange(valueAsNumber, index, 'input-change', event, replay);
   }
 
   // SLD-FOC-03/04, SLD-STA-06/07; ADR 04 Amendments 2026-10-20: each blur classified once by its related target.
@@ -978,6 +1118,7 @@ export function attach(
 
   // SliderControl.tsx:226-276 (SLD-PTR-03, SLD-PTR-18, SLD-PTR-24).
   function startPressing(coords: Coords): void {
+    gesture += 1;
     pressedValues = values.length > 1 ? values.slice() : null;
     latestValues = values;
     const pressed = pressedThumbIndex;
@@ -1029,20 +1170,31 @@ export function attach(
   }
 
   // SliderControl.tsx:293-318 (SLD-PTR-05, SLD-PTR-10).
-  function setValueFromPointer(finger: FingerState, reason: 'track-press' | 'drag', event: Event): void {
+  function setValueFromPointer(finger: FingerState, reason: 'track-press' | 'drag', event: Event, coords: Coords): void {
     const next = Array.isArray(finger.value) ? finger.value : [finger.value];
     if (!differs(next)) {
       return;
     }
-    // The swap is recorded before the report: on WebAssembly C# may answer, a rollback included, inside it.
+    // F1: computed again from the module's values while the same gesture lasts, once C# dropped it as computed on a value
+    // it refused (Base UI computes every move from the last applied value).
+    const token = gesture;
+    const replay = (): void => {
+      if (disposed || token !== gesture || !listening || options.disabled) {
+        return;
+      }
+      const again = getFingerState(coords);
+      if (again != null && validateMinimumDistance(again.value, options.step, options.minStepsBetweenValues)) {
+        setValueFromPointer(again, reason, event, coords);
+      }
+    };
+    // The swap is recorded with the act, before the report: on WebAssembly C# may answer, a rollback included, inside it.
     const before = pressedThumbIndex;
     latestValues = next;
     if (finger.didSwap) {
-      swaps.set(actRevision + 1, before);
       updatePressedThumb(finger.thumbIndex);
       focusThumb(finger.thumbIndex);
     }
-    act(next, reason, finger.thumbIndex, event);
+    act(next, reason, finger.thumbIndex, event, replay, finger.didSwap ? before : null);
   }
 
   function onTouchMove(event: TouchEvent | PointerEvent): void {
@@ -1064,7 +1216,7 @@ export function attach(
       if (!dragging && moveCount > INTENTIONAL_DRAG_COUNT_THRESHOLD) {
         setDragging(true);
       }
-      setValueFromPointer(finger, 'drag', event);
+      setValueFromPointer(finger, 'drag', event, coords);
     }
   }
 
@@ -1123,7 +1275,7 @@ export function attach(
         dragging = false;
         twin.report('OnGesture', { active: true, dragging: false, commit: false });
       }
-      setValueFromPointer(finger, 'track-press', event);
+      setValueFromPointer(finger, 'track-press', event, coords);
       moveCount = 0;
     }
     listen(true);
@@ -1146,16 +1298,25 @@ export function attach(
     const target = getTarget(event);
     const coords = { x: event.clientX, y: event.clientY };
     recordThumbPress(target, coords);
+
+    // ADR 04 §3: the consumer's C# onpointerdown runs before the part's own handler and its guards (Base UI's mergeProps
+    // order), inside the dispatch on WebAssembly; fallback start. F8 of the slider audit (2026-12-01): there the press is
+    // handed over first, so the handler's arguments carry the coordinates, the button and the pointer, as Blazor's own
+    // dispatch of the event (which C# then skips) builds them.
+    if (options.pressHandler) {
+      if (twin.synchronous) {
+        dotNetRef.invokeMethod<void>(PRESS_HANDOVER, JSON.stringify(pressOf(event)));
+      }
+      if (decide(twin, PRESS_POINT, event, 'start') === 'stop') {
+        resetPressedThumb();
+        return;
+      }
+    }
+
     if (!control || options.disabled || event.defaultPrevented || !isElement(target) || event.button !== 0) {
       return;
     }
     if (isTargetDisabledThumb(target)) {
-      resetPressedThumb();
-      return;
-    }
-
-    // ADR 04 §3: the consumer's C# onpointerdown, inside the dispatch on WebAssembly; fallback start.
-    if (options.pressHandler && decide(twin, PRESS_POINT, event, 'start') === 'stop') {
       resetPressedThumb();
       return;
     }
@@ -1176,7 +1337,7 @@ export function attach(
 
     const pressedOnAnyThumb = pressedThumbCenterOffset != null;
     if (!pressedOnAnyThumb) {
-      setValueFromPointer(finger, 'track-press', event);
+      setValueFromPointer(finger, 'track-press', event, coords);
     }
 
     // SLD §16 Q4, fixed (decision 23): capture whenever the pointer id is defined, 0 included.
@@ -1220,7 +1381,11 @@ export function attach(
     pointerGesture = false;
     listening = false;
     resetPressedThumb();
-    swaps.clear();
+    // The gesture's acts no longer restore a pressed thumb or compute themselves again.
+    gesture += 1;
+    for (const pendingAct of pending.values()) {
+      pendingAct.swapFrom = null;
+    }
   }
 
   // SLD-PTR-17, SLD-EDGE-15: a gesture dropped by disabling commits nothing.
@@ -1240,34 +1405,53 @@ export function attach(
   function apply(next: SliderOptions): void {
     const wasDisabled = options.disabled;
     options = next;
-    // ADR 04 Amendments 2026-11-18: an update older than the last act keeps the module's values unless it rolls back.
-    if (next.revision >= actRevision || next.rollback) {
+    if (next.rollback) {
+      // ADR 04 Amendments 2026-11-18: a rollback is applied though it is older than the last act. Its revision is the refused
+      // act's own; every act after it was computed on the refused act's optimistic value, and C# drops those it has not
+      // answered (F1 of the slider audit), so none of their optimistic moves stays either. A refused swap leaves the
+      // originally pressed thumb pressed (SLD-PTR-10): the pressed thumb before the earliest of those swaps.
       values = next.values.slice();
-      if (next.rollback) {
-        // A refused swap leaves the originally pressed thumb pressed (SLD-PTR-10); later moves start from C#'s values.
-        // The rollback's revision is the refused act's own, so the acts it undoes start at it.
-        let restored: number | undefined;
-        for (const revision of swaps.keys()) {
-          if (revision >= next.revision && (restored === undefined || revision < restored)) {
-            restored = revision;
-          }
+      let restored: number | undefined;
+      for (const [revision, pendingAct] of pending) {
+        if (revision >= next.revision && pendingAct.swapFrom !== null && (restored === undefined || revision < restored)) {
+          restored = revision;
         }
-        if (restored !== undefined) {
-          const swappedTo = pressedThumbIndex;
-          pressedThumbIndex = swaps.get(restored)!;
-          // Focus went to the swapped thumb with the optimistic move; it returns to the originally pressed one.
-          if (contains(thumbElements[swappedTo] ?? null, activeElement(ownerDocument(root)))) {
-            focusThumb(pressedThumbIndex);
-          }
-        }
-        for (const revision of [...swaps.keys()]) {
-          if (revision >= next.revision) {
-            swaps.delete(revision);
-          }
-        }
-        latestValues = values;
       }
+      if (restored !== undefined) {
+        const swappedTo = pressedThumbIndex;
+        pressedThumbIndex = pending.get(restored)!.swapFrom!;
+        // Focus went to the swapped thumb with the optimistic move; it returns to the originally pressed one.
+        if (contains(thumbElements[swappedTo] ?? null, activeElement(ownerDocument(root)))) {
+          focusThumb(pressedThumbIndex);
+        }
+      }
+      for (const [revision, pendingAct] of pending) {
+        if (revision >= next.revision) {
+          pendingAct.swapFrom = null;
+        }
+      }
+      latestValues = values;
+      appliedRevision = Math.max(appliedRevision, next.revision);
       actRevision = Math.max(actRevision, next.revision);
+    } else if (next.revision >= actRevision) {
+      // ADR 04 Amendments 2026-11-18: an update older than the last act keeps the module's values.
+      values = next.values.slice();
+      // F2 of the slider audit: the gesture's collision baseline is the live values, as Base UI's `useValueAsRef(values)`
+      // re-reads them on every render, so a value C# applied mid-gesture (a grown range, a reset) is the next move's base.
+      latestValues = values;
+      appliedRevision = next.revision;
+      actRevision = next.revision;
+    }
+
+    // The update answers every act up to its revision. A `stale` answer (F1) is C#'s drop of an act computed on a value it
+    // refused; the module computes its newest act again from the restored values. An older dropped act was superseded by
+    // a later one, which C# judges or drops in turn.
+    const answered = pending.get(next.revision);
+    const replay = next.stale === true && next.revision === actRevision ? (answered?.replay ?? null) : null;
+    for (const revision of [...pending.keys()]) {
+      if (revision <= next.revision) {
+        pending.delete(revision);
+      }
     }
     resolve();
 
@@ -1281,6 +1465,7 @@ export function attach(
       active = -1;
     }
     refresh();
+    replay?.();
   }
 
   root.addEventListener('keydown', onKeyDown);

@@ -1084,8 +1084,9 @@ test.describe('<Slider.Control /> (slider-config)', () => {
   });
 
   // F8 of the slider audit, SLD-API-28, SLD-EVT-09: the Control's consumer `onpointerdown` receives the press as Blazor's
-  // own dispatch builds it, on WebAssembly too, where the `press` decision runs the handler inside the dispatch.
-  test('port: the Control\'s consumer onpointerdown receives the coordinates and the button of the press', async ({ page, mode }) => {
+  // own dispatch builds it, on WebAssembly too, where the `press` decision runs the handler inside the dispatch. On Server
+  // Blazor's dispatch runs it, as before the fix (the defect is WebAssembly's): a coverage run there.
+  test('port: the Control\'s consumer onpointerdown receives the coordinates and the button of the press', { tag: '@coverage-server' }, async ({ page, mode }) => {
     const fixture = await open(page, mode, 'slider-config', { value: '0', pointerdown: '1' });
     const box = await origin(fixture);
     // Whole pixels, so the recorded coordinates are exact.

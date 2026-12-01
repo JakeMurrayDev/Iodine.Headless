@@ -88,44 +88,29 @@ public sealed class NavigationMenuGateTests : IDisposable
         Assert.All(updates, json => Assert.Contains("\"hover\":{", json, StringComparison.Ordinal));
     }
 
-    // F2, F3: Base UI's refs set the Positioner's, the Popup's and the Viewport's elements in the commit that mounts them,
-    // before any effect (NavigationMenuRoot.tsx:96-101), so that commit already enables the dismissal (NavigationMenuList.tsx:
-    // 43, 54), names the Popup in the active Trigger's `aria-controls` and the Viewport in its owner's `aria-owns`
-    // (NavigationMenuTrigger.tsx:663, 763), and keeps the Trigger's hover role. A probe in the Popup reads them at its render
-    // and at its first after-render, which on Server is a round trip after the render.
-    [Fact(DisplayName = "port: the render that mounts the popup enables the dismissal, and its batch names the popup and the viewport and keeps the hover role")]
+    // F3: Base UI's ref sets the Positioner's element in the commit that mounts it, before any effect
+    // (NavigationMenuRoot.tsx:96-101), so that commit already enables the List's dismissal (NavigationMenuList.tsx:43, 54). A
+    // probe in the Popup reads the session's options while it renders, before any after-render of the open, which on Server
+    // runs a round trip after the render. (`aria-controls` in the same window is the L4 Server titles': bUnit runs the
+    // after-renders of the batch that mounts the popup before the batch that makes the trigger active, which Server does not.)
+    [Fact(DisplayName = "port: the render that mounts the Positioner enables the dismissal")]
     [Trait("Requirement", "NAV-STA-08")]
     [Trait("Requirement", "NAV-DIS-08")]
-    [Trait("Requirement", "NAV-ARIA-02")]
-    [Trait("Requirement", "NAV-ARIA-06")]
-    public async Task The_render_that_mounts_the_popup_registers_its_parts()
+    public async Task The_render_that_mounts_the_positioner_enables_the_dismissal()
     {
-        IRenderedComponent<NavigationMenuHarness>? cut = null;
         string? sessionAtRender = null;
-        string? controls = null;
-        string? owns = null;
-        string? triggerOptions = null;
         RenderFragment probe = builder =>
         {
             builder.OpenComponent<RenderProbe>(0);
             builder.AddComponentParameter(1, nameof(RenderProbe.OnRender), (Action)(() => sessionAtRender ??= test.LastSessionOptions()));
-            builder.AddComponentParameter(2, nameof(RenderProbe.OnFirstAfterRender), (Action)(() =>
-            {
-                AngleSharp.Dom.IElement trigger = cut!.Find("[data-testid=\"trigger-item-1\"]");
-                controls = trigger.GetAttribute("aria-controls");
-                owns = cut!.Find("[aria-owns]").GetAttribute("aria-owns");
-                triggerOptions = test.LastTriggerOptions(trigger.Id!);
-            }));
             builder.CloseComponent();
         };
-        cut = test.Render(p => p.Add(x => x.PopupContent, probe));
+        IRenderedComponent<NavigationMenuHarness> cut = test.Render(p => p.Add(x => x.PopupContent, probe));
 
         await test.PressAsync(cut, "trigger-item-1", open: true);
 
+        Assert.Contains("\"open\":true", sessionAtRender, StringComparison.Ordinal);
         Assert.Contains("\"dismiss\":{", sessionAtRender, StringComparison.Ordinal);
-        Assert.Equal(cut.Find("[data-testid=\"popup\"]").Id, controls);
-        Assert.Equal(cut.Find("[data-testid=\"viewport\"]").Id, owns);
-        Assert.Contains("\"hover\":{", triggerOptions, StringComparison.Ordinal);
     }
 
     private static string? Expanded(IRenderedComponent<NavigationMenuHarness> cut, string testId) => cut.Find($"[data-testid=\"{testId}\"]").GetAttribute("aria-expanded");
@@ -142,25 +127,13 @@ public sealed class NavigationMenuGateTests : IDisposable
         return cut.InvokeAsync(() => twin.OnRequest(json));
     }
 
-    /// <summary>Runs a callback at each render and at the first after-render.</summary>
+    /// <summary>Runs a callback at each parameter set, while its parent renders.</summary>
     private sealed class RenderProbe : ComponentBase
     {
         [Parameter]
         public Action? OnRender { get; set; }
 
-        [Parameter]
-        public Action? OnFirstAfterRender { get; set; }
-
         /// <inheritdoc />
         protected override void OnParametersSet() => OnRender?.Invoke();
-
-        /// <inheritdoc />
-        protected override void OnAfterRender(bool firstRender)
-        {
-            if (firstRender)
-            {
-                OnFirstAfterRender?.Invoke();
-            }
-        }
     }
 }

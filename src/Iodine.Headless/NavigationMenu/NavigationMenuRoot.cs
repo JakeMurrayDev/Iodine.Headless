@@ -224,7 +224,7 @@ public sealed class NavigationMenuRoot<TValue> : PartBase<NavigationMenuRootStat
         committed.Select(NavigationMenuSelectors.OpenChange);
         committed.Select(NavigationMenuSelectors.TransitionStatus);
         committed.Select(NavigationMenuSelectors.PopupId);
-        committed.Select(NavigationMenuSelectors.HasPositioner);
+        committed.Select(NavigationMenuSelectors.PositionerMounted);
         committed.Select(NavigationMenuSelectors.CloseReason);
         committed.Select(NavigationMenuSelectors.Answered);
         base.OnInitialized();
@@ -461,8 +461,9 @@ public sealed class NavigationMenuRoot<TValue> : PartBase<NavigationMenuRootStat
         session.Mounted = current.Mounted;
         session.Relay = current.Lifecycle.OpenChange;
 
-        // NAV-STA-08, NAV-DIS-08 (§16 Q4 replicated): the dismissal is on only while a Positioner is registered or closed.
-        session.Dismiss = current.HasPositioner || !current.Open ? s_dismiss : null;
+        // NAV-STA-08, NAV-DIS-08 (§16 Q4 replicated): the dismissal is on only while a Positioner is mounted or closed. The
+        // mount is counted while the Positioner renders (F3, 2026-12-01), as Base UI's ref sets it in the commit that mounts it.
+        session.Dismiss = current.MountedPositioners > 0 || !current.Open ? s_dismiss : null;
     }
 
     private NavigationMenuOptions ModuleOptions()

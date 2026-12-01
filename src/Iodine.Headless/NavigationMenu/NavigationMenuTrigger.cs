@@ -78,7 +78,6 @@ public sealed class NavigationMenuTrigger : PartBase<NavigationMenuTriggerState>
     private NavigationMenuModule? module;
     private StoreSelection<NavigationMenuStoreState, bool>? open;
     private StoreSelection<NavigationMenuStoreState, bool>? mounted;
-    private StoreSelection<NavigationMenuStoreState, bool>? hasPositioner;
     private StoreSelection<NavigationMenuStoreState, bool>? positionerMounted;
     private StoreSelection<NavigationMenuStoreState, string?>? popupId;
     private StoreSelection<NavigationMenuStoreState, string?>? viewportId;
@@ -262,7 +261,6 @@ public sealed class NavigationMenuTrigger : PartBase<NavigationMenuTriggerState>
         SelectorSubscription<NavigationMenuStoreState> subscription = SubscribeTo(RootContext!.Store);
         open = subscription.Select(NavigationMenuSelectors.Open);
         mounted = subscription.Select(NavigationMenuSelectors.Mounted);
-        hasPositioner = subscription.Select(NavigationMenuSelectors.HasPositioner);
         positionerMounted = subscription.Select(NavigationMenuSelectors.PositionerMounted);
         popupId = subscription.Select(NavigationMenuSelectors.PopupId);
         viewportId = subscription.Select(NavigationMenuSelectors.ViewportId);
@@ -467,13 +465,14 @@ public sealed class NavigationMenuTrigger : PartBase<NavigationMenuTriggerState>
         NavigationMenuRootContext menu = root!;
         interactions!.SessionToken = menu.SessionToken;
         bool closed = !open!.Value;
-        bool positioner = hasPositioner!.Value;
+        // G4b, and the audit's F2 (2026-12-01): Base UI's gates read the Positioner's and the Viewport's elements, which React
+        // sets in the commit that mounts them, before paint. Both are recorded while they render (the Positioner's mount
+        // count, the Viewport's id), so the roles keep their listeners through the open: an after-render registration
+        // lands a round trip after this render on Server, and a hover role sent as `null` meanwhile drops the leave.
+        bool positioner = positionerMounted!.Value;
         bool floating = positioner || viewportId!.Value is not null;
         bool active = IsActive;
-        // G4b: Base UI's gate reads the Positioner's element, which React sets in the commit that mounts it, before paint. The
-        // registration below lands in the Positioner's after-render, a round trip after this render on Server, so the click
-        // role reads the mount the Positioner records while it renders, and keeps its listener through the open.
-        InteractionsClickOptions? click = (positionerMounted!.Value || closed) && !Disabled
+        InteractionsClickOptions? click = (positioner || closed) && !Disabled
             ? new InteractionsClickOptions { Toggle = active, PatientClick = true }
             : null;
         InteractionsHoverOptions? hover = (floating || closed) && !Disabled

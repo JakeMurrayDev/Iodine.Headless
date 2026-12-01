@@ -167,13 +167,17 @@ public sealed class NavigationMenuPopup : PartBase<NavigationMenuPopupState>
         base.OnInitialized();
     }
 
+    // NAV-ARIA-02, F3 (2026-12-01): the id is registered while the Popup renders, so the render that mounts it gives the
+    // active Trigger its `aria-controls` (Base UI's ref sets popupElement in that commit).
+    /// <inheritdoc />
+    protected override void OnParametersSet() => root!.Store.RegisterPopupId(this, RenderedId);
+
     /// <inheritdoc />
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         NavigationMenuRootContext menu = root!;
         if (Element is { } element && !disposed)
         {
-            menu.Store.SetPopupId(RenderedId);
             await PopupPortalContext.WhenMoved(Portal);
             if (!disposed)
             {
@@ -195,7 +199,7 @@ public sealed class NavigationMenuPopup : PartBase<NavigationMenuPopupState>
             PositionerContext?.RemoveListener(positionerChanged);
             retainRegistration?.Dispose();
             boundaryPart?.Dispose();
-            root?.Store.SetPopupId(null);
+            root?.Store.ReleasePopupId(this);
             if (transitions is not null)
             {
                 _ = transitions.DisposeAsync().AsTask();

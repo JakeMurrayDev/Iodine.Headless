@@ -2360,8 +2360,10 @@ test.describe('Server relaxations', () => {
 
   // F3: Base UI enables the dismissal and names the Popup in the active Trigger's `aria-controls` in the commit that mounts
   // them (NavigationMenuList.tsx:43-54; NavigationMenuTrigger.tsx:663). Holding the page's render acknowledgements from the
-  // open on holds every after-render of the open on Server (the Menubar spec's precedent): the keys must not wait for one.
-  test('port: Escape right after a keyboard open closes the menu before any after-render of the open, on Server', async ({ page, mode }) => {
+  // open on holds every after-render of the open on Server (the Menubar spec's precedent), so the key lands before any:
+  // it must not be lost. The hold is released after the key, since the server stops rendering once ten batches wait for
+  // their acknowledgement (CircuitOptions.MaxBufferedUnacknowledgedRenderBatches).
+  test('port: Escape right after a keyboard open, before any after-render of the open, closes the menu on Server', async ({ page, mode }) => {
     test.skip(mode !== 'server', 'No render acknowledgements to hold on WebAssembly');
     const gates = await gatePageMessages(page, [/OnRenderCompleted/], { armed: false });
     try {
@@ -2372,9 +2374,9 @@ test.describe('Server relaxations', () => {
       await expect(trigger(page, 1)).toHaveAttribute('aria-expanded', 'true');
 
       await page.keyboard.press('Escape');
+      gates.releaseAll();
 
       await expect(trigger(page, 1)).toHaveAttribute('aria-expanded', 'false');
-      gates.releaseAll();
       await settle(fixture);
       expect(await valueChanges(fixture)).toEqual(['item-1:trigger-press', 'null:escape-key']);
     } finally {
@@ -2382,7 +2384,7 @@ test.describe('Server relaxations', () => {
     }
   });
 
-  test('port: Shift+Tab right after a keyboard open closes the menu before any after-render of the open, on Server', async ({ page, mode }) => {
+  test('port: Shift+Tab right after a keyboard open, before any after-render of the open, closes the menu on Server', async ({ page, mode }) => {
     test.skip(mode !== 'server', 'No render acknowledgements to hold on WebAssembly');
     const gates = await gatePageMessages(page, [/OnRenderCompleted/], { armed: false });
     try {
@@ -2393,10 +2395,10 @@ test.describe('Server relaxations', () => {
       await expect(trigger(page, 1)).toHaveAttribute('aria-expanded', 'true');
 
       await page.keyboard.press('Shift+Tab');
-
       await expect(page.getByTestId('before')).toBeFocused();
-      await expect(trigger(page, 1)).toHaveAttribute('aria-expanded', 'false');
       gates.releaseAll();
+
+      await expect(trigger(page, 1)).toHaveAttribute('aria-expanded', 'false');
       await settle(fixture);
       expect(await valueChanges(fixture)).toEqual(['item-1:trigger-press', 'null:focus-out']);
     } finally {

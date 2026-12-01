@@ -6,7 +6,8 @@
 // five, EDGE-04's unmount); the rest are port titles. Where Server and WebAssembly take different paths (the consumer's
 // handlers, run through `press` or reported), the titles run on both.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { acquireSession, getSession, releaseSession, type InteractionSession } from './interactions';
+import { acquireSession, armMenuRelease, getSession, releaseSession, type InteractionSession } from './interactions';
+import { createPopupHarness } from './test-support/interactions-harness';
 import { createFakeTwin, type FakeTwin } from './test-support/fake-twin';
 import type { DecisionPolicy, DotNetTwin, TwinHandle } from './twin';
 
@@ -734,5 +735,49 @@ describe('context-menu: the consumer veto on WebAssembly', () => {
       expect(fixture.opens(), type).toHaveLength(1);
       document.body.replaceChildren();
     }
+  });
+});
+
+// CTX-STR-07's last clause (the ContextMenu and Menubar audit's F3, 2026-12-01): a ContextMenu.Root rendered inside an open
+// Menu popup names that menu's session as its parent (the floating parent its Root's cascade gives it), yet its release flag
+// and rules are its own (ContextMenuRoot.tsx:27, MenuStore.ts:175-181): the enclosing menu's items do not see the context
+// menu's rules (useMenuItemCommonProps.ts:59, 73), and that menu's drag release keeps working.
+describe('context-menu: inside an open menu', () => {
+  it("port: a context menu inside an open menu's popup keeps its release rules out of the menu's tree", () => {
+    const menu = createPopupHarness({ open: true });
+    cleanups.push(() => menu.dispose());
+    menu.attachSession();
+    const menuTrigger = element('menu-trigger');
+    menu.attachTrigger(menuTrigger, { trigger: { menu: { rootId: 'menu-root', release: true, trackMouseEnter: true } } });
+    menu.setReference(menuTrigger);
+    const menuPositioner = element('menu-positioner');
+    const menuPopup = element('menu-popup', menuPositioner);
+    menuPopup.setAttribute('data-rootownerid', 'menu-root');
+    const menuItem = element('menu-item', menuPopup);
+    menuItem.setAttribute('role', 'menuitem');
+    menu.attachFloating(menuPositioner, { floating: { hover: null, menu: { itemHover: true, release: true } } });
+    const menuClicks: number[] = [];
+    menuItem.addEventListener('click', (event) => menuClicks.push(event.button));
+
+    // The context menu's session, its Root and its Trigger inside the menu's popup.
+    const contextMenuSession = createPopupHarness();
+    cleanups.push(() => contextMenuSession.dispose());
+    contextMenuSession.attachSession({ session: { parentToken: menu.token } });
+    const area = element('context-trigger', menuPopup);
+    const rootHandle = attach(null, JSON.stringify({ part: ROOT_PART, token: contextMenuSession.token }), createFakeTwin().twin, []);
+    cleanups.push(() => rootHandle.dispose());
+    const triggerHandle = attach(area, JSON.stringify({ part: TRIGGER_PART, token: contextMenuSession.token, rootId: ROOT_ID, disabled: false, handlers: [] }), createFakeTwin().twin);
+    cleanups.push(() => triggerHandle.dispose());
+    contextMenu(area, 40, 40);
+
+    const menuSlot = getSession(menu.token)?.dataRef.current[RELEASE_KEY] as ReleaseSlot | undefined;
+    expect(menuSlot?.rules ?? null).toBeNull();
+    const contextSlot = getSession(contextMenuSession.token)?.dataRef.current[RELEASE_KEY] as ReleaseSlot | undefined;
+    expect(contextSlot?.rules?.button).toBe(2);
+
+    // The menu's own arm (its trigger's 200 ms window, MenuTrigger.tsx:240-256), then a left-button release over its item.
+    armMenuRelease(menu.token, true);
+    menuItem.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, composed: true, button: 0, clientX: 30, clientY: 30 }));
+    expect(menuClicks).toEqual([0]);
   });
 });

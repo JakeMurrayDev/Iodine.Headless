@@ -7,7 +7,9 @@
     titles that render Field.Error or Form (FFI-FRM-08..10). The spec sets a message from outside the field with the
     element's own setCustomValidity(). Each case is one Base UI test: `submitting`, `on-change`, `revalidating`, `deferred`
     (its Field.Validity argument is rendered as data attributes), `clears-own`, `restores`, `withdrawn`, `barred` (a
-    read-only control in a Form) and `barred-own` (a read-only control the button makes editable).
+    read-only control in a Form), `barred-own` (a read-only control the button makes editable) and `reinstalls` (the field
+    and form audit's F15: an onChange field whose validator always fails, so its message is installed again after a script
+    replaced it).
 *@
 <FixtureContainer Name="field-custom-validity" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync">
     <button type="button" data-sync-button @onclick="() => Sync++">Sync</button>
@@ -83,6 +85,13 @@
         </FieldRoot>
         <button type="button" data-make-editable @onclick="() => readOnly = false">make editable</button>
     </div>
+
+    <div data-case="reinstalls">
+        <FieldRoot ValidationMode="ValidationMode.OnChange" Validate='_ => new ValueTask<FieldValidationResult?>("custom error")'>
+            <FieldControl @ref="reinstallsControl" data-testid="control" />
+            <FieldError data-testid="error" />
+        </FieldRoot>
+    </div>
 </FixtureContainer>
 
 @code {
@@ -97,6 +106,7 @@
     private Form? barredForm;
     private FieldControl? barredControl;
     private FieldControl? barredOwnControl;
+    private FieldControl? reinstallsControl;
     private FieldValidityState? deferred;
     private int submittingSubmits;
     private int barredSubmits;
@@ -104,7 +114,7 @@
 
     /// <inheritdoc />
     protected override IEnumerable<object?> Parts =>
-        [submittingForm, submittingControl, onChangeControl, revalidatingControl, deferredControl, clearsOwnControl, restoresControl, withdrawnControl, barredForm, barredControl, barredOwnControl];
+        [submittingForm, submittingControl, onChangeControl, revalidatingControl, deferredControl, clearsOwnControl, restoresControl, withdrawnControl, barredForm, barredControl, barredOwnControl, reinstallsControl];
 
     private static string Flag(bool? value) => value switch
     {

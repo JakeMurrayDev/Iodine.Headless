@@ -343,6 +343,24 @@ test.describe('Field', () => {
       await expect(scope.locator('[data-testid="error"]')).toHaveCount(0);
     });
 
+    // FFI-FRM-08..10 (useFieldValidation.ts:167-173, the field and form audit's F15): a failing commit installs the field's own
+    // message, so a message a script put in its place is displaced again by the next failing change.
+    test('port: installs its own message again over one set outside the field when it fails again', async ({ page, mode }) => {
+      const fixture = await gotoField(page, mode, 'field-custom-validity');
+      const scope = fixture.locator('[data-case="reinstalls"]');
+      const control = scope.locator('[data-testid="control"]');
+
+      await control.fill('a');
+      await expect.poll(() => validationMessage(control)).toBe('custom error');
+      await setCustomValidity(control, 'external error');
+
+      await control.fill('ab');
+      await expect(scope.locator('[data-testid="error"]')).toHaveText('custom error');
+      await settle(fixture);
+
+      expect(await validationMessage(control)).toBe('custom error');
+    });
+
     test('restores a message its own one displaced', async ({ page, mode }) => {
       const fixture = await gotoField(page, mode, 'field-custom-validity');
       const scope = fixture.locator('[data-case="restores"]');

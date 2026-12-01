@@ -129,6 +129,27 @@ public sealed class InteractionsBehaviorTests : IDisposable
         Assert.Equal("escape-key", update.GetProperty("relay").GetProperty("reason").GetString());
     }
 
+    // ADR 04 Amendments 2026-12-01: a commit's relay set while a trigger's request runs answers it, so the update the root's
+    // render sends carries the answer and the answer after the store's sequence sends nothing more (a committed request costs
+    // no update of its own, as before the answer existed).
+    [Fact]
+    public async Task A_commit_relayed_while_a_trigger_request_runs_carries_its_answer_and_sends_no_update_of_its_own()
+    {
+        await using InteractionsSessionBehavior session = new(host.Context.JSInterop.JSRuntime, "base-ui-9", _ => Task.CompletedTask, _ => Task.CompletedTask);
+        await session.AfterRenderAsync();
+
+        session.BeginRun(5);
+        session.Open = true;
+        session.Relay = new OpenChangeRelay(1, "trigger-press", EventKind.PointerEvent, "click", "mouse", "base-ui-5");
+        await session.AfterRenderAsync();
+        string update = Assert.Single(host.UpdateOptions);
+        Assert.Contains("\"ran\":5", update, StringComparison.Ordinal);
+        Assert.Contains("\"revision\":1", update, StringComparison.Ordinal);
+
+        await session.AnswerRunAsync(5, moveAnswered: false);
+        Assert.Single(host.UpdateOptions);
+    }
+
     [Fact]
     public async Task On_WebAssembly_the_press_decider_runs_the_declined_consumer_onclick_once_then_the_request()
     {

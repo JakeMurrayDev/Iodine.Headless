@@ -77,6 +77,18 @@ internal sealed class PopupScrollLockBehavior : IAsyncDisposable
         await attaching;
     }
 
+    /// <summary>Sends a change of <paramref name="enabled"/> from the owning part's commit path, when the lock is attached.</summary>
+    /// <param name="enabled">Whether the popup locks page scroll now.</param>
+    /// <remarks>An unattached lock keeps the state for its attach, which the part's next <see cref="ApplyAsync"/> starts.</remarks>
+    public void Commit(bool enabled)
+    {
+        desiredEnabled = enabled;
+        if (handle is not null && sentEnabled != enabled)
+        {
+            _ = SendDesiredAsync();
+        }
+    }
+
     private async Task AttachAsync(ElementReference element, bool enabled)
     {
         TwinHandle<ScrollLockOptions> attached;

@@ -251,6 +251,14 @@ internal sealed class DialogPopupBehavior : IAsyncDisposable
     private void OnChanged()
     {
         PushFocusInputs();
+
+        // Audit 2026-12-01 (dialog F4): an attached lock (a kept-mounted popup's) follows the commit, as the focus inputs do,
+        // so it lands with the opening batch rather than after the render's after-render pass.
+        if (!disposed && context is { } root)
+        {
+            scrollLock.Commit(root.Open && root.Modality == DialogModality.Modal);
+        }
+
         requestRender();
     }
 

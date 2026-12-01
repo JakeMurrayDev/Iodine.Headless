@@ -32,6 +32,27 @@ test.describe('perf', () => {
       });
     });
   }
+
+  // MenuFilterRoot.test.tsx; MNU-EDGE-11, restored on 2026-12-01 (the Menu audit's F8, the test-forensics audit's F10): the
+  // render counts this title asserts are observable in the port as the plain-menu title's are.
+  test('does not rerender unaffected items when the highlight moves', async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'menu-perf', { filter: true });
+    await expect(fixture).toHaveAttribute('data-popup-attached', 'true');
+    const input = page.getByRole('searchbox', { name: 'Filter actions' });
+    await input.click();
+    await expect(input).toBeFocused();
+    await settle(fixture);
+    await settle(fixture);
+    const before = (await recorded(fixture, 'data-renders')).map(Number);
+
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('#item-1')).toHaveAttribute('data-highlighted', '');
+    await settle(fixture);
+    const after = (await recorded(fixture, 'data-renders')).map(Number);
+
+    // Rename re-renders as it takes the highlight; both re-render once for the barrier's own render (the title above).
+    expect(after.map((count, index) => count - (before[index] ?? 0))).toEqual([2, 1, 0, 0]);
+  });
 });
 
 test.describe('useTriggerFocusGuards', () => {

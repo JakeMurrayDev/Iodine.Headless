@@ -33,6 +33,20 @@ public sealed class MenuFilterRenderCountTests : BunitContext
     // popup's composite list, whose root renders the popup to send the new items; the step renders the popup once, not once
     // per hidden item: every visible item and the List once, the Input and the Clear for the query and for that render, the
     // hidden items and the Empty (which shows nothing while items match) not at all.
+    // MNU-EDGE-11, restored on 2026-12-01 (the Menu audit's F8, the test-forensics audit's F10): render counts are
+    // observable in bUnit through a render function, as MenuFilterRoot.test.tsx observes them.
+    [Fact(DisplayName = "renders the trigger as often as a plain menu on mount")]
+    [Trait("Requirement", "MNU-EDGE-11")]
+    public void Renders_the_trigger_as_often_as_a_plain_menu_on_mount()
+    {
+        IRenderedComponent<MenuTriggerPassesHost> cut = Render<MenuTriggerPassesHost>();
+
+        IElement filterable = cut.FindAll("button").Single(button => button.TextContent.Trim() == "Filterable");
+        Assert.Equal("dialog", filterable.GetAttribute("aria-haspopup"));
+        Assert.True(cut.Instance.PlainPasses > 0);
+        Assert.Equal(cut.Instance.PlainPasses, cut.Instance.FilterablePasses);
+    }
+
     [Fact(DisplayName = "port: one filtering keystroke renders the popup's parts once for the items it hides, not once per hidden item")]
     [Trait("Requirement", "ADR16-2")]
     [Trait("Requirement", "MNU-STA-15")]

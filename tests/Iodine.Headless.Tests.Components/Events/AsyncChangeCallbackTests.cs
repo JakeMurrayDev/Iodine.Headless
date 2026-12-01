@@ -333,10 +333,13 @@ public sealed class AsyncChangeCallbackTests : IDisposable
 
     // The re-review of the audit's fixes, item 1: a value state a component that is not a part holds (Combobox's input value,
     // in its store) still routes its callback's rest to the root, as the input's Observe did before the fixes. A typed change
-    // is the input module's report, outside any part's dispatch.
+    // is the input module's report, outside any part's dispatch. A coverage title (ADR 11 Amendments 2026-11-19): the base
+    // awaited the whole callback, so its failure reached the root there too; red with the store's states unowned, the
+    // branch's state before the re-review ("Assert.Single() Failure: The collection was empty").
     [Fact(DisplayName = "port: the failure of an OnInputValueChange's rest after the input module's report reaches the combobox's error boundary")]
     [Trait("Requirement", "ADR16-8")]
     [Trait("Requirement", "EVD-ALG-03")]
+    [Trait("Coverage", "audit-2026-12-01")]
     public async Task The_failure_of_an_OnInputValueChanges_rest_after_the_input_modules_report_reaches_the_comboboxs_error_boundary()
     {
         TaskCompletionSource pending = new(TaskCreationOptions.RunContinuationsAsynchronously);

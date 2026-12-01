@@ -258,7 +258,8 @@ describe('the input', () => {
   // The independent review of the Autocomplete audit's F3 (2026-12-01): the open a typed report asked for is no longer in
   // flight once C# has answered that report without opening the popup (its update acknowledges the report with `open` false),
   // or once the input lost the focus; the next Escape is then the closed popup's, whose propagation follows its own rule.
-  it('port: once C# answered the typed report without opening the popup, the next Escape is the closed popup\'s', () => {
+  // Coverage: the base never held an Escape past the answer, so this guards behavior it already has; the fix does not make it pass.
+  it('port: once C# answered the typed report without opening the popup, the next Escape is the closed popup\'s', { tags: ['coverage'] }, () => {
     const { input, fake, handle } = setupInput('', { mounted: false });
     const outside: string[] = [];
     document.body.addEventListener('keydown', () => outside.push('bubbled'));

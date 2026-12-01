@@ -244,6 +244,33 @@ public sealed class ToastProviderTests : IDisposable
         Assert.Equal("second", cut.Find("[data-testid=title]").TextContent);
     }
 
+    // Audit F6 (2026-12-01): a call marshalled onto the renderer outside an event handler renders each store write at once,
+    // so a re-add made of two writes (the removal, then the add) disposed the keyed Root and created another, cutting its
+    // exit short; Base UI's two writes land in one commit and the Root is retained (TST-ANI-07).
+    [Fact(DisplayName = "port: re-adding a closing toast outside an event handler is one write that keeps its root")]
+    [Trait("Requirement", "TST-ANI-07")]
+    [Trait("Requirement", "TST-STA-06")]
+    public void Re_adding_a_closing_toast_outside_an_event_handler_is_one_write_that_keeps_its_root()
+    {
+        IRenderedComponent<ToastHost> cut = test.RenderHost();
+        test.Run(cut, () => test.Manager.Add(new ToastObject { Id = "older", Title = "older" }));
+        test.Run(cut, () => test.Manager.Add(new ToastObject { Id = "same", Title = "first" }));
+        test.Run(cut, () => test.Manager.Close("same"));
+        ToastStore<NoPayload> store = cut.FindComponent<ToastProvider<NoPayload>>().Instance.Store;
+        ToastRoot<NoPayload> before = cut.FindComponents<ToastRoot<NoPayload>>()[0].Instance;
+        Assert.Equal(TransitionStatus.Ending, store.State.Toasts.Find("same")?.TransitionStatus);
+        int writes = 0;
+        using IDisposable observation = store.Observe(ToastSelectors<NoPayload>.Toasts, (current, previous, _) => writes += ReferenceEquals(current, previous) ? 0 : 1);
+
+        test.Run(cut, () => test.Manager.Add(new ToastObject { Id = "same", Title = "second" }));
+
+        Assert.Same(before, cut.FindComponents<ToastRoot<NoPayload>>()[0].Instance);
+        Assert.Equal(1, writes);
+        Assert.Equal(["same", "older"], store.State.Toasts.Select(toast => toast.Id));
+        Assert.Equal(TransitionStatus.Starting, store.State.Toasts.Find("same")?.TransitionStatus);
+        Assert.Equal("second", cut.FindAll("[data-testid=title]")[0].TextContent);
+    }
+
     [Fact(DisplayName = "increments updateKey when updating a toast")]
     [Trait("Requirement", "TST-EVT-11")]
     public void Increments_updateKey_when_updating_a_toast()

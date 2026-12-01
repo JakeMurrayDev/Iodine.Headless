@@ -689,12 +689,33 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
     }
   }
 
-  const reports = options.reportEvents !== false;
+  // ADR 16 rule 6 (audit F12): the module listens for the control's events only while C# has something to do with them
+  // (`reportEvents`, which an update may turn on or off). A control that starts listening after attach reports a value
+  // changed while it did not, as the handover at attach does.
+  let reports = false;
+  function listen(on: boolean): void {
+    if (on === reports) {
+      return;
+    }
+    reports = on;
+    if (on) {
+      element.addEventListener('input', onValue);
+      element.addEventListener('change', onValue);
+      element.addEventListener('blur', onBlur);
+      element.addEventListener('keydown', onKeyDown);
+    } else {
+      element.removeEventListener('input', onValue);
+      element.removeEventListener('change', onValue);
+      element.removeEventListener('blur', onBlur);
+      element.removeEventListener('keydown', onKeyDown);
+    }
+  }
+
   // The handover at attach hands over the element's state: a live value that differs from the one C# rendered is the
   // user's edit, made before the module listened, so it is kept and reported rather than overwritten (settled by the
   // orchestrator 2026-10-22).
   const rendered = (options.controlled ? options.value : options.defaultValue) ?? '';
-  const editedBeforeAttach = reports && tracked !== null && tracked !== rendered;
+  const editedBeforeAttach = options.reportEvents !== false && tracked !== null && tracked !== rendered;
   if (editedBeforeAttach) {
     expected = rendered;
   }
@@ -729,12 +750,7 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
     }
   }
   enroll();
-  if (reports) {
-    element.addEventListener('input', onValue);
-    element.addEventListener('change', onValue);
-    element.addEventListener('blur', onBlur);
-    element.addEventListener('keydown', onKeyDown);
-  }
+  listen(options.reportEvents !== false);
   // M5 track 4, design point 4 (a)+(i) (settled by the orchestrator 2026-11-04): a list root's form-participation input owns
   // no value of its own. An autofill's `change` is reported once (ADR 16 rule 6) with the text, `defaultPrevented` and the
   // event, and the committed value is put back inside the dispatch; a value the root matches arrives through `update`.
@@ -777,6 +793,16 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
       options = parseOptions<FormOptions>(optionsJson).control ?? {};
       enroll();
       apply(options, previous);
+      if (!reports && options.reportEvents !== false) {
+        listen(true);
+        const current = valueOf(element);
+        if (current !== tracked) {
+          tracked = current;
+          report('input', undefined, { revision: ++inputRevision });
+        }
+      } else {
+        listen(options.reportEvents !== false);
+      }
       if ((options.revision ?? 0) > (previous.revision ?? 0)) {
         report('sync', undefined);
       }
@@ -788,10 +814,7 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
     dispose() {
       withdraw();
       clearTimeout(enterTimer);
-      element.removeEventListener('input', onValue);
-      element.removeEventListener('change', onValue);
-      element.removeEventListener('blur', onBlur);
-      element.removeEventListener('keydown', onKeyDown);
+      listen(false);
       element.removeEventListener('change', onAutofill);
       element.removeEventListener('focus', onFocus);
       removeEnterSubmission();

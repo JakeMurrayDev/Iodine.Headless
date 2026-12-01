@@ -365,6 +365,24 @@ describe('control', () => {
 
   // ADR 04 Amendments 2026-11-18 decision 6, widened to the `form` module (Amendments 2026-12-01): every input report
   // carries the next input revision, which C# echoes as `valueRevision` with the consumer's value.
+  // ADR 16 rule 6 (audit F12): a control nothing listens to reports nothing; it starts listening when an update asks, and
+  // hands over a value typed meanwhile as the attach does.
+  it('listens for events only while asked, and reports a value changed while it did not', () => {
+    const element = input('<input id="control" value="" />');
+    const { handle, fake } = attachControl(element, { reportEvents: false });
+
+    type(element, 'a');
+    expect(fake.reported('OnControlReport')).toHaveLength(0);
+
+    handle.update(controlJson({ reportEvents: true }));
+    type(element, 'ab');
+
+    expect(fake.reported<FormControlReport>('OnControlReport').map((r) => [r.type, r.value])).toEqual([
+      ['input', 'a'],
+      ['input', 'ab'],
+    ]);
+  });
+
   it('stamps each input report with the next input revision', () => {
     const element = input('<input id="control" value="" />');
     const { fake } = attachControl(element, { controlled: true, value: '' });

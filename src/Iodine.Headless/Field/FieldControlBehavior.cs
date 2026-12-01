@@ -129,6 +129,19 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
     // FLD-API-18, ADR 05 Amendments 2026-10-22: the control's own name, else the EditContext identifier's field name.
     private string? OwnName => parameters.Name ?? participation.FieldName;
 
+    // ADR 16 rule 6 (audit F12): the module reports the control's events only while something reads them: a field, a form (its
+    // error for the control's name, FLD-FRM-18), an EditContext, a consumer value (FLD-API-15), a callback or a handler the
+    // module's reports run.
+    private bool ListensForEvents => fieldScope is not null
+        || !ReferenceEquals(form, formless)
+        || participation.IsActive
+        || controlled.IsControlled
+        || parameters.OnValueChange.HasDelegate
+        || parameters.ValueChanged.HasDelegate
+        || consumerHandlers.Has(InputEvent)
+        || consumerHandlers.Has(BlurEvent)
+        || consumerHandlers.Has(KeyDownEvent);
+
     private string? IdParameter => parameters.AdditionalAttributes is not null && parameters.AdditionalAttributes.TryGetValue("id", out object? value) && value is string text ? text : null;
 
     /// <summary>Gets a value indicating whether the consumer owns the value.</summary>
@@ -621,6 +634,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
             ReportKeys = consumerHandlers.Has(KeyDownEvent),
             Disabled = EffectiveDisabled,
             AutoFocus = parameters.AutoFocus,
+            ReportEvents = ListensForEvents,
         },
     };
 

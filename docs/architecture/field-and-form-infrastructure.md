@@ -142,6 +142,7 @@ The following exported **types** are defined by this mechanism and referenced by
   Port note 2026-12-01 (audit F2, F13; fidelity correction): `Form.ValidateAsync` reads every enrolled control through the form element's handle before it validates, as `FieldRoot.ValidateAsync` refreshes its control (DP6), and starts every field's validation before awaiting any (form.md FRM-API-05's note of this date).
 - **FFI-API-07** — MUST. The values object (`Form.Values`) is built from the field registry in registration order as `{ [entry.name]: entry.getValue() }` for every entry whose `name` is non-empty; values are the controls' typed projections (booleans, numbers, arrays, `null`, strings), not `FormData` strings.
   Source: `form/Form.tsx:128-135`, `field/root/useFieldValidation.ts:293-298`. Test: [L2] `FieldRoot.test.tsx` "receives all form values as the 2nd argument"; `Form.test.tsx` "runs when the form is submitted".
+  Port note 2026-12-01 (audit F12; ADR 16 rule 7): a commit builds the values only for a field that has a validator (`useFieldValidation.ts:293-298` builds them for the validator call); a field without one builds none, which cost an array of every registered entry per keystroke in onChange mode. Pinned by the L2 budget `FormFieldsAllocationBudgetTests` (1160 bytes for a keystroke on a validator-less field among twenty; 3152 before).
 
 ### 4.3 STA — state model
 

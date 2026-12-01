@@ -142,6 +142,10 @@ internal sealed class FieldRootContext : IDisposable, IFieldEntryControl
     /// <value>The latest validator the field received, or one that always answers valid.</value>
     public Func<FieldValidationArguments, ValueTask<FieldValidationResult?>> Validator => validator ?? s_noValidator;
 
+    /// <summary>Gets a value indicating whether the field has a validator of its own.</summary>
+    /// <value><see langword="false"/> while <see cref="Validator"/> is the one that always answers valid.</value>
+    public bool HasValidator => validator is not null;
+
     /// <summary>Gets the validity the field last published.</summary>
     /// <value>The validity data.</value>
     public FieldValidityData ValidityData => validityData;

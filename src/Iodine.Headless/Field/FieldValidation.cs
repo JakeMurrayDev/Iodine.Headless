@@ -201,7 +201,9 @@ internal sealed class FieldValidation : IDisposable
             return Task.CompletedTask;
         }
 
-        FormValues values = field.Form.Registry.BuildValues();
+        // ADR 16 rule 7 (audit F12): the values exist for the validator only; a field without one builds none, which would
+        // cost an array of every entry per keystroke in onChange mode.
+        FormValues values = field.HasValidator ? field.Form.Registry.BuildValues() : FormValues.Empty;
         ValueTask<FieldValidationResult?> pending = field.Validator(new FieldValidationArguments(value, values));
         if (!pending.IsCompleted)
         {

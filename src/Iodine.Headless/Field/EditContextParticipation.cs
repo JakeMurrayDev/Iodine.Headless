@@ -8,7 +8,8 @@ namespace Iodine.Headless;
 // per parameter set, calls NotifyFieldChanged on every committed change, defaults its name to the identifier's field name,
 // and, inside a field, feeds the context's messages for the identifier into the field's external-error slot on
 // OnValidationStateChanged. Without the context or the expression it is inert. Shared by FieldControl, Input and the
-// controls of tracks 4-8, each with its own expression parameter.
+// controls of tracks 4-8, each with its own expression parameter. The identifier is built once per expression and
+// context, not per parameter set (audit F12).
 /// <summary>The participation of one form control in a cascaded <see cref="EditContext"/>.</summary>
 internal sealed class EditContextParticipation : IDisposable
 {
@@ -19,6 +20,7 @@ internal sealed class EditContextParticipation : IDisposable
     private EditContext? editContext;
     private LambdaExpression? expression;
     private FieldIdentifier identifier;
+    private bool initialized;
 
     /// <summary>Initializes a new instance of the <see cref="EditContextParticipation"/> class.</summary>
     /// <param name="messagesChanged">Receives the context's messages for the control after they may have changed.</param>
@@ -52,8 +54,13 @@ internal sealed class EditContextParticipation : IDisposable
     /// <typeparam name="TField">The type of the bound value.</typeparam>
     /// <param name="context">The cascaded context, or <see langword="null"/>.</param>
     /// <param name="valueExpression">The expression of the bound value, or <see langword="null"/>.</param>
+    // ADR 16 rule 7 (audit F12): Razor builds a new expression instance on every render of the parent, so the identifier is
+    // built when the expression first arrives or the context changes, as InputBase builds its own once, and the messages are
+    // reported when the context or the identifier changed; the context's own changes arrive through
+    // OnValidationStateChanged.
     public void Update<TField>(EditContext? context, Expression<Func<TField>>? valueExpression)
     {
+        bool changed = false;
         if (!ReferenceEquals(context, editContext))
         {
             if (editContext is not null)
@@ -66,18 +73,31 @@ internal sealed class EditContextParticipation : IDisposable
             {
                 editContext.OnValidationStateChanged += validationStateChanged;
             }
+
+            changed = true;
         }
 
-        if (!ReferenceEquals(valueExpression, expression))
+        if (valueExpression is null)
+        {
+            changed |= expression is not null;
+            expression = null;
+        }
+        else if (expression is null || changed)
         {
             expression = valueExpression;
-            if (valueExpression is not null)
-            {
-                identifier = FieldIdentifier.Create(valueExpression);
-            }
+            identifier = FieldIdentifier.Create(valueExpression);
+            changed = true;
+        }
+        else
+        {
+            expression = valueExpression;
         }
 
-        ReportMessages();
+        if (changed || !initialized)
+        {
+            initialized = true;
+            ReportMessages();
+        }
     }
 
     // ADR 05 Amendments 2026-10-22 item 1.

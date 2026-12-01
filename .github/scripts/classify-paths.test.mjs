@@ -462,6 +462,16 @@ describe('the repository tree', () => {
     expect(result.specs).toContain('tests/browser/accordion.spec.ts');
   });
 
+  // A family's helper module directly under tests/browser is imported by other families' specs too: autocomplete's
+  // specs import combobox.helpers.ts, context-menu's and menubar's import menu.helpers.ts.
+  it('a change to a helper module under tests/browser runs every spec that imports it', () => {
+    const result = runTree(['tests/browser/combobox.helpers.ts']);
+    expect(result.l4).toBe('scoped');
+    expect(result.specs).toContain('tests/browser/combobox.spec.ts');
+    expect(result.specs).toContain('tests/browser/autocomplete.spec.ts');
+    expect(runTree(['tests/browser/menu.helpers.ts']).specs).toEqual(expect.arrayContaining(['tests/browser/menubar.spec.ts', 'tests/browser/context-menu.spec.ts']));
+  });
+
   // A spec also covers the families its fixtures render: toolbar.spec.ts's Switch block renders a SwitchRoot inside a
   // ToolbarRoot, though nothing under Toolbar/ uses Switch's types.
   it('a change under Switch/ runs toolbar.spec.ts, whose fixtures render a switch in a toolbar', () => {

@@ -18,7 +18,7 @@ namespace Iodine.Headless;
 /// <summary>Attaches a select part's <c>select</c> handle and sends its options when they changed.</summary>
 internal sealed class SelectModuleAttachment : IAsyncDisposable
 {
-    private readonly TaskCompletionSource attached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private TaskCompletionSource attached = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private TwinHandle<SelectOptions>? handle;
     private string? attachedId;
     private string? targetId;
@@ -40,6 +40,10 @@ internal sealed class SelectModuleAttachment : IAsyncDisposable
     public SelectTwin Twin { get; }
 
     /// <summary>Gets a task that completes when the handle has attached the first time.</summary>
+    /// <value>
+    /// The task of the first attach: it fails when that attach failed, and the next render's attach starts a fresh one; it
+    /// completes when the part was disposed while the attach was in flight.
+    /// </value>
     public Task Attached => attached.Task;
 
     /// <summary>Gets the number of option records sent after the attach.</summary>
@@ -155,9 +159,36 @@ internal sealed class SelectModuleAttachment : IAsyncDisposable
         return true;
     }
 
+    // The review of the Select audit's fixes (2026-12-01): a failed attach fails the task the renders before it await, so
+    // nothing awaiting Attached hangs, and the next render's attach starts a fresh one; a part disposed while its attach was
+    // in flight disposes the handle the attach returns (TwinBase's disposal has disposed it too; disposing is idempotent)
+    // and keeps none of it.
     private async Task AttachAsync(ElementReference element, SelectOptions options, TwinReferences? references, string?[] ids, int call)
     {
-        TwinHandle<SelectOptions> attachedHandle = await Twin.AttachAsync(element, options, references);
+        TwinHandle<SelectOptions> attachedHandle;
+        try
+        {
+            attachedHandle = await Twin.AttachAsync(element, options, references);
+        }
+        catch (Exception exception)
+        {
+            if (!attached.Task.IsCompleted)
+            {
+                TaskCompletionSource failed = attached;
+                attached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                failed.TrySetException(exception);
+            }
+
+            throw;
+        }
+
+        if (disposed)
+        {
+            await attachedHandle.DisposeAsync();
+            attached.TrySetResult();
+            return;
+        }
+
         sent = options;
         sentReferences = ids;
         sentCall = call;

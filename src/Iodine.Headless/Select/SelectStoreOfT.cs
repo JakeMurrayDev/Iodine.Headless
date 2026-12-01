@@ -282,7 +282,14 @@ internal sealed class SelectStore<TValue> : SelectStore
         orderedIds = nextIds;
         slots = nextSlots;
         int previousCount = publishedCount;
-        publishedCount = nextIds.Length;
+
+        // The review of the F5 fix (2026-12-01): an empty report while items are still registered is stale. On Server the
+        // module's report of items a batch replaced arrives after C# rendered their successors, and joins to none of them;
+        // Base UI's map never holds that state (it changes from the old items to the new ones in one commit). Such a report
+        // reconciles nothing, and the map size it would publish is not taken, so the report of the new items is a change
+        // from the old, non-empty map.
+        bool stale = nextIds.Length == 0 && items.Count > 0;
+        publishedCount = stale ? previousCount : nextIds.Length;
 
         // The items whose index or value changed claim the selected index, in rendered order.
         for (int i = 0; i < nextSlots.Length; i++)
@@ -309,7 +316,7 @@ internal sealed class SelectStore<TValue> : SelectStore
         // Base UI's value registry keeps its length when its items unmount (`delete values[index]`, SelectItem.tsx:72-78), so
         // a map change to an empty map after a non-empty one finds no value and resets it (SelectPositioner.tsx:141-194).
         Task pending = HighlightFirstItemIfPendingAsync();
-        if (!changed || previousCount == 0)
+        if (!changed || previousCount == 0 || stale)
         {
             return pending;
         }

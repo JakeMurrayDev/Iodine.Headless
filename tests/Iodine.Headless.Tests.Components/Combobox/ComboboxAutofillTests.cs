@@ -33,15 +33,45 @@ public sealed class ComboboxAutofillTests : IDisposable
         Assert.Empty(cut.Instance.OpenChanges);
     }
 
+    // Base UI's scenario (audit F1, 2026-12-01): the browser autofills the rendered text ("Canada"), not the value ("CA"), so
+    // only the force-mounted items' rendered labels, read from the list handle, can match it.
     [Fact(DisplayName = "matches browser autofill against an item rendered label for primitive values regardless of case")]
     [Trait("Requirement", "CMB-EVT-11")]
     public async Task Matches_regardless_of_case()
     {
-        IRenderedComponent<ComboboxHarness> cut = Render(new() { ["Items"] = (IReadOnlyList<string>)s_fruits });
+        IRenderedComponent<ComboboxRootBatchAHost> cut = test.Context.Render<ComboboxRootBatchAHost>(p => p
+            .Add(x => x.RootParameters, new Dictionary<string, object?> { ["Name"] = "country" })
+            .Add(x => x.StaticItems, (IReadOnlyList<string>)["US", "CA"])
+            .Add(x => x.Labels, code => code == "US" ? "United States" : "Canada"));
+        JSRuntimeInvocationHandler<string?> labels = test.PlanRenderedLabels();
 
-        await AutofillAsync(cut, "CHERRY");
+        await cut.AutofillAsync(test, "canada");
+        await cut.ReportOrderAsync(test);
+        await cut.AnswerRenderedLabelsAsync(labels);
+        // The read answers asynchronously (its continuation is posted back to the renderer): the selection lands before the next
+        // step, as Base UI's microtask lands before the user's click.
+        await cut.Store().AutofillReadSettled;
+        Assert.Equal("CA", cut.Store().SelectedValue);
+        await cut.PressInputAsync(test);
+        await cut.ReportOrderAsync(test);
 
-        Assert.Equal("cherry", Assert.Single(cut.Instance.ValueChanges).Value);
+        Assert.Equal("true", cut.Option("Canada").GetAttribute("aria-selected"));
+    }
+
+    // AriaCombobox.tsx:1637-1667: `findIndex` stops at the first item whose serialized value or label matches, and a null value
+    // there selects nothing (`matchingValue != null`); the rendered labels are read only when no serialized match exists. The
+    // rule SelectStore.MatchAutofill follows (16becbb7). Here the first item's derived value is null and its label matches.
+    [Fact(DisplayName = "port: the first serialized autofill match decides, and a null value there selects nothing")]
+    [Trait("Requirement", "CMB-EVT-11")]
+    public async Task The_first_serialized_autofill_match_decides()
+    {
+        IReadOnlyList<string> items = ComboboxItems.Create<(string? Code, string Country), string>([(null, "Canada"), ("CA", "Canada")], item => item.Code!, item => item.Country);
+        IRenderedComponent<ComboboxHarness> cut = Render(new() { ["Items"] = items });
+
+        await AutofillAsync(cut, "canada");
+
+        Assert.Empty(cut.Instance.ValueChanges);
+        Assert.Empty(test.CompositeHandle.Invocations["labels"]);
     }
 
     // ComboboxRoot.test.tsx: object items with itemToStringLabel and itemToStringValue; an autofill with the value's form text

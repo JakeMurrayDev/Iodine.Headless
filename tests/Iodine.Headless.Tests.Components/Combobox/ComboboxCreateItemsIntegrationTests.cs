@@ -223,6 +223,27 @@ public sealed class ComboboxCreateItemsIntegrationTests : IDisposable
         Assert.Equal(["Alicia", "Bob", "Carol"], cut.Instance.Root!.Store.TriggerTypeahead!.Labels);
     }
 
+    // Audit F5 (2026-12-01; ADR 16, DP 10-467a): Base UI computes the closed trigger's labels on the trigger's focus or press
+    // only (AriaCombobox.tsx:593-600, ComboboxTrigger.tsx:176,202) and sends them nowhere; the trigger's typeahead runs only
+    // while closed. So filtering while open sends the trigger's handle no labels; the close sends the current ones once.
+    [Fact(DisplayName = "port: filtering while open sends the trigger no typeahead labels")]
+    [Trait("Requirement", "CMB-KEY-12")]
+    [Trait("Requirement", "CMB-API-32")]
+    public async Task Filtering_while_open_sends_the_trigger_no_typeahead_labels()
+    {
+        User[] users = [.. Enumerable.Range(1, 50).Select(id => new User(id, "user " + id.ToString(System.Globalization.CultureInfo.InvariantCulture)))];
+        ComboboxItemCollection<User, int> items = ComboboxItems.Create<User, int>(users, user => user.Id, user => user.Name);
+        IRenderedComponent<ComboboxTypedHarness<int>> cut = Render<int>(new() { ["Items"] = items }, p => p.Add(x => x.WithTrigger, true));
+        await cut.PressTriggerAsync(test);
+        Assert.True(cut.Instance.Root!.Store.IsOpen);
+        int updates = test.CompositeHandle.Invocations["update"].Count;
+
+        await cut.TypeAsync(test, "user 1");
+        await cut.TypeAsync(test, "user 12");
+
+        Assert.DoesNotContain(test.CompositeHandle.Invocations["update"].Skip(updates), update => update.Arguments[0] is string json && json.Contains("\"labels\":[", StringComparison.Ordinal));
+    }
+
     // createItems.test.tsx (2026-11-30, M6 lane B, issue 467): an external grouped result of source items is a grouped
     // collection over them, passed as FilteredItemGroups; pressing its item selects the derived value.
     [Fact(DisplayName = "projects externally filtered grouped source items into the derived value domain")]

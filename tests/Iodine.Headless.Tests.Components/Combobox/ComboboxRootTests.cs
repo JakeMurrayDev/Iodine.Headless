@@ -452,6 +452,26 @@ public sealed class ComboboxRootTests : IDisposable
         Assert.Equal("second", cut.Find("[data-testid=input]").Id);
     }
 
+    // The test-forensics audit's F10 (2026-12-01; CMB-API-55, ADR 16): restores the title 82af6246 withdrew. React re-renders
+    // nothing below a popup part whose own state changed while its children stayed the same elements; Blazor re-runs a part's
+    // child content when the part renders, so every close handed the List a new ItemContent delegate and re-ran the template
+    // and each Item. The List's own renders are its template's runs; an Item's are its content's runs.
+    [Fact(DisplayName = "port: closing a kept-mounted popup does not re-render the list or its items")]
+    [Trait("Requirement", "CMB-API-55")]
+    public async Task Closing_a_kept_mounted_popup_does_not_rerender_the_list()
+    {
+        IRenderedComponent<ComboboxRenderCountHost> cut = test.Context.Render<ComboboxRenderCountHost>();
+        Assert.Equal(3, cut.FindAll("[role=option]").Count);
+        int templateRuns = cut.Instance.TemplateRuns;
+        int itemRuns = cut.Instance.ItemRuns;
+
+        await cut.InvokeAsync(() => cut.Instance.Root!.Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.ImperativeAction)));
+
+        Assert.False(cut.Instance.Root!.Store.IsOpen);
+        Assert.Equal(3, cut.FindAll("[role=option]").Count);
+        Assert.Equal((templateRuns, itemRuns), (cut.Instance.TemplateRuns, cut.Instance.ItemRuns));
+    }
+
     [Fact(DisplayName = "port: a typed query does not re-render the Value part")]
     [Trait("Requirement", "CMB-API-46")]
     public async Task A_typed_query_does_not_rerender_the_value_part()

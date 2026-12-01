@@ -25,6 +25,9 @@ internal sealed class ComboboxPortalBehavior : IAsyncDisposable
 
     private RenderFragment? consumerContent;
 
+    // The test-forensics audit's F10: the portal's own renders do not run the consumer's content again.
+    private readonly ComboboxContentBoundary.Wrapper boundary = new();
+
     /// <summary>Initializes a new instance of the <see cref="ComboboxPortalBehavior"/> class.</summary>
     /// <param name="services">The part's services.</param>
     public ComboboxPortalBehavior(ComboboxPartServices services)
@@ -75,6 +78,7 @@ internal sealed class ComboboxPortalBehavior : IAsyncDisposable
         portal.NodeId = nodeId;
         portalContext.KeepMounted = keepMounted;
         consumerContent = childContent;
+        boundary.Invalidate();
         return portal.CascadeContent(cascadedContent);
     }
 
@@ -103,7 +107,7 @@ internal sealed class ComboboxPortalBehavior : IAsyncDisposable
         builder.OpenComponent<CascadingValue<ComboboxPortalContext>>(0);
         builder.AddComponentParameter(1, nameof(CascadingValue<ComboboxPortalContext>.Value), portalContext);
         builder.AddComponentParameter(2, nameof(CascadingValue<ComboboxPortalContext>.IsFixed), true);
-        builder.AddComponentParameter(3, nameof(CascadingValue<ComboboxPortalContext>.ChildContent), consumerContent);
+        builder.AddComponentParameter(3, nameof(CascadingValue<ComboboxPortalContext>.ChildContent), boundary.Wrap(consumerContent));
         builder.CloseComponent();
     }
 }
@@ -239,6 +243,8 @@ internal sealed class ComboboxPositionerBehavior : IAsyncDisposable
 
     private readonly PopupModuleAttachment module;
 
+    private readonly ComboboxContentBoundary.Wrapper boundary = new();
+
     private ComboboxStore? store;
 
     private ComboboxPortalContext? portalContext;
@@ -301,10 +307,15 @@ internal sealed class ComboboxPositionerBehavior : IAsyncDisposable
     /// <returns>The content inside both cascades.</returns>
     public RenderFragment Cascade(RenderFragment? content)
     {
-        if (cascade is null || !ReferenceEquals(cascadedContent, content))
+        // The test-forensics audit's F10: the positioner's own renders do not run the consumer's content again. Called at
+        // each parameter set, after which the content runs again (ComboboxContentBoundary); the boundary's fragment is one
+        // delegate, so the cascades are built once, not per content.
+        boundary.Invalidate();
+        RenderFragment? inner = boundary.Wrap(content);
+        if (cascade is null || !ReferenceEquals(cascadedContent, inner))
         {
-            cascadedContent = content;
-            RenderFragment shared = positioner.Context.Cascade(content);
+            cascadedContent = inner;
+            RenderFragment shared = positioner.Context.Cascade(inner);
             ComboboxPositionerContext marker = familyContext ??= new ComboboxPositionerContext(positioner.Context);
             cascade = builder =>
             {

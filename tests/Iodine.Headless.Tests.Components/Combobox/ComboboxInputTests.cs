@@ -208,6 +208,91 @@ public sealed class ComboboxInputTests : IDisposable
         Assert.Equal("Iodine: `<ComboboxPopup>` and `<ComboboxArrow>` must be used within the `<ComboboxPositioner>` component.", error.Message);
     }
 
+    // The Combobox audit's F7 (2026-12-01; CMB-KEY-14): Base UI's composition end only writes the text
+    // (ComboboxInput.tsx:230-238, `setInputValue` with input-change); on Chromium the composition's last `input` arrives while
+    // still composing, so a composition cancelled to empty never runs onChange's clear of the single selection.
+    [Fact(DisplayName = "port: a composition that ends empty writes the text and keeps the single selection")]
+    [Trait("Requirement", "CMB-KEY-14")]
+    public async Task A_composition_that_ends_empty_writes_the_text_and_keeps_the_single_selection()
+    {
+        IRenderedComponent<ComboboxHarness> cut = test.Context.Render<ComboboxHarness>(p => p
+            .Add(x => x.RootParameters, new Dictionary<string, object?> { ["Items"] = (IReadOnlyList<string>)["Apple", "Banana"], ["DefaultValue"] = "Apple" }));
+        ComboboxTwin twin = test.TwinOf(ComboboxTwin.InputPart);
+        string composing = $$"""{"text":"","typed":true,"composing":true,"seq":0,"event":{{ComboboxTestContext.InputEvent}}}""";
+        string end = $$"""{"text":"","typed":true,"composing":false,"compositionEnd":true,"seq":1,"event":{{ComboboxTestContext.InputEvent}}}""";
+
+        await cut.InvokeAsync(() => twin.OnInputChange(composing));
+        await cut.InvokeAsync(() => twin.OnInputChange(end));
+
+        Assert.Empty(cut.Instance.ValueChanges);
+        Assert.Equal("Apple", cut.Instance.Root!.Store.SelectedValue);
+        Assert.Equal(string.Empty, cut.Instance.Root!.Store.State.InputValue);
+    }
+
+    // The independent review of the audit's F4 (2026-12-01): a typed report whose consumer callback is still awaiting when a
+    // newer report arrives is superseded; it commits nothing after the await, so neither C#'s text nor the module's writer goes
+    // back to the older text (Base UI handles each change synchronously, so the older one can never land after the newer).
+    [Fact(DisplayName = "port: a typed report whose consumer callback a newer report overtakes commits nothing")]
+    [Trait("Requirement", "CMB-API-09")]
+    public async Task A_typed_report_a_newer_report_overtakes_commits_nothing()
+    {
+        TaskCompletionSource gate = new();
+        IRenderedComponent<ComboboxHarness> cut = test.Context.Render<ComboboxHarness>(p => p.Add(x => x.RootParameters, new Dictionary<string, object?>
+        {
+            ["Items"] = (IReadOnlyList<string>)["apple", "banana"],
+            ["OnInputValueChange"] = EventCallback.Factory.Create<ValueChangeEventArgs<string>>(this, async (ValueChangeEventArgs<string> args) =>
+            {
+                if (args.Value == "a")
+                {
+                    await gate.Task;
+                }
+            }),
+        }));
+        ComboboxTwin twin = test.TwinOf(ComboboxTwin.InputPart);
+        static string Report(string text, int seq) => $$"""{"text":"{{text}}","typed":true,"composing":false,"seq":{{seq}},"event":{{ComboboxTestContext.InputEvent}}}""";
+
+        await cut.InvokeAsync(() => twin.OnInputChange(Report("a", 1)));
+        await cut.InvokeAsync(() => twin.OnInputChange(Report("ab", 2)));
+        Assert.Equal("ab", cut.Instance.Root!.Store.State.InputValue);
+        int updates = test.ComboboxHandle.Invocations["update"].Count;
+
+        await cut.InvokeAsync(gate.SetResult);
+
+        Assert.Equal("ab", cut.Instance.Root!.Store.State.InputValue);
+        Assert.DoesNotContain(test.ComboboxHandle.Invocations["update"].Skip(updates), update => update.Arguments[0] is string json && json.Contains("\"value\":\"a\"", StringComparison.Ordinal));
+    }
+
+    // The independent review of the Autocomplete audit's F3 (2026-12-01): the Escape a module reports while a typed open is in
+    // flight is decided after that typed change's handler, so a consumer callback awaiting inside it cannot let the Escape clear
+    // the text before the open lands.
+    [Fact(DisplayName = "port: an Escape reported during a typed open is decided after the typed change, so it closes and keeps the text")]
+    [Trait("Requirement", "CMB-DIS-02")]
+    public async Task An_escape_reported_during_a_typed_open_is_decided_after_the_typed_change()
+    {
+        TaskCompletionSource gate = new();
+        IRenderedComponent<ComboboxHarness> cut = test.Context.Render<ComboboxHarness>(p => p.Add(x => x.RootParameters, new Dictionary<string, object?>
+        {
+            ["Items"] = (IReadOnlyList<string>)["apple", "banana"],
+            ["OnInputValueChange"] = EventCallback.Factory.Create<ValueChangeEventArgs<string>>(this, async (ValueChangeEventArgs<string> args) =>
+            {
+                if (args.Value == "ap")
+                {
+                    await gate.Task;
+                }
+            }),
+        }));
+        ComboboxTwin twin = test.TwinOf(ComboboxTwin.InputPart);
+
+        await cut.InvokeAsync(() => twin.OnInputChange($$"""{"text":"ap","typed":true,"composing":false,"seq":1,"event":{{ComboboxTestContext.InputEvent}}}"""));
+        await cut.InvokeAsync(() => twin.OnClear($$"""{"index":-1,"pendingOpen":true,"event":{{ComboboxTestContext.Key("Escape")}}}"""));
+        await cut.InvokeAsync(gate.SetResult);
+
+        ComboboxStore store = cut.Instance.Root!.Store;
+        cut.WaitForAssertion(() => Assert.False(store.IsOpen));
+        Assert.Equal("ap", store.State.InputValue);
+        Assert.Equal([(true, EventReason.InputChange), (false, EventReason.EscapeKey)], cut.Instance.OpenChanges);
+    }
+
     [Fact(DisplayName = "port: an inline input keeps its field's state")]
     [Trait("Requirement", "CMB-STA-05")]
     public void An_inline_input_keeps_its_fields_state()

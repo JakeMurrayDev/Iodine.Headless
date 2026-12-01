@@ -145,9 +145,9 @@ describe('the input', () => {
     const { input, handle } = setupInput('');
     typeInto(input, 'a');
     typeInto(input, 'ab');
-    handle.update(options({ value: 'a', valueRevision: 1 }));
+    handle.update(options({ value: 'a', valueRevision: 1, inputAck: 1 }));
     expect(input.value).toBe('ab');
-    handle.update(options({ value: 'ab', valueRevision: 2 }));
+    handle.update(options({ value: 'ab', valueRevision: 2, inputAck: 2 }));
     expect(input.value).toBe('ab');
   });
 
@@ -158,16 +158,63 @@ describe('the input', () => {
     handle.update(options({ value: '', valueRevision: 2 }));
     expect(input.value).toBe('');
     typeInto(input, 'x');
-    handle.update(options({ value: '', valueRevision: 3 }));
+    handle.update(options({ value: '', valueRevision: 3, inputAck: 1 }));
     expect(input.value).toBe('');
   });
 
-  it('port: the value writer consumes the echoes up to the matched one and clears them on a value that is no echo', () => {
-    const pending = ['a', 'ab', 'abc'];
-    expect(resolveCommittedValue(pending, 'ab', 'abc')).toBeNull();
-    expect(pending).toEqual(['abc']);
-    expect(resolveCommittedValue(pending, 'z', 'abc')).toBe('z');
-    expect(pending).toEqual([]);
+  // The Combobox audit's F4 and the Autocomplete audit's F1 (2026-12-01; NumberField's rule, ADR 04 Amendments 2026-11-03
+  // (7)): every typed report is numbered, and C# acknowledges with each committed value the last report it had processed.
+  // A value C# committed before it processed the newest report is stale against that typing (a transformed controlled text,
+  // an inline completion), so it is not written; the answer to the newest report follows.
+  it('port: the value writer writes a committed value only once C# has processed the newest typed report', () => {
+    expect(resolveCommittedValue(3, 2, 'AB', 'abc')).toBeNull();
+    expect(resolveCommittedValue(3, 3, 'ABC', 'abc')).toBe('ABC');
+    expect(resolveCommittedValue(3, 3, 'abc', 'abc')).toBeNull();
+    expect(resolveCommittedValue(0, 5, 'x', '')).toBe('x');
+  });
+
+  it('port: a controlled text that transforms the typing ends on the transform of every keystroke, whatever the answers lag', () => {
+    const { input, fake, handle } = setupInput('');
+    typeInto(input, 'a');
+    typeInto(input, 'ab');
+    typeInto(input, 'abc');
+    expect(fake.reported<ComboboxInputChange>('OnInputChange').map((change) => change.seq)).toEqual([1, 2, 3]);
+    handle.update(options({ value: 'A', valueRevision: 1, inputAck: 1 }));
+    expect(input.value).toBe('abc');
+    handle.update(options({ value: 'AB', valueRevision: 2, inputAck: 2 }));
+    expect(input.value).toBe('abc');
+    typeInto(input, 'abcd');
+    handle.update(options({ value: 'ABC', valueRevision: 3, inputAck: 3 }));
+    expect(input.value).toBe('abcd');
+    handle.update(options({ value: 'ABCD', valueRevision: 4, inputAck: 4 }));
+    expect(input.value).toBe('ABCD');
+  });
+
+  it('port: an inline completion C# computed from an older report does not overwrite newer typing', () => {
+    const { input, handle } = setupInput('');
+    typeInto(input, 'b');
+    typeInto(input, 'bx');
+    handle.update(options({ value: 'b', valueRevision: 1, inputAck: 1 }));
+    handle.update(options({ value: 'banana', valueRevision: 2, inputAck: 1 }));
+    expect(input.value).toBe('bx');
+    handle.update(options({ value: 'bx', valueRevision: 3, inputAck: 2 }));
+    expect(input.value).toBe('bx');
+  });
+
+  // The Autocomplete audit's F5 (2026-12-01; ComboboxInput.tsx:178, `value: composingValue ?? inputValue`): during a
+  // composition the input shows the composing text, whatever C# commits meanwhile; the composition's end reports the text,
+  // which supersedes what came in during it.
+  it('port: a committed value that arrives during a composition is not written, and the composition end supersedes it', () => {
+    const { input, fake, handle } = setupInput('apple');
+    input.dispatchEvent(new CompositionEvent('compositionstart'));
+    typeInto(input, 'appleあ', 'insertCompositionText');
+    handle.update(options({ value: 'a', valueRevision: 1 }));
+    expect(input.value).toBe('appleあ');
+    input.dispatchEvent(new CompositionEvent('compositionend'));
+    expect(input.value).toBe('appleあ');
+    expect(fake.reported<ComboboxInputChange>('OnInputChange').at(-1)).toMatchObject({ text: 'appleあ', composing: false, compositionEnd: true, seq: 1 });
+    handle.update(options({ value: 'appleあ', valueRevision: 2, inputAck: 1 }));
+    expect(input.value).toBe('appleあ');
   });
 
   it('port: moves the caret to the start on Home and to the end on End', () => {
@@ -187,6 +234,52 @@ describe('the input', () => {
     const { input } = setupInput('שלום', { rtl: true }, false, gecko);
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
     expect(input.selectionStart).toBe(4);
+  });
+
+  // The Autocomplete audit's F3 (2026-12-01): until an update shows the popup mounted, an Escape after a typed, non-blank
+  // report is the open popup's (Base UI opened it in the change's handler): it is stopped and reported as such; once the
+  // popup has mounted and closed again, the closed Escape is back.
+  it('port: an Escape after a typed report, before the popup mounted, is reported as the pending open\'s and stopped', () => {
+    const { input, fake, handle } = setupInput('', { mounted: false });
+    const outside: string[] = [];
+    document.body.addEventListener('keydown', () => outside.push('bubbled'));
+    typeInto(input, 'ap');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(fake.reported<{ pendingOpen?: boolean }>('OnClear').map((request) => request.pendingOpen)).toEqual([true]);
+    expect(outside).toEqual([]);
+
+    handle.update(options({ mounted: true, open: true }));
+    handle.update(options({ mounted: false, open: false }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(fake.reported<{ pendingOpen?: boolean }>('OnClear').map((request) => request.pendingOpen)).toEqual([true, undefined]);
+    expect(outside).toEqual(['bubbled']);
+  });
+
+  // The independent review of the Autocomplete audit's F3 (2026-12-01): the open a typed report asked for is no longer in
+  // flight once C# has answered that report without opening the popup (its update acknowledges the report with `open` false),
+  // or once the input lost the focus; the next Escape is then the closed popup's, whose propagation follows its own rule.
+  it('port: once C# answered the typed report without opening the popup, the next Escape is the closed popup\'s', () => {
+    const { input, fake, handle } = setupInput('', { mounted: false });
+    const outside: string[] = [];
+    document.body.addEventListener('keydown', () => outside.push('bubbled'));
+    typeInto(input, 'zz');
+    handle.update(options({ value: 'zz', valueRevision: 1, inputAck: 1, open: false, mounted: false }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(fake.reported<{ pendingOpen?: boolean }>('OnClear').map((request) => request.pendingOpen)).toEqual([undefined]);
+    expect(outside).toEqual(['bubbled']);
+
+    typeInto(input, 'zzz');
+    input.dispatchEvent(new FocusEvent('focusout'));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(fake.reported<{ pendingOpen?: boolean }>('OnClear').map((request) => request.pendingOpen)).toEqual([undefined, undefined]);
+  });
+
+  it('port: while C# has answered the typed report with the open but the popup has not mounted, the Escape is the pending open\'s', () => {
+    const { input, fake, handle } = setupInput('', { mounted: false });
+    typeInto(input, 'ap');
+    handle.update(options({ value: 'ap', valueRevision: 1, inputAck: 1, open: true, mounted: false }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(fake.reported<{ pendingOpen?: boolean }>('OnClear').map((request) => request.pendingOpen)).toEqual([true]);
   });
 
   it('port: on Server the closed Escape stops the keydown when there is something to clear and reports the clear', () => {
@@ -581,6 +674,28 @@ describe('the list and the press defaults', () => {
     const readOnly = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
     list.dispatchEvent(readOnly);
     expect([clicks, unhighlighted.defaultPrevented, enter.defaultPrevented, readOnly.defaultPrevented, fake.reported('OnSelectionEvent').length]).toEqual([['click'], false, true, false, 2]);
+  });
+
+  // Audit F8 (2026-12-01; CMB-KEY-13): ComboboxList.tsx:83-99 clicks the item at the store's active index, whatever its role,
+  // so in grid mode the list's own Enter clicks the highlighted gridcell.
+  it("port: in grid mode the list's own Enter clicks the highlighted gridcell", () => {
+    const list = document.createElement('div');
+    list.setAttribute('role', 'grid');
+    const row = document.createElement('div');
+    row.setAttribute('role', 'row');
+    const cell = document.createElement('div');
+    cell.setAttribute('role', 'gridcell');
+    row.append(cell);
+    list.append(row);
+    document.body.append(list);
+    const fake = createFakeTwin();
+    handles.push(attach(list, options({ part: 'list', open: true }), fake.twin));
+    const clicks: string[] = [];
+    cell.addEventListener('click', () => clicks.push('click'));
+    cell.setAttribute('data-highlighted', '');
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    list.dispatchEvent(enter);
+    expect([clicks, enter.defaultPrevented, fake.reported('OnSelectionEvent').length]).toEqual([['click'], true, 2]);
   });
 
   it('port: a mousedown on an input group outside the input prevents its default, so the input keeps the focus', () => {

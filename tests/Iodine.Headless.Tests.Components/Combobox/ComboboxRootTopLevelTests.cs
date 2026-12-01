@@ -205,7 +205,9 @@ public sealed class ComboboxRootTopLevelTests : IDisposable
         Assert.Equal("false", cut.Option("US").GetAttribute("aria-selected"));
     }
 
-    [Fact(DisplayName = "matches browser autofill when an earlier item has no rendered label", Skip = "Port deviation (CMB-EVT-11 note, 2026-11-11, option (b)): C# never holds the items' rendered text, so autofill matches derived labels only.")]
+    // The serialized match misses, so the force-mounted items' rendered labels are read from the list handle (the `composite`
+    // module's `labels` read, answered here from the rendered options); the item with no text has an empty label.
+    [Fact(DisplayName = "matches browser autofill when an earlier item has no rendered label")]
     [Trait("Requirement", "CMB-STA-32")]
     [Trait("Requirement", "CMB-EVT-11")]
     public async Task Matches_browser_autofill_when_an_earlier_item_has_no_rendered_label()
@@ -213,24 +215,102 @@ public sealed class ComboboxRootTopLevelTests : IDisposable
         IRenderedComponent<ComboboxRootBatchAHost> cut = Render(
             new() { ["Name"] = "country" },
             p => p.Add(x => x.StaticItems, (IReadOnlyList<string>)s_countries).Add(x => x.Labels, code => code == "US" ? null : "Canada"));
+        JSRuntimeInvocationHandler<string?> labels = test.PlanRenderedLabels();
 
         await cut.AutofillAsync(test, "Canada");
         await cut.ReportOrderAsync(test);
+        await cut.AnswerRenderedLabelsAsync(labels);
+        // The read answers asynchronously (its continuation is posted back to the renderer): the selection lands before the next
+        // step, as Base UI's microtask lands before the user's click.
+        await cut.Store().AutofillReadSettled;
+        Assert.Equal("CA", cut.Store().SelectedValue);
         await cut.PressInputAsync(test);
         await cut.ReportOrderAsync(test);
 
         Assert.Equal("true", cut.Option("Canada").GetAttribute("aria-selected"));
     }
 
-    [Fact(DisplayName = "matches browser autofill against an item rendered label when using the items prop", Skip = "Port deviation (CMB-EVT-11 note, 2026-11-11, option (b)): C# never holds the items' rendered text, so autofill matches derived labels only.")]
+    // The independent review of the audit's F1 (2026-12-01): the rendered-label read is asynchronous, so a user who types while
+    // it is out supersedes it; Base UI's match runs in a microtask, before any user input. The read's answer selects nothing.
+    [Fact(DisplayName = "port: a rendered-label autofill read the user's typing supersedes selects nothing")]
+    [Trait("Requirement", "CMB-EVT-11")]
+    public async Task A_rendered_label_autofill_read_the_users_typing_supersedes_selects_nothing()
+    {
+        IRenderedComponent<ComboboxRootBatchAHost> cut = Render(
+            new() { ["Name"] = "country" },
+            p => p.Add(x => x.StaticItems, (IReadOnlyList<string>)s_countries).Add(x => x.Labels, code => code == "US" ? "United States" : "Canada"));
+        JSRuntimeInvocationHandler<string?> labels = test.PlanRenderedLabels();
+
+        await cut.AutofillAsync(test, "canada");
+        await cut.ReportOrderAsync(test);
+        Assert.Single(test.CompositeHandle.Invocations["labels"]);
+        await cut.InputAsync(test, "u");
+        await cut.AnswerRenderedLabelsAsync(labels);
+        await cut.Store().AutofillReadSettled;
+
+        Assert.Empty(cut.Instance.ValueChanges);
+        Assert.NotEqual("CA", cut.Store().SelectedValue);
+    }
+
+    // The same, for a selection the user made while the read was out: the user's value stays.
+    [Fact(DisplayName = "port: a rendered-label autofill read the user's selection supersedes keeps the user's value")]
+    [Trait("Requirement", "CMB-EVT-11")]
+    public async Task A_rendered_label_autofill_read_the_users_selection_supersedes_keeps_the_users_value()
+    {
+        IRenderedComponent<ComboboxRootBatchAHost> cut = Render(
+            new() { ["Name"] = "country" },
+            p => p.Add(x => x.StaticItems, (IReadOnlyList<string>)s_countries).Add(x => x.Labels, code => code == "US" ? "United States" : "Canada"));
+        JSRuntimeInvocationHandler<string?> labels = test.PlanRenderedLabels();
+
+        await cut.AutofillAsync(test, "canada");
+        await cut.ReportOrderAsync(test);
+        Assert.Single(test.CompositeHandle.Invocations["labels"]);
+        await cut.PressInputAsync(test);
+        await cut.ReportOrderAsync(test);
+        await cut.ClickOptionAsync("United States");
+        await cut.AnswerRenderedLabelsAsync(labels);
+        await cut.Store().AutofillReadSettled;
+
+        Assert.Equal("US", cut.Store().SelectedValue);
+        Assert.DoesNotContain(cut.Instance.ValueChanges, change => change.Value == "CA");
+    }
+
+    // The independent review of the audit's F1 (2026-12-01): an autofill waiting for the items to render is the browser's
+    // change of that moment; a later typed change supersedes it, so items that render afterwards do not select its text.
+    [Fact(DisplayName = "port: an autofill waiting for the items is dropped by a later typed change")]
+    [Trait("Requirement", "CMB-EVT-11")]
+    public async Task An_autofill_waiting_for_the_items_is_dropped_by_a_later_typed_change()
+    {
+        IRenderedComponent<ComboboxRootBatchAHost> cut = Render(new() { ["Name"] = "country" }, p => p.Add(x => x.StaticItems, (IReadOnlyList<string>)[]));
+
+        await cut.AutofillAsync(test, "CA");
+        await cut.InputAsync(test, "u");
+        await cut.Instance.SetStaticItemsAsync(s_countries);
+        await cut.ReportOrderAsync(test);
+
+        Assert.Empty(cut.Instance.ValueChanges);
+    }
+
+    // With Items the serialized miss force-mounts the list (AriaCombobox.tsx:1679-1687), whose items' rendered labels are read.
+    [Fact(DisplayName = "matches browser autofill against an item rendered label when using the items prop")]
+    [Trait("Requirement", "CMB-STA-32")]
     [Trait("Requirement", "CMB-EVT-11")]
     public async Task Matches_browser_autofill_against_an_item_rendered_label_when_using_the_items_prop()
     {
         IRenderedComponent<ComboboxRootBatchAHost> cut = Render(
             new() { ["Name"] = "country", ["Items"] = (IReadOnlyList<string>)s_countries },
             p => p.Add(x => x.Labels, code => code == "US" ? "United States" : "Canada"));
+        JSRuntimeInvocationHandler<string?> labels = test.PlanRenderedLabels();
 
         await cut.AutofillAsync(test, "Canada");
+
+        Assert.True(cut.HasListbox());
+
+        await cut.AnswerRenderedLabelsAsync(labels);
+        // The read answers asynchronously (its continuation is posted back to the renderer): the selection lands before the next
+        // step, as Base UI's microtask lands before the user's click.
+        await cut.Store().AutofillReadSettled;
+        Assert.Equal("CA", cut.Store().SelectedValue);
         await cut.PressInputAsync(test);
 
         Assert.Equal("true", cut.Option("Canada").GetAttribute("aria-selected"));

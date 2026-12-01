@@ -55,6 +55,34 @@ public sealed class AutocompleteFilteringTests : IDisposable
         Assert.Equal(["İzmir"], cut.FindAll("[role=option]").Select(item => item.TextContent));
     }
 
+    // The Autocomplete audit's F11 (2026-12-01; ADR 16, AUT-API-19): the documented `Filter="@filter.Contains"` makes a new
+    // delegate on every render (the filter is a struct, boxed by the method group), where Base UI's `useFilter()` returns a
+    // cached object whose `contains` is stable. An equal filter's method must not defeat the filtering memo: a re-render
+    // with the same query filters nothing again.
+    [Fact(DisplayName = "port: a parent render that passes an equal filter's method again filters nothing again")]
+    [Trait("Requirement", "AUT-API-19")]
+    public async Task An_equal_filter_method_passed_again_filters_nothing_again()
+    {
+        CountingFilter.Calls = 0;
+        CountingFilter filter = new("en");
+        IReadOnlyList<string> items = ["apple", "banana", "cherry"];
+        Dictionary<string, object?> Parameters() => new()
+        {
+            ["Items"] = items,
+            ["DefaultOpen"] = true,
+            ["Filter"] = (Func<string, string, Func<string, string>?, bool>)filter.Contains,
+        };
+        IRenderedComponent<AutocompleteObjectHost<string>> cut = test.Context.Render<AutocompleteObjectHost<string>>(p => p.Add(x => x.RootParameters, Parameters()));
+        await TypeAsync(cut, "a");
+        Assert.Equal(["apple", "banana"], cut.FindAll("[role=option]").Select(item => item.TextContent));
+        int calls = CountingFilter.Calls;
+
+        cut.Render(p => p.Add(x => x.RootParameters, Parameters()));
+
+        Assert.Equal(calls, CountingFilter.Calls);
+        Assert.Equal(["apple", "banana"], cut.FindAll("[role=option]").Select(item => item.TextContent));
+    }
+
     private Task TypeAsync<TItem>(IRenderedComponent<AutocompleteObjectHost<TItem>> cut, string text)
     {
         string json = $$"""{"text":{{System.Text.Json.JsonSerializer.Serialize(text)}},"typed":true,"composing":false,"event":{{ComboboxTestContext.InputEvent}}}""";
@@ -63,4 +91,16 @@ public sealed class AutocompleteFilteringTests : IDisposable
     }
 
     private sealed record Tag(string Id, string Value);
+
+    // A filter shaped as AutocompleteFilter<TValue> is (a value whose equal instances filter alike), counting its calls.
+    private readonly record struct CountingFilter(string Culture)
+    {
+        public static int Calls { get; set; }
+
+        public bool Contains(string item, string query, Func<string, string>? itemToString)
+        {
+            Calls++;
+            return (itemToString?.Invoke(item) ?? item).Contains(query, StringComparison.OrdinalIgnoreCase);
+        }
+    }
 }

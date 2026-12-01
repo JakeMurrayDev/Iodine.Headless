@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addedNames,
+  disagreeingModes,
   dotnetOutcomes,
   headPathspecsOnBase,
   isExempt,
@@ -11,7 +12,9 @@ import {
   parsePlaywrightCoverage,
   parsePlaywrightList,
   parseVitestList,
+  playwrightCoverageOutcomes,
   playwrightOutcomes,
+  playwrightProjectOutcomes,
   summarize,
   vitestCoverage,
   vitestFailedFiles,
@@ -412,6 +415,87 @@ describe('coverage titles', () => {
     expect(ok).toBe(false);
     expect(markdown).toContain('drop the marker');
     expect(markdown).toContain('`changed`');
+  });
+});
+
+// ADR 11 Amendments 2026-12-01 (chosen by the user 2026-12-01): an added L4 title is still scored by its best result
+// across the projects (Amendments 2026-11-19, issue 301), but the summary names a title whose projects disagree, with the
+// mode where it fails, the mode where it passes, and the skip that settles it. A coverage title takes its worst result: it
+// must pass on the base in every project that runs it.
+describe('render modes that disagree', () => {
+  const result = (status) => ({ status });
+  const json = JSON.stringify({
+    suites: [
+      {
+        file: 'dialog.spec.ts',
+        specs: [
+          { title: 'server only', tests: [{ projectName: 'server', results: [result('failed')] }, { projectName: 'wasm', results: [result('passed')] }] },
+          { title: 'wasm only', tests: [{ projectName: 'server', results: [result('passed')] }, { projectName: 'wasm', results: [result('timedOut')] }] },
+          { title: 'both red', tests: [{ projectName: 'server', results: [result('failed')] }, { projectName: 'wasm', results: [result('failed')] }] },
+          { title: 'both green', tests: [{ projectName: 'server', results: [result('passed')] }, { projectName: 'wasm', results: [result('passed')] }] },
+          { title: 'one mode', tests: [{ projectName: 'server', results: [result('failed')] }, { projectName: 'wasm', results: [result('skipped')] }] },
+        ],
+        suites: [],
+      },
+    ],
+  });
+  const key = (title) => `tests/browser/dialog.spec.ts::${title}`;
+
+  it('reads each project\'s outcome of a Playwright title', () => {
+    const outcomes = playwrightProjectOutcomes(json);
+    expect(Object.fromEntries(outcomes.get(key('server only')))).toEqual({ server: 'failed', wasm: 'passed' });
+    expect(Object.fromEntries(outcomes.get(key('one mode')))).toEqual({ server: 'failed', wasm: 'skipped' });
+  });
+
+  it('are the titles that fail on one project and pass on another; a skipped project disagrees with nothing', () => {
+    const names = ['server only', 'wasm only', 'both red', 'both green', 'one mode'].map(key);
+    expect(disagreeingModes(names, playwrightProjectOutcomes(json))).toEqual([
+      { name: key('server only'), failing: ['server'], passing: ['wasm'] },
+      { name: key('wasm only'), failing: ['wasm'], passing: ['server'] },
+    ]);
+  });
+
+  it('leave an added title scored by its best result, and name it in the summary with both modes and the skip hint', () => {
+    const added = [key('server only')];
+    const { ok, markdown } = summarize([
+      {
+        layer: 'l4',
+        added,
+        exempt: [],
+        verdict: judge(added, playwrightOutcomes(json)),
+        disagreeing: disagreeingModes(added, playwrightProjectOutcomes(json)),
+      },
+    ]);
+    expect(ok).toBe(false);
+    expect(markdown).toContain(`\`${key('server only')}\`: fails on server, passes on wasm`);
+    expect(markdown).toContain('test.skip');
+  });
+
+  it('make a coverage title red when it fails on any project that runs it, skipped projects aside', () => {
+    const coverage = ['server only', 'both green', 'one mode'].map(key);
+    const outcomes = playwrightCoverageOutcomes(json);
+    expect(outcomes.get(key('server only'))).toBe('failed');
+    expect(outcomes.get(key('both green'))).toBe('passed');
+    expect(outcomes.get(key('one mode'))).toBe('failed');
+    const verdict = judgeCoverage(coverage, outcomes);
+    expect(verdict).toMatchObject({ passed: [key('both green')], red: [key('server only'), key('one mode')], ok: false });
+  });
+
+  it('name a coverage title red on one mode with both modes, and fail the summary', () => {
+    const coverage = [key('server only')];
+    const { ok, markdown } = summarize([
+      {
+        layer: 'l4',
+        added: [],
+        coverage,
+        exempt: [],
+        coverageVerdict: judgeCoverage(coverage, playwrightCoverageOutcomes(json)),
+        disagreeing: disagreeingModes(coverage, playwrightProjectOutcomes(json)),
+      },
+    ]);
+    expect(ok).toBe(false);
+    expect(markdown).toContain(`\`${key('server only')}\`: fails on server, passes on wasm`);
+    expect(markdown).toContain('every render mode that runs it');
   });
 });
 

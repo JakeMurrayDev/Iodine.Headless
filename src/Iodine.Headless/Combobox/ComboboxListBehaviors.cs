@@ -799,8 +799,11 @@ internal sealed class ComboboxItemBehavior<TValue> : IAsyncDisposable
             index = root.FilteredIndexOf(value, NullItem);
         }
 
+        // CMB-STA-33 (ComboboxItem.tsx:51-56; CompositeList.tsx:77-81): the item registers no label, so the module resolves
+        // its text, as Base UI's CompositeList does; the closed trigger's typeahead with `items` sends the derived labels
+        // itself (ComboboxStore.TriggerTypeahead). Audit F2, 2026-12-01.
         id = index == -1 ? RenderedId.ConsumerId(consumerAttributes) : partId;
-        item!.SetRegistration(id, consumerAttributes, Disabled, focusableWhenDisabled: true, omitTabIndex: true, label: root.LabelOf(value), index: index);
+        item!.SetRegistration(id, consumerAttributes, Disabled, focusableWhenDisabled: true, omitTabIndex: true, index: index);
         root.RegisterRenderedValue(item, value, valueSupplied || ComboboxStore<TValue>.ValueAcceptsNull);
         context.Set(Selected, index ?? -1);
     }

@@ -480,7 +480,7 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
 
     // ComboboxTrigger.tsx:107-115 (CMB-KEY-12): enabled while single, not read-only and not disabled; the module checks the
     // closed state. With items the labels are the filtered values' (AriaCombobox.tsx:593-600, forceMount), else the mounted
-    // items' own.
+    // items' text (ComboboxList.tsx:109-112), filtered items given or not (audit F2, 2026-12-01).
     /// <inheritdoc />
     public override CompositeTypeaheadOptions? TriggerTypeahead
     {
@@ -491,7 +491,7 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
                 return null;
             }
 
-            if (!UsesCollection)
+            if (!State.HasItems)
             {
                 return s_renderedTypeahead;
             }
@@ -795,11 +795,12 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
         return details;
     }
 
-    // ComboboxTrigger.tsx:116-121: valuesRef[index] with the reason none; an index without a value selects nothing.
+    // ComboboxTrigger.tsx:116-121: valuesRef[index] with the reason none; an index without a value selects nothing. valuesRef
+    // is the filtered values with items, else the mounted items' (AriaCombobox.tsx:1073-1078, ComboboxItem.tsx:98-109).
     /// <inheritdoc />
     public override Task SelectTypeaheadMatchAsync(int index, EventSnapshot @event)
     {
-        if (TriggerTypeahead is null || IsOpen || !TryCandidateAt(index, out TValue value))
+        if (TriggerTypeahead is null || IsOpen || !TryTypeaheadValueAt(index, out TValue value))
         {
             return Task.CompletedTask;
         }
@@ -1782,11 +1783,11 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
         return index < renderedValues.Length ? renderedValues[index].Value : default!;
     }
 
-    private bool TryCandidateAt(int index, out TValue value)
+    private bool TryTypeaheadValueAt(int index, out TValue value)
     {
-        if (UsesCollection ? index >= 0 && index < filtered.Flat.Count : index >= 0 && index < renderedValues.Length && renderedValues[index].Present)
+        if (State.HasItems ? index >= 0 && index < filtered.Flat.Count : index >= 0 && index < renderedValues.Length && renderedValues[index].Present)
         {
-            value = UsesCollection ? filtered.Flat[index] : renderedValues[index].Value;
+            value = State.HasItems ? filtered.Flat[index] : renderedValues[index].Value;
             return true;
         }
 

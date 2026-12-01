@@ -22,10 +22,14 @@ internal sealed record NumberFieldKeyStepReport(string Key, string Text, int Rev
 
 // NUM-EVT-15 (NumberFieldInput.tsx:225-262)
 /// <summary>The payload of the <c>number-field</c> module's change report.</summary>
-/// <param name="Text">The text the input shows after an edit whose characters are all allowed.</param>
+/// <param name="Text">The text the input shows after an edit whose characters are all allowed, or the text it was reverted to.</param>
 /// <param name="Revision">The revision of this report, which C# echoes in its next options.</param>
 /// <param name="Event">The snapshot of the <c>input</c> event.</param>
-internal sealed record NumberFieldChangeReport(string Text, int Revision, EventSnapshot Event);
+/// <param name="Rejected">
+/// A value indicating whether the edit had a character the input does not accept and was reverted: it only marks the text
+/// as typed (NumberFieldInput.tsx:237; audit finding F13).
+/// </param>
+internal sealed record NumberFieldChangeReport(string Text, int Revision, EventSnapshot Event, bool Rejected = false);
 
 // NUM-EVT-16 (NumberFieldInput.tsx:406-445)
 /// <summary>The payload of the <c>number-field</c> module's paste report.</summary>
@@ -38,7 +42,8 @@ internal sealed record NumberFieldPasteReport(string Text, int Revision, EventSn
 /// <summary>The payload of the <c>number-field</c> module's wheel step report.</summary>
 /// <param name="Direction"><c>1</c> for a step up, <c>-1</c> for a step down.</param>
 /// <param name="Event">The snapshot of the <c>wheel</c> event, whose modifiers pick the amount.</param>
-internal sealed record NumberFieldWheelReport(int Direction, EventSnapshot Event);
+/// <param name="Revision">The revision of this report, which C# echoes in its next options (audit finding F7).</param>
+internal sealed record NumberFieldWheelReport(int Direction, EventSnapshot Event, int Revision = 0);
 
 // NUM-FRM-05
 /// <summary>The payload of the <c>number-field</c> module's autofill report.</summary>

@@ -391,25 +391,40 @@ describe('number-field module: the input role', () => {
       return { element, button, submits };
     }
 
-    it('port: waits for the answer, writes its hidden value and submits again with the submitter (F7, NUM-FRM-01)', () => {
-      const { input, hidden, handle } = mount({ ...EN_US, hidden: '' });
-      const { button, submits } = form(input, hidden);
+    // The `form` module writes the hidden input's value from its own update, in either order with this module's; the held
+    // submit goes once both arrived, in a microtask after the write (the `form` module's validity report goes first).
+    for (const order of ['the echo first', 'the hidden value first'] as const) {
+      it(`port: waits for C#'s answer and the hidden input's value, ${order}, then submits again with the submitter (F7, NUM-FRM-01)`, async () => {
+        const { input, hidden, handle } = mount({ ...EN_US, hidden: '' });
+        const { button, submits } = form(input, hidden);
 
-      type(input, '50');
-      button.click();
-      expect(submits).toEqual([]);
+        type(input, '50');
+        button.click();
+        expect(submits).toEqual([]);
 
-      handle.update(optionsJson({ value: '50', revision: 1, hidden: '50' }));
+        if (order === 'the echo first') {
+          handle.update(optionsJson({ value: '50', revision: 1, hidden: '50' }));
+          await Promise.resolve();
+          expect(submits).toEqual([]);
+          hidden.value = '50';
+        } else {
+          hidden.value = '50';
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          expect(submits).toEqual([]);
+          handle.update(optionsJson({ value: '50', revision: 1, hidden: '50' }));
+        }
+        await new Promise((resolve) => setTimeout(resolve, 0));
 
-      expect(hidden.value).toBe('50');
-      expect(submits).toEqual([{ value: '50', submitter: 'go' }]);
-    });
+        expect(submits).toEqual([{ value: '50', submitter: 'go' }]);
+      });
+    }
 
     it('port: a submit after C# answered every report goes through at once (F7)', () => {
       const { input, hidden, handle } = mount(EN_US);
       const { button, submits } = form(input, hidden);
       type(input, '5');
       handle.update(optionsJson({ value: '5', revision: 1, hidden: '5' }));
+      hidden.value = '5';
 
       button.click();
 

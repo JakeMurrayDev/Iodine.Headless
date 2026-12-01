@@ -21,6 +21,13 @@ internal sealed record NumberFieldOptions : TwinOptions
     /// <summary>Gets the input role's configuration, or <see langword="null"/> to keep the last one the module received.</summary>
     /// <value>The configuration, sent when it changes.</value>
     public NumberFieldInputOptions? Input { get; init; }
+
+    // Audit finding F7 (2026-12-01): a submit that comes before C# answered the input's reports waits for this update and for
+    // the `form` module's write of this value into the hidden input, which arrive in either order; the `form` module reports
+    // the hidden input's validity in that write's update, so the submit reaches C# after the report.
+    /// <summary>Gets the hidden input's value, or <see langword="null"/> to keep the last one the module received.</summary>
+    /// <value>The serialized value C# holds, sent when it changes.</value>
+    public string? Hidden { get; init; }
 }
 
 // NUM-KEY-02, NUM-KEY-07, NUM-KEY-09, NUM-KEY-11, NUM-PTR-07, NUM-PTR-09, NUM-EDGE-03 (decision 7 (a); issue 277, 6b).

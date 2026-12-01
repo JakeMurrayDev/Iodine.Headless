@@ -77,6 +77,7 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
     private bool scrubbing;
     private Task reports = Task.CompletedTask;
     private int refreshedRevision;
+    private string serializedValue = string.Empty;
     private NumberFieldRootState? state;
     private RenderFragment? cascade;
     private RenderFragment? cascadedContent;
@@ -355,6 +356,10 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
     /// <summary>Gets the hidden input, once rendered.</summary>
     internal ElementReference? HiddenInput => hiddenInput;
 
+    // Audit finding F7: the input part sends it with its options, so a submit held for C#'s answer finds it current.
+    /// <summary>Gets the hidden input's value: the stored value serialized, or <see cref="string.Empty"/> when empty.</summary>
+    internal string SerializedValue => serializedValue;
+
     // The scrub role focuses the visible input on a mouse press (NUM-FOC-04): the input part publishes its element here.
     /// <summary>Gets or sets the visible input's element, once a <see cref="NumberFieldInput"/> rendered one.</summary>
     internal ElementReference? InputElement { get; set; }
@@ -420,7 +425,7 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
         }
 
         double? current = CurrentValue;
-        await fieldHalf!.AfterRenderAsync(InputId, mountedInputs > 0, hiddenInput, BoxedValue(), valueVersion, Serialize(current), current.HasValue);
+        await fieldHalf!.AfterRenderAsync(InputId, mountedInputs > 0, hiddenInput, BoxedValue(), valueVersion, serializedValue, current.HasValue);
         if (!hiddenValueHandedOver && fieldHalf.TwinAttached.IsCompleted)
         {
             hiddenValueHandedOver = true;
@@ -445,7 +450,7 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
         // The handover at attach (ADR 04 Amendments 2026-10-18): the value is rendered until the `form` module owns it.
         if (!hiddenValueHandedOver)
         {
-            renderedHiddenValue = Serialize(CurrentValue);
+            renderedHiddenValue = serializedValue;
         }
 
         string? name = EffectiveName;
@@ -771,8 +776,9 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
     /// <param name="text">The text the input shows.</param>
     /// <param name="revision">The revision of the module's report, echoed in the next options.</param>
     /// <param name="snapshot">The input event.</param>
+    /// <param name="rejected"><see langword="true"/> when the module reverted an edit with a character the input does not accept.</param>
     /// <returns>A task that completes when the request has run.</returns>
-    internal async Task HandleInputChangeAsync(string text, int revision, EventSnapshot snapshot)
+    internal async Task HandleInputChangeAsync(string text, int revision, EventSnapshot snapshot, bool rejected = false)
     {
         echoedRevision = Math.Max(echoedRevision, revision);
         if (EffectiveDisabled || ReadOnly)
@@ -781,7 +787,15 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
             return;
         }
 
+        // NumberFieldInput.tsx:237 marks the text as typed before it checks the characters, so a reverted edit (an IME
+        // commit, a drop, a script) still makes the next step parse the text the input shows (audit finding F13).
         AllowInputSync = false;
+        if (rejected)
+        {
+            Refresh();
+            return;
+        }
+
         if (NumberParser.IsBlank(text))
         {
             SetInputValue(text);
@@ -814,12 +828,15 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
     /// <returns>A task that completes when the request has run.</returns>
     internal async Task HandleInputPasteAsync(string text, int revision, EventSnapshot snapshot)
     {
+        // Audit finding F4: the paste's revision is echoed whatever happens to it, or the module, a revision ahead, drops
+        // every later text C# sends; a paste that does not parse changes nothing and the text stays as it was.
+        echoedRevision = Math.Max(echoedRevision, revision);
         if (EffectiveDisabled || ReadOnly || NumberParser.Parse(text, Culture, Format) is not double parsed)
         {
+            Refresh();
             return;
         }
 
-        echoedRevision = Math.Max(echoedRevision, revision);
         AllowInputSync = false;
 
         // NumberFieldInput.tsx:450-451 sets the value and the text in one React batch; here the change's own render (on
@@ -834,9 +851,11 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
     /// <summary>Applies a wheel step of the focused input.</summary>
     /// <param name="direction"><c>1</c> to step up, <c>-1</c> to step down.</param>
     /// <param name="snapshot">The wheel event.</param>
+    /// <param name="revision">The revision of the module's report, echoed in the next options; 0 for none.</param>
     /// <returns>A task that completes when the step and its commit have run.</returns>
-    internal async Task HandleWheelStepAsync(int direction, EventSnapshot snapshot)
+    internal async Task HandleWheelStepAsync(int direction, EventSnapshot snapshot, int revision = 0)
     {
+        echoedRevision = Math.Max(echoedRevision, revision);
         if (EffectiveDisabled || ReadOnly || !AllowWheelScrub)
         {
             return;
@@ -1025,6 +1044,9 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
 #pragma warning disable IOD2005
             boxedValue = current is double number ? number : null;
 #pragma warning restore IOD2005
+
+            // The hidden input's value, serialized once per committed value for the `form` and `number-field` modules.
+            serializedValue = Serialize(current);
         }
 
         // NUM-STA-06: while sync is allowed the text is the formatted value after every update of the field's own.
@@ -1053,6 +1075,9 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
         }
 
         state = new NumberFieldRootState(current, inputValue, Required, disabled, ReadOnly, scrubbing, snapshot.Touched, snapshot.Dirty, snapshot.Valid, snapshot.Filled, snapshot.Focused);
+
+        // The parts render from the notification, the input with the echoed revision (Report's guarantee).
+        refreshedRevision = echoedRevision;
         context.SetState(state);
         return true;
     }

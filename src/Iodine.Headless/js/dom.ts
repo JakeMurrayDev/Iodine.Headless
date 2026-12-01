@@ -861,6 +861,30 @@ export function writeTextValue(input: HTMLInputElement | HTMLTextAreaElement, va
   return true;
 }
 
+// Audit finding F8 of the NumberField audit (2026-12-01): Base UI's NumberField input stops its step keys with React's
+// stopPropagation before an ancestor's React handler (a toolbar's composite navigation) sees them. Here the composite
+// listens natively on its element and the number field's gate on the document, after it; the input marks the keys its gate
+// will take in the target phase, and the composite leaves a marked key that nothing on the input prevented.
+const claimedKey = Symbol('iodine.claimedKey');
+type ClaimableEvent = Event & { [claimedKey]?: true };
+
+/**
+ * Marks a keydown as one a control handles itself, so an ancestor's keyboard navigation leaves it.
+ * @param event The keydown, in the target phase on the control.
+ */
+export function claimKey(event: Event): void {
+  (event as ClaimableEvent)[claimedKey] = true;
+}
+
+/**
+ * Determines whether a keydown was claimed by the control it targets and not prevented by any listener on it since.
+ * @param event The keydown.
+ * @returns Whether an ancestor's navigation should leave the key to the control.
+ */
+export function isKeyClaimed(event: Event): boolean {
+  return (event as ClaimableEvent)[claimedKey] === true && !event.defaultPrevented;
+}
+
 /** Whether an IME composition is in progress in a text control, from its composition events. */
 export interface CompositionTracker {
   /** Returns whether a composition has started and not yet ended. */

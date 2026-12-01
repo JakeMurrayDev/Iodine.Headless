@@ -22,7 +22,7 @@
 // the focus-driven selection (ADR 04 Amendments 2026-10-20).
 import { dispatchClickWithModifiers, findHiddenInput, isElementDisabled } from './button';
 import { decide } from './decide';
-import { activeElement, closest, contains, getTarget, isElement, isElementVisible, isHiddenByStyles, isHTMLElement, ownerDocument, platform } from './dom';
+import { activeElement, closest, contains, getTarget, isElement, isElementVisible, isHiddenByStyles, isHTMLElement, isKeyClaimed, ownerDocument, platform } from './dom';
 import { eventInfo, type EventInfo } from './event-info';
 import { enqueueFocus } from './focus-manager';
 import {
@@ -1886,6 +1886,12 @@ function attachGroup(
     const current = options;
     const isHomeOrEnd = event.key === HOME || event.key === END;
     if (!COMPOSITE_KEYS.has(event.key) || (!current.enableHomeAndEndKeys && isHomeOrEnd)) {
+      return false;
+    }
+
+    // A key a control inside the root claimed for itself, which Base UI's control stops before this handler (a number
+    // field's step keys, NumberFieldInput.tsx:377-379; dom.ts `claimKey`), unless a listener on the control prevented it.
+    if (isKeyClaimed(event)) {
       return false;
     }
 

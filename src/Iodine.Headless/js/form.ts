@@ -160,6 +160,9 @@ const VALIDITY_KEYS = [
 // reads the same base state as the control's handle.
 const ownership = Symbol('iodine.form.ownership');
 const liveHandle = Symbol('iodine.form.handle');
+// FRM-EVT-01 (audit F6): set on a form element while its form handle is attached. The library's JS initializer (a bundle of
+// its own, so the key is the global registry's) prevents a native submission of a `form[data-iodine-form]` without it.
+const formAttached = Symbol.for('iodine.form.attached');
 // FRM-DOM-02/03, design point F6 (settled by the orchestrator 2026-10-23; ADR 04 §3's one-way contract): the forms of the
 // page by the token C# draws and never renders, each with the controls enrolled on it. The one module-level registry of
 // the module (js/CONTEXT.md): a control and its form attach in either order, so a control enrols by token, and resolves its
@@ -881,6 +884,7 @@ function attachForm(element: HTMLElement, initial: FormSubmitOptions, twinRefere
   if (record) {
     record.element = element;
   }
+  (element as HTMLElement & { [formAttached]?: boolean })[formAttached] = true;
 
   // FRM-EVT-01, FFI-EVT-01 (audit F5): what each enrolled control held when it was last read for C#, so a re-issued
   // submission posts only values C# validated.
@@ -984,6 +988,7 @@ function attachForm(element: HTMLElement, initial: FormSubmitOptions, twinRefere
     },
     dispose() {
       element.removeEventListener('submit', onSubmit);
+      delete (element as HTMLElement & { [formAttached]?: boolean })[formAttached];
       if (record && token !== null && record.element === element) {
         record.element = null;
         releaseFormRecord(token, record);

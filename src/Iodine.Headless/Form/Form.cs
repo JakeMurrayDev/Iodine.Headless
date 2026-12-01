@@ -35,6 +35,9 @@ public sealed class Form : PartBase<EmptyState>
 {
     private const string DefaultTag = "form";
 
+    // The marker of a form whose native submissions the initializer prevents until the form module attaches (audit F6).
+    private const string GuardAttribute = "data-iodine-form";
+
     private readonly RenderFragment renderPart;
     private readonly FormScope scope = new();
     private readonly Action scopeChanged;
@@ -275,6 +278,14 @@ public sealed class Form : PartBase<EmptyState>
         if (NoValidate)
         {
             attributes.Set("novalidate", true);
+        }
+
+        // FRM-EVT-01 (audit F6): a form that will run interactively carries the marker the library's JS initializer guards
+        // until the form module attaches (prerendered and first-render markup included); a statically rendered one does not,
+        // so the browser submits it as any form.
+        if (AssignedRenderMode is not null)
+        {
+            attributes.Set(GuardAttribute, true);
         }
 
         // A substitute callback leaves no element reference: the form's handle is an id it renders, drawn in the first

@@ -163,7 +163,8 @@ test.describe('collation', () => {
     expect(Object.fromEntries(asserted.map((row) => [key(row), filter[key(row)]]))).toEqual(Object.fromEntries(asserted.map((row) => [key(row), intl(row)])));
   });
 
-  test('port: on WebAssembly, whose ICU data has no search collations, a row that needs one compares under the culture\'s standard collation', async ({ page, mode }) => {
+  // `@coverage`: it pins the runtime's profile, which the old comparer had too (the standard collation on WebAssembly).
+  test('port: on WebAssembly, whose ICU data has no search collations, a row that needs one compares under the culture\'s standard collation', { tag: '@coverage' }, async ({ page, mode }) => {
     test.skip(mode !== 'wasm', 'Server runs CoreCLR, whose ICU data has the search collations; the first title asserts these rows there');
     const { search, filter, standard } = await answers(page, mode);
     expect(search).toBe('absent');
@@ -195,7 +196,8 @@ test.describe('browser culture', () => {
   }
 
   for (const [testCase, role, article] of [['autocomplete', 'option', 'an'], ['combobox', 'option', 'a'], ['menu', 'menuitem', 'a']] as const) {
-    test(`port: ${article} ${testCase} filter without a Culture matches under the browser's locale on both modes`, async ({ browser, mode }) => {
+    // `@coverage-wasm`: the defect was Server's; on WebAssembly the runtime's culture was the browser's language already.
+    test(`port: ${article} ${testCase} filter without a Culture matches under the browser's locale on both modes`, { tag: '@coverage-wasm' }, async ({ browser, mode }) => {
       const { page, context } = await openInLocale(browser, 'tr-TR', mode, testCase);
       try {
         await page.getByTestId('input').click();
@@ -210,7 +212,7 @@ test.describe('browser culture', () => {
 
   // On Server the locale is read after the first interactive render and arrives a round trip later (150 ms each way here);
   // a text typed before it stays as typed, reported once, and the list is filtered again under the new culture.
-  test('port: a text typed before the browser\'s locale arrives stays as typed, and the list filters again under the locale', async ({ browser, mode }) => {
+  test('port: a text typed before the browser\'s locale arrives stays as typed, and the list filters again under the locale', { tag: '@coverage-wasm' }, async ({ browser, mode }) => {
     const { page, fixture, context } = await openInLocale(browser, 'tr-TR', mode, 'autocomplete', 150);
     try {
       await page.getByTestId('input').click();

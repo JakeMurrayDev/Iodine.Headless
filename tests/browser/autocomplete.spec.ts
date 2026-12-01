@@ -531,7 +531,8 @@ test.describe('<Autocomplete.Root />', () => {
 // 75 ms each way, 3 runs). A capture `click` listener schedules a 0 ms task: a submission before it ran is inside the
 // click's task.
 test.describe('<Autocomplete.Root /> Server relaxations (ADR 01)', () => {
-  test('port: with submitOnItemClick an item press submits the filled text inside the click on WebAssembly and round trips later on Server', async ({ page, mode }) => {
+  // `@coverage`: it measures and pins behaviour the base had (ADR 01's row), no change of this branch.
+  test('port: with submitOnItemClick an item press submits the filled text inside the click on WebAssembly and round trips later on Server', { tag: '@coverage' }, async ({ page, mode }) => {
     if (mode === 'server') {
       await delayCircuit(page, 75);
     }

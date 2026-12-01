@@ -72,7 +72,7 @@ test.describe('<Autocomplete.Root />', () => {
     // `new FormData(form).get('search')`. The port's Form prevents the browser's first `submit` and re-issues it once C# lets
     // it through (FRM-EVT-01, the `form` module), so the listener reads the submission the browser would perform: the event
     // that reaches it not yet prevented.
-    test('submits the popup input value through native FormData when rendering a field-aware input', async ({ page, mode }) => {
+    test('submits the popup input value through native FormData when rendering a field-aware input', { tag: '@coverage' }, async ({ page, mode }) => {
       await goto(page, mode, 'field-aware-popup');
       await page.evaluate(() => {
         (window as unknown as { submitted: string[] }).submitted = [];

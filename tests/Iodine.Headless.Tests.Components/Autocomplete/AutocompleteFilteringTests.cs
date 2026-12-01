@@ -57,7 +57,9 @@ public sealed class AutocompleteFilteringTests : IDisposable
 
     // The audit's AUT F8 (2026-12-01): the `both` row of Base UI's parameterized titles (AutocompleteRoot.test.tsx:1407-1437,
     // :1802-1833), which filters by the separate filter query (AUT-STR-03's `filterQuery`), with Base UI's items and order.
+    // Coverage ports: the behaviour was there, the titles were not.
     [Fact(DisplayName = "mode=\"both\": uses the locale when applying the default filter")]
+    [Trait("Coverage", "audit-2026-12-01-AUT-F8")]
     [Trait("Requirement", "AUT-API-10")]
     [Trait("Requirement", "AUT-STA-07")]
     [Trait("Requirement", "AUT-STR-03")]
@@ -78,6 +80,7 @@ public sealed class AutocompleteFilteringTests : IDisposable
     }
 
     [Fact(DisplayName = "mode=\"both\": uses a custom filter instead of the locale-aware default")]
+    [Trait("Coverage", "audit-2026-12-01-AUT-F8")]
     [Trait("Requirement", "AUT-API-09")]
     public async Task Both_mode_uses_a_custom_filter_instead_of_the_default()
     {

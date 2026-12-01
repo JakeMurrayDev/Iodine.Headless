@@ -28,6 +28,10 @@
 
     private static readonly string s_searchCollation = SearchCollation();
 
+    // Intl's `sensitivity: 'base'` as CompareOptions, spelled out here rather than read from the library, so the fixture
+    // measures the runtime's data alone and builds against any revision of the filter (the red check runs it on the base).
+    private const CompareOptions BaseSensitivity = CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace | CompareOptions.IgnoreKanaType | CompareOptions.IgnoreWidth;
+
     private string globalization = string.Empty;
 
     protected override void OnInitialized()
@@ -54,7 +58,7 @@
     {
         try
         {
-            return CompareInfo.GetCompareInfo("cs-CZ-u-co-search-ka-shifted").Compare("\u010d", "c", CollatorFilter.DefaultOptions) == 0 ? "present" : "absent";
+            return CompareInfo.GetCompareInfo("cs-CZ-u-co-search-ka-shifted").Compare("\u010d", "c", BaseSensitivity) == 0 ? "present" : "absent";
         }
         catch (CultureNotFoundException)
         {
@@ -67,14 +71,15 @@
         CompareInfo standard;
         try
         {
-            standard = CompareInfo.GetCompareInfo(CollatorFilter.SearchName(locale).Replace("-co-search", "", StringComparison.Ordinal));
+            // The table's locales are plain language-region tags.
+            standard = CompareInfo.GetCompareInfo(locale + "-u-ka-shifted");
         }
         catch (CultureNotFoundException)
         {
             return "culture-not-found";
         }
 
-        const CompareOptions options = CollatorFilter.DefaultOptions;
+        const CompareOptions options = BaseSensitivity;
         bool contains = query.Length == 0;
         for (int i = 0; !contains && i <= text.Length - query.Length; i++)
         {

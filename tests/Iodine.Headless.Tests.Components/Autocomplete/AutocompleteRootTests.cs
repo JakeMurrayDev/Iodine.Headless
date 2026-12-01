@@ -151,8 +151,10 @@ public sealed class AutocompleteRootTests : IDisposable
         Assert.All(cut.FindAll("[role=option]"), item => Assert.False(item.HasAttribute("aria-selected") && item.GetAttribute("aria-selected") == "true"));
     }
 
-    // The audit's AUT F8 (2026-12-01): AutocompleteRoot.test.tsx:19-24, the Separator with no Root (AUT-STR-05).
+    // The audit's AUT F8 (2026-12-01): AutocompleteRoot.test.tsx:19-24, the Separator with no Root (AUT-STR-05). A coverage
+    // port: the behaviour was there, the title was not.
     [Fact(DisplayName = "exposes the orientation attribute rendered by Separator")]
+    [Trait("Coverage", "audit-2026-12-01-AUT-F8")]
     [Trait("Requirement", "AUT-STR-05")]
     [Trait("Requirement", "CMB-DOM-16")]
     public void Exposes_the_orientation_attribute_rendered_by_Separator()

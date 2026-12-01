@@ -759,7 +759,8 @@ describe('the viewport attached before the portal\'s move', () => {
     expect(session.listeners.size).toBe(0);
   });
 
-  it('port: a marked element outside a portal\'s popup, or naming a session whose trigger is not open, gets no role at the module\'s load', async () => {
+  // A guard of the marker's limits: the base, which reads no marker, gives such an element no role either (ADR 11's coverage tag).
+  it('port: a marked element outside a portal\'s popup, or naming a session whose trigger is not open, gets no role at the module\'s load', { tags: ['coverage'] }, async () => {
     const references = session.references;
     const outside = document.createElement('div');
     outside.setAttribute('data-iodine-viewport', 'session');

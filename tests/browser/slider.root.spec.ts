@@ -79,6 +79,93 @@ test.describe('Slider', () => {
     expect(await recordedStarts(page)).not.toContain('60%');
   });
 
+  // F1 of the slider audit (2026-12-01): within a round trip the module computes the next key on the optimistic value of a
+  // key C# has not answered. Base UI computes both keys from 25, so a consumer that cancels 26 sees 26 twice and the value
+  // stays 25. The hold keeps C#'s answers from the module until both keys were sent.
+  test('port: a key pressed while a refused key is unanswered is computed again from the restored value', async ({ page, mode }) => {
+    test.skip(mode !== 'server', 'Only the Server circuit can be held.');
+    const hold = await holdCircuit(page, {
+      armOn: (text) => text.includes('OnValueRequest'),
+      from: (text) => text.includes('update') && text.includes('revision'),
+    });
+    const fixture = await open(page, mode, { value: '25', cancelAt: '26' });
+    const input = fixture.getByRole('slider');
+    const thumb = fixture.getByTestId('thumb-0');
+    await input.focus();
+
+    hold.arm();
+    await page.keyboard.press('ArrowRight');
+    await expect(thumb).toHaveCSS('inset-inline-start', '26px');
+    await page.keyboard.press('ArrowRight');
+    await expect(thumb).toHaveCSS('inset-inline-start', '27px');
+    await hold.release();
+
+    await expect(fixture).toHaveAttribute('data-changes', '26:keyboard:0 26:keyboard:0');
+    await settle(fixture);
+    await expect(fixture).toHaveAttribute('data-changes', '26:keyboard:0 26:keyboard:0');
+    await expect(fixture).toHaveAttribute('data-commits', '');
+    await expect(input).toHaveAttribute('aria-valuenow', '25');
+    await expect(thumb).toHaveCSS('inset-inline-start', '25px');
+  });
+
+  // F1, failure scenario 2: a refused move, then a swap the module computed on its optimistic value. Base UI computes the
+  // swap from the values at the press and keeps it: the swapped thumb stays pressed and focused, and the next move drags it.
+  test('port: a swap computed on a move C# refused is computed again and keeps the swapped thumb', async ({ page, mode }) => {
+    test.skip(mode !== 'server', 'Only the Server circuit can be held.');
+    const hold = await holdCircuit(page, {
+      armOn: (text) => text.includes('OnValueRequest'),
+      from: (text) => text.includes('update') && text.includes('revision'),
+    });
+    const fixture = await open(page, mode, { values: '20,40', collision: 'swap', cancelAt: '30' });
+    const inputs = fixture.getByRole('slider');
+    const box = await origin(fixture);
+    await page.mouse.move(box.x + 20, box.y + 5);
+    await page.mouse.down();
+    await expect(inputs.nth(0)).toBeFocused();
+
+    hold.arm();
+    await page.mouse.move(box.x + 30, box.y + 5);
+    await expect.poll(() => lastChange(fixture)).toBe('[30,40]:drag:0');
+    await page.mouse.move(box.x + 50, box.y + 5);
+    await expect(inputs.nth(1)).toBeFocused();
+    await hold.release();
+
+    await expect.poll(() => lastChange(fixture)).toBe('[40,50]:drag:1');
+    await expect(inputs.nth(1)).toBeFocused();
+    await page.mouse.move(box.x + 45, box.y + 5);
+    await page.mouse.up();
+    await expect(fixture).toHaveAttribute('data-commits', '[40,45]:drag');
+    expect(entries(await fixture.getAttribute('data-changes'))).toEqual(['[30,40]:drag:0', '[40,50]:drag:1', '[40,45]:drag:1']);
+  });
+
+  // F1: the in-flight form of "keeps the original pressed thumb after a canceled swap and commits the next accepted move",
+  // whose second move is made before C#'s rollback of the first reaches the module (the title below settles first).
+  test('port: keeps the original pressed thumb after a canceled swap and commits the next accepted move made before the rollback arrives', async ({ page, mode }) => {
+    test.skip(mode !== 'server', 'Only the Server circuit can be held.');
+    const hold = await holdCircuit(page, {
+      armOn: (text) => text.includes('OnValueRequest'),
+      from: (text) => text.includes('update') && text.includes('revision'),
+    });
+    const fixture = await open(page, mode, { values: '20,40', collision: 'swap', cancelAbove: '60' });
+    const firstInput = fixture.getByRole('slider').first();
+    const box = await origin(fixture);
+    await firstInput.focus();
+    await page.mouse.move(box.x + 20, box.y + 5);
+    await page.mouse.down();
+
+    hold.arm();
+    await page.mouse.move(box.x + 70, box.y + 5);
+    await expect.poll(() => lastChange(fixture)).toBe('[40,70]:drag:1');
+    await page.mouse.move(box.x + 30, box.y + 5);
+    await hold.release();
+
+    await expect.poll(() => lastChange(fixture)).toBe('[30,40]:drag:0');
+    await expect(firstInput).toBeFocused();
+    await page.mouse.up();
+    await expect(fixture).toHaveAttribute('data-commits', '[30,40]:drag');
+    expect(entries(await fixture.getAttribute('data-changes'))).toEqual(['[40,70]:drag:1', '[30,40]:drag:0']);
+  });
+
   test('port: keys move the thumb and report', async ({ page, mode }) => {
     const fixture = await gotoFixture(page, mode, 'slider-basic');
     await expect(fixture).toHaveAttribute('data-attached', 'true');

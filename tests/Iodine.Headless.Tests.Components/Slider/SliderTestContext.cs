@@ -114,12 +114,17 @@ public sealed class SliderTestContext : IDisposable
     internal CompositeTwin ThumbListTwin() =>
         ((DotNetObjectReference<CompositeTwin>)CompositeModule.Invocations["attach"][^1].Arguments[2]!).Value;
 
-    /// <summary>Reports a value request, as the module does after its optimistic move.</summary>
-    internal Task<int> RequestAsync<TComponent>(IRenderedComponent<TComponent> cut, string reason, int activeThumbIndex, double[] values, string? eventJson = null)
+    /// <summary>
+    /// Reports a value request, as the module does after its optimistic move. The request's base revision is the revision of
+    /// the last update sent (the module applied it before it acted) unless <paramref name="baseRevision"/> names an older one
+    /// (the module acted before an update reached it, as on Server within a round trip).
+    /// </summary>
+    internal Task<int> RequestAsync<TComponent>(IRenderedComponent<TComponent> cut, string reason, int activeThumbIndex, double[] values, string? eventJson = null, int? baseRevision = null)
         where TComponent : IComponent
     {
         int next = ++revision;
-        string json = $$"""{"reason":"{{reason}}","activeThumbIndex":{{activeThumbIndex}},"values":{{JsonSerializer.Serialize(values)}},"event":{{eventJson ?? (reason == "keyboard" ? KeyJson() : reason == "input-change" ? InputJson() : PointerJson())}},"revision":{{next}}}""";
+        int applied = baseRevision ?? (SliderModule.Invocations["attach"].Count > 0 ? LastOptions.GetProperty("revision").GetInt32() : 0);
+        string json = $$"""{"reason":"{{reason}}","activeThumbIndex":{{activeThumbIndex}},"values":{{JsonSerializer.Serialize(values)}},"event":{{eventJson ?? (reason == "keyboard" ? KeyJson() : reason == "input-change" ? InputJson() : PointerJson())}},"revision":{{next}},"baseRevision":{{applied}}}""";
         SliderTwin twin = SliderTwin();
         return cut.InvokeAsync(() => twin.OnValueRequest(json)).ContinueWith(_ => next, TaskScheduler.Default);
     }

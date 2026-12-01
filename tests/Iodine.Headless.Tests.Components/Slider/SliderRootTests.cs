@@ -401,6 +401,138 @@ public sealed class SliderRootTests : IDisposable
         Assert.Equal(51, options.GetProperty("values")[0].GetDouble());
     }
 
+    // F1 of the slider audit (2026-12-01): on Server the module computes the next key on the optimistic value of one C# has
+    // not answered yet. Base UI computes both keys from 25, so a consumer that cancels 26 sees 26 twice and the value stays
+    // 25; a 27 computed on the refused 26 is dropped with no callback, and the update tells the module so.
+    [Fact(DisplayName = "port: a request computed on a value C# refused is dropped without a callback")]
+    [Trait("Requirement", "SLD-EVT-03")]
+    [Trait("Requirement", "SLD-PTR-10")]
+    public async Task Port_a_request_computed_on_a_value_csharp_refused_is_dropped_without_a_callback()
+    {
+        List<double> changes = [];
+        IRenderedComponent<SliderRoot> cut = Context.Render<SliderRoot>(p => p
+            .Add(x => x.DefaultValue, 25)
+            .Add(x => x.OnValueChange, (ValueChangeEventArgs<double> e) =>
+            {
+                changes.Add(e.Value);
+                if (e.Value == 26)
+                {
+                    e.Details.Cancel();
+                }
+            })
+            .AddChildContent(Anatomy()));
+
+        await test.RequestAsync(cut, "keyboard", 0, [26], baseRevision: 0);
+        int dropped = await test.RequestAsync(cut, "keyboard", 0, [27], baseRevision: 0);
+
+        Assert.Equal([26], changes);
+        Assert.Equal("25", Inputs(cut)[0].GetAttribute("aria-valuenow"));
+        JsonElement options = test.LastOptions;
+        Assert.Equal(dropped, options.GetProperty("revision").GetInt32());
+        Assert.False(options.GetProperty("rollback").GetBoolean());
+        Assert.True(options.GetProperty("stale").GetBoolean());
+        Assert.Equal(25, options.GetProperty("values")[0].GetDouble());
+    }
+
+    [Fact(DisplayName = "port: a request computed after the module applied the rollback is handled")]
+    [Trait("Requirement", "SLD-EVT-03")]
+    public async Task Port_a_request_computed_after_the_module_applied_the_rollback_is_handled()
+    {
+        List<double> changes = [];
+        IRenderedComponent<SliderRoot> cut = Context.Render<SliderRoot>(p => p
+            .Add(x => x.DefaultValue, 25)
+            .Add(x => x.OnValueChange, (ValueChangeEventArgs<double> e) =>
+            {
+                changes.Add(e.Value);
+                if (e.Value == 26)
+                {
+                    e.Details.Cancel();
+                }
+            })
+            .AddChildContent(Anatomy()));
+
+        int refused = await test.RequestAsync(cut, "keyboard", 0, [26], baseRevision: 0);
+        await test.RequestAsync(cut, "keyboard", 0, [24], baseRevision: refused);
+
+        Assert.Equal([26, 24], changes);
+        Assert.Equal("24", Inputs(cut)[0].GetAttribute("aria-valuenow"));
+    }
+
+    // F3 of the slider audit: on Server a move or a release the module sent before the disabling render reached it arrives
+    // after C# disabled the slider. Base UI's disable effect stops listening, so no change and no commit follow a disable.
+    [Fact(DisplayName = "port: a request and a release that reach C# after the slider was disabled change and commit nothing")]
+    [Trait("Requirement", "SLD-PTR-17")]
+    [Trait("Requirement", "SLD-EDGE-15")]
+    public async Task Port_a_request_and_a_release_that_reach_csharp_after_the_slider_was_disabled_change_and_commit_nothing()
+    {
+        List<double> changes = [];
+        List<double> commits = [];
+        RenderFragment anatomy = Anatomy();
+        void Parameters(ComponentParameterCollectionBuilder<SliderRoot> p, bool disabled) => p
+            .Add(x => x.DefaultValue, 0)
+            .Add(x => x.Disabled, disabled)
+            .Add(x => x.OnValueChange, (ValueChangeEventArgs<double> e) => changes.Add(e.Value))
+            .Add(x => x.OnValueCommitted, (ValueCommittedEventArgs<double> e) => commits.Add(e.Value))
+            .AddChildContent(anatomy);
+        IRenderedComponent<SliderRoot> cut = Context.Render<SliderRoot>(p => Parameters(p, disabled: false));
+        await test.GestureAsync(cut, active: true, dragging: true);
+        await test.RequestAsync(cut, "track-press", 0, [21]);
+
+        cut.Render(p => Parameters(p, disabled: true));
+        await test.RequestAsync(cut, "drag", 0, [30], baseRevision: 1);
+        await test.GestureAsync(cut, active: false, dragging: false, commit: true);
+
+        Assert.Equal([21], changes);
+        Assert.Empty(commits);
+        Assert.Equal("21", Inputs(cut)[0].GetAttribute("aria-valuenow"));
+        Assert.True(test.LastOptions.GetProperty("rollback").GetBoolean());
+    }
+
+    // F7 of the slider audit: Base UI's release commits the last value of the pointer interaction
+    // (`currentInteractionValueRef`, set only by `setValueFromPointer`), with the reason of the last applied change.
+    [Fact(DisplayName = "port: a key pressed during a pointer gesture leaves the release to commit the last pointer value")]
+    [Trait("Requirement", "SLD-PTR-11")]
+    [Trait("Requirement", "SLD-EVT-05")]
+    [Trait("Requirement", "SLD-STA-23")]
+    public async Task Port_a_key_pressed_during_a_pointer_gesture_leaves_the_release_to_commit_the_last_pointer_value()
+    {
+        List<string> commits = [];
+        IRenderedComponent<SliderRoot> cut = Context.Render<SliderRoot>(p => p
+            .Add(x => x.DefaultValue, 0)
+            .Add(x => x.OnValueCommitted, (ValueCommittedEventArgs<double> e) => commits.Add($"{e.Value}:{e.Details.Reason.ToLiteral()}"))
+            .AddChildContent(Anatomy()));
+
+        await test.GestureAsync(cut, active: true, dragging: true);
+        await test.RequestAsync(cut, "drag", 0, [20]);
+        await test.RequestAsync(cut, "keyboard", 0, [21]);
+        await test.GestureAsync(cut, active: false, dragging: false, commit: true);
+
+        Assert.Equal(["21:keyboard", "20:keyboard"], commits);
+    }
+
+    // F8 of the slider audit: on WebAssembly the `press` decision runs the Control's consumer onpointerdown inside the
+    // dispatch, and Blazor's own dispatch of that event is skipped. A listener between the Control and the document that stops
+    // the event keeps Blazor from dispatching it at all; the next pointerdown Blazor dispatches is another event and runs the
+    // consumer's handler.
+    [Fact(DisplayName = "port: a decided press that Blazor never dispatched does not swallow the next pointerdown")]
+    [Trait("Requirement", "SLD-API-28")]
+    [Trait("Requirement", "SLD-EVT-09")]
+    public async Task Port_a_decided_press_that_Blazor_never_dispatched_does_not_swallow_the_next_pointerdown()
+    {
+        List<long> buttons = [];
+        IRenderedComponent<SliderRoot> cut = Context.Render<SliderRoot>(p => p.Add(x => x.DefaultValue, 0).AddChildContent(
+            Part<SliderControl>(c => c
+                .AddUnmatched("data-testid", "control")
+                .AddUnmatched("onpointerdown", EventCallback.Factory.Create<Microsoft.AspNetCore.Components.Web.PointerEventArgs>(this, e => buttons.Add(e.Button)))
+                .AddChildContent(Thumb()))));
+        Assert.True(test.LastOptions.GetProperty("pressHandler").GetBoolean());
+
+        await cut.InvokeAsync(() => test.SliderTwin().Decide(Iodine.Headless.Interop.SliderTwin.PressPoint, PointerJson()));
+        await cut.Find("[data-testid=control]").PointerDownAsync(new Microsoft.AspNetCore.Components.Web.PointerEventArgs { Type = "pointerdown", Button = 2, PointerType = "mouse" });
+
+        Assert.Equal([0L, 2L], buttons);
+    }
+
     [Fact(DisplayName = "positions the thumb when the controlled value changes externally")]
     [Trait("Requirement", "SLD-STA-11")]
     [Trait("Requirement", "SLD-EVT-07")]

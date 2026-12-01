@@ -254,6 +254,7 @@ internal sealed class MenuFilterRootContext
 {
     private readonly MenuFilterProviderContext provider;
     private readonly MenuRootContext root;
+    private readonly BrowserCulture? browserCulture;
     private readonly List<Action> subscribers = [];
     private readonly List<Action> partSubscribers = [];
     private IReadOnlyList<string> textIds = [];
@@ -280,10 +281,12 @@ internal sealed class MenuFilterRootContext
     /// <summary>Initializes a new instance of the <see cref="MenuFilterRootContext"/> class.</summary>
     /// <param name="provider">The provider the root consumed.</param>
     /// <param name="root">The filterable root.</param>
-    public MenuFilterRootContext(MenuFilterProviderContext provider, MenuRootContext root)
+    /// <param name="browserCulture">The browser's culture, which the default filter uses while the provider has no culture; <see langword="null"/> for none.</param>
+    public MenuFilterRootContext(MenuFilterProviderContext provider, MenuRootContext root, BrowserCulture? browserCulture = null)
     {
         this.provider = provider;
         this.root = root;
+        this.browserCulture = browserCulture;
 
         // A registration change asks for the next flush, the filter's batch boundary, which publishes the snapshot.
         Engine = new MenuFilterEngine(() => dirty = true);
@@ -295,7 +298,8 @@ internal sealed class MenuFilterRootContext
         inputCheckPending = wasOpen;
     }
 
-    // MNU-STA-16, STA-23: the match the provider sets, or the collator's contains under its culture (MNU-API-54, API-56).
+    // MNU-STA-16, STA-23: the match the provider sets, or the collator's contains under its culture (MNU-API-54, API-56); with
+    // no culture, the browser's once reported (the audit's AUT F10, 2026-12-01).
     private Func<string, string, bool>? Match
     {
         get
@@ -305,15 +309,19 @@ internal sealed class MenuFilterRootContext
                 return provider.Filter;
             }
 
-            if (defaultMatch is null || !Equals(defaultCulture, provider.Culture))
+            CultureInfo? culture = provider.Culture ?? browserCulture?.Reported;
+            if (defaultMatch is null || !Equals(defaultCulture, culture))
             {
-                defaultCulture = provider.Culture;
-                defaultMatch = MenuFilter.Create(provider.Culture).Contains;
+                defaultCulture = culture;
+                defaultMatch = MenuFilter.Create(culture).Contains;
             }
 
             return defaultMatch;
         }
     }
+
+    /// <summary>Gets the culture the default filter uses now: the provider's, the browser's, or the current culture.</summary>
+    public CultureInfo DefaultCulture => provider.Culture ?? browserCulture?.Current ?? CultureInfo.CurrentCulture;
 
     /// <summary>Gets the filter engine.</summary>
     public MenuFilterEngine Engine { get; }
@@ -558,6 +566,24 @@ internal sealed class MenuFilterRootContext
         finally
         {
             listRoot?.ResumeRenders();
+        }
+    }
+
+    // The audit's AUT F10 (2026-12-01): the browser's culture arrived after the menu rendered. A provider with no culture
+    // re-filters every item under it (MNU-STA-15, as a new Culture does); the query stays.
+    /// <summary>Filters again under the browser's culture once it is reported, when the provider has no culture of its own.</summary>
+    public void RefreshCulture()
+    {
+        if (provider.FilterSupplied || provider.Culture is not null)
+        {
+            return;
+        }
+
+        Track();
+        Flush();
+        for (int i = 0; i < partSubscribers.Count; i++)
+        {
+            partSubscribers[i]();
         }
     }
 

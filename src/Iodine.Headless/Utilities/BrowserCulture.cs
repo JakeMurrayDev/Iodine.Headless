@@ -16,7 +16,8 @@ namespace Iodine.Headless;
 // resources, and the one RequestLocalization sets from the same Accept-Language as the browser's Intl locale. A part that
 // rendered under the fallback filters or formats again once the culture arrives, without touching a typed text.
 // Also the once-per-session development warning of a default filter that cannot use the search collation (invariant
-// globalization), the ToggleDevelopmentLog precedent.
+// globalization), the ToggleDevelopmentLog precedent. Wired: ComboboxRoot and AutocompleteRoot (ComboboxStore.SetDefaultCulture)
+// and a filterable menu's root (MenuRootBehavior.ApplyFilter, MenuFilterRootContext.RefreshCulture).
 /// <summary>Holds the culture of the browser's default locale, read once per circuit or runtime, for the parts whose <c>Culture</c> is not set.</summary>
 internal sealed class BrowserCulture
 {

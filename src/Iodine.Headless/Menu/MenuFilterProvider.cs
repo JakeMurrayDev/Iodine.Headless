@@ -2,7 +2,6 @@ using System.Globalization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.Extensions.Logging;
-using Microsoft.JSInterop;
 
 namespace Iodine.Headless;
 
@@ -26,13 +25,6 @@ public sealed class MenuFilterProvider : ComponentBase
     [Inject]
     private ILogger<MenuFilterProvider> Logger { get; set; } = null!;
 
-    // The audit's AUT F10 (2026-12-01): the browser's culture, which the default filter uses while Culture is not set.
-    [Inject]
-    private BrowserCulture BrowserCulture { get; set; } = null!;
-
-    [Inject]
-    private IJSRuntime JSRuntime { get; set; } = null!;
-
     // MNU-API-54
     /// <summary>Gets or sets the function that decides whether an item matches the query: the item's text and the trimmed query.</summary>
     /// <value>
@@ -53,12 +45,14 @@ public sealed class MenuFilterProvider : ComponentBase
     [Parameter]
     public AutoHighlightValue? AutoHighlight { get; set; }
 
-    // MNU-API-56; the audit's AUT F10 (2026-12-01; ADR 01's row "UTL-I18N-08 (the browser's locale as the default culture)")
+    // MNU-API-56; the audit's AUT F10 (2026-12-01; ADR 01's row "UTL-I18N-08 (the browser's locale as the default culture)"):
+    // the menu root directly inside reads the browser's culture (MenuRootBehavior.ApplyFilter), so the provider keeps its
+    // members (its allocation budget measures them).
     /// <summary>Gets or sets the culture of the default filter.</summary>
     /// <value>
     /// <see langword="null"/>, the default, for the culture of the browser's default locale, which the library reads once
-    /// per circuit or WebAssembly application after the first interactive render. Until then, and where the runtime has no
-    /// data for that locale, the filter uses <see cref="CultureInfo.CurrentCulture"/>, which on Blazor Server is the
+    /// per circuit or WebAssembly application after the menu's first interactive render. Until then, and where the runtime
+    /// has no data for that locale, the filter uses <see cref="CultureInfo.CurrentCulture"/>, which on Blazor Server is the
     /// circuit's culture; the items are filtered again when the browser's culture arrives, and the query is kept. A custom
     /// <see cref="Filter"/> ignores it.
     /// </value>
@@ -113,31 +107,7 @@ public sealed class MenuFilterProvider : ComponentBase
     protected override void OnParametersSet()
     {
         context ??= new MenuFilterProviderContext(Logger);
-        context.Apply(Filter, filterSupplied, AutoHighlight ?? false, Culture ?? BrowserCulture.Reported, valueSupplied, Value ?? "", DefaultValue, ValueChanged, OnValueChange);
-        if (!filterSupplied)
-        {
-            BrowserCulture.ReportDegradedFilter(Logger, Culture ?? BrowserCulture.Current);
-        }
-    }
-
-    /// <inheritdoc />
-    protected override Task OnAfterRenderAsync(bool firstRender)
-    {
-        // The audit's AUT F10: the browser's culture, read from the first interactive after-render, which a prerender never
-        // runs; the default filter filters again under it, and the query stays.
-        if (firstRender)
-        {
-            // A provider removed meanwhile notifies no one: its menu's subscriptions went with it.
-            _ = BrowserCulture.ApplyWhenReportedAsync(JSRuntime, InvokeAsync, culture =>
-            {
-                if (Culture is null)
-                {
-                    context?.SetCulture(culture);
-                }
-            });
-        }
-
-        return Task.CompletedTask;
+        context.Apply(Filter, filterSupplied, AutoHighlight ?? false, Culture, valueSupplied, Value ?? "", DefaultValue, ValueChanged, OnValueChange);
     }
 
     /// <inheritdoc />
@@ -218,21 +188,6 @@ internal sealed class MenuFilterProviderContext
         query!.Update(valueSupplied, value, defaultValueSupplied: true, defaultValue);
         this.valueChanged = valueChanged;
         this.onValueChange = onValueChange;
-        Notify();
-    }
-
-    // The audit's AUT F10 (2026-12-01): the browser's culture arrived after the provider's last parameter set; the subscribed
-    // filter re-filters every item under it, as for a new Culture parameter (MNU-STA-15), and the query stays.
-    /// <summary>Sets the culture of the default filter and notifies the subscribers.</summary>
-    /// <param name="culture">The culture.</param>
-    public void SetCulture(CultureInfo? culture)
-    {
-        if (Equals(Culture, culture))
-        {
-            return;
-        }
-
-        Culture = culture;
         Notify();
     }
 

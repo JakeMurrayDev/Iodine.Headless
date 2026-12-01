@@ -1,4 +1,7 @@
 // @vitest-environment node
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { classify, familyFolderName, formatOutputs } from './classify-paths.mjs';
 
@@ -44,6 +47,37 @@ describe('scoped L4', () => {
   it('matches a spec to its family by the name before the first dot, so checkbox does not claim checkbox-group', () => {
     expect(run(['tests/browser/checkbox.spec.ts']).specs).toEqual(['tests/browser/checkbox.spec.ts']);
     expect(run(['src/Iodine.Headless/CheckboxGroup/CheckboxGroupRoot.cs']).specs).toEqual(['tests/browser/checkbox-group.spec.ts']);
+  });
+
+  // Audit 2026-12-01 (F1): a spec whose name joins the family to the rest with `-` (select-nav.spec.ts,
+  // menu-figures.spec.ts, button-behavior.spec.ts) belonged to no family, so a family change never ran it.
+  it('matches a spec to the longest family name that its file name starts with, followed by a dot or a hyphen', () => {
+    const withSelect = {
+      families: [...families, 'select', 'menu', 'menubar', 'toggle', 'toggle-group'],
+      specFiles: [
+        ...specFiles,
+        'tests/browser/select.spec.ts',
+        'tests/browser/select-nav.spec.ts',
+        'tests/browser/select-form.spec.ts',
+        'tests/browser/menu-figures.spec.ts',
+        'tests/browser/menubar.spec.ts',
+        'tests/browser/button-behavior.spec.ts',
+        'tests/browser/toggle-group.spec.ts',
+        'tests/browser/scroll-lock.spec.ts',
+      ],
+    };
+    expect(run(['src/Iodine.Headless/Select/SelectRoot.cs'], withSelect).specs).toEqual([
+      'tests/browser/select-form.spec.ts',
+      'tests/browser/select-nav.spec.ts',
+      'tests/browser/select.spec.ts',
+    ]);
+    expect(run(['tests/browser/select-nav.spec.ts'], withSelect)).toMatchObject({ l4: 'scoped', families: ['select'] });
+    expect(run(['src/Iodine.Headless/Menubar/Menubar.cs'], withSelect).specs).toEqual(['tests/browser/menubar.spec.ts']);
+    expect(run(['tests/browser/menu-figures.spec.ts'], withSelect).families).toEqual(['menu']);
+    expect(run(['tests/browser/button-behavior.spec.ts'], withSelect).families).toEqual(['button']);
+    expect(run(['tests/browser/toggle-group.spec.ts'], withSelect).families).toEqual(['toggle-group']);
+    // A hyphenated name that starts with no family stays a harness spec.
+    expect(run(['tests/browser/scroll-lock.spec.ts'], withSelect)).toMatchObject({ families: [], specs: ['tests/browser/scroll-lock.spec.ts'] });
   });
 
   it('several families run all of their specs', () => {
@@ -268,6 +302,67 @@ describe('no L4', () => {
   it('documents and a family change together run docs-lint and the family\'s specs', () => {
     const result = run(['docs/components/tabs.md', 'src/Iodine.Headless/Tabs/TabsRoot.cs']);
     expect(result).toMatchObject({ docs: true, code: true, l4: 'scoped', families: ['tabs'] });
+  });
+});
+
+// Audit 2026-12-01 (F1), on the repository's own tree: a family folder holds behaviours other families are built on
+// (Button/ButtonBehavior.cs, Field/CheckableFieldBehavior.cs, Collapsible/CollapsiblePanelBehavior.cs), and a family's
+// specs may be named with a hyphen. PRs 403 and 408 changed Select only and ran select.spec.ts alone, without the five
+// select-*.spec.ts files.
+describe('the repository tree', () => {
+  const root = fileURLToPath(new URL('../..', import.meta.url));
+  const repository = () => ({
+    families: readdirSync(join(root, 'docs/components'))
+      .filter((file) => file.endsWith('.md'))
+      .map((file) => file.slice(0, -'.md'.length)),
+    specFiles: readdirSync(join(root, 'tests/browser'))
+      .filter((file) => file.endsWith('.spec.ts'))
+      .map((file) => `tests/browser/${file}`),
+  });
+  const runTree = (changed) => classify({ changed, labels: [], event: 'pull_request', ...repository() });
+
+  it('a change under Select/ runs every Select spec, select-nav.spec.ts among them', () => {
+    const result = runTree(['src/Iodine.Headless/Select/SelectRoot.cs']);
+    expect(result.l4).toBe('scoped');
+    for (const spec of ['select.spec.ts', 'select-aligned.spec.ts', 'select-form.spec.ts', 'select-lifecycle.spec.ts', 'select-nav.spec.ts', 'select-press.spec.ts']) {
+      expect(result.specs).toContain(`tests/browser/${spec}`);
+    }
+  });
+
+  it('a change under Menu/ runs menu-figures.spec.ts', () => {
+    expect(runTree(['src/Iodine.Headless/Menu/MenuRoot.cs']).specs).toContain('tests/browser/menu-figures.spec.ts');
+  });
+
+  it('a change to Button/ButtonBehavior.cs runs the specs of the families built on it', () => {
+    const result = runTree(['src/Iodine.Headless/Button/ButtonBehavior.cs']);
+    expect(result.l4).toBe('scoped');
+    for (const family of ['button', 'tabs', 'radio', 'navigation-menu', 'toggle', 'checkbox', 'switch', 'collapsible', 'accordion', 'select', 'menu', 'dialog', 'alert-dialog']) {
+      expect(result.families).toContain(family);
+    }
+    expect(result.specs).toContain('tests/browser/button-behavior.spec.ts');
+    expect(result.specs).toContain('tests/browser/tabs.spec.ts');
+    expect(result.specs).toContain('tests/browser/navigation-menu.spec.ts');
+  });
+
+  it('a change to Collapsible/CollapsiblePanelBehavior.cs runs accordion.spec.ts', () => {
+    const result = runTree(['src/Iodine.Headless/Collapsible/CollapsiblePanelBehavior.cs']);
+    expect(result.specs).toContain('tests/browser/collapsible.spec.ts');
+    expect(result.specs).toContain('tests/browser/accordion.spec.ts');
+  });
+
+  // A spec also covers the families its fixtures render: toolbar.spec.ts's Switch block renders a SwitchRoot inside a
+  // ToolbarRoot, though nothing under Toolbar/ uses Switch's types.
+  it('a change under Switch/ runs toolbar.spec.ts, whose fixtures render a switch in a toolbar', () => {
+    const result = runTree(['src/Iodine.Headless/Switch/SwitchRoot.cs']);
+    expect(result.specs).toContain('tests/browser/switch.spec.ts');
+    expect(result.specs).toContain('tests/browser/toolbar.spec.ts');
+  });
+
+  it('a change to Field/CheckableFieldBehavior.cs runs the checkable families\' specs', () => {
+    const result = runTree(['src/Iodine.Headless/Field/CheckableFieldBehavior.cs']);
+    for (const family of ['field', 'checkbox', 'checkbox-group', 'switch', 'radio', 'radio-group']) {
+      expect(result.families).toContain(family);
+    }
   });
 });
 

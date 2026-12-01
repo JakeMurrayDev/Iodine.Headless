@@ -240,3 +240,9 @@ Base UI v1.9.0 run in Chromium through its own vitest browser mode, from a copy 
 - Lane B's run of `docs/_tools/migrate-citations.mjs` (PR 387) left 107 `Source:` citations unresolved against v1.9.0. 42 were the tool's limits: 27 docs pages in `Docs:` clauses, 2 `CHANGELOG.md`, 3 `reference/` paths, 2 port document names and 8 code identifiers such as `Object.is`; the tool now resolves or ignores each per conventions §3.1 (dated note there).
 - 65 were wrong paths in 14 documents (a file without its folder, a folder relative to a section's base such as `composite/`, a stale folder or a wrong extension). Each is corrected to its full path with its line numbers unchanged, and each document carries a dated "Citation paths" note listing the IDs. Line ranges were spot-checked against the pin.
 - After the fix, a run at the pin reports 0 unresolved of 10,245 citations (25 `vendor/` skipped).
+
+## 2026-12-01, the infrastructure audit's fixes (the shared layers: Rendering, Store, Events, Interop, `twin.ts`, `dom.ts`'s backdrop observer)
+
+- RND-EVT-02/03 and RND-EVT-04 carry dated notes: the handler chain reads the veto as each handler returns and never waits for a handler's task (F1, F2), and a chain on the shared `EventArgs.Empty` passes a fresh instance (F7); ADR 02 Amendments 2026-12-01.
+- EVD-ALG-03 and EVD-ALG-04 carry dated notes: a change callback's cancel is read after its synchronous part, and the commit does not wait for its rest (ADR 04 §3 applied to change callbacks, an orchestrator decision under the owner's delegation; ADR 05 Amendments 2026-12-01). No existing title encoded the old behaviour.
+- Port decisions only, no fidelity correction against the pin; the other fixes (F8 the backdrop observer, F9 the twins' context, F10 teardown, F11 the popup attachment, F12 `Is<T>`, F13 the store's lists, the lost twin's reports) are recorded in ADR 04, 05 and 16 Amendments 2026-12-01; F3's measurement in ADR 01 Amendments 2026-12-01.

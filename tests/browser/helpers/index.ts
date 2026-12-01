@@ -3,6 +3,7 @@ export { Fixture, fixtureUrl, gotoFixture } from './navigation';
 export { delayCircuit, delayCircuitMessages, holdCircuit, type CircuitHold } from './circuit';
 export { throttleCpu } from './cpu';
 export { waitForPositioned } from './positioner';
+export { pressWhenShown } from './press';
 export { advanceTime, readDiagnostics, sessionToken, type Diagnostic } from './session';
 export {
   externalLockers,

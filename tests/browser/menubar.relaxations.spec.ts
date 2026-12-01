@@ -14,10 +14,13 @@ import { gotoPopupFixture } from './suites/popupFixture';
 // close in that window is held until the focus manager arms, so a press on the backdrop as soon as it covers the page
 // closes the menu with `outside-press`, at the arm. The second figure is the page's `performance.now()` from that press's
 // `pointerdown` to a `MutationObserver` seeing File's positioner leave the document, with whether the press came before
-// the popup's `focusin`, whether the menu closed and the close's recorded reason. A figure-only coverage title: the base
-// closes the menu with `trigger-focus`, or loses the press when the trigger's focus option arrives after it, so neither the
-// close nor its reason is asserted; the `menubar.spec.ts` and `interactions.test.ts` titles prove them. Its one assertion is
-// the legs' floor under a close it recorded.
+// the popup's `focusin` and the close's recorded reason.
+//
+// Audit 2026-12-01 (test forensics F5, popup-floating F1): the session records a press made before the popup's floating
+// handle attaches and judges it at the attach (ADR 01's row of 2026-11-24, withdrawn 2026-12-01), so the press is never
+// lost, whenever the trigger's focus option arrives: the title asserts the close and its `outside-press` again (ea75efa9 had
+// made them conditional, because the base lost the press when that option arrived after it). The run without added delay,
+// whose base closes the menu too, is coverage.
 
 const SERVER_DELAYS = [0, 50, 150] as const;
 
@@ -60,7 +63,7 @@ test.describe('Menubar: ADR 01 relaxation rows', () => {
   }
 
   for (const delay of SERVER_DELAYS) {
-    test(`a backdrop press before a click-opened bar menu's popup takes its initial focus the time to the menu's close (${delay} ms added on Server)`, { tag: '@coverage' }, async ({ page, mode }) => {
+    test(`a backdrop press before a click-opened bar menu's popup takes its initial focus the time to the menu's close (${delay} ms added on Server)`, { tag: delay === 0 ? ['@coverage'] : [] }, async ({ page, mode }) => {
       test.skip(mode !== 'server' && delay !== 0, 'WebAssembly has no circuit to delay; its title runs once.');
       if (mode === 'server' && delay > 0) {
         await delayCircuit(page, delay);
@@ -93,14 +96,11 @@ test.describe('Menubar: ADR 01 relaxation rows', () => {
       const fixture = await gotoPopupFixture(page, mode, 'menubar-root');
       const before = await center(page.getByTestId('before'));
       await page.getByTestId('file-trigger').click();
-      // The press lands on the backdrop as soon as it covers the page; a press before that reaches the page and is ADR 01's
-      // row of 2026-11-24 (no outside dismissal before the floating attach).
+      // The press lands on the backdrop as soon as it covers the page.
       const hit = () => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.getAttribute('role') ?? '', before);
       await expect.poll(hit, { intervals: [5] }).toBe('presentation');
       await page.mouse.click(before.x, before.y);
-      // PR 414's red-check: the base closes the menu or loses the press depending on when the trigger's focus option
-      // arrives, so the close is recorded, not asserted; the menubar.spec.ts and interactions.test.ts titles prove it.
-      const closed = await page.getByTestId('file-menu').waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false);
+      await expect(page.getByTestId('file-menu')).toHaveCount(0, { timeout: 10_000 });
 
       const marks = await page.evaluate(() => {
         const recorded = window as unknown as { pressedAt?: number; pressedBeforeFocus?: boolean; closedAt?: number };
@@ -110,11 +110,10 @@ test.describe('Menubar: ADR 01 relaxation rows', () => {
         };
       });
       const reason = ((await fixture.getAttribute('data-file-changes')) ?? '').split(' ').at(-1);
-      const figure = { closed, ...marks, reason };
+      const figure = { ...marks, reason };
       test.info().annotations.push({ type: 'figure', description: `bar menu backdrop press ${mode} +${delay} ${JSON.stringify(figure)}` });
-      if (closed && figure.ms !== null) {
-        expect(figure.ms).toBeGreaterThanOrEqual(legsFloor(mode === 'server' ? delay : 0, 2));
-      }
+      expect(reason).toBe('false:outside-press');
+      expect(figure.ms).toBeGreaterThanOrEqual(legsFloor(mode === 'server' ? delay : 0, 2));
     });
   }
 });

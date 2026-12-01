@@ -412,16 +412,10 @@ test.describe('<ContextMenu.Trigger />', () => {
         await holdClock(page);
         await touch(page.getByTestId('trigger'), 'touchstart', [{ x: 100, y: 100 }]);
         await page.clock.runFor(500);
-        // The grace counts from the open the session applies, which the render brings.
+        // The grace counts from the open the session applies, which the render brings. A press before the Positioner's
+        // floating handle attaches is judged at the attach, and one inside the grace is not kept for it (FLT-DIS-01's note
+        // of 2026-12-01), so the presses no longer wait for the attach (c5c9092c, 501e1f68 withdrawn).
         await runUntil(page, () => page.getByRole('menu').isVisible());
-        // Outside press arms with the Positioner's floating handle, on Server a circuit round trip after the open's render
-        // (ADR 01's row of 2026-11-24, issue 268), waited in real time so the grace's clock does not run meanwhile. On
-        // WebAssembly the attach's continuations are page timers, so the held clock is stepped until the marker shows,
-        // a few steps of the grace (issue 358).
-        if (mode === 'wasm') {
-          await runUntil(page, async () => (await fixture.getAttribute('data-positioner-attached')) === 'true');
-        }
-        await expect(fixture).toHaveAttribute('data-positioner-attached', 'true');
 
         await page.mouse.move(5, 5);
         await page.mouse.down();
@@ -445,9 +439,6 @@ test.describe('<ContextMenu.Trigger />', () => {
     await rightClick(page, page.getByTestId('inner-trigger'));
     await expect(page.getByTestId('inner-menu')).toBeVisible();
     await expect(page.getByTestId('outer-menu')).toHaveCount(0);
-    // Outside press arms with the Positioner's floating handle, on Server a circuit round trip after the open's render
-    // (ADR 01's row of 2026-11-24, issue 268); the marker is read on both modes (issue 358).
-    await expect(fixture).toHaveAttribute('data-positioner-attached', 'true');
 
     await page.mouse.move(5, 5);
     await page.mouse.down();

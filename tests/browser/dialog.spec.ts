@@ -6,6 +6,7 @@ import {
   lockExternally,
   pageLockRecords,
   readDiagnostics,
+  pressWhenShown,
   releaseExternalLockWhenPending,
   test,
   throttleCpu,
@@ -1574,6 +1575,10 @@ test.describe('the Server gap of a newly created modal popup (ADR 01, M4 track 8
     // waits for a round trip (75 ms each way here); the scroll lock's own 0 ms deferral is a task, not a round trip.
     expect(summary.focus!.medianMs).toBeLessThan(150);
     expect(summary.ariaHidden!.medianMs).toBeLessThan(150);
+    // Audit 2026-12-01 (dialog F4): the title never asserted the lock. Every open locks within a round trip, the first one
+    // included: a kept-mounted popup's scroll-lock handle attaches while it is closed, so no open waits for that attach.
+    expect(summary.locked!.medianMs).toBeLessThan(150);
+    expect(summary.locked!.maxMs).toBeLessThan(150);
   });
 });
 
@@ -1662,5 +1667,54 @@ test.describe('nested popups', () => {
 
     await page.mouse.click(2, 2);
     await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+});
+
+// FLT-DIS-01, FLT-DIS-08, DLG-PTR-10, DLG-DIS-01 (audit 2026-12-01, popup-floating F1 and dialog F3): Base UI arms the
+// dialog's dismissal in the open's commit, the internal backdrop rendered with it. The popup's floating handle attaches
+// from `OnAfterRender` once its portal has moved, a round trip or more after the dialog shows on Server; a press in that
+// window used to be dropped (ADR 01's row of 2026-11-24, withdrawn 2026-12-01). The session records it and judges it at the
+// attach. The first two titles press the moment the dialog shows (`pressWhenShown`), before any attach on both modes; the
+// third presses as a user does, at the page's corner as soon as the dialog is visible.
+test.describe('<Dialog.Popup /> before the floating attach', () => {
+  test('port: a press on the backdrop of a modal dialog as it shows closes it with outside-press', async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'dialog-root', { triggers: 'contained' });
+
+    const pressed = pressWhenShown(page, '[role="dialog"]', '[role="presentation"][data-base-ui-inert]');
+    await page.getByTestId('trigger').click();
+    await pressed;
+
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(await openChanges(fixture)).toEqual(['true:trigger-press', 'false:outside-press']);
+  });
+
+  // The guard of the same window: the base dropped every press in it, so this half is coverage.
+  test('port: a press inside a modal dialog as it shows leaves it open', { tag: '@coverage' }, async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'dialog-root', { triggers: 'contained' });
+
+    const pressed = pressWhenShown(page, '[role="dialog"]', '[role="dialog"]');
+    await page.getByTestId('trigger').click();
+    await pressed;
+    // The focus manager attaches with the floating handle; the barrier then follows any request the press made.
+    await expect.poll(() => page.evaluate(() => document.querySelector('[role="dialog"]')?.contains(document.activeElement) ?? false)).toBe(true);
+    await settle(fixture);
+
+    await expect(page.getByRole('dialog')).toBeVisible();
+    expect(await openChanges(fixture)).toEqual(['true:trigger-press']);
+  });
+
+  // A user's press as soon as the dialog is visible (a frame's poll of its visibility, its opacity counted). On WebAssembly
+  // the handles attach within the frames after it shows, and the dispatched press above covers that window on both modes.
+  test('port: a press at the page\'s corner as soon as a modal dialog is visible closes it with outside-press, under circuit latency on Server', async ({ page, mode }) => {
+    test.skip(mode !== 'server', 'circuit latency exists on Server only; the title above presses before the attach on both modes');
+    await delayCircuit(page, 50);
+    const fixture = await gotoPopupFixture(page, mode, 'dialog-root', { triggers: 'contained' });
+
+    await page.getByTestId('trigger').click();
+    await page.waitForFunction(() => document.querySelector('[role="dialog"]')?.checkVisibility({ opacityProperty: true }) === true, undefined, { polling: 'raf' });
+    await page.mouse.click(2, 2);
+
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(await openChanges(fixture)).toEqual(['true:trigger-press', 'false:outside-press']);
   });
 });

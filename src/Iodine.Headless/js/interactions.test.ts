@@ -1548,10 +1548,13 @@ describe('useDismiss', () => {
       expect(popup.open).toBe(false);
     });
 
-    // Issue 268 (design point 3 (a) of M6 track 10, chosen by the user 2026-11-24): outside press arms only once the
-    // session's floating element is set. Before the attach, a press inside the popup's element, which the session cannot
-    // yet tell from outside, and a press elsewhere both leave the popup open (on Server an ADR 01 row).
-    it('port: outside press arms only once the floating element attaches, so a press inside the popup before it leaves the popup open', () => {
+    // FLT-DIS-01, FLT-DIS-08 (issue 268; audit 2026-12-01, popup-floating F1, amended 2026-12-01): Base UI's dismissal is
+    // armed in the open's commit, where its ref sets the floating element. The session learns the open before the popup's
+    // floating handle attaches (a round trip or more later on Server), so it records the presses of that window and judges
+    // them once the handle attaches, with the gates of a press made then: a press inside the popup leaves it open, and a
+    // press elsewhere closes it with `outside-press`.
+    // The inside half holds on the base too (it dropped every press of the window), so it is coverage.
+    it('port: a press inside the popup before its floating element attaches leaves it open once the element attaches', { tags: ['coverage'] }, async () => {
       const popup = harness({ open: true });
       popup.attachSession({ session: { dismiss: {} } });
       const floating = element('div');
@@ -1560,14 +1563,191 @@ describe('useDismiss', () => {
 
       userClick(inside);
       expect(popup.open).toBe(true);
+
+      popup.attachFloating(floating);
+      await Promise.resolve();
+      expect(popup.open).toBe(true);
+      userClick(document.body);
+      expect(popup.open).toBe(false);
+    });
+
+    it('port: a press outside the popup before its floating element attaches closes it with outside-press once the element attaches', async () => {
+      const reasons: string[] = [];
+      const popup = harness({ open: true, onOpenChange: (_open, details) => reasons.push(details.reason) });
+      popup.attachSession({ session: { dismiss: {} } });
+      const floating = element('div');
+
       userClick(document.body);
       expect(popup.open).toBe(true);
 
       popup.attachFloating(floating);
-      userClick(inside);
-      expect(popup.open).toBe(true);
-      userClick(document.body);
+      await Promise.resolve();
       expect(popup.open).toBe(false);
+      expect(reasons).toEqual(['outside-press']);
+    });
+
+    // FLT-PTR-28: in intentional mode the click decides, and only after a primary press made while open; both are recorded.
+    it('port: in intentional mode a click outside before the floating element attaches closes the popup once it attaches, and one whose press began inside does not', async () => {
+      const outside = harness({ open: true });
+      outside.attachSession({ session: { dismiss: { outsidePressEvent: intentional } } });
+      userClick(document.body);
+      outside.attachFloating(element('div'));
+      await Promise.resolve();
+      expect(outside.open).toBe(false);
+
+      // A press that starts inside and ends outside: the click goes to their common ancestor (FLT-PTR-29).
+      const dragged = harness({ open: true });
+      dragged.attachSession({ session: { dismiss: { outsidePressEvent: intentional } } });
+      const floating = element('div');
+      const inside = document.createElement('button');
+      floating.append(inside);
+      pointer(inside, 'pointerdown', { pointerType: 'mouse', button: 0, buttons: 1 });
+      mouse(inside, 'mousedown', { button: 0, buttons: 1, detail: 1 });
+      pointer(document.body, 'pointerup', { pointerType: 'mouse', button: 0 });
+      mouse(document.body, 'mouseup', { button: 0, detail: 1 });
+      pointer(document.body, 'click', { pointerType: 'mouse', button: 0, detail: 1 });
+      dragged.attachFloating(floating);
+      await Promise.resolve();
+      expect(dragged.open).toBe(true);
+    });
+
+    // FLT-DIS-04: in a closed shadow root only the floating element's own handlers tell an inside press, and they were not
+    // attached: a press the document saw on the host is not judged (the base dropped it too, so this is coverage).
+    it('port: a press inside a popup in a closed shadow root before its floating element attaches leaves it open', { tags: ['coverage'] }, async () => {
+      const popup = harness({ open: true });
+      popup.attachSession({ session: { dismiss: {} } });
+      const host = element('div');
+      const shadow = host.attachShadow({ mode: 'closed' });
+      const floating = document.createElement('div');
+      const inside = document.createElement('button');
+      floating.append(inside);
+      shadow.append(floating);
+
+      userClick(inside);
+      popup.attachFloating(floating);
+      await Promise.resolve();
+      expect(popup.open).toBe(true);
+    });
+
+    // The review of 2026-12-01 (F2): the replay runs in a microtask after the arm; a detach before it leaves the recorded
+    // presses for the next arm instead of losing them.
+    it('port: presses recorded before the floating element attaches survive a detach before their replay and are judged at the next attach', async () => {
+      const popup = harness({ open: true });
+      popup.attachSession({ session: { dismiss: {} } });
+      userClick(document.body);
+
+      const first = popup.attachFloating(element('div'));
+      first.dispose();
+      await Promise.resolve();
+      expect(popup.open).toBe(true);
+
+      popup.attachFloating(element('div'));
+      await Promise.resolve();
+      expect(popup.open).toBe(false);
+    });
+
+    // The review of 2026-12-01: a touch drag is many `touchmove`s; the session keeps the farthest one of the gesture, so its
+    // `touchstart` is never evicted and the drag past 10 px closes the popup as FLT-PTR-27's does.
+    it('port: a long touch drag outside before the floating element attaches closes the popup once it attaches', async () => {
+      const popup = harness({ open: true });
+      popup.attachSession({ session: { dismiss: {} } });
+      const start = { identifier: 1, target: document.body, clientX: 10, clientY: 10 };
+      touch(document.body, 'touchstart', [start]);
+      for (let step = 1; step <= 40; step++) {
+        touch(document.body, 'touchmove', [{ ...start, clientX: 10 + step * 0.5 }]);
+      }
+      touch(document.body, 'touchend', [], [{ ...start, clientX: 30 }]);
+
+      popup.attachFloating(element('div'));
+      await Promise.resolve();
+      expect(popup.open).toBe(false);
+    });
+
+    // The review of 2026-12-01: FLT-PTR-27's one-second window runs from the `touchstart`, not from its replay. A drag past
+    // 5 px that ends after the window does not dismiss at its `touchend`, recorded or live. Coverage against the base, which
+    // dropped the gesture; red against this branch's first replay, which restarted the window at the replay.
+    it('port: a touch drag that ends after the one-second window, before the floating element attaches, does not close the popup once it attaches', { tags: ['coverage'] }, async () => {
+      const popup = harness({ open: true });
+      popup.attachSession({ session: { dismiss: {} } });
+      const now = performance.now();
+      const start = { identifier: 1, target: document.body, clientX: 10, clientY: 10 };
+      const moved = { ...start, clientX: 17 };
+      const touchEvent = (type: string, touches: unknown[], changed: unknown[], timeStamp: number) => {
+        const event = new TouchEvent(type, { bubbles: true, cancelable: true, composed: true });
+        Object.defineProperty(event, 'touches', { value: touches });
+        Object.defineProperty(event, 'changedTouches', { value: changed });
+        Object.defineProperty(event, 'timeStamp', { value: timeStamp });
+        document.body.dispatchEvent(event);
+      };
+      touchEvent('touchstart', [start], [start], now - 1300);
+      touchEvent('touchmove', [moved], [moved], now - 1250);
+      touchEvent('touchend', [], [moved], now - 100);
+
+      popup.attachFloating(element('div'));
+      await Promise.resolve();
+      expect(popup.open).toBe(true);
+    });
+
+    // The review of 2026-12-01 (F3): a press whose target a handler removed before the attach is judged by the path it was
+    // dispatched along; FLT-DIS-06's injected-element check, which reads the target's place in the document, does not apply.
+    it('port: a press outside on an element removed before the floating element attaches closes the popup once it attaches', async () => {
+      const popup = harness({ open: true });
+      popup.attachSession({ session: { dismiss: {} } });
+      const marker = element('div');
+      marker.setAttribute('data-base-ui-inert', '');
+      const outside = element('button');
+      userClick(outside);
+      outside.remove();
+
+      popup.attachFloating(element('div'));
+      await Promise.resolve();
+      expect(popup.open).toBe(false);
+    });
+
+    // FLT-DIS-08: a press inside an open child popup's floating element is inside the parent's tree, judged at the parent's
+    // attach as at any later press. Coverage: the base dropped the press.
+    it('port: a press inside an open child popup before the parent\'s floating element attaches leaves the parent open', { tags: ['coverage'] }, async () => {
+      const parent = harness({ open: true });
+      parent.attachSession({ session: { dismiss: {} } });
+      const child = harness({ open: true });
+      child.attachSession({ session: { dismiss: {}, parentToken: parent.token } });
+      const childFloating = element('div');
+      const inside = document.createElement('button');
+      childFloating.append(inside);
+      child.attachFloating(childFloating);
+
+      userClick(inside);
+      parent.attachFloating(element('div'));
+      await Promise.resolve();
+      expect(parent.open).toBe(true);
+      expect(child.open).toBe(true);
+    });
+
+    // FLT-DIS-05: a press on another trigger of the popup is not outside, before the attach as after it. Coverage: the base
+    // dropped the press.
+    it('port: a press on a trigger of the popup before its floating element attaches leaves it open', { tags: ['coverage'] }, async () => {
+      const popup = harness({ open: true });
+      popup.attachSession({ session: { dismiss: {} } });
+      const other = element('button');
+      popup.attachTrigger(other);
+
+      userClick(other);
+      popup.attachFloating(element('div'));
+      await Promise.resolve();
+      expect(popup.open).toBe(true);
+    });
+
+    // A press belongs to the open it was made in: a close before the attach drops it. Coverage: the base recorded nothing.
+    it('port: a press recorded before the floating element attaches is dropped when the popup closes first', { tags: ['coverage'] }, async () => {
+      const popup = harness({ open: true });
+      popup.attachSession({ session: { dismiss: {} } });
+      userClick(document.body);
+      popup.setOpen(false, 'escape-key');
+      popup.setOpen(true, 'trigger-press');
+
+      popup.attachFloating(element('div'));
+      await Promise.resolve();
+      expect(popup.open).toBe(true);
     });
 
     // Combobox's exemptions (AriaCombobox.tsx:1396-1410; CMB-DIS-01), M5 track 2: a press inside the Trigger, the Clear, the
@@ -6770,12 +6950,13 @@ describe('a bar trigger\'s blur before its menu\'s initial focus (issue 367)', (
   const pointerDown = (target: EventTarget) =>
     target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, composed: true, button: 0, pointerType: 'mouse' }));
 
-  function bar({ floating = true, open = true, dismiss = {}, focus = true }: { floating?: boolean; open?: boolean; dismiss?: Record<string, unknown>; focus?: boolean } = {}) {
+  function bar({ floating = true, open = true, dismiss = {}, focus = true, declineCloses = false }: { floating?: boolean; open?: boolean; dismiss?: Record<string, unknown>; focus?: boolean; declineCloses?: boolean } = {}) {
     const root = harness();
     root.attachSession();
     const menu = { rootId: 'root', release: true, keepArmedWhenClosed: true };
     const barMenu = (name: string) => {
-      const popup = harness();
+      // A controlled root whose page declines every close.
+      const popup = harness(declineCloses ? { onOpenChange: (next, details) => (next ? undefined : details.cancel()) } : {});
       popup.attachSession({ session: { parentToken: root.token, dismiss } });
       const button = element('button', `${popup.token}-${name}`);
       const handle = popup.attachTrigger(button, { trigger: { menu } });
@@ -6886,9 +7067,31 @@ describe('a bar trigger\'s blur before its menu\'s initial focus (issue 367)', (
     expect(closes(file.popup)).toEqual(['outside-press']);
   });
 
-  // PR 414's verifier: a window whose arm never comes must not outlive its trigger or its session.
+  // The review of 2026-12-01 (F1): the press is recorded by the session before the floating attach and by the bar window;
+  // it is judged once, so a page that declines the close sees one `outside-press` request, as Base UI's one press makes.
+  // Coverage against the base, whose bar window was the only recorder; red against this branch's first replay (twice).
+  it('port: a bar press both the session and the bar window recorded is judged once, so a declined close is requested once', { tags: ['coverage'] }, async () => {
+    const { file, backdrop } = bar({ floating: false, declineCloses: true });
+    pointerDown(backdrop);
+    file.button.blur();
+    await vi.advanceTimersByTimeAsync(0);
+
+    file.attachPositioner();
+    await vi.advanceTimersByTimeAsync(0);
+    noteInitialFocusArmed(file.session());
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(file.popup.open).toBe(true);
+    expect(closes(file.popup)).toEqual(['outside-press']);
+  });
+
+  // PR 414's verifier: a window whose arm never comes must not outlive its trigger or its session. The session's own
+  // recorder of the presses before the floating attach (audit 2026-12-01, popup-floating F1) is a capture `pointerdown`
+  // listener too, and is told apart by its name.
   function windowListener(add: { mock: { calls: unknown[][] } }): unknown {
-    return add.mock.calls.filter(([type, , options]) => type === 'pointerdown' && options === true).at(-1)?.[1];
+    return add.mock.calls
+      .filter(([type, listener, options]) => type === 'pointerdown' && options === true && (listener as { name?: string }).name !== 'recordPressEvent')
+      .at(-1)?.[1];
   }
 
   it('port: a bar trigger detached in the window ends it: its press listener is removed and its held close is never sent', async () => {

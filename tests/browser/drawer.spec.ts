@@ -2853,20 +2853,19 @@ test.describe('<Drawer.SwipeArea /> outside presses and gesture ends', () => {
     await expect(page.getByTestId('popup')).toHaveCount(0);
   });
 
-  // DRW-DIS-02 (DrawerSwipeArea.test.tsx:1126-1155): Enter on a focused outside button is a click-only activation.
-  // On Server no outside press dismisses until the popup's floating handle attaches (issues 268 and 332; ADR 01's row of
-  // 2026-11-24, drawer.md §9): the barrier waits out that documented window, which an Enter right after the open fell into
-  // under load (2 of 15 Server runs with 12 busy processes; 3 of 3 under a 150 ms one-way circuit delay, M6 lane B).
+  // DRW-DIS-02 (DrawerSwipeArea.test.tsx:1126-1155): Enter on a focused outside button is a click-only activation. An Enter
+  // right after the open, before the popup's floating handle attaches (2 of 15 Server runs with 12 busy processes; 3 of 3
+  // under a 150 ms one-way circuit delay, M6 lane B), is judged at the attach (FLT-DIS-01's note of 2026-12-01), so the
+  // title no longer waits for it (69436fd1 withdrawn).
   test('allows a later click-only activation to dismiss after a swipe', {
     annotation: { type: 'issue', description: 'https://github.com/JakeMurrayDev/Iodine.Headless/issues/332' },
   }, async ({ page, mode }) => {
-    const fixture = await areaCase(page, mode, { parts: true, modal: false, initialFocus: false });
+    await areaCase(page, mode, { parts: true, modal: false, initialFocus: false });
     const outside = page.getByTestId('outside-button');
     await outside.focus();
     await areaUp(page, 120, 40);
     await expect(page.getByTestId('popup')).toHaveAttribute('data-open', '');
     await expect(outside).toBeFocused();
-    await expect(fixture).toHaveAttribute('data-popup-attached', 'true');
 
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('popup')).toHaveCount(0);
@@ -3044,20 +3043,17 @@ test.describe('<Drawer.SwipeArea /> interruptions, thresholds and quick flicks',
   });
 
   // DRW-PTR-25, DIS-02 (DrawerSwipeArea.test.tsx:1466-1513): the only move arrives with no button held.
-  // On Server no outside press dismisses until the popup's floating handle attaches (issues 268 and 332; ADR 01's row of
-  // 2026-11-24, drawer.md §9): the barrier below waits out that documented window.
   test('opens on a quick flick whose only move is already released (buttons: 0)', {
     annotation: { type: 'issue', description: 'https://github.com/JakeMurrayDev/Iodine.Headless/issues/332' },
   }, async ({ page, mode }) => {
-    const fixture = await areaCase(page, mode, { parts: true });
+    await areaCase(page, mode, { parts: true });
     await areaPointer(page, 'pointerdown', 10, 120, 1, 1);
     await areaPointer(page, 'pointermove', 10, 40, 0, 16);
     const area = page.getByTestId('swipe-area');
     await expect(area).toHaveAttribute('data-open', '');
     await expect(area).not.toHaveAttribute('data-swiping');
-    // The popup's outside-press listeners arm with its floating handle's attach, after the open's render: a press before
-    // it does not dismiss, and the area's release guard waits for the first press after it (issues 268 and 332).
-    await expect(fixture).toHaveAttribute('data-popup-attached', 'true');
+    // A press before the popup's floating handle attaches reopens the release guard's gate and is judged at the attach
+    // (FLT-DIS-01's note of 2026-12-01; 3241e743's wait withdrawn).
 
     await pressOutsideInPage(page);
     await expect(page.getByTestId('popup')).toHaveCount(0);

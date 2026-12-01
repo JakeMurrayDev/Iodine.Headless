@@ -320,6 +320,51 @@ test.describe('<Menubar />', () => {
       await expect(page.getByTestId('file-trigger')).toBeFocused();
     });
 
+    // MBR-KEY-12, MBR-STA-03 (the ContextMenu and Menubar audit's F6, 2026-12-01; ADR 01's row of 2026-12-01): React batches
+    // the Shift+Tab close and the focus reopen of one keydown into no change, so Base UI's popup never starts its exit and the
+    // bar never leaves menu mode (MenuPositioner.tsx:218-227 reports nothing). WebAssembly runs both requests inside the
+    // dispatch and matches it. On Server they are two messages of two modules (the focus manager's close, the trigger's
+    // reopen), so C# commits and renders each: the bar leaves menu mode for one batch (and an animated popup may start its
+    // exit), never unmounting the menu. A mutation record of the page from just before the key to after it settles; the
+    // Server set is a figure. A coverage title of the row (the base behaves the same).
+    test('port: Shift+Tab inside an open bar menu keeps the bar in menu mode and plays no exit on WebAssembly, and never unmounts the menu on Server', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await render(page, mode, { animations: 1, animated: true });
+      await page.getByTestId('file-trigger').focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('file-item-1')).toBeFocused();
+      await expect(page.getByRole('menubar')).toHaveAttribute('data-has-submenu-open', '');
+      await settle(fixture);
+      await page.evaluate(() => {
+        const seen = new Set<string>();
+        (window as unknown as { barSeen: Set<string> }).barSeen = seen;
+        const sample = () => {
+          const menu = document.querySelector('[data-testid="file-menu"]');
+          if (menu === null) {
+            seen.add('unmounted');
+          } else if (menu.hasAttribute('data-ending-style')) {
+            seen.add('ending');
+          }
+          if (!document.querySelector('[role="menubar"]')?.hasAttribute('data-has-submenu-open')) {
+            seen.add('flag-off');
+          }
+        };
+        new MutationObserver(() => queueMicrotask(sample)).observe(document, { attributes: true, childList: true, subtree: true });
+      });
+
+      await page.keyboard.press('Shift+Tab');
+
+      await expect(fixture).toHaveAttribute('data-file-changes', 'true:trigger-press false:focus-out true:trigger-focus');
+      await settle(fixture);
+      await expect(page.getByTestId('file-trigger')).toBeFocused();
+      const seen = await page.evaluate(() => [...(window as unknown as { barSeen: Set<string> }).barSeen]);
+      test.info().annotations.push({ type: 'figure', description: `bar menu Shift+Tab reopen ${mode} ${JSON.stringify(seen)}` });
+      if (mode === 'wasm') {
+        expect(seen).toEqual([]);
+      } else {
+        expect(seen).not.toContain('unmounted');
+      }
+    });
+
     test('port: the bar has no typeahead, and an open bar menu runs its own', async ({ page, mode }) => {
       // MBR-KEY-15.
       const fixture = await render(page, mode);

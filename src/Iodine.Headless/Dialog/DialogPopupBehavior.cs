@@ -129,7 +129,9 @@ internal sealed class DialogPopupBehavior : IAsyncDisposable
         Task stopped = StopCompositeKeysAsync(element, moved);
         Task focused = keyStopSent.Task.IsCompleted ? focus.AfterRenderAsync(element, id) : FocusOnceKeyStopSentAsync(element, id);
         Task pressed = floating.AfterRenderAsync(enabled: true, element, id);
-        Task locked = scrollLock.ApplyAsync(element, root.Open && root.Modality == DialogModality.Modal);
+        // Audit 2026-12-01 (dialog F4): a kept-mounted modal popup's lock attaches while closed, so every open is an update.
+        bool modal = root.Modality == DialogModality.Modal;
+        Task locked = scrollLock.ApplyAsync(element, root.Open && modal, attachWhileDisabled: root.PortalKeepMounted && modal);
         await Task.WhenAll(transitioned, focused, pressed, locked, stopped);
         await root.AtBatchBoundaryAsync();
     }
@@ -272,6 +274,14 @@ internal sealed class DialogPopupBehavior : IAsyncDisposable
     private void OnChanged()
     {
         PushFocusInputs();
+
+        // Audit 2026-12-01 (dialog F4): an attached lock (a kept-mounted popup's) follows the commit, as the focus inputs do,
+        // so it lands with the opening batch rather than after the render's after-render pass.
+        if (!disposed && context is { } root)
+        {
+            scrollLock.Commit(root.Open && root.Modality == DialogModality.Modal);
+        }
+
         requestRender();
     }
 

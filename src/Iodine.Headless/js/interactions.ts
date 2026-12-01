@@ -4692,10 +4692,26 @@ const menuForestRoots = new WeakSet<SessionRecord>();
 // MenuStore.ts:173-181: Base UI's `allowMouseUpTriggerRef` belongs to the top-level menu, and a submenu, a menubar's menu
 // or a context menu's shares its parent's (the interim review of PR 183, F8). The slot is the outermost session of the
 // chain of menu sessions, so two top-level menus inside one popup of another family keep their own.
+// The ContextMenu and Menubar audit's F3 (2026-12-01; CTX-STR-07): a context menu's own menu holds its own
+// `allowMouseUpTriggerRef` (ContextMenuRoot.tsx:27, MenuStore.ts:175-181) wherever its Root sits, inside an open Menu
+// popup or a Menubar included, whose session its Root names as its parent; the `context-menu` Root marks its session.
+const menuReleaseRoots = new WeakSet<SessionRecord>();
+
+/**
+ * Makes the session of a token the root of its menu tree's release slot, which the chain of parents above it does not share.
+ * @param token The session token of a context menu's own menu; an unknown token is ignored.
+ */
+export function markMenuReleaseRoot(token: string): void {
+  const record = sessions.get(token);
+  if (record !== undefined) {
+    menuReleaseRoots.add(record);
+  }
+}
+
 function menuTreeRoot(record: SessionRecord): SessionRecord {
   let current = record;
   const seen = new Set<SessionRecord>();
-  while (current.parentToken !== null && !seen.has(current)) {
+  while (current.parentToken !== null && !seen.has(current) && !menuReleaseRoots.has(current)) {
     seen.add(current);
     const parent = sessions.get(current.parentToken);
     if (!parent || !(menuSessions.has(parent) || menuForestRoots.has(parent))) {

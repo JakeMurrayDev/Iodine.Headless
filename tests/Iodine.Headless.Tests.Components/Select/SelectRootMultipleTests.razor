@@ -789,6 +789,29 @@
         Assert.All(hiddenInputs, input => Assert.Equal("hidden", input.GetAttribute("type")));
     }
 
+    // The Select audit's F7 (2026-12-01): Base UI keys the per-value inputs by their serialized text, where a duplicate key
+    // only warns (SelectRoot.tsx:490-507); Blazor's diff throws on duplicate sibling keys once the keyed range moves, which
+    // faults a Server circuit. Two values that serialize alike (a case-folding ItemToStringValue) still render one input each.
+    [Fact(DisplayName = "port: renders one hidden input per selected value when two values serialize to the same text")]
+    [Trait("Requirement", "SEL-DOM-53")]
+    [Trait("Requirement", "SEL-FRM-21")]
+    public async Task Renders_one_hidden_input_per_selected_value_when_two_values_serialize_to_the_same_text()
+    {
+        IReadOnlyList<string> values = ["x", "A", "a"];
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="string" Multiple="true" Name="tags" Values="@values" ItemToStringValue="@(value => value.ToLowerInvariant())">
+            <SelectTrigger>
+                <SelectValue />
+            </SelectTrigger>
+        </SelectRoot>);
+        Assert.Equal(["x", "a", "a"], cut.FindAll("[name=\"tags\"]").Select(input => input.GetAttribute("value")));
+
+        // Deselecting "x" moves the remaining inputs.
+        values = ["A", "a"];
+        await RefreshAsync(cut);
+
+        Assert.Equal(["a", "a"], cut.FindAll("[name=\"tags\"]").Select(input => input.GetAttribute("value")));
+    }
+
     [Fact(DisplayName = "does not submit multiple values when disabled")]
     [Trait("Requirement", "SEL-API-13")]
     [Trait("Requirement", "SEL-API-14")]

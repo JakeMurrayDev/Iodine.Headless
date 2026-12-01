@@ -675,4 +675,23 @@ test.describe('Select.ScrollArrow', () => {
       await expect(arrow).toHaveAttribute('data-visible', '');
     });
   }
+
+  // The Select audit's F1 (2026-12-01; SEL-PTR-15, SEL-PTR-16, SEL-STA-07): a movement over a scroll arrow clears the
+  // highlight (SelectScrollArrow.tsx:91, 99; Base UI has no title for it). With hover highlighting off nothing else clears
+  // it, so the keyboard's highlight stayed on an item the arrow scrolled away.
+  test('port: hovering a scroll arrow clears the keyboard highlight when hover highlighting is off', async ({ page, mode }) => {
+    await gotoPopupFixture(page, mode, 'select-nav-arrow', { case: 'items' });
+    const popup = page.getByTestId('popup');
+    const down = page.getByTestId('down');
+    await expect(down).toHaveAttribute('data-visible', '');
+    await stable(page, popup);
+    await popup.focus();
+    await page.keyboard.press('ArrowDown');
+    const first = option(page, 'Item 0');
+    await expect(first).toHaveAttribute('data-highlighted', '');
+
+    await moveOver(page, down);
+
+    await expect(first).not.toHaveAttribute('data-highlighted');
+  });
 });

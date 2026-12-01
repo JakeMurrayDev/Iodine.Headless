@@ -412,6 +412,88 @@
         Assert.Empty(changes);
     }
 
+    // The Select audit's F5 (2026-12-01; the orchestrator's decision: reproduce Base UI). Base UI's value registry keeps its
+    // length when its items unmount (`delete values[index]`, SelectItem.tsx:72-78), so an emptied list is a map change from a
+    // non-empty map whose value is no longer found (SelectPositioner.tsx:141-175): the value resets to null.
+    [Fact(DisplayName = "port: resets the value to null when every item is removed")]
+    [Trait("Requirement", "SEL-STA-12")]
+    [Trait("Requirement", "SEL-STA-14")]
+    [Trait("Requirement", "SEL-EVT-02")]
+    public async Task Resets_the_value_to_null_when_every_item_is_removed()
+    {
+        string[] items = ["a", "b"];
+        List<ValueChangeEventArgs<string>> changes = [];
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="string" DefaultValue="@("a")" OnValueChange="changes.Add">
+            <SelectTrigger data-testid="trigger">
+                <SelectValue>
+                    <Placeholder>Pick one</Placeholder>
+                </SelectValue>
+            </SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner>
+                    <SelectPopup>
+                        @foreach (string item in items)
+                        {
+                            <SelectItem @key="item" Value="@item">@item</SelectItem>
+                        }
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+
+        await ClickTriggerAsync(cut);
+        Assert.True(IsSelected(cut, "a"));
+
+        // The consumer empties the list while it loads new options.
+        items = [];
+        await RefreshAsync(cut);
+        await PublishOrderAsync(cut);
+
+        ValueChangeEventArgs<string> change = Assert.Single(changes);
+        Assert.Null(change.Value);
+        Assert.Equal(EventReason.None, change.Details.Reason);
+        Assert.Contains("Pick one", cut.Find("[data-testid=\"trigger\"]").TextContent, StringComparison.Ordinal);
+        Assert.Null(StoreOf<string>(cut).State.SelectedIndex);
+    }
+
+    [Fact(DisplayName = "port: removes every selection when every item is removed in multiple mode")]
+    [Trait("Requirement", "SEL-STA-13")]
+    [Trait("Requirement", "SEL-STA-14")]
+    [Trait("Requirement", "SEL-EVT-02")]
+    public async Task Removes_every_selection_when_every_item_is_removed_in_multiple_mode()
+    {
+        string[] items = ["a", "b", "c"];
+        List<ValueChangeEventArgs<IReadOnlyList<string>>> changes = [];
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="string" Multiple="true" DefaultValues="@(new[] { "a", "c" })" OnValuesChange="changes.Add">
+            <SelectTrigger data-testid="trigger">
+                <SelectValue />
+            </SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner>
+                    <SelectPopup>
+                        @foreach (string item in items)
+                        {
+                            <SelectItem @key="item" Value="@item">@item</SelectItem>
+                        }
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+
+        await ClickTriggerAsync(cut);
+        Assert.True(IsSelected(cut, "a"));
+
+        items = [];
+        await RefreshAsync(cut);
+        await PublishOrderAsync(cut);
+
+        ValueChangeEventArgs<IReadOnlyList<string>> change = Assert.Single(changes);
+        Assert.Empty(change.Value);
+        Assert.Equal(EventReason.None, change.Details.Reason);
+        Assert.Empty(StoreOf<string>(cut).Values);
+        Assert.Null(StoreOf<string>(cut).State.SelectedIndex);
+    }
+
     [Fact(DisplayName = "commits typeahead on a closed trigger when items are provided")]
     [Trait("Requirement", "SEL-STA-09")]
     [Trait("Requirement", "SEL-STR-06")]

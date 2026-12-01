@@ -236,7 +236,8 @@ public sealed class ToastViewport<TData> : PartBase<ToastViewportState>
     }
 
     // TST-DOM-05, TST-A11Y-01, TST-A11Y-03: while the viewport is not focused and a high-priority toast is in the list,
-    // ending ones included, one alert per such toast in list order, with its title and description text.
+    // ending ones included, one alert per such toast in list order, with its title and description: the rich content when
+    // the toast has it, else the text (audit F5).
     /// <inheritdoc />
     protected override void BuildAfterElement(RenderTreeBuilder builder)
     {
@@ -275,11 +276,29 @@ public sealed class ToastViewport<TData> : PartBase<ToastViewportState>
             builder.SetKey(toast.Id);
             builder.AddAttribute(3, "role", "alert");
             builder.AddAttribute(4, "aria-atomic", "true");
+            // Audit F5: the rich content the Title and Description parts render instead of the strings, so a toast with rich
+            // content alone is announced (Base UI renders the title and description nodes, ToastViewport.tsx:263-272).
             builder.OpenElement(5, "div");
-            builder.AddContent(6, toast.Title);
+            if (toast.TitleContent is { } titleContent)
+            {
+                builder.AddContent(6, titleContent);
+            }
+            else
+            {
+                builder.AddContent(7, toast.Title);
+            }
+
             builder.CloseElement();
-            builder.OpenElement(7, "div");
-            builder.AddContent(8, toast.Description);
+            builder.OpenElement(8, "div");
+            if (toast.DescriptionContent is { } descriptionContent)
+            {
+                builder.AddContent(9, descriptionContent);
+            }
+            else
+            {
+                builder.AddContent(10, toast.Description);
+            }
+
             builder.CloseElement();
             builder.CloseElement();
         }

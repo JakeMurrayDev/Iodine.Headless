@@ -192,6 +192,38 @@ internal static class ComboboxRootBatchASteps
         return cut.InvokeAsync(() => twin.OnAutofill(payload));
     }
 
+    /// <summary>
+    /// Plans the list handle's <c>labels</c> read (CMP-STA-06/07; ADR 04 Amendments 2026-11-26) without an answer, so a read
+    /// waits until <see cref="AnswerRenderedLabelsAsync"/> answers it from the rendered options.
+    /// </summary>
+    /// <param name="test">The test context.</param>
+    /// <returns>The read's handler.</returns>
+    public static JSRuntimeInvocationHandler<string?> PlanRenderedLabels(this ComboboxTestContext test) =>
+        test.CompositeHandle.Setup<string?>("labels", _ => true);
+
+    /// <summary>
+    /// Answers the list handle's <c>labels</c> read as the <c>composite</c> module does: each rendered option's id and text, in
+    /// document order (an item registers no label, so the module resolves its text; audit F2).
+    /// </summary>
+    /// <typeparam name="TComponent">The rendered host's type.</typeparam>
+    /// <param name="cut">The rendered host.</param>
+    /// <param name="labels">The read's handler, from <see cref="PlanRenderedLabels"/>.</param>
+    /// <returns>A task that completes once the read was answered.</returns>
+    public static Task AnswerRenderedLabelsAsync<TComponent>(this IRenderedComponent<TComponent> cut, JSRuntimeInvocationHandler<string?> labels)
+        where TComponent : Microsoft.AspNetCore.Components.IComponent
+    {
+        List<string> ids = [];
+        List<string?> texts = [];
+        foreach (IElement option in cut.FindAll("[role=option]"))
+        {
+            ids.Add(option.Id!);
+            texts.Add(option.TextContent);
+        }
+
+        string json = System.Text.Json.JsonSerializer.Serialize(new CompositeListLabels(ids, texts), IodineJsonContext.Default.CompositeListLabels);
+        return cut.InvokeAsync(() => labels.SetResult(json));
+    }
+
     /// <summary>Gets every options JSON the list navigation's handles sent, attaches then updates.</summary>
     /// <param name="test">The test context.</param>
     /// <returns>The options, in order.</returns>

@@ -1,5 +1,5 @@
 import { expect, test } from './helpers';
-import { center, gotoCombobox } from './combobox.helpers';
+import { center, gotoCombobox, recorded } from './combobox.helpers';
 
 // CMB-FRM-05's "prop: validationMode=onSubmit" (ComboboxRoot.test.tsx, describe 'Field'; M5 track 10, issue 174; ported by
 // session S): Base UI's title verbatim, at L4 on both render modes, on the `combobox-form` fixture
@@ -37,5 +37,27 @@ test.describe('<Combobox.Root />', () => {
 
       await expect(input).toHaveAttribute('aria-invalid', 'true');
     });
+  });
+
+  // CMB-EVT-11, CMB-STA-32 at L4 (audit F1, 2026-12-01): the rendered labels exist only in the browser, where the `composite`
+  // module resolves each item's text. Base UI's `fireEvent.change` on the hidden input is the same event in the page: the
+  // browser's autofill writes the value and fires `change`.
+  test.describe('browser autofill by rendered label', () => {
+    for (const items of [false, true]) {
+      test(`port: matches browser autofill against an item rendered label (items prop: ${items})`, async ({ page, mode }) => {
+        const fixture = await gotoCombobox(page, mode, 'combobox-form', { case: 'autofill', items });
+        const hidden = page.locator('input[name="country"]');
+        await expect(hidden).toHaveCount(1);
+
+        await hidden.evaluate((element) => {
+          (element as HTMLInputElement).value = 'canada';
+          element.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+
+        await expect.poll(() => recorded(fixture, 'data-value-changes')).toEqual(['CA:none']);
+        await page.getByTestId('input').click();
+        await expect(page.getByRole('option', { name: 'Canada' })).toHaveAttribute('aria-selected', 'true');
+      });
+    }
   });
 });

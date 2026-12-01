@@ -205,7 +205,9 @@ public sealed class ComboboxRootTopLevelTests : IDisposable
         Assert.Equal("false", cut.Option("US").GetAttribute("aria-selected"));
     }
 
-    [Fact(DisplayName = "matches browser autofill when an earlier item has no rendered label", Skip = "Port deviation (CMB-EVT-11 note, 2026-11-11, option (b)): C# never holds the items' rendered text, so autofill matches derived labels only.")]
+    // The serialized match misses, so the force-mounted items' rendered labels are read from the list handle (the `composite`
+    // module's `labels` read, answered here from the rendered options); the item with no text has an empty label.
+    [Fact(DisplayName = "matches browser autofill when an earlier item has no rendered label")]
     [Trait("Requirement", "CMB-STA-32")]
     [Trait("Requirement", "CMB-EVT-11")]
     public async Task Matches_browser_autofill_when_an_earlier_item_has_no_rendered_label()
@@ -213,24 +215,33 @@ public sealed class ComboboxRootTopLevelTests : IDisposable
         IRenderedComponent<ComboboxRootBatchAHost> cut = Render(
             new() { ["Name"] = "country" },
             p => p.Add(x => x.StaticItems, (IReadOnlyList<string>)s_countries).Add(x => x.Labels, code => code == "US" ? null : "Canada"));
+        JSRuntimeInvocationHandler<string?> labels = test.PlanRenderedLabels();
 
         await cut.AutofillAsync(test, "Canada");
         await cut.ReportOrderAsync(test);
+        await cut.AnswerRenderedLabelsAsync(labels);
         await cut.PressInputAsync(test);
         await cut.ReportOrderAsync(test);
 
         Assert.Equal("true", cut.Option("Canada").GetAttribute("aria-selected"));
     }
 
-    [Fact(DisplayName = "matches browser autofill against an item rendered label when using the items prop", Skip = "Port deviation (CMB-EVT-11 note, 2026-11-11, option (b)): C# never holds the items' rendered text, so autofill matches derived labels only.")]
+    // With Items the serialized miss force-mounts the list (AriaCombobox.tsx:1679-1687), whose items' rendered labels are read.
+    [Fact(DisplayName = "matches browser autofill against an item rendered label when using the items prop")]
+    [Trait("Requirement", "CMB-STA-32")]
     [Trait("Requirement", "CMB-EVT-11")]
     public async Task Matches_browser_autofill_against_an_item_rendered_label_when_using_the_items_prop()
     {
         IRenderedComponent<ComboboxRootBatchAHost> cut = Render(
             new() { ["Name"] = "country", ["Items"] = (IReadOnlyList<string>)s_countries },
             p => p.Add(x => x.Labels, code => code == "US" ? "United States" : "Canada"));
+        JSRuntimeInvocationHandler<string?> labels = test.PlanRenderedLabels();
 
         await cut.AutofillAsync(test, "Canada");
+
+        Assert.True(cut.HasListbox());
+
+        await cut.AnswerRenderedLabelsAsync(labels);
         await cut.PressInputAsync(test);
 
         Assert.Equal("true", cut.Option("Canada").GetAttribute("aria-selected"));

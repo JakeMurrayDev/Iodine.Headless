@@ -1,0 +1,31 @@
+@namespace Iodine.Headless.Tests.Components
+@* A Menubar (`bar`) holding File, whose Root is controlled by `FileOpen` (Base UI's `open` with no `onOpenChange` writer:
+   the page alone opens and closes it), and Edit, uncontrolled. *@
+<Menubar id="bar">
+    <MenuRoot TPayload="NoPayload" @ref="file" Open="FileOpen">
+        <MenuTrigger TPayload="NoPayload" data-testid="file">File</MenuTrigger>
+        <MenuPortal>
+            <MenuPositioner>
+                <MenuPopup data-testid="file-popup" />
+            </MenuPositioner>
+        </MenuPortal>
+    </MenuRoot>
+    <MenuRoot TPayload="NoPayload">
+        <MenuTrigger TPayload="NoPayload" data-testid="edit" id="edit">Edit</MenuTrigger>
+        <MenuPortal>
+            <MenuPositioner>
+                <MenuPopup data-testid="edit-popup" />
+            </MenuPositioner>
+        </MenuPortal>
+    </MenuRoot>
+</Menubar>
+
+@code {
+    private MenuRoot<NoPayload>? file;
+
+    [Parameter]
+    public bool FileOpen { get; set; }
+
+    /// <summary>Gets the File menu's Root.</summary>
+    public MenuRoot<NoPayload> File => file!;
+}

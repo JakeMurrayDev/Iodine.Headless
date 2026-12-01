@@ -1,10 +1,10 @@
 @namespace Iodine.Headless.Tests.Components
 @* MBR-STR-04's detached setup: a trigger inside the bar bound by a handle to a Root outside it, open at its first render
-   on that trigger. *@
+   on that trigger (`StartOpen` false leaves it closed, so the trigger has not mounted the popup). *@
 <Menubar id="bar">
     <MenuTrigger TPayload="NoPayload" Handle="handle" id="bar-trigger">File</MenuTrigger>
 </Menubar>
-<MenuRoot TPayload="NoPayload" Handle="handle" DefaultOpen="true" DefaultTriggerId="bar-trigger">
+<MenuRoot TPayload="NoPayload" Handle="handle" DefaultOpen="StartOpen" DefaultTriggerId="@(StartOpen ? "bar-trigger" : null)">
     <MenuPortal>
         <MenuPositioner>
             <MenuPopup data-testid="popup" />
@@ -14,4 +14,7 @@
 
 @code {
     private readonly MenuHandle<NoPayload> handle = new();
+
+    [Parameter]
+    public bool StartOpen { get; set; } = true;
 }

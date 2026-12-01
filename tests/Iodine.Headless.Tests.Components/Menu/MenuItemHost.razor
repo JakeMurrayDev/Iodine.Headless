@@ -1,7 +1,8 @@
 @namespace Iodine.Headless.Tests.Components
 @* MenuItem.test.tsx's trees: a menu open from the start (Base UI opens it by pressing the trigger, which needs the
    `interactions` module, so the closing titles start uncontrolled and open) holding one item. `Outside` renders the item
-   with no root. The item's handlers are recorded; `PreventOnClick` and `PreventOnMouseDown` veto the part's handler. *@
+   with no root. The item's handlers are recorded; `PreventOnClick` and `PreventOnMouseDown` veto the part's handler, and
+   the click handler awaits `PendingClick` when one is given, as a consumer awaiting work would. *@
 @if (Outside)
 {
     <MenuItem>Item</MenuItem>
@@ -37,6 +38,9 @@ else
     [Parameter]
     public bool PreventOnMouseDown { get; set; }
 
+    [Parameter]
+    public TaskCompletionSource? PendingClick { get; set; }
+
     public int Clicks { get; private set; }
 
     public int KeyDowns { get; private set; }
@@ -47,12 +51,17 @@ else
 
     private void RecordOpenChange(ValueChangeEventArgs<bool> args) => OpenChanges.Add($"{args.Value}:{args.Details.Reason}");
 
-    private void OnClick(MouseEventArgs e)
+    private async Task OnClick(MouseEventArgs e)
     {
         Clicks++;
         if (PreventOnClick)
         {
             e.PreventPartHandler();
+        }
+
+        if (PendingClick is { } pending)
+        {
+            await pending.Task;
         }
     }
 

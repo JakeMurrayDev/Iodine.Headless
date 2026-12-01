@@ -1,5 +1,6 @@
 using AngleSharp.Dom;
 using Bunit;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 
 // Family tests use the project's root namespace (tests/Iodine.Headless.Tests.Components/CONTEXT.md).
@@ -111,6 +112,43 @@ public sealed class MenuItemTests : BunitContext
 
         Assert.Equal((0, 0, 0), (cut.Instance.KeyDowns, cut.Instance.KeyUps, cut.Instance.Clicks));
         Assert.Empty(cut.Instance.OpenChanges);
+    }
+
+    // MNU-PTR-15, MNU-DIS-07 (useMenuItemCommonProps.ts:103; MenuPositioner.tsx:261): Base UI closes the tree inside the
+    // click and the closed Positioner is inert, so no later click reaches an item. On Server a second click the browser
+    // already sent reaches the still-mounted item after C#'s close (the Menu audit's F1, 2026-12-01).
+    [Fact(DisplayName = "port: a click on an item of a menu an earlier click closed runs neither the consumer's handler nor a second close")]
+    [Trait("Requirement", "MNU-PTR-15")]
+    [Trait("Requirement", "MNU-DIS-07")]
+    public void A_click_after_the_close_is_ignored()
+    {
+        IRenderedComponent<MenuItemHost> cut = Render<MenuItemHost>();
+
+        Item(cut).Click(new MouseEventArgs { Detail = 1 });
+        Assert.Equal("false", cut.Find("[data-testid=trigger]").GetAttribute("aria-expanded"));
+        Item(cut).Click(new MouseEventArgs { Detail = 2 });
+
+        Assert.Equal(1, cut.Instance.Clicks);
+        Assert.Equal(["False:ItemPress"], cut.Instance.OpenChanges);
+    }
+
+    // Base UI's events are serial: a second click reaches an item only after the first one's handler and close have run. A
+    // consumer handler that awaits keeps the first activation running in C# while the second click arrives.
+    [Fact(DisplayName = "port: a click that arrives while an earlier click's handler still runs waits for it and then finds the menu closed")]
+    [Trait("Requirement", "MNU-PTR-15")]
+    [Trait("Requirement", "MNU-DIS-07")]
+    public async Task A_click_during_an_earlier_activation_is_ignored()
+    {
+        TaskCompletionSource pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        IRenderedComponent<MenuItemHost> cut = Render<MenuItemHost>(p => p.Add(x => x.PendingClick, pending));
+
+        Task first = Item(cut).ClickAsync(new MouseEventArgs { Detail = 1 });
+        Task second = Item(cut).ClickAsync(new MouseEventArgs { Detail = 2 });
+        await cut.InvokeAsync(pending.SetResult);
+        await Task.WhenAll(first, second);
+
+        Assert.Equal(1, cut.Instance.Clicks);
+        Assert.Equal(["False:ItemPress"], cut.Instance.OpenChanges);
     }
 
     private static IElement Item(IRenderedComponent<MenuItemHost> cut) => cut.Find("#item");

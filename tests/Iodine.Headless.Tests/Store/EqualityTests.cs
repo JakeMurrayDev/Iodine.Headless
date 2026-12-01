@@ -51,7 +51,10 @@ public sealed class EqualityTests
     // The infrastructure audit's F12 (2026-12-01): the BCL date, time and Guid types compare with their own operators, which
     // the WebAssembly interpreter runs without boxing (harness.spec.ts, the library-* probes); the result is
     // EqualityComparer<T>.Default's, so DateTime ignores Kind and DateTimeOffset compares the instant.
+    // A guard of the semantics the base already had through EqualityComparer<T>.Default (a coverage title): red with a planted
+    // fault that inverts the Guid branch.
     [Fact(DisplayName = "port: Object.is and ===: Guid and the date and time types compare by value, as their Equals does")]
+    [Trait("Coverage", "audit-2026-12-01")]
     public void Guid_and_the_date_and_time_types_compare_by_value_as_their_Equals_does()
     {
         AssertByValue(new Guid("6f9619ff-8b86-d011-b42d-00c04fc964ff"), Guid.Empty);

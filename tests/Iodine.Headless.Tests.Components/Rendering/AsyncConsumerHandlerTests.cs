@@ -66,8 +66,10 @@ public sealed class AsyncConsumerHandlerTests : BunitContext
         await click;
     }
 
+    // A guard of the veto the base already honoured (a coverage title): red with a planted fault that ignores the veto.
     [Fact(DisplayName = "port: a PreventPartHandler() in the synchronous part of an asynchronous consumer handler vetoes the part")]
     [Trait("Requirement", "RND-EVT-04")]
+    [Trait("Coverage", "audit-2026-12-01")]
     public async Task A_veto_in_the_synchronous_part_of_an_asynchronous_consumer_handler_vetoes_the_part()
     {
         TaskCompletionSource pending = new(TaskCreationOptions.RunContinuationsAsynchronously);

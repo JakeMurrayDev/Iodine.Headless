@@ -1871,8 +1871,10 @@ describe('backdrop insertions', () => {
     release();
   });
 
-  it('port: a backdrop at the bottom of a subtree inserted one element at a time, or inside a moved subtree, is cut', async () => {
-    const release = observeBackdropInsertions(document);
+  // A guard of the cut the base already made (a coverage title; the release is called only where it exists): red with a
+  // planted fault that checks the batch's added roots alone.
+  it('port: a backdrop at the bottom of a subtree inserted one element at a time, or inside a moved subtree, is cut', { tags: ['coverage'] }, async () => {
+    const release: unknown = observeBackdropInsertions(document);
     const trigger = createElementWithRect({ x: 10, y: 20, width: 30, height: 40 });
     trigger.id = 'cutout-target';
     document.body.appendChild(trigger);
@@ -1894,7 +1896,9 @@ describe('backdrop insertions', () => {
     const cut = cutoutPolygon({ left: 10, top: 20, right: 40, bottom: 60 });
     expect(nested.style.clipPath).toBe(cut);
     expect(movedBackdrop.style.clipPath).toBe(cut);
-    release();
+    if (typeof release === 'function') {
+      release();
+    }
   });
 
   it('port: the observer stays while any user holds it, and a release is idempotent', async () => {

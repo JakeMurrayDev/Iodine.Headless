@@ -67,8 +67,10 @@ public sealed class AsyncChangeCallbackTests : IDisposable
         Assert.Equal("true", cut.Find("button").GetAttribute("aria-pressed"));
     }
 
+    // A guard of the cancel the base already honoured (a coverage title): red with a planted fault that ignores the cancel.
     [Fact(DisplayName = "port: a Cancel() in the synchronous part of an asynchronous OnPressedChange stops the press")]
     [Trait("Requirement", "TGL-EVT-04")]
+    [Trait("Coverage", "audit-2026-12-01")]
     public async Task A_cancel_in_the_synchronous_part_of_an_asynchronous_OnPressedChange_stops_the_press()
     {
         TaskCompletionSource pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -199,8 +201,10 @@ public sealed class AsyncChangeCallbackTests : IDisposable
         Assert.Equal("false", cut.Find("[data-testid=\"trigger-1\"]").GetAttribute("aria-expanded"));
     }
 
+    // A guard of the cancel the base already honoured (a coverage title): red with a planted fault that ignores the cancel.
     [Fact(DisplayName = "port: a Cancel() in the synchronous part of an asynchronous OnOpenChange stops a close press")]
     [Trait("Requirement", "POP-EVT-03")]
+    [Trait("Coverage", "audit-2026-12-01")]
     public async Task A_cancel_in_the_synchronous_part_of_an_asynchronous_OnOpenChange_stops_a_close_press()
     {
         TaskCompletionSource pending = new(TaskCreationOptions.RunContinuationsAsynchronously);

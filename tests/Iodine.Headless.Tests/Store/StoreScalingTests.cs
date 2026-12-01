@@ -26,8 +26,11 @@ public sealed class StoreScalingTests
         Assert.True(ratio < 24, $"{Large} parts took {ratio:F1} times as long as {Small} (linear is about 8, quadratic about 64).");
     }
 
+    // A guard of the Set order the base already kept, through the new tombstones and compaction (ADR 11 Amendments
+    // 2026-11-19, a coverage title): red with a planted fault that inserts a listener at the front.
     [Fact(DisplayName = "port: subscriptions removed out of order, then re-added, keep Set order and notify once each")]
     [Trait("Requirement", "UTL-STA-13")]
+    [Trait("Coverage", "audit-2026-12-01")]
     public void Subscriptions_removed_out_of_order_then_re_added_keep_set_order_and_notify_once_each()
     {
         Store<TestState> store = new(new TestState(0, "a"));

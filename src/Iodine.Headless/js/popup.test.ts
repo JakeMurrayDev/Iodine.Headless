@@ -424,25 +424,34 @@ describe.each([false, true])('the viewport (synchronous: %s)', (synchronous) => 
     expect(placementReads.count).toBe(1);
   });
 
-  // Issue 142's deferral is for a morph already measured: one the reference's move started after the remount (issue 176)
-  // was never measured, so the content version's update measures it and sizes its previous container.
-  it('port: a content version update for a morph the reference\'s move started measures it at once (issue 142)', { tags: ['coverage'] }, async () => {
+  // Audit F3 (2026-12-01): a morph the reference's move starts after the remount (issue 176) is measured at once, as a morph
+  // the batch starts is: its previous container takes the popup's size from before the remount, and the popup resizes from
+  // it. It waited for C#'s next update, which on Server under latency can land after the morph has finished, leaving the
+  // previous container unsized (the viewport suite's "creates morphing containers during transitions" at 150 ms one way).
+  // A content version update then follows issue 142's deferral for a measured morph.
+  it('port: a morph the reference\'s move starts after the remount is measured at once from the size before the remount (issue 176)', async () => {
     const rendered = renderViewport();
     activate(rendered, 0);
     const handle = attachTo(rendered.viewport, openViewport, createFakeTwin({ synchronous }));
     activateAttributes(rendered, 1);
+    rendered.size.width = 200;
+    rendered.size.height = 60;
     remount(rendered, 'Two');
     await settle();
     moveReference(rendered.triggers[1]!);
     await settle();
-    const previous = rendered.viewport.querySelector<HTMLElement>('[data-previous]')!;
-    placementReads.count = 0;
 
+    const previous = rendered.viewport.querySelector<HTMLElement>('[data-previous]')!;
+    expect(previous.style.getPropertyValue('--popup-width')).toBe('120px');
+    expect(previous.style.getPropertyValue('--popup-height')).toBe('40px');
+    expect(rendered.popup.style.getPropertyValue('--popup-width')).toBe('120px');
+    expect(rendered.positioner.style.getPropertyValue('--positioner-width')).toBe('200px');
+
+    placementReads.count = 0;
     handle.update(JSON.stringify({ ...openViewport, viewport: { ...openViewport.viewport, contentVersion: 1 } }));
     await settle();
-
-    expect(placementReads.count).toBe(1);
-    expect(previous.style.getPropertyValue('--popup-width')).toMatch(/px$/);
+    expect(placementReads.count).toBe(0);
+    expect(previous.style.getPropertyValue('--popup-width')).toBe('120px');
   });
 
   it('port: a remount without a move (a lagging payload) keeps the previous content first and restarts the choreography', async () => {

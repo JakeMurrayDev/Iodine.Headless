@@ -93,7 +93,8 @@ test.describe('Form', () => {
   // FRM-EVT-01, FFI-EVT-01 (the field and form audit's F5): Base UI submits inside the submit event, so the browser posts
   // what was validated. C#'s answer is held while the user types into the field; the re-issued submission must then post a
   // value C# validated, so the module asks again instead of re-issuing over a changed control.
-  test('port: a re-issued submission posts only values C# validated', async ({ page, mode }) => {
+  // Server-only bug: on WebAssembly C# answers before the user can type, so the title passes there on the base as well.
+  test('port: a re-issued submission posts only values C# validated', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
     const hold = await holdCircuit(page, {
       armOn: (text) => text.includes('OnSubmitRequest'),
       // C#'s answer to the request, the verdict's JSON escaped as `\u0022` inside the invocation's result.
@@ -440,7 +441,8 @@ test.describe('Form', () => {
       await expect(fixture.getByTestId('error')).toHaveCount(2);
     });
 
-    test('validates a field when the `validate` method is called with the field name', async ({ page, mode }) => {
+    // Coverage: the quantity's validator answers whatever the native state, so the base passes it too.
+    test('validates a field when the `validate` method is called with the field name', { tag: '@coverage' }, async ({ page, mode }) => {
       const fixture = await gotoForm(page, mode, 'form-actions', '?name=quantity');
       await expect(fixture.getByTestId('error')).toHaveCount(0);
 
@@ -454,7 +456,7 @@ test.describe('Form', () => {
   // Switch.Root; the field and form audit's F9): an unnamed field still blocks and clears, same-name fields keep their own
   // validity, and a control that takes over a field replaces its registry entry.
   test.describe('registry over Switch.Root', () => {
-    test('does not submit if an unnamed registered field control is invalid', async ({ page, mode }) => {
+    test('does not submit if an unnamed registered field control is invalid', { tag: '@coverage' }, async ({ page, mode }) => {
       const fixture = await gotoForm(page, mode, 'form-switch');
       const scope = fixture.locator('[data-case="unnamed"]');
 
@@ -466,7 +468,7 @@ test.describe('Form', () => {
       await expect(scope).toHaveAttribute('data-submits', '0');
     });
 
-    test('clears invalid state for an unnamed registered field control on change', async ({ page, mode }) => {
+    test('clears invalid state for an unnamed registered field control on change', { tag: '@coverage' }, async ({ page, mode }) => {
       const fixture = await gotoForm(page, mode, 'form-switch');
       const scope = fixture.locator('[data-case="unnamed-change"]');
       const submit = scope.getByRole('button', { name: 'Submit' });
@@ -485,7 +487,7 @@ test.describe('Form', () => {
       await expect(scope).toHaveAttribute('data-submits', '1');
     });
 
-    test('keeps same-name field validity scoped on submit', async ({ page, mode }) => {
+    test('keeps same-name field validity scoped on submit', { tag: '@coverage' }, async ({ page, mode }) => {
       const fixture = await gotoForm(page, mode, 'form-switch');
       const scope = fixture.locator('[data-case="same-name"]');
 
@@ -500,7 +502,7 @@ test.describe('Form', () => {
     });
 
     // FRM-FOC-01, FRM-EDGE-07: the checkboxes' toggles re-register their fields; the focus still goes to the first invalid.
-    test('keeps focusing the first invalid field after a control value changes', async ({ page, mode }) => {
+    test('keeps focusing the first invalid field after a control value changes', { tag: '@coverage' }, async ({ page, mode }) => {
       const fixture = await gotoForm(page, mode, 'form-switch');
       const scope = fixture.locator('[data-case="focus"]');
       const checkboxA = scope.getByTestId('a');
@@ -517,7 +519,7 @@ test.describe('Form', () => {
       await expect(checkboxA).toBeFocused();
     });
 
-    test('removes the previous registered field id when another control takes over', async ({ page, mode }) => {
+    test('removes the previous registered field id when another control takes over', { tag: '@coverage' }, async ({ page, mode }) => {
       const fixture = await gotoForm(page, mode, 'form-switch');
       const scope = fixture.locator('[data-case="takeover"]');
 

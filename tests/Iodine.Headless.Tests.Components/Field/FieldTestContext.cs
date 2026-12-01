@@ -244,12 +244,15 @@ internal sealed class FormModuleStandIn(FieldTestContext host)
         public void PrimeRead<TComponent>(IRenderedComponent<TComponent> cut)
             where TComponent : IComponent
         {
-            List<FormControlState> controls = [];
+            // The answer's JSON is written from FormControlState, which the library has had since M2, so the test project also
+            // builds against a base without the read's payload record (ADR 11 §3's red check).
+            List<string> controls = [];
             foreach (Attached control in host.Module.Controls)
             {
                 if (control.ElementId(cut) is { Length: > 0 } id)
                 {
-                    controls.Add(new FormControlState { Id = id, Value = control.DomValue, Validity = control.Native });
+                    FormControlState state = new() { Id = id, Value = control.DomValue, Validity = control.Native };
+                    controls.Add(JsonSerializer.Serialize(state, IodineJsonContext.Default.FormControlState));
                 }
                 else
                 {
@@ -257,7 +260,7 @@ internal sealed class FormModuleStandIn(FieldTestContext host)
                 }
             }
 
-            host.FormRead.SetResult(JsonSerializer.Serialize(new FormControlStates { Controls = controls }, IodineJsonContext.Default.FormControlStates));
+            host.FormRead.SetResult("{\"controls\":[" + string.Join(",", controls) + "]}");
         }
 
         /// <summary>

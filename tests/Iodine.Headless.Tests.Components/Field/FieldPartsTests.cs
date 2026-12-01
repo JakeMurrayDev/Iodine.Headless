@@ -527,6 +527,7 @@ public sealed class FieldPartsTests : IDisposable
     // item is disabled and its toggle reaches no request; one in an enabled item changes the group's value.
     [Fact(DisplayName = "disables a wrapped checkbox")]
     [Trait("Requirement", "FLD-API-27")]
+    [Trait("Coverage", "audit-field-form-F9")]
     public async Task Disables_a_wrapped_checkbox()
     {
         using CheckboxTestContext checkbox = new();

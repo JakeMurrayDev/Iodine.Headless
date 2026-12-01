@@ -429,7 +429,8 @@ describe('control', () => {
     expect(element.value).toBe('second');
   });
 
-  it('writes a rollback even when it is older than the last input', () => {
+  // A guard of FLD-API-15's revert under the revision rule: the base module wrote every value, so this passes there.
+  it('writes a rollback even when it is older than the last input', { tags: ['coverage'] }, () => {
     const element = input('<input id="control" value="" />');
     const { handle } = attachControl(element, { controlled: true, value: '' });
 

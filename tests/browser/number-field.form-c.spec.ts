@@ -112,7 +112,8 @@ test.describe('Form', () => {
 // FFI-FRM-04, FFI-EVT-01 (the field and form audit's F4, 2026-12-01): Base UI validates a submission against a DOM that
 // already shows the cleared value. On Server the clear's render and the hidden input's update reach the page after the Enter's
 // submission read the old "5", so the form must bring C#-written controls up to date before it validates.
-test('port: a required number field cleared just before Enter blocks the submission', async ({ page, mode }) => {
+// Server-only bug: on WebAssembly the clear's render and the hidden input's update land inside the input event.
+test('port: a required number field cleared just before Enter blocks the submission', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
   await delayCircuit(page, 75);
   const fixture = await gotoForm(page, mode, 'c-required-enter');
   const input = fixture.getByTestId('input');

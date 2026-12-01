@@ -508,7 +508,7 @@ test.describe('Field', () => {
   // FFI-STA-04, FFI-STA-05 (FieldRoot.test.tsx; the field and form audit's F9): a control whose initial value is null is
   // pristine again when it returns to null.
   test.describe('[data-dirty] with a null initial value', () => {
-    test('should clear [data-dirty] when a null-valued control returns to its empty initial value', async ({ page, mode }) => {
+    test('should clear [data-dirty] when a null-valued control returns to its empty initial value', { tag: '@coverage' }, async ({ page, mode }) => {
       const fixture = await gotoField(page, mode, 'field-null-dirty');
       const scope = fixture.locator('[data-case="number"]');
       const root = scope.getByTestId('root');
@@ -522,7 +522,7 @@ test.describe('Field', () => {
       await expect(root).not.toHaveAttribute('data-dirty');
     });
 
-    test('should clear [data-dirty] when a Select returns to its null initial value', async ({ page, mode }) => {
+    test('should clear [data-dirty] when a Select returns to its null initial value', { tag: '@coverage' }, async ({ page, mode }) => {
       const fixture = await gotoField(page, mode, 'field-null-dirty');
       const scope = fixture.locator('[data-case="select"]');
       const root = scope.getByTestId('root');
@@ -989,7 +989,7 @@ test.describe('<Field.Root />', () => {
   });
 
   // FLD-EDGE-09 (the field and form audit's F9): with no label, the static response carries no association.
-  test('does not set `aria-labelledby` during SSR when Field.Label is absent', async ({ page, mode }) => {
+  test('does not set `aria-labelledby` during SSR when Field.Label is absent', { tag: '@coverage' }, async ({ page, mode }) => {
     const html = await (await page.request.get(fixtureUrl(mode, 'field-label-prerender'))).text();
     const absent = html.slice(html.indexOf('data-case="absent"'), html.indexOf('data-case="removed"'));
     const triggerTag = absent.match(/<[a-z]+[^>]*data-testid="trigger"[^>]*>/)?.[0];
@@ -1000,7 +1000,7 @@ test.describe('<Field.Root />', () => {
 
   // FLD-ARIA-01, FLD-ARIA-06 (the field and form audit's F9), read as the title above it (issue 227's deviation): the static
   // response already carries the association to the present label; once the label is removed, so is the reference.
-  test('removes `aria-labelledby` when Field.Label is removed after hydration', async ({ page, mode }) => {
+  test('removes `aria-labelledby` when Field.Label is removed after hydration', { tag: '@coverage' }, async ({ page, mode }) => {
     const html = await (await page.request.get(fixtureUrl(mode, 'field-label-prerender'))).text();
     const removed = html.slice(html.indexOf('data-case="removed"'));
     const labelId = removed.match(/<div[^>]*data-testid="label"[^>]*>/)?.[0].match(/ id="([^"]+)"/)?.[1];

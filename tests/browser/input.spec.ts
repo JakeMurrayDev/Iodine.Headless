@@ -68,7 +68,8 @@ test.describe('Input', () => {
 
   // FLD-API-15 and ADR 04 Amendments 2026-11-18 decision 6, widened to the `form` module (Amendments 2026-12-01): C#'s
   // echo of the "a" keystroke is held while the user types "b"; once released, the stale echo is not written over "ab".
-  test('port: keeps a keystroke typed while the echo of the previous one is held', async ({ page, mode }) => {
+  // Server-only bug (the echo crosses the circuit); on WebAssembly the update applies inside the report's dispatch.
+  test('port: keeps a keystroke typed while the echo of the previous one is held', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
     await page.addInitScript(recordValueWrites);
     const hold = await holdCircuit(page, {
       armOn: (text) => text.includes('OnControlReport') && text.includes('\\"value\\":\\"a\\"'),
@@ -102,7 +103,7 @@ test.describe('Input', () => {
   // FLD-API-15 under the revision rule (as above): typing at 40 ms a key over a 75 ms one-way circuit keeps every keystroke
   // in the element and in the bound value. C#'s echo of a keystroke comes back about 300 ms after it (the report, the render
   // batch, its acknowledgement and the update), so the typing outlasts several echoes.
-  test('port: keeps every keystroke of fast typing into a bound Input over a slow circuit', async ({ page, mode }) => {
+  test('port: keeps every keystroke of fast typing into a bound Input over a slow circuit', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
     await delayCircuit(page, 75);
     const fixture = await gotoInput(page, mode, 'input-showcase');
     const scope = fixture.locator('[data-case="bound"]');

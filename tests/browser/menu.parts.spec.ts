@@ -321,6 +321,51 @@ test.describe('<Menu.Trigger />', () => {
     });
   });
 
+  // MNU-PTR-15, MNU-DIS-07 (the Menu audit's F1, 2026-12-01): Base UI closes the tree inside the click
+  // (useMenuItemCommonProps.ts:103) and the closed Positioner is inert (MenuPositioner.tsx:261), so a double click or a
+  // second Enter never activates an item twice. Under `delayCircuit` the second click or key reaches the still-mounted,
+  // still-focused item a round trip before C#'s close lands; on WebAssembly the delay is a no-op and the close is applied
+  // inside the first dispatch.
+  test.describe('item activation under circuit latency', () => {
+    test('port: a double click on an item runs it once and closes the menu once', async ({ page, mode }) => {
+      await delayCircuit(page, 150);
+      const fixture = await render(page, mode, { content: 'items', items: 'Delete' });
+      await trigger(page).click();
+      const target = item(page, 'Delete');
+      await expect(target).toBeVisible();
+      await settle(fixture);
+
+      await target.dblclick();
+
+      await expect(trigger(page)).toHaveAttribute('aria-expanded', 'false');
+      await settle(fixture);
+      await waitMs(page, 300);
+      await settle(fixture);
+      expect(await recorded(fixture, 'data-item-clicks', '|')).toEqual(['Delete:1']);
+      expect(await openChanges(fixture)).toEqual(['true:trigger-press', 'false:item-press']);
+    });
+
+    test('port: two quick Enter presses on an item run it once', async ({ page, mode }) => {
+      await delayCircuit(page, 150);
+      const fixture = await render(page, mode, { content: 'items', items: 'Delete' });
+      await trigger(page).focus();
+      await page.keyboard.press('Enter');
+      const target = item(page, 'Delete');
+      await expect(target).toBeFocused();
+      await settle(fixture);
+
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Enter');
+
+      await expect.poll(async () => (await openChanges(fixture)).filter((change) => change === 'false:item-press')).toEqual(['false:item-press']);
+      await settle(fixture);
+      await waitMs(page, 300);
+      await settle(fixture);
+      expect(await recorded(fixture, 'data-item-clicks', '|')).toEqual(['Delete:0']);
+      expect((await openChanges(fixture)).filter((change) => change === 'false:item-press')).toEqual(['false:item-press']);
+    });
+  });
+
   // Issue 249 (MNU-STA-18): an item whose Render substitute carries its own id lands with that id (RND-DOM-32 (1)); the list
   // registers the id that lands, so a keyboard move highlights it and C#'s highlight state follows.
   test('port: an item whose Render substitute carries its own id is highlighted by the keyboard', async ({ page, mode }) => {

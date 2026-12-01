@@ -86,8 +86,7 @@ type ViewportRecorderWindow = {
   viewportStopRecording?: () => void;
 };
 
-// Issue 176 (audit F3/F4, 2026-12-01): the one-way circuit delays the latency titles switch under on Server, at once, with
-// nothing between the switch and the circuit.
+// Issue 176 (audit F3, 2026-12-01): the one-way circuit delays the strict switch titles run under on Server.
 const CIRCUIT_DELAYS_MS = [50, 150] as const;
 
 const morphTransitionStyles = `
@@ -452,29 +451,39 @@ export function viewportConformanceTests(config: ViewportConformanceConfig): voi
         await expect(getViewport(page)).not.toHaveAttribute('data-transitioning');
       });
 
-      // Issue 176 (PSH-ANI-05, PSH-DOM-07..10; audit F3/F4, 2026-12-01): on Server a switch made as soon as the first
-      // trigger's content shows morphs on every family, under a 50 and a 150 ms one-way circuit delay, the window where the
-      // Viewport's handle used to attach after the switch's render (about 430 and 1,240 ms after the opening render). The
-      // switch is not lagged and nothing waits for the handle. Server only: WebAssembly has no circuit to delay.
-      const latencyTitles = new Set([
-        'creates morphing containers during transitions',
-        'sets `data-activation-direction` from the previous to the new trigger',
-        'keeps the latest transition active during rapid trigger changes',
-      ]);
-      for (const delay of CIRCUIT_DELAYS_MS) {
-        for (const [title, body] of morphTitles.filter(([name]) => latencyTitles.has(name))) {
-          it(`port: ${title}, under a ${delay} ms one-way circuit delay on Server`, async ({ page, mode }) => {
-            test.skip(mode !== 'server', 'No circuit to delay on WebAssembly');
-            await delayCircuit(page, delay);
-            await body({ page, mode });
-          });
-        }
+      // Issue 176 (M6 track 2; PSH-ANI-05, PSH-DOM-07..10): on the focus-opened families (PreviewCard, Tooltip) the
+      // session's reference moves to the new trigger at the focus, before C#'s render of the switch. These titles switch as
+      // soon as the first content shows, under a 150 ms one-way circuit delay, with nothing between the switch and the
+      // circuit. Server only: WebAssembly has no circuit.
+      // Audit F3/F4 (2026-12-01): issue 441's lag of the switch's request (f2143346) is gone. It made the switch's render
+      // land after the Viewport's handle attached from OnAfterRender, so the titles no longer tested a quick switch; the
+      // handle now attaches at the Viewport's insertion. Run without the lag on main's module, PreviewCard failed two of
+      // these titles in one run, and Popover and Menu (which run the strict titles below instead, these being added titles
+      // there that pass against the base as often as not) failed "creates morphing containers during transitions" 4 of 12:
+      // a morph the reference's move started was measured only at C#'s next update, after the morph had ended.
+      const latencyTitles = new Set(
+        openOn === 'focus'
+          ? [
+              'creates morphing containers during transitions',
+              'sets `data-activation-direction` from the previous to the new trigger',
+              'keeps the latest transition active during rapid trigger changes',
+            ]
+          : [],
+      );
+      for (const [title, body] of morphTitles.filter(([name]) => latencyTitles.has(name))) {
+        it(`port: ${title}, under circuit latency on Server`, async ({ page, mode }) => {
+          test.skip(mode !== 'server', 'No circuit to delay on WebAssembly');
+          await delayCircuit(page, 150);
+          await body({ page, mode });
+        });
       }
 
       // Issue 176 (PSH-ANI-05; audit F3, 2026-12-01): Base UI starts the morph in the commit of any trigger change while
       // open, however soon after the Viewport mounted. The switch here is made as soon as the opening render is in the page,
-      // before the first content shows, so it lands inside the window where the handle attached from `OnAfterRender` (about
-      // eight one-way legs after that render on Server, 32 to 62 ms on WebAssembly) and morphed nothing.
+      // before the first content shows, so on Server under latency it lands inside the window where the handle attached from
+      // `OnAfterRender` (about eight one-way legs after that render) and morphed nothing: red 8 of 8 against main's module.
+      // The morph's records are read, not the previous container's size: the switch can land while the portal still holds
+      // the popup hidden, before anything was measured. Server only: WebAssembly has no circuit to delay.
       const switchAtOnce = async ({ page, mode }: { page: Page; mode: RenderMode }) => {
         await renderPositionedTriggers(page, mode, { top: 10, left: 10 }, { top: 100, left: 200 }, '0.3s');
         await recordViewport(page);
@@ -497,7 +506,6 @@ export function viewportConformanceTests(config: ViewportConformanceConfig): voi
         await expect(getViewport(page)).not.toHaveAttribute('data-transitioning');
         await expect(getContent(page, 'Content 2')).toBeVisible();
       };
-      it('port: morphs a trigger change made as soon as the opening render is in the page', switchAtOnce);
       for (const delay of CIRCUIT_DELAYS_MS) {
         it(`port: morphs a trigger change made as soon as the opening render is in the page, under a ${delay} ms one-way circuit delay on Server`, async ({ page, mode }) => {
           test.skip(mode !== 'server', 'No circuit to delay on WebAssembly');

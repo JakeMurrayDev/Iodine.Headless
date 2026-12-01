@@ -447,13 +447,13 @@ public sealed class Form : PartBase<EmptyState>
         return false;
     }
 
-    // Audit F4 (FFI-FRM-04, FFI-EVT-01), Server: the read before this answered after the browser applied every render batch
-    // sent before it; the yield lets the after-render work those batches started run (a control re-registers and starts the
-    // refresh of a value it writes there); then each control whose change still waits for its element's state refreshes,
-    // all at once, so the form validates the state C# holds. One round trip for the read, one more only for such a control.
+    // Audit F4 (FFI-FRM-04, FFI-EVT-01), Server: the read before this answered after the browser applied, and acknowledged,
+    // every render batch sent before it, and the circuit runs each acknowledgement's after-render work in the order its
+    // messages arrive, before the read's answer resumes this (a control has re-registered and asked for the refresh of a
+    // value it writes there). Each control whose change still waits for its element's state refreshes, all at once, so the
+    // form validates the state C# holds. One round trip for the read, one more only for such a control.
     private async Task RefreshPendingControlsAsync()
     {
-        await Task.Yield();
         FieldRegistry registry = scope.Registry;
         List<Task>? refreshes = null;
         foreach (string id in registry.Ids)

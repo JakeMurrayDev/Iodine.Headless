@@ -24,6 +24,45 @@ public sealed class BrowserCultureTests
         Assert.Null(BrowserCulture.ToCulture("not a tag!"));
     }
 
+    // The review of 2026-12-01 (hardening): the tag is the client's. A tag longer than 35 characters, or a well-formed one the
+    // runtime does not ship, maps to no culture, so a hostile circuit cannot grow the process's culture caches; a predefined
+    // culture's tag maps in any case.
+    [Fact(DisplayName = "port: a reported tag longer than 35 characters, or one the runtime does not ship, maps to no culture")]
+    [Trait("Requirement", "UTL-I18N-08")]
+    public void A_long_or_unshipped_tag_maps_to_no_culture()
+    {
+        Assert.Null(BrowserCulture.ToCulture("en-US-x-abcdefgh-abcdefgh-abcdefgh-abcd"));
+        Assert.Null(BrowserCulture.ToCulture("xx-ZZ"));
+        Assert.Null(BrowserCulture.ToCulture("en-x-hostile"));
+        Assert.Equal("tr-TR", BrowserCulture.ToCulture("tr-tr")!.Name);
+        Assert.Equal("es-419", BrowserCulture.ToCulture("es-419")!.Name);
+    }
+
+    // The review of 2026-12-01 (hardening): a read that times out (JS interop's TaskCanceledException), is canceled or fails
+    // in the module is not cached; the next part's first after-render reads again.
+    [Theory(DisplayName = "port: a read that times out, is canceled or fails in the module leaves the fallback, and a later read retries")]
+    [InlineData("timeout")]
+    [InlineData("canceled")]
+    [InlineData("module")]
+    [Trait("Requirement", "UTL-I18N-08")]
+    public async Task A_failed_read_leaves_the_fallback_and_a_later_read_retries(string failure)
+    {
+        BrowserCulture culture = new();
+        Exception exception = failure switch
+        {
+            "timeout" => new TaskCanceledException("the interop call timed out"),
+            "canceled" => new OperationCanceledException("canceled"),
+            _ => new JSException("the module could not answer"),
+        };
+
+        await culture.EnsureAsync(new RecordingRuntime(null, failure: exception));
+        Assert.Null(culture.Reported);
+        Assert.Same(CultureInfo.CurrentCulture, culture.Current);
+
+        await culture.EnsureAsync(new RecordingRuntime("cs-CZ"));
+        Assert.Equal("cs-CZ", culture.Reported!.Name);
+    }
+
     [Fact(DisplayName = "port: until the browser reports its locale a part uses the current culture, and the locale is read once per session")]
     [Trait("Requirement", "UTL-I18N-08")]
     public async Task Until_the_browser_reports_a_part_uses_the_current_culture_and_the_locale_is_read_once()
@@ -109,7 +148,7 @@ public sealed class BrowserCultureTests
         Assert.Null(BrowserCulture.ToCulture("tr-TR"));
     }
 
-    private sealed class RecordingRuntime(string? locale, bool disconnect = false) : IJSRuntime
+    private sealed class RecordingRuntime(string? locale, bool disconnect = false, Exception? failure = null) : IJSRuntime
     {
         public List<string> Calls { get; } = [];
 
@@ -123,6 +162,11 @@ public sealed class BrowserCultureTests
             if (disconnect)
             {
                 throw new JSDisconnectedException("gone");
+            }
+
+            if (failure is not null)
+            {
+                return ValueTask.FromException<TValue>(failure);
             }
 
             return ValueTask.FromResult((TValue)(object)new Module(this, locale));

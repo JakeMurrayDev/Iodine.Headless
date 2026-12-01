@@ -2,6 +2,7 @@ using Iodine.Headless.Interop;
 using Iodine.Headless.Rendering;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 
 namespace Iodine.Headless;
@@ -40,6 +41,10 @@ public sealed class Form : PartBase<EmptyState>
     // The marker of a form whose native submissions the initializer prevents until the form module attaches (audit F6).
     private const string GuardAttribute = "data-iodine-form";
 
+    // The review of the field and form audit, item 2: the longest a submission waits for its controls' refreshes, which run
+    // at once and take a round trip each; past it, the form validates the state C# holds.
+    private static readonly TimeSpan s_refreshBound = TimeSpan.FromSeconds(5);
+
     private readonly RenderFragment renderPart;
     private readonly FormScope scope = new();
     private readonly Action scopeChanged;
@@ -70,6 +75,9 @@ public sealed class Form : PartBase<EmptyState>
 
     [Inject]
     private PartIdGenerator IdGenerator { get; set; } = null!;
+
+    [Inject]
+    private IServiceProvider Services { get; set; } = null!;
 
     private string? ConsumerId => AdditionalAttributes is not null && AdditionalAttributes.TryGetValue("id", out object? value) && value is string text ? text : null;
 
@@ -458,7 +466,16 @@ public sealed class Form : PartBase<EmptyState>
 
         if (refreshes is not null)
         {
-            await Task.WhenAll(refreshes).ConfigureAwait(true);
+            try
+            {
+                await Task.WhenAll(refreshes).WaitAsync(s_refreshBound, Services.GetService<TimeProvider>() ?? TimeProvider.System).ConfigureAwait(true);
+            }
+            catch (TimeoutException)
+            {
+                // The review of the field and form audit, item 2: a refresh no report ends (an element gone while its part
+                // lives on, an update lost) does not stall the submission; the form validates the state C# holds. A control
+                // that unmounts or releases its element ends its own refresh at once.
+            }
         }
     }
 

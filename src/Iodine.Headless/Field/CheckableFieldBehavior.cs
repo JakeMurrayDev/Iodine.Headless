@@ -192,6 +192,7 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource
         }
 
         disposed = true;
+        CompleteRefresh();
         Unmount();
         participation.Dispose();
         fieldScope?.RemoveListener(fieldChanged);
@@ -611,12 +612,24 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource
         }
     }
 
+    // The review of the field and form audit, item 2: a refresh whose input can no longer answer (the part is disposed, or
+    // its handles released) ends with the state C# holds, so the commit or the form's submission waiting on it goes on.
+    private void CompleteRefresh()
+    {
+        if (refreshSource is { } source)
+        {
+            refreshSource = null;
+            source.TrySetResult();
+        }
+    }
+
     private async Task ReleaseHandlesAsync()
     {
         TwinHandle<FormOptions>? rootReleased = rootHandle;
         TwinHandle<FormOptions>? inputReleased = inputHandle;
         rootHandle = null;
         inputHandle = null;
+        CompleteRefresh();
         sentRootOptions = null;
         sentInputOptions = null;
         if (rootReleased is not null)

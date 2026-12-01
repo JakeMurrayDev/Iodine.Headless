@@ -174,6 +174,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         }
 
         disposed = true;
+        CompleteRefresh();
         Unmount();
         participation.Dispose();
         fieldScope?.RemoveListener(fieldChanged);
@@ -312,6 +313,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
                 handle = null;
                 sentOptions = null;
                 valueFrozen = false;
+                CompleteRefresh();
                 await released.DisposeAsync().ConfigureAwait(true);
             }
 
@@ -350,6 +352,18 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         refreshRevision = revision;
         SendOptions();
         return refreshSource.Task;
+    }
+
+    // The review of the field and form audit, item 2: a refresh whose element can no longer answer (the part is disposed, or
+    // its handle released before a new element attaches) ends with the state C# holds, so the commit or the form's
+    // submission waiting on it goes on.
+    private void CompleteRefresh()
+    {
+        if (refreshSource is { } source)
+        {
+            refreshSource = null;
+            source.TrySetResult();
+        }
     }
 
     private RenderKey CurrentKey()

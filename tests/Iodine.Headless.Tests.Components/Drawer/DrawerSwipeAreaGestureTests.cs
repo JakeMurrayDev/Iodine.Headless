@@ -115,7 +115,8 @@ public sealed class DrawerSwipeAreaGestureTests : IDisposable
 
         Exception fault = await test.Context.Renderer.UnhandledException.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
         Assert.Equal("The consumer's open change failed.", fault.Message);
-        cut.WaitForAssertion(() => Assert.True(AnySent("swipe-area", "\"answeredOpen\":1")));
+        // The answer is sent before the fault is routed (bUnit's WaitForAssertion would rethrow the routed fault).
+        Assert.True(await cut.InvokeAsync(() => AnySent("swipe-area", "\"answeredOpen\":1")));
     }
 
     private List<JSRuntimeInvocation> Attaches(string role) =>

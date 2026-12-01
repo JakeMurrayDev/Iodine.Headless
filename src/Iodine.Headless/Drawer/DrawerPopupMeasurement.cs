@@ -21,6 +21,7 @@ internal sealed class DrawerPopupMeasurement : IAsyncDisposable
     private readonly IDisposable rootSubscription;
     private readonly IDisposable drawerSubscription;
     private readonly Func<Func<Task>, Task> invokeAsync;
+    private readonly Func<Exception, Task> dispatchException;
     private readonly bool outsideViewport;
     private TwinHandle<DrawerOptions>? handle;
     private Task<TwinHandle<DrawerOptions>>? attaching;
@@ -35,14 +36,22 @@ internal sealed class DrawerPopupMeasurement : IAsyncDisposable
     /// <param name="root">The drawer's dialog store.</param>
     /// <param name="drawer">The drawer's own state.</param>
     /// <param name="invokeAsync">The part's dispatcher.</param>
+    /// <param name="dispatchException">Routes an exception of a close-watcher request to the part.</param>
     /// <param name="outsideViewport">
     /// Whether no viewport renders the popup, so its handle declares the snap point offset from the root's snap settings.
     /// </param>
-    public DrawerPopupMeasurement(IJSRuntime jsRuntime, IDialogRootContext root, DrawerRootContext drawer, Func<Func<Task>, Task> invokeAsync, bool outsideViewport)
+    public DrawerPopupMeasurement(
+        IJSRuntime jsRuntime,
+        IDialogRootContext root,
+        DrawerRootContext drawer,
+        Func<Func<Task>, Task> invokeAsync,
+        Func<Exception, Task> dispatchException,
+        bool outsideViewport)
     {
         this.root = root;
         this.drawer = drawer;
         this.invokeAsync = invokeAsync;
+        this.dispatchException = dispatchException;
         this.outsideViewport = outsideViewport;
         twin = new DrawerTwin(jsRuntime);
         twin.PopupHeightChanged += height => _ = invokeAsync(() =>
@@ -50,7 +59,8 @@ internal sealed class DrawerPopupMeasurement : IAsyncDisposable
             drawer.ReportPopupHeight(height);
             return Task.CompletedTask;
         });
-        twin.CloseWatcherRequested += request => _ = invokeAsync(() => CloseFromWatcherAsync(request));
+        // The audit of 2026-12-01 (F4): an exception of the consumer's callbacks reaches the part's error boundary.
+        twin.CloseWatcherRequested += request => _ = invokeAsync(() => ObserveAsync(CloseFromWatcherAsync(request)));
         twin.CloseWatcherDecider = DecideCloseWatcher;
         rootSubscription = root.Subscribe(
             DialogFields.Open | DialogFields.Mounted | DialogFields.TransitionStatus | DialogFields.NestedOpenDrawerCount | DialogFields.NestedOpenDialogCount,
@@ -190,8 +200,25 @@ internal sealed class DrawerPopupMeasurement : IAsyncDisposable
         }
 
         OpenChangeEventDetails details = new(EventReason.CloseWatcher, snapshot);
-        _ = root.RequestOpenAsync(false, details);
+        Task request = root.RequestOpenAsync(false, details);
+        if (!request.IsCompletedSuccessfully)
+        {
+            _ = invokeAsync(() => ObserveAsync(request));
+        }
+
         return details.IsCanceled ? DecisionPolicy.Prevent : DecisionPolicy.Run;
+    }
+
+    private async Task ObserveAsync(Task request)
+    {
+        try
+        {
+            await request;
+        }
+        catch (Exception exception) when (!request.IsCanceled)
+        {
+            await dispatchException(exception);
+        }
     }
 
     private void ReportToParent()

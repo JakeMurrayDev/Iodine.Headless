@@ -246,12 +246,8 @@ public sealed class DrawerViewportGestureTests : IDisposable
 
         Exception fault = await test.Context.Renderer.UnhandledException.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
         Assert.Equal("The consumer's open change failed.", fault.Message);
-        cut.WaitForAssertion(() =>
-        {
-            string options = LastOptions();
-            Assert.Contains("\"answeredDismiss\":1", options, StringComparison.Ordinal);
-            Assert.Contains("\"open\":true", options, StringComparison.Ordinal);
-        });
+        string options = await SentAsync(cut, "\"answeredDismiss\":1");
+        Assert.Contains("\"open\":true", options, StringComparison.Ordinal);
     }
 
     [Fact(DisplayName = "port: the dismiss point routes an exception of the close to the drawer")]
@@ -267,12 +263,8 @@ public sealed class DrawerViewportGestureTests : IDisposable
 
         Exception fault = await test.Context.Renderer.UnhandledException.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
         Assert.Equal("The consumer's open change failed.", fault.Message);
-        cut.WaitForAssertion(() =>
-        {
-            string options = LastOptions();
-            Assert.Contains("\"answeredDismiss\":1", options, StringComparison.Ordinal);
-            Assert.Contains("\"open\":true", options, StringComparison.Ordinal);
-        });
+        string options = await SentAsync(cut, "\"answeredDismiss\":1");
+        Assert.Contains("\"open\":true", options, StringComparison.Ordinal);
     }
 
     [Fact(DisplayName = "port: a snap point report whose change throws routes the exception to the drawer and still answers the request")]
@@ -288,12 +280,8 @@ public sealed class DrawerViewportGestureTests : IDisposable
 
         Exception fault = await test.Context.Renderer.UnhandledException.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
         Assert.Equal("The consumer's snap point change failed.", fault.Message);
-        cut.WaitForAssertion(() =>
-        {
-            string options = LastOptions();
-            Assert.Contains("\"answeredSnap\":1", options, StringComparison.Ordinal);
-            Assert.Contains("\"activeSnapPoint\":\"200px\"", options, StringComparison.Ordinal);
-        });
+        string options = await SentAsync(cut, "\"answeredSnap\":1");
+        Assert.Contains("\"activeSnapPoint\":\"200px\"", options, StringComparison.Ordinal);
     }
 
     [Fact(DisplayName = "port: the snap-point point routes an exception of the change to the drawer")]
@@ -309,7 +297,27 @@ public sealed class DrawerViewportGestureTests : IDisposable
         Exception fault = await test.Context.Renderer.UnhandledException.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
         Assert.Equal("The consumer's snap point change failed.", fault.Message);
         Assert.Equal([((SnapPointValue?)0.5, EventReason.Swipe)], snapChanges);
-        cut.WaitForAssertion(() => Assert.Contains("\"activeSnapPoint\":\"200px\"", LastOptions(), StringComparison.Ordinal));
+        Assert.Contains("\"activeSnapPoint\":\"200px\"", await cut.InvokeAsync(LastOptions), StringComparison.Ordinal);
+    }
+
+    // After a routed fault, bUnit's WaitForAssertion rethrows it, so the options are read on the renderer's dispatcher until
+    // the update that carries the fragment has been sent; the decision points send it after the fault, a yield later.
+    private async Task<string> SentAsync(IRenderedComponent<IComponent> cut, string fragment)
+    {
+        string options = string.Empty;
+        for (int attempt = 0; attempt < 250; attempt++)
+        {
+            options = await cut.InvokeAsync(LastOptions);
+            if (options.Contains(fragment, StringComparison.Ordinal))
+            {
+                return options;
+            }
+
+            await Task.Delay(20, Xunit.TestContext.Current.CancellationToken);
+        }
+
+        Assert.Contains(fragment, options, StringComparison.Ordinal);
+        return options;
     }
 
     private DrawerTwin Twin() => ((DotNetObjectReference<DrawerTwin>)ViewportAttaches()[^1].Arguments[2]!).Value;

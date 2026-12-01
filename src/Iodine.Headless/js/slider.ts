@@ -407,6 +407,9 @@ interface PressHandover {
 // F8 of the slider audit: the `[JSInvokable]` method the press is handed over through before the `press` decision.
 const PRESS_HANDOVER = 'OnPressHandover';
 
+// The unanswered acts the module keeps (F1): a round trip on Server holds a few dozen at pointer-move rate.
+const MAX_PENDING_ACTS = 256;
+
 /** One element whose style the module owns: its writer's `component-under` layer and the properties written last. */
 interface OwnedStyle {
   layer: StyleLayer;
@@ -828,6 +831,11 @@ export function attach(
     actRevision += 1;
     const revision = actRevision;
     pending.set(revision, { swapFrom, replay });
+    // A twin that answers nothing (a lost circuit) leaves its acts unanswered; the oldest are let go, far more than a round
+    // trip holds.
+    if (pending.size > MAX_PENDING_ACTS) {
+      pending.delete(pending.keys().next().value!);
+    }
     values = next;
     refresh();
     // SLD-EVT-04: the request's target is redefined as `{ value, name }`, the candidate in the value's shape.

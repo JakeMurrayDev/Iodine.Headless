@@ -924,7 +924,6 @@ public sealed class SliderRoot : PartBase<SliderRootState>
     // SLD-EVT-01..12, SLD-STA-09/10/11, SLD-FRM-05 (a), SLD-FRM-16; slider/root/SliderRoot.tsx:193-247.
     private async Task HandleValueRequestAsync(SliderValueRequest request)
     {
-        revision = Math.Max(revision, request.Revision);
         EventReason reason = ParseReason(request.Reason);
         SliderStoreState current = context!.State;
         bool userInput = reason is EventReason.Keyboard or EventReason.InputChange;
@@ -935,6 +934,7 @@ public sealed class SliderRoot : PartBase<SliderRootState>
         if (current.Disabled || (userInput && context.FindThumb(request.ActiveThumbIndex) is { OwnDisabled: true }))
         {
             Refuse(request, current);
+            Answered(request);
             Flush();
             return;
         }
@@ -951,6 +951,7 @@ public sealed class SliderRoot : PartBase<SliderRootState>
                 field!.MarkTouched();
             }
 
+            Answered(request);
             Flush();
             return;
         }
@@ -990,6 +991,8 @@ public sealed class SliderRoot : PartBase<SliderRootState>
             Refuse(request, context.State);
         }
 
+        Answered(request);
+
         if (applied)
         {
             // F7 of the slider audit: only the pointer's own changes are the gesture's interaction value (Base UI sets
@@ -1011,6 +1014,11 @@ public sealed class SliderRoot : PartBase<SliderRootState>
     }
 
     private static bool SameNormalizedList(IReadOnlyList<double> sent, IReadOnlyList<double> values) => SameList(sent, values);
+
+    // An update carries the revision of the last request C# answered, set once the verdict is known (F1 of the slider audit,
+    // 2026-12-01): a send while the consumer's callbacks run (a posted flush, on WebAssembly too) carries the previous one, so
+    // the module neither takes the pre-verdict values for the answer nor forgets the act a rollback still has to undo.
+    private void Answered(SliderValueRequest request) => revision = Math.Max(revision, request.Revision);
 
     // A request whose optimistic move the module shows and C# does not: the module is rolled back, and the acts it computed
     // on that move before the rollback reached it are dropped (F1).

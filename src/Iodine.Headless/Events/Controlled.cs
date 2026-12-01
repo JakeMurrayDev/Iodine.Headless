@@ -19,7 +19,8 @@ namespace Iodine.Headless;
 /// A request runs <c>OnValueChange(args)</c>, stops if the details were canceled, then runs <c>ValueChanged(value)</c> and
 /// commits when uncontrolled; the caller runs the follow-up effects when <see cref="RequestAsync"/> returns
 /// <see langword="true"/>. <see cref="NotifyAsync"/> and <see cref="CommitAsync"/> are the two halves for a request that
-/// continues into a parent.
+/// continues into a parent. Neither callback is waited for beyond its synchronous part (ADR 04 §3, ADR 05 Amendments
+/// 2026-12-01): a cancel after the callback's first <see langword="await"/> is too late, as in Base UI.
 /// </para>
 /// <para>
 /// Development warnings go to the logger only while the <c>Iodine.Headless.DevelopmentWarnings</c> switch is on; each
@@ -149,23 +150,45 @@ public sealed class Controlled<T>
         }
     }
 
-    // EVD-ALG-03 step 2
+    // EVD-ALG-03 step 2; ADR 04 §3 applied to change callbacks (ADR 05 Amendments 2026-12-01)
     /// <summary>
     /// Runs the first half of a request: invokes <paramref name="onValueChange"/> with the requested value and its details.
     /// </summary>
     /// <param name="value">The requested value.</param>
     /// <param name="details">The request's details.</param>
     /// <param name="onValueChange">The consumer's change callback.</param>
-    /// <returns>A task whose result is <see langword="true"/> unless <paramref name="details"/> is canceled after the callback.</returns>
+    /// <returns>
+    /// A task whose result is <see langword="true"/> unless <paramref name="details"/> was canceled in the synchronous part
+    /// of the callback; it completes as soon as that part returns.
+    /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="details"/> is <see langword="null"/>.</exception>
     /// <remarks>
+    /// <para>
     /// A part whose request continues into a parent (a toggle into its group) calls this, then the parent's request with the
     /// same details, then <see cref="CommitAsync"/> only if neither was canceled.
+    /// </para>
+    /// <para>
+    /// As with Base UI's synchronous <c>onValueChange</c>, only the synchronous part of the callback can cancel: the cancel
+    /// is read when the call returns, and a <c>Cancel()</c> after the callback's first <see langword="await"/> changes
+    /// nothing. The rest of an asynchronous callback runs on, and the dispatch that started the request observes it, so its
+    /// failure still reaches the renderer. A callback that throws, or whose task has already failed when the call returns,
+    /// fails the request.
+    /// </para>
     /// </remarks>
     public async Task<bool> NotifyAsync(T value, ChangeEventDetails details, EventCallback<ValueChangeEventArgs<T>> onValueChange)
     {
         ArgumentNullException.ThrowIfNull(details);
-        await onValueChange.InvokeAsync(new ValueChangeEventArgs<T>(value, details));
+        Task callback = onValueChange.InvokeAsync(new ValueChangeEventArgs<T>(value, details));
+        if (callback.IsCompleted)
+        {
+            // A failure of the synchronous part stops the request.
+            await callback;
+        }
+        else
+        {
+            ConsumerTasks.Defer(callback);
+        }
+
         return !details.IsCanceled;
     }
 
@@ -174,10 +197,24 @@ public sealed class Controlled<T>
     /// </summary>
     /// <param name="value">The value to commit.</param>
     /// <param name="valueChanged">The binding callback of <c>@bind-Value</c>.</param>
-    /// <returns>A task that completes when the callback has run and the value is stored.</returns>
+    /// <returns>A task that completes when the synchronous part of the callback has run and the value is stored.</returns>
+    /// <remarks>
+    /// The value is stored as soon as the synchronous part of the callback returns, so an asynchronous
+    /// <c>@bind-Value:after</c> does not hold it; the rest of the callback is observed by the dispatch that started the
+    /// request, as with <see cref="NotifyAsync"/>.
+    /// </remarks>
     public async Task CommitAsync(T value, EventCallback<T> valueChanged)
     {
-        await valueChanged.InvokeAsync(value);
+        Task callback = valueChanged.InvokeAsync(value);
+        if (callback.IsCompleted)
+        {
+            await callback;
+        }
+        else
+        {
+            ConsumerTasks.Defer(callback);
+        }
+
         SetValueIfUncontrolled(value);
     }
 

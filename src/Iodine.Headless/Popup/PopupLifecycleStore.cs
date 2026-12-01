@@ -172,10 +172,36 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>
             details.UnmountPreventionCalled = announceUnmountPrevention;
         }
 
+        // ADR 05 Amendments 2026-12-01 (ADR 04 §3 applied to change callbacks): the consumer's callback is waited for only up
+        // to its synchronous part, so a cancel after its first await is too late and the commit below does not wait for its
+        // rest. A change started outside a part's event dispatch (a module's report, an imperative call) observes that rest
+        // itself, after the commit, so its failure still reaches whoever dispatches this request's failures.
+        bool ownScope = !ConsumerTasks.InScope;
+        int mark = ownScope ? ConsumerTasks.Open() : 0;
+        Task? rests = null;
         bool applied;
         try
         {
-            applied = await RunConsumerStepAsync(open, details);
+            Task<bool> step;
+            try
+            {
+                step = RunConsumerStepAsync(open, details);
+            }
+            finally
+            {
+                if (ownScope)
+                {
+                    rests = ConsumerTasks.Close(mark);
+                }
+            }
+
+            applied = await step;
+        }
+        catch when (rests is not null)
+        {
+            // The request failed: the rests it left are observed on their own.
+            ConsumerTasks.Defer(rests);
+            throw;
         }
         finally
         {
@@ -193,12 +219,18 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>
             {
                 RaiseUnmountPreventionChanging(false);
             }
-
-            return false;
+        }
+        else
+        {
+            CommitOpenChange(open, details);
         }
 
-        CommitOpenChange(open, details);
-        return true;
+        if (rests is not null)
+        {
+            await rests;
+        }
+
+        return applied;
     }
 
     /// <summary>Closes the popup with the reason <c>imperative-action</c> and no trigger, as Base UI's <c>actionsRef.close()</c> does.</summary>

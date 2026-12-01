@@ -253,19 +253,30 @@ public abstract class PartBase<TState> : ComponentBase, IPartHost, IDisposable
         }
     }
 
-    // ADR 16 rule 8
+    // ADR 16 rule 8; ADR 05 Amendments 2026-12-01 (the rests of consumer callbacks a request does not wait for)
     /// <inheritdoc />
-    /// <remarks>The part re-renders only when it calls <see cref="ComponentBase.StateHasChanged"/> itself, so a canceled request or a handler on a disabled part renders nothing; an exception, synchronous or from the returned task, routes through <see cref="ComponentBase.DispatchExceptionAsync"/> so error boundaries keep working.</remarks>
+    /// <remarks>The part re-renders only when it calls <see cref="ComponentBase.StateHasChanged"/> itself, so a canceled request or a handler on a disabled part renders nothing; an exception, synchronous or from the returned task, routes through <see cref="ComponentBase.DispatchExceptionAsync"/> so error boundaries keep working, and so does a failure of the rest of a consumer change callback that the handler's requests did not wait for.</remarks>
     Task IHandleEvent.HandleEventAsync(EventCallbackWorkItem item, object? arg)
     {
+        int mark = ConsumerTasks.Open();
         Task task;
+        Task? rests;
         try
         {
             task = item.InvokeAsync(arg);
         }
         catch (Exception exception)
         {
-            return DispatchExceptionAsync(exception);
+            task = DispatchExceptionAsync(exception);
+        }
+        finally
+        {
+            rests = ConsumerTasks.Close(mark);
+        }
+
+        if (rests is not null)
+        {
+            return AwaitAndDispatchAsync(task, rests);
         }
 
         return task.IsCompletedSuccessfully ? Task.CompletedTask : AwaitAndDispatchAsync(task);
@@ -471,5 +482,11 @@ public abstract class PartBase<TState> : ComponentBase, IPartHost, IDisposable
         {
             await DispatchExceptionAsync(exception);
         }
+    }
+
+    private async Task AwaitAndDispatchAsync(Task task, Task rests)
+    {
+        await AwaitAndDispatchAsync(task);
+        await AwaitAndDispatchAsync(rests);
     }
 }

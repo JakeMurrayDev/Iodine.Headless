@@ -22,7 +22,9 @@ internal sealed class FieldRegistry
 
     // FRM-EVT-01, FRM-EVT-02 (the security review of the two phases of a Server submission): Form stamps the request whose
     // validation passed with it, and a commit runs the callbacks only while it is unchanged.
-    /// <summary>Gets a number that changes whenever a field's value changes, or a field registers or leaves.</summary>
+    /// <summary>
+    /// Gets a number that changes whenever a field's change starts or settles, or a field registers or leaves.
+    /// </summary>
     /// <value>The version of the values the registry's fields hold.</value>
     public int Version { get; private set; }
 

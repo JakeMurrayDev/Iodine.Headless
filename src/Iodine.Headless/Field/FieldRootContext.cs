@@ -373,6 +373,9 @@ internal sealed class FieldRootContext : IDisposable, IFieldEntryControl
         // reads the render-time state.
         invalidBeforeChange |= State.Valid == false;
         valueChangePending = true;
+        // The re-review of the two phases, gap A: every control's change starts here, before its value reaches validation
+        // (after a refresh, for most families), so a Server submission's commit sees the change at once.
+        form.Registry.NoteValueChange();
         form.ClearErrors(Name);
     }
 

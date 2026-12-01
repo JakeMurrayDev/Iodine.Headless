@@ -392,6 +392,9 @@ public sealed class FormSubmitTests : IDisposable
         FormSubmitAnswer answer = await committing.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
         Assert.Equal("proceed", answer.Verdict);
         Assert.Empty(cut.Instance.Submits);
+
+        // The module's read is older than the checked box, so it asks again before it commits.
+        Assert.Equal("proceed", host.Module.FormElement.SubmitAll(cut).Verdict);
         Assert.Equal(FormSubmitAnswer.SubmitVerdict, host.Module.FormElement.Commit(cut).Verdict);
         Assert.Equal(true, Assert.Single(cut.Instance.Submits).Values["terms"]);
     }

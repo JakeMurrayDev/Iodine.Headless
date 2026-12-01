@@ -61,6 +61,8 @@ public sealed class Form : PartBase<EmptyState>
     private IReadOnlyList<string>? focusIds;
     private bool proceeded;
     private int proceededVersion;
+    private int proceededErrorsVersion;
+    private FormValues? proceededValues;
 
     /// <summary>Initializes a new instance of the <see cref="Form"/> class.</summary>
     public Form()
@@ -334,13 +336,17 @@ public sealed class Form : PartBase<EmptyState>
     // since its read, and asks again otherwise.
     // The security review of the two phases: on Server the browser can invoke the commit itself, and the server's validation
     // is the trust boundary. A commit runs steps (4)-(6) only as the single use of the last request that answered
-    // `proceed`, while no field's value changed and no field registered or left since its validation; any submission
-    // call consumes that request, and any other commit runs the request's steps (with no controls read) instead.
+    // `proceed`, while no field's change started or settled, no field registered or left and the form's errors did not
+    // change since its validation (the re-review, gaps A and B); any submission call consumes that request, and any other
+    // commit runs the request's steps (with no controls read) instead. The callbacks receive the values that request
+    // validated, so a C# value assigned since, whose change has not started yet, never reaches them.
     private async Task<FormSubmitAnswer> HandleSubmitAsync(FormSubmitRequest request, bool commit)
     {
         FieldRegistry registry = scope.Registry;
-        commit = commit && proceeded && proceededVersion == registry.Version;
+        commit = commit && proceeded && proceededVersion == registry.Version && proceededErrorsVersion == scope.ErrorsVersion;
+        FormValues? validated = commit ? proceededValues : null;
         proceeded = false;
+        proceededValues = null;
         if (!commit)
         {
             scope.BeginSubmit();
@@ -373,19 +379,21 @@ public sealed class Form : PartBase<EmptyState>
             {
                 proceeded = true;
                 proceededVersion = registry.Version;
+                proceededErrorsVersion = scope.ErrorsVersion;
+                proceededValues = registry.BuildValues();
                 return new FormSubmitAnswer { Verdict = FormSubmitAnswer.ProceedVerdict };
             }
         }
 
         scope.SetSubmitted();
         GenericEventDetails details = new(EventReason.None, request.Event);
-        FormSubmitEventArgs submitArgs = new(registry.BuildValues(), details);
+        FormSubmitEventArgs submitArgs = new(validated ?? registry.BuildValues(), details);
         try
         {
             await OnSubmit.InvokeAsync(submitArgs).ConfigureAwait(true);
             if (OnFormSubmit.HasDelegate)
             {
-                await OnFormSubmit.InvokeAsync(new FormSubmitEventArgs(registry.BuildValues(), details)).ConfigureAwait(true);
+                await OnFormSubmit.InvokeAsync(new FormSubmitEventArgs(validated ?? registry.BuildValues(), details)).ConfigureAwait(true);
                 return new FormSubmitAnswer { Verdict = FormSubmitAnswer.HandledVerdict };
             }
         }

@@ -301,13 +301,18 @@ describe('number-field module: the input role', () => {
       expect(fake.reported<{ text: string; revision: number }>('OnInputChange')).toEqual([expect.objectContaining({ text: '1,2', revision: 1 })]);
     });
 
-    it('port: a text with a character outside the allowed set is reverted to the last accepted text and not reported (NUM-EDGE-06)', () => {
+    // Amended 2026-12-01 (audit finding F13): Base UI marks the text as typed before the character check
+    // (NumberFieldInput.tsx:237), so the reverted edit is reported as rejected, with the text it was reverted to; it was not
+    // reported before.
+    it('port: a text with a character outside the allowed set is reverted to the last accepted text and reported as rejected (NUM-EDGE-06, F13)', () => {
       const { input, fake } = mount(EN_US, {}, '12');
 
       type(input, '12a');
 
       expect(input.value).toBe('12');
-      expect(fake.reports).toEqual([]);
+      expect(fake.reported<{ text: string; revision: number; rejected?: boolean }>('OnInputChange')).toEqual([
+        expect.objectContaining({ text: '12', revision: 1, rejected: true }),
+      ]);
     });
 
     it('port: a change whose default a listener prevented is ignored (NUM-EVT-14)', () => {
@@ -321,6 +326,106 @@ describe('number-field module: the input role', () => {
       const other = mount(EN_US);
       type(other.input, '5');
       expect(other.fake.reports.map((r) => r.method)).toEqual(['OnInputChange']);
+    });
+
+    // Audit finding F11 (2026-12-01): React's controlled input puts its text back after a change the consumer vetoed.
+    it('port: a change the decision vetoes puts the text back and is not reported (F11, NUM-EVT-14)', () => {
+      const { input, fake } = mount(EN_US, { synchronous: true, verdict: 'stop' }, '5');
+
+      type(input, '57');
+
+      expect(fake.decisions.map((d) => d.point)).toEqual(['input-change']);
+      expect(input.value).toBe('5');
+      expect(fake.reports).toEqual([]);
+    });
+  });
+
+  // Audit finding F8 (2026-12-01): the keys the gate takes are claimed in the target phase, so an ancestor composite leaves
+  // them; a key a listener on the input prevented is not claimed, nor is one the gate lets through.
+  describe('the claim of a step key', () => {
+    it('port: claims the step keys and the bound keys the gate takes, before the ancestors see them (F8)', async () => {
+      const { isKeyClaimed } = await import('./dom');
+      const { input } = mount(gate({ min: true }));
+      const seen: Record<string, boolean> = {};
+      document.body.addEventListener('keydown', (event) => {
+        seen[event.key] = isKeyClaimed(event);
+      });
+
+      for (const k of ['ArrowUp', 'ArrowDown', 'Home', 'End', 'ArrowLeft', '5']) {
+        key(input, { key: k });
+      }
+
+      expect(seen).toEqual({ ArrowUp: true, ArrowDown: true, Home: true, End: false, ArrowLeft: false, '5': false });
+    });
+
+    it('port: a step key a listener on the input prevented is not claimed (F8, TLB-KEY-13)', async () => {
+      const { isKeyClaimed } = await import('./dom');
+      const { input } = mount(EN_US);
+      input.addEventListener('keydown', (event) => event.preventDefault());
+      let claimed: boolean | undefined;
+      document.body.addEventListener('keydown', (event) => {
+        claimed = isKeyClaimed(event);
+      });
+
+      key(input, { key: 'ArrowDown' });
+
+      expect(claimed).toBe(false);
+    });
+  });
+
+  // Audit finding F7 (2026-12-01): a submit of the hidden input's form made before C# answered every report waits for the
+  // answer, hidden from every listener, and is issued again with its submitter once it arrives.
+  describe('a submit before C# answered', () => {
+    function form(input: HTMLInputElement, hidden: HTMLInputElement) {
+      const element = document.createElement('form');
+      const button = document.createElement('button');
+      button.type = 'submit';
+      button.id = 'go';
+      element.append(input, hidden, button);
+      document.body.append(element);
+      const submits: { value: string; submitter: string | null }[] = [];
+      element.addEventListener('submit', (event) => {
+        event.preventDefault();
+        submits.push({ value: hidden.value, submitter: (event as SubmitEvent).submitter?.id ?? null });
+      });
+      return { element, button, submits };
+    }
+
+    it('port: waits for the answer, writes its hidden value and submits again with the submitter (F7, NUM-FRM-01)', () => {
+      const { input, hidden, handle } = mount({ ...EN_US, hidden: '' });
+      const { button, submits } = form(input, hidden);
+
+      type(input, '50');
+      button.click();
+      expect(submits).toEqual([]);
+
+      handle.update(optionsJson({ value: '50', revision: 1, hidden: '50' }));
+
+      expect(hidden.value).toBe('50');
+      expect(submits).toEqual([{ value: '50', submitter: 'go' }]);
+    });
+
+    it('port: a submit after C# answered every report goes through at once (F7)', () => {
+      const { input, hidden, handle } = mount(EN_US);
+      const { button, submits } = form(input, hidden);
+      type(input, '5');
+      handle.update(optionsJson({ value: '5', revision: 1, hidden: '5' }));
+
+      button.click();
+
+      expect(submits).toEqual([{ value: '5', submitter: 'go' }]);
+    });
+
+    it('port: a held submit goes ahead when the field is disposed (F7)', () => {
+      const { input, hidden, handle } = mount(EN_US);
+      const { button, submits } = form(input, hidden);
+      type(input, '5');
+      button.click();
+      expect(submits).toEqual([]);
+
+      handle.dispose();
+
+      expect(submits).toHaveLength(1);
     });
   });
 

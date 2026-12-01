@@ -65,13 +65,15 @@ internal sealed class ToastProviderLink<TData> : IToastManagerListener<TData>, I
         return handled ?? Posted(invoked, () => handled!);
     }
 
-    // Audit F9: routes a posted task's fault, which nothing else observes, to the renderer's exception dispatch.
+    // Audit F9: routes a posted task's fault, which nothing else observes, to the renderer's exception dispatch, from the
+    // thread pool (as NavigationMenuRoot.Unmount does), so the error boundary's render is not run inside the renderer's
+    // completion of the faulted work item; DispatchExceptionAsync marshals itself to the renderer.
     internal static void ObserveFault(Task task, Func<Exception, Task> fault) =>
         task.ContinueWith(
             static (faulted, state) => ((Func<Exception, Task>)state!)(faulted.Exception!.GetBaseException()),
             fault,
             CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskContinuationOptions.OnlyOnFaulted,
             TaskScheduler.Default);
 
     // A posted call's fault; the steady state, a call on the context, allocates nothing.

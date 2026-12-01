@@ -9,10 +9,11 @@ import {
   EDIT_POINT,
   KEY_POINT,
   attach,
-  setEnvironmentForTesting,
+  createAttach,
   type OtpFieldEditReport,
   type OtpFieldOptions,
 } from './otp-field';
+import { detectPlatform, type Platform } from './platform';
 import type { TwinHandle } from './twin';
 import { createFakeTwin, type FakeTwin } from './test-support/fake-twin';
 
@@ -23,10 +24,12 @@ afterEach(() => {
     handle.dispose();
   }
   document.body.replaceChildren();
-  setEnvironmentForTesting(undefined);
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
+
+// The audit of 2026-12-01, F8: the platform is injected through `createAttach`, the `combobox` module's seam.
+const android = detectPlatform({ userAgent: 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130 Mobile', platform: 'Linux armv8l', maxTouchPoints: 5 }, false);
 
 const ids = (length: number) => Array.from({ length }, (_, i) => (i === 0 ? 'otp' : `otp-${i + 1}`));
 
@@ -88,7 +91,7 @@ interface Attached extends Field {
  */
 function mount(
   overrides: Partial<OtpFieldOptions> = {},
-  twin: { synchronous?: boolean; verdict?: 'run' | 'stop'; onDecide?: (point: string, attached: Attached) => void } = {},
+  twin: { synchronous?: boolean; verdict?: 'run' | 'stop'; onDecide?: (point: string, attached: Attached) => void; platform?: Platform } = {},
 ): Attached {
   const opts = options(overrides);
   const field = render(opts.length, opts.value);
@@ -108,7 +111,7 @@ function mount(
     }
     return result;
   };
-  const handle = attach(field.root, JSON.stringify(opts), fake.twin);
+  const handle = (twin.platform ? createAttach(twin.platform) : attach)(field.root, JSON.stringify(opts), fake.twin);
   handles.push(handle);
   Object.assign(attached, field, {
     fake,
@@ -507,8 +510,7 @@ describe('otp-field: paste and composition (OTP-KEY-18..23, OTP-EDGE-05)', () =>
   });
 
   it('port: on Android every input during a composition is committed (OTP-KEY-22, OTP-KEY-23)', () => {
-    setEnvironmentForTesting({ android: true });
-    const { slots, fake } = mount({ value: '', optimistic: false });
+    const { slots, fake } = mount({ value: '', optimistic: false }, { platform: android });
     slots[0].focus();
     slots[0].dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
     type(slots[0], '1');

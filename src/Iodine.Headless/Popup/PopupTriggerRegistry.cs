@@ -4,18 +4,43 @@ namespace Iodine.Headless;
 // element. Base UI keeps its reverse index (element to id) only outside production; the port throws in every build
 // (design point 6 of M4 track 1, settled by the orchestrator 2026-10-27 under ADR 02 Amendments 2026-10-20's always-on
 // misuse errors; ADR 02 Amendments 2026-10-27), so the reverse index is always kept. Removing keeps the insertion order of
-// the rest, as a JavaScript Map does; the registry of one popup holds a handful of triggers.
+// the rest, as a JavaScript Map does.
+// ADR 16 (audit 2026-12-01, popup-floating F4): a Map registers, finds and removes in constant time, so many detached
+// triggers sharing one handle mount in linear time (popupTriggerMap.ts:1-8, 23-27). The registry of most popups holds a
+// handful of triggers and scans them, allocating nothing more; past IndexThreshold it keeps an id index, and a removal
+// leaves a hole in the list that a compaction closes once the holes outnumber the triggers, so every operation is constant
+// time amortized.
 /// <summary>Keeps the trigger elements registered with one popup store, by trigger id, in registration order.</summary>
 internal sealed class PopupTriggerRegistry
 {
+    private const int IndexThreshold = 8;
+
+    // A removed entry, while the index is kept, is a hole: its key is null.
     private readonly List<KeyValuePair<string, PopupTriggerElement>> entries = [];
     private readonly Dictionary<PopupTriggerElement, string> idsByElement = [];
+    private Dictionary<string, int>? indexById;
+    private int holes;
 
     /// <summary>Gets the number of registered triggers.</summary>
-    public int Count => entries.Count;
+    public int Count => entries.Count - holes;
 
-    /// <summary>Gets the registrations, as id and element, in registration order.</summary>
-    public IReadOnlyList<KeyValuePair<string, PopupTriggerElement>> Entries => entries;
+    /// <summary>Gets the first registration in registration order.</summary>
+    /// <exception cref="InvalidOperationException">No trigger is registered.</exception>
+    public KeyValuePair<string, PopupTriggerElement> First
+    {
+        get
+        {
+            foreach (KeyValuePair<string, PopupTriggerElement> entry in entries)
+            {
+                if (entry.Key is not null)
+                {
+                    return entry;
+                }
+            }
+
+            throw new InvalidOperationException("No trigger is registered.");
+        }
+    }
 
     // popupTriggerMap.ts:36-60.
     /// <summary>Registers <paramref name="element"/> under <paramref name="id"/>, replacing the element registered under that id.</summary>
@@ -46,6 +71,14 @@ internal sealed class PopupTriggerRegistry
         else
         {
             entries.Add(new(id, element));
+            if (indexById is not null)
+            {
+                indexById[id] = entries.Count - 1;
+            }
+            else if (Count > IndexThreshold)
+            {
+                BuildIndex();
+            }
         }
 
         idsByElement[element] = id;
@@ -62,7 +95,19 @@ internal sealed class PopupTriggerRegistry
         }
 
         idsByElement.Remove(entries[index].Value);
-        entries.RemoveAt(index);
+        if (indexById is null)
+        {
+            entries.RemoveAt(index);
+            return;
+        }
+
+        indexById.Remove(id);
+        entries[index] = default;
+        holes++;
+        if (holes > Count)
+        {
+            Compact();
+        }
     }
 
     /// <summary>Gets the element registered under <paramref name="id"/>.</summary>
@@ -81,6 +126,12 @@ internal sealed class PopupTriggerRegistry
     /// <returns>The element, or <see langword="null"/> when none is registered under <paramref name="id"/>.</returns>
     public PopupTriggerElement? GetById(string? id) => TryGetById(id, out PopupTriggerElement element) ? element : null;
 
+    /// <summary>Gets the id <paramref name="element"/> is registered under.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="id">When this method returns, the id if the element is registered; otherwise, <see langword="null"/>.</param>
+    /// <returns><see langword="true"/> if it is registered under some id; otherwise, <see langword="false"/>.</returns>
+    public bool TryGetId(PopupTriggerElement element, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? id) => idsByElement.TryGetValue(element, out id);
+
     /// <summary>Determines whether <paramref name="element"/> is registered.</summary>
     /// <param name="element">The element.</param>
     /// <returns><see langword="true"/> if it is registered under some id; otherwise, <see langword="false"/>.</returns>
@@ -94,7 +145,7 @@ internal sealed class PopupTriggerRegistry
         ArgumentNullException.ThrowIfNull(predicate);
         foreach (KeyValuePair<string, PopupTriggerElement> entry in entries)
         {
-            if (predicate(entry.Value))
+            if (entry.Key is not null && predicate(entry.Value))
             {
                 return true;
             }
@@ -105,6 +156,11 @@ internal sealed class PopupTriggerRegistry
 
     private int IndexOf(string id)
     {
+        if (indexById is not null)
+        {
+            return indexById.TryGetValue(id, out int found) ? found : -1;
+        }
+
         for (int i = 0; i < entries.Count; i++)
         {
             if (string.Equals(entries[i].Key, id, StringComparison.Ordinal))
@@ -114,5 +170,26 @@ internal sealed class PopupTriggerRegistry
         }
 
         return -1;
+    }
+
+    private void BuildIndex()
+    {
+        indexById = new Dictionary<string, int>(entries.Count * 2, StringComparer.Ordinal);
+        for (int i = 0; i < entries.Count; i++)
+        {
+            indexById[entries[i].Key] = i;
+        }
+    }
+
+    // Closes the holes, keeping the order, and renumbers the index.
+    private void Compact()
+    {
+        entries.RemoveAll(static entry => entry.Key is null);
+        holes = 0;
+        indexById!.Clear();
+        for (int i = 0; i < entries.Count; i++)
+        {
+            indexById[entries[i].Key] = i;
+        }
     }
 }

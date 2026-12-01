@@ -2,7 +2,9 @@
 @* MenuItem.test.tsx's trees: a menu open from the start (Base UI opens it by pressing the trigger, which needs the
    `interactions` module, so the closing titles start uncontrolled and open) holding one item. `Outside` renders the item
    with no root. The item's handlers are recorded; `PreventOnClick` and `PreventOnMouseDown` veto the part's handler, and
-   the click handler awaits `PendingClick` when one is given, as a consumer awaiting work would. *@
+   the click handler awaits `PendingClick` when one is given, as a consumer awaiting work would. `WithSecond` adds a second
+   item (`second`, `SecondCloseOnClick`, `SecondDisabled`) whose clicks are counted in `SecondClicks`. The Root's
+   OnOpenChange awaits `PendingOpenChange` when one is given, and cancels the change first with `CancelClose`. *@
 @if (Outside)
 {
     <MenuItem>Item</MenuItem>
@@ -16,6 +18,10 @@ else
                 <MenuPopup data-testid="popup">
                     <MenuItem id="item" CloseOnClick="CloseOnClick" Disabled="Disabled"
                               @onclick="OnClick" @onmousedown="OnMouseDown" @onkeydown="OnKeyDown" @onkeyup="OnKeyUp">Item</MenuItem>
+                    @if (WithSecond)
+                    {
+                        <MenuItem id="second" CloseOnClick="SecondCloseOnClick" Disabled="SecondDisabled" @onclick="() => SecondClicks++">Second</MenuItem>
+                    }
                 </MenuPopup>
             </MenuPositioner>
         </MenuPortal>
@@ -41,7 +47,24 @@ else
     [Parameter]
     public TaskCompletionSource? PendingClick { get; set; }
 
+    [Parameter]
+    public bool WithSecond { get; set; }
+
+    [Parameter]
+    public bool SecondCloseOnClick { get; set; } = true;
+
+    [Parameter]
+    public bool SecondDisabled { get; set; }
+
+    [Parameter]
+    public TaskCompletionSource? PendingOpenChange { get; set; }
+
+    [Parameter]
+    public bool CancelClose { get; set; }
+
     public int Clicks { get; private set; }
+
+    public int SecondClicks { get; private set; }
 
     public int KeyDowns { get; private set; }
 
@@ -49,7 +72,19 @@ else
 
     public List<string> OpenChanges { get; } = [];
 
-    private void RecordOpenChange(ValueChangeEventArgs<bool> args) => OpenChanges.Add($"{args.Value}:{args.Details.Reason}");
+    private async Task RecordOpenChange(ValueChangeEventArgs<bool> args)
+    {
+        OpenChanges.Add($"{args.Value}:{args.Details.Reason}");
+        if (CancelClose && !args.Value)
+        {
+            args.Details.Cancel();
+        }
+
+        if (PendingOpenChange is { } pending)
+        {
+            await pending.Task;
+        }
+    }
 
     private async Task OnClick(MouseEventArgs e)
     {

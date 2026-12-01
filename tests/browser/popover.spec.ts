@@ -1,5 +1,5 @@
 import { type Locator, type Route } from '@playwright/test';
-import { delayCircuit, expect, Fixture, fixtureUrl, holdCircuit, isScrollLocked, pointOf, test, testWithTouch, throttleCpu, touchDrag, type Page, type RenderMode } from './helpers';
+import { delayCircuit, expect, Fixture, fixtureUrl, holdCircuit, isScrollLocked, pointOf, pressWhenShown, test, testWithTouch, throttleCpu, touchDrag, type Page, type RenderMode } from './helpers';
 import { finishSwitchTransitions, recordSwitchTransitions, switchTransitions } from './helpers/switchTransitions';
 import { detachedTriggersConformanceTests } from './suites/detachedTriggersConformanceTests';
 import { popupConformanceTests } from './suites/popupConformanceTests';
@@ -1333,6 +1333,37 @@ test.describe('<Popover.Popup /> before the floating attach', () => {
 
     await expect(page.getByTestId('popover-popup')).toBeVisible();
     expect(await openChanges(fixture)).toEqual(['true:trigger-press']);
+  });
+
+  // FLT-DIS-01, FLT-DIS-08 (audit 2026-12-01, popup-floating F1 and popover-tooltip F5): Base UI arms the dismissal in the
+  // open's commit; the session records a press made before the floating handle attaches and judges it at the attach (ADR
+  // 01's row of 2026-11-24, withdrawn 2026-12-01). The press comes the moment the popup shows, before any attach on both
+  // modes.
+  test('port: a press outside a non-modal popover as it shows closes it with outside-press', async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'popover-root', { outside: 'after' });
+
+    const pressed = pressWhenShown(page, '[data-testid="popover-popup"]', '[data-testid="outside"]');
+    await page.getByTestId('trigger').click();
+    await pressed;
+
+    await expect(page.getByTestId('popover-popup')).toHaveCount(0);
+    expect(await openChanges(fixture)).toEqual(['true:trigger-press', 'false:outside-press']);
+  });
+
+  // A user who clicks away before the popover appears: Base UI's popup shows in the trigger press's commit, so the next
+  // press is outside an open popup. On Server the open's relay reaches the session a round trip after the trigger press;
+  // the session records a press made while that press's open is pending and judges it once the popup attaches. On
+  // WebAssembly the open commits inside the trigger press, and the dispatched press above covers the window after it.
+  test('port: a press outside right after the trigger press closes the popover with outside-press once it opens, under circuit latency on Server', async ({ page, mode }) => {
+    test.skip(mode !== 'server', 'circuit latency exists on Server only; the title above presses before the attach on both modes');
+    await delayCircuit(page, 50);
+    const fixture = await gotoPopupFixture(page, mode, 'popover-root', { outside: 'after' });
+
+    await page.getByTestId('trigger').click();
+    await page.getByTestId('outside').click();
+
+    await expect(fixture).toHaveAttribute('data-open-changes', 'true:trigger-press false:outside-press');
+    await expect(page.getByTestId('popover-popup')).toHaveCount(0);
   });
 });
 

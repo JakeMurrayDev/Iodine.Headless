@@ -97,7 +97,7 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource
         this.jsRuntime = jsRuntime;
         this.stateHasChanged = stateHasChanged;
         this.dispatchException = dispatchException;
-        validationInput = new FieldValidationInput(_ => SendInputOptions());
+        validationInput = new FieldValidationInput(input => SendInputOptions(input.Reinstalling));
         participation = new EditContextParticipation(OnEditContextMessages);
         getValue = () => Box(parameters.Checked);
         refresh = RefreshAsync;
@@ -630,14 +630,15 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource
         }
     }
 
-    private void SendInputOptions()
+    // Audit F15: a reinstall of the field's own message is sent even with equal options (FieldControlBehavior's rule).
+    private void SendInputOptions(bool force = false)
     {
         if (inputHandle is null)
         {
             return;
         }
 
-        if (!InputOptionsChanged())
+        if (!InputOptionsChanged() && !force)
         {
             return;
         }

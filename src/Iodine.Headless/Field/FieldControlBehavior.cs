@@ -112,7 +112,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         this.invoke = invoke;
         this.dispatchException = dispatchException;
         controlled = new Controlled<string?>(componentName, logger: logger);
-        validationInput = new FieldValidationInput(_ => SendOptions());
+        validationInput = new FieldValidationInput(input => SendOptions(input.Reinstalling));
         participation = new EditContextParticipation(OnEditContextMessages);
         getValue = () => lastValue;
         refresh = RefreshAsync;
@@ -586,7 +586,9 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         attachedSource.TrySetResult();
     }
 
-    private void SendOptions()
+    // Audit F15: a reinstall of the field's own message is sent even with equal options; the module installs the message on
+    // every update.
+    private void SendOptions(bool force = false)
     {
         if (handle is null)
         {
@@ -594,7 +596,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         }
 
         FormOptions options = Options();
-        if (options == sentOptions)
+        if (options == sentOptions && !force)
         {
             return;
         }

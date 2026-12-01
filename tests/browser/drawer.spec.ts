@@ -1906,6 +1906,19 @@ test.describe('<Drawer.Viewport /> snap point releases', () => {
 
     await expect(fixture).toHaveAttribute('data-open-changes', 'false:swipe');
   });
+
+  // DRW-STA-08 (useDrawerSnapPoints.ts:89-116): the Viewport's ResizeObserver measures its height again, and the snap
+  // points are resolved again, with the popup's height unchanged (the audit of 2026-12-01, F1). The Viewport covers the
+  // page: 0.5 of 800 px is 400 px of the 500 px popup (offset 100); 0.5 of 400 px is 200 px (offset 300).
+  test('port: re-resolves the snap points when the viewport resizes', async ({ page, mode }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await snapCase(page, mode, { snapPoints: '0.5,1', defaultSnap: '0.5', ph: '500' });
+    const popup = page.getByTestId('popup');
+    await expect.poll(() => styleOf(popup, '--drawer-snap-point-offset')).toBe('100px');
+
+    await page.setViewportSize({ width: 1280, height: 400 });
+    await expect.poll(() => styleOf(popup, '--drawer-snap-point-offset')).toBe('300px');
+  });
 });
 
 // Slice 3 (M6 track 8b, issue 279, added 2026-11-21): the Provider's visual state and the nested-drawer report, on the
@@ -2069,6 +2082,23 @@ test.describe('<Drawer.Popup /> measurement', () => {
     await page.getByRole('button', { name: 'Close nested drawer' }).click();
     await expect.poll(() => styleOf(parentPopup, '--drawer-frontmost-height')).toBe('100px');
     await expect.poll(() => parentPopup.evaluate((element) => (element as HTMLElement).offsetHeight)).toBe(100);
+  });
+
+  // DRW-STA-10 (a), (b) with STA-06's `ph` (useDrawerSnapPoints.ts:118-161 reads the root's `popupHeight`): a nested drawer
+  // stretches a parent resting on a snap point from 400 to 600 px, and the parent's snap offset is still resolved from the
+  // 400 px it measured, so `200px` stays at offset 200 (the audit of 2026-12-01, F3).
+  test('port: a nested drawer that stretches a snap point parent leaves the parent at its snap point offset', async ({ page, mode }) => {
+    const fixture = await stackCase(page, mode, 'snap-stretch');
+    const parentPopup = page.getByTestId('parent-popup');
+    await expect.poll(() => styleOf(parentPopup, '--drawer-frontmost-height')).toBe('400px');
+    await expect.poll(() => styleOf(parentPopup, '--drawer-snap-point-offset')).toBe('200px');
+
+    await page.getByRole('button', { name: 'Open nested drawer' }).click();
+    await expect.poll(() => styleOf(parentPopup, '--drawer-frontmost-height')).toBe('600px');
+    await expect.poll(() => parentPopup.evaluate((element) => (element as HTMLElement).offsetHeight)).toBe(600);
+    await settle(fixture);
+
+    expect(await styleOf(parentPopup, '--drawer-snap-point-offset')).toBe('200px');
   });
 
   // DRW-STA-11's border-inclusive `offsetHeight` (DrawerPopup.test.tsx:301-341): 200 px plus two 2 px borders.

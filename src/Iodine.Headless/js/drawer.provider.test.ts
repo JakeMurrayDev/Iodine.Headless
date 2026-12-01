@@ -332,6 +332,62 @@ describe('drawer module: the popup role (DrawerPopup.tsx)', () => {
     expect(height(popup)).toBe('');
   });
 
+  // DRW-DOM-11 without a Viewport (DrawerPopup.tsx:326-331,379-380; useDrawerSnapPoints.ts:92-96): the Popup declares the
+  // offset itself, against the document element's height. The audit of 2026-12-01, F9.
+  it('port: a popup outside a viewport declares its snap point offset', () => {
+    Object.defineProperty(document.documentElement, 'clientHeight', { value: 400, configurable: true });
+    try {
+      const snap = { outsideViewport: true, swipeDirection: 'down', snapPoints: ['50px', 1], activeSnapPoint: '50px' };
+      const { popup, update } = popupRole(snap);
+      // 50 px of the 100 px popup: offset 50.
+      expect(popup.style.getPropertyValue('--drawer-snap-point-offset')).toBe('50px');
+
+      update({ activeSnapPoint: 1 });
+      expect(popup.style.getPropertyValue('--drawer-snap-point-offset')).toBe('0px');
+
+      update({ activeSnapPoint: '50px', swipeDirection: 'up' });
+      expect(popup.style.getPropertyValue('--drawer-snap-point-offset')).toBe('-50px');
+
+      // Snap points apply to a vertical drawer only.
+      update({ swipeDirection: 'right' });
+      expect(popup.style.getPropertyValue('--drawer-snap-point-offset')).toBe('0px');
+    } finally {
+      delete (document.documentElement as { clientHeight?: number }).clientHeight;
+    }
+  });
+
+  // DRW-STA-10 (b): while a nested drawer is present, the last height is re-reported unchanged (DrawerPopup.tsx:197-202),
+  // which Base UI's state setter discards. The port's report crosses interop, so an unchanged height is not sent again on
+  // each resize tick of a nested drawer's height transition. The audit of 2026-12-01, F6.
+  it('port: a popup with a nested drawer sends no unchanged height on its resize ticks', () => {
+    const callbacks: ResizeObserverCallback[] = [];
+    const original = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(callback: ResizeObserverCallback) {
+        callbacks.push(callback);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      const { popup, reports, resize, update } = popupRole();
+      update({ hasNestedDrawer: true, frontmostHeight: 100 });
+      const before = reports().length;
+      const entries = [{ target: popup } as unknown as ResizeObserverEntry];
+      for (const next of [90, 80, 70]) {
+        resize(next);
+        for (const callback of callbacks) {
+          callback(entries, {} as ResizeObserver);
+        }
+      }
+      expect(reports().slice(before)).toEqual([]);
+      expect(height(popup)).toBe('100px');
+    } finally {
+      globalThis.ResizeObserver = original;
+    }
+  });
+
   // DRW-STA-13 (DrawerRoot.test.tsx:973-998).
   it('normalizes invalid nested swipe progress without notifying for duplicate values', () => {
     const { popup } = popupRole();

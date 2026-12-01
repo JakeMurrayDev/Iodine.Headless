@@ -136,6 +136,65 @@ public sealed class DrawerStackGestureTests : IDisposable
         Assert.DoesNotContain("\"provider\"", Options(Attaches("viewport")[2]), StringComparison.Ordinal);
     }
 
+    // DRW-DOM-11 without a Viewport (DrawerPopup.tsx:326-331,379-380): Base UI's Popup declares the snap point offset
+    // whether or not a Viewport renders it. The port's Viewport handle declares it on the popup; without one, the popup's own
+    // handle does, from the root's snap points C# sends it (the audit of 2026-12-01, F9). With a Viewport it is not sent.
+    [Fact(DisplayName = "port: a popup outside a viewport sends its root's snap points to its drawer handle, and one inside a viewport does not")]
+    [Trait("Requirement", "DRW-DOM-11")]
+    [Trait("Requirement", "DRW-EDGE-01")]
+    public async Task A_popup_outside_a_viewport_sends_its_snap_points()
+    {
+        DrawerRoot<NoPayload>? root = null;
+        IRenderedComponent<IComponent> cut = test.Context.Render(SnapDrawer(viewport: false, captured => root = captured));
+        cut.WaitForAssertion(() => Assert.Single(Attaches("popup")));
+        string options = Options(Attaches("popup")[0]);
+        Assert.Contains("\"outsideViewport\":true", options, StringComparison.Ordinal);
+        Assert.Contains("\"snapPoints\":[\"100px\",1]", options, StringComparison.Ordinal);
+        Assert.Contains("\"activeSnapPoint\":\"100px\"", options, StringComparison.Ordinal);
+        Assert.Contains("\"swipeDirection\":\"down\"", options, StringComparison.Ordinal);
+
+        await cut.InvokeAsync(() => root!.DrawerContext.RequestSnapPointAsync(1, null));
+        cut.WaitForAssertion(() => Assert.True(AnySent("popup", "\"activeSnapPoint\":1")));
+
+        IRenderedComponent<IComponent> inside = test.Context.Render(SnapDrawer(viewport: true, _ => { }));
+        inside.WaitForAssertion(() => Assert.Equal(2, Attaches("popup").Count));
+        string insideOptions = Options(Attaches("popup")[1]);
+        Assert.Contains("\"outsideViewport\":false", insideOptions, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"snapPoints\"", insideOptions, StringComparison.Ordinal);
+    }
+
+    private static RenderFragment SnapDrawer(bool viewport, Action<DrawerRoot<NoPayload>> capture) => builder =>
+    {
+        builder.OpenComponent<DrawerRoot<NoPayload>>(0);
+        builder.AddComponentParameter(1, nameof(DrawerRoot<NoPayload>.DefaultOpen), true);
+        builder.AddComponentParameter(2, nameof(DrawerRoot<NoPayload>.SnapPoints), (IReadOnlyList<SnapPointValue>)["100px", 1]);
+        builder.AddComponentParameter(3, nameof(DrawerRoot<NoPayload>.ChildContent), (RenderFragment)(content =>
+        {
+            content.OpenComponent<DrawerPortal>(0);
+            content.AddComponentParameter(1, nameof(DrawerPortal.ChildContent), (RenderFragment)(portal =>
+            {
+                if (viewport)
+                {
+                    portal.OpenComponent<DrawerViewport>(0);
+                    portal.AddComponentParameter(1, nameof(DrawerViewport.ChildContent), (RenderFragment)(inner =>
+                    {
+                        inner.OpenComponent<DrawerPopup>(0);
+                        inner.CloseComponent();
+                    }));
+                    portal.CloseComponent();
+                }
+                else
+                {
+                    portal.OpenComponent<DrawerPopup>(2);
+                    portal.CloseComponent();
+                }
+            }));
+            content.CloseComponent();
+        }));
+        builder.AddComponentReferenceCapture(4, component => capture((DrawerRoot<NoPayload>)component));
+        builder.CloseComponent();
+    };
+
     private List<JSRuntimeInvocation> Attaches(string role) =>
         drawerModule.Invocations["attach"].Where(attach => Options(attach).Contains($"\"role\":\"{role}\"", StringComparison.Ordinal)).ToList();
 

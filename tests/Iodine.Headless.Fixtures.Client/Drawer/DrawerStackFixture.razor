@@ -24,6 +24,11 @@
     - `case=nested-snap`: DrawerViewport.test.tsx's nested snap point trees. An open parent drawer (`parent-popup`, fixed at
       the top left, 400 by 400 px) holds an open nested drawer with the snap points `100px` and `200px`, its Viewport fixed
       at the top, 400 px tall, and its popup (`popup`) fixed at the top left, 300 by 300 px.
+    - `case=snap-stretch` (added 2026-12-01, the audit's F3): an open non-modal parent drawer with the snap points `200px`
+      and `1` (resting on `200px`), its Viewport fixed at inset 0 and its popup (`parent-popup`) fixed at the bottom left,
+      300 px wide and `var(--drawer-frontmost-height, 400px)` tall, so an open nested drawer stretches it as Base UI's nested
+      demo does; it holds an uncontrolled non-modal nested drawer ("Open nested drawer") whose Viewport is fixed at inset 0
+      without pointer events and whose popup (`child-popup`) is fixed at the bottom, 600 px tall.
     - `case=body`: "starts a swipe away from the page scroll edge when the body is a scroll container". `html` and `body` are
       100% tall with `overflow-y: auto`, so `body` is the page's scroll container over 5000 px of content; an open non-modal
       drawer with the snap points 300 and 100 has a Viewport fixed at inset 0 without pointer events and a 300 px popup
@@ -65,6 +70,30 @@
                                         {
                                             <div class="animation-test-child-content"></div>
                                         }
+                                        <DrawerClose>Close nested drawer</DrawerClose>
+                                    </DrawerPopup>
+                                </DrawerViewport>
+                            </DrawerPortal>
+                        </DrawerRoot>
+                    </DrawerPopup>
+                </DrawerViewport>
+            </DrawerPortal>
+        </DrawerRoot>
+    }
+    else if (Case == "snap-stretch")
+    {
+        <style>
+            .snap-stretch-parent-popup { height: var(--drawer-frontmost-height, 400px); overflow: hidden; box-sizing: border-box; }
+        </style>
+        <DrawerRoot TPayload="NoPayload" @ref="root" Open="true" Modal="false" SnapPoints="@stretchSnapPoints" OnOpenChange="RecordOpenChange">
+            <DrawerPortal>
+                <DrawerViewport @ref="viewport" style="position: fixed; inset: 0;">
+                    <DrawerPopup data-testid="parent-popup" class="snap-stretch-parent-popup" style="position: fixed; left: 0; bottom: 0; width: 300px; margin: 0; padding: 0; border: 0;">
+                        <DrawerRoot TPayload="NoPayload" @ref="child" Modal="false">
+                            <DrawerTrigger TPayload="NoPayload">Open nested drawer</DrawerTrigger>
+                            <DrawerPortal>
+                                <DrawerViewport @ref="childViewport" style="position: fixed; inset: 0; pointer-events: none;">
+                                    <DrawerPopup data-testid="child-popup" style="position: fixed; right: 0; bottom: 0; width: 200px; height: 600px; margin: 0; padding: 0; border: 0; pointer-events: auto;">
                                         <DrawerClose>Close nested drawer</DrawerClose>
                                     </DrawerPopup>
                                 </DrawerViewport>
@@ -160,6 +189,7 @@
     private bool childOpen = true;
     private readonly IReadOnlyList<SnapPointValue> bodySnapPoints = [new SnapPointValue(300), new SnapPointValue(100)];
     private readonly IReadOnlyList<SnapPointValue> nestedSnapPoints = [new SnapPointValue("100px"), new SnapPointValue("200px")];
+    private readonly IReadOnlyList<SnapPointValue> stretchSnapPoints = [new SnapPointValue("200px"), new SnapPointValue(1)];
 
     /// <inheritdoc />
     protected override IEnumerable<Task> Attachments =>

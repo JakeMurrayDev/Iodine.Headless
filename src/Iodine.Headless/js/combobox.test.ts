@@ -1581,3 +1581,74 @@ describe('keys typed before the popup input takes the focus (port)', () => {
     expect(prevented).toEqual([false, false, false]);
   });
 });
+
+// The F6 follow-up (ADR 04 Amendments 2026-12-02; `menu-filter`'s acknowledged-edit rule of 2026-12-01): Base UI filters in
+// the change's handler, so arrows typed after a query move through that query's items and Enter selects the one they reach.
+// On Server the query's items render a round trip later: the arrows act at once on the items shown, and run again once C#
+// acknowledges the query when it removed the item they highlighted; an Enter waits for the acknowledgement.
+describe('arrows and Enter typed while a query is on its way (port)', () => {
+  const cleanups: Array<() => void> = [];
+
+  afterEach(() => {
+    for (const cleanup of cleanups.splice(0)) {
+      cleanup();
+    }
+    resetInteractionsForTest();
+    resetFocusManagerState();
+    resetFrameScheduler();
+  });
+
+  function setupList(items: string[]): { harness: ListHarness; handle: TwinHandle; listId: string; clicks: string[] } {
+    const harness = createListHarness({ reference: 'input', floatingRole: 'listbox', items, list: { virtual: true, focusItemOnOpen: false } });
+    cleanups.push(() => harness.dispose());
+    const listId = `${harness.popup.token}-floating`;
+    const fake = createFakeTwin();
+    const handle = createAttach(desktop)(harness.reference, options({ open: true, mounted: true, listId }), fake.twin);
+    handles.push(handle);
+    const clicks: string[] = [];
+    const recordClick = (event: MouseEvent): void => {
+      clicks.push((event.target as Element).textContent ?? '');
+    };
+    document.addEventListener('click', recordClick);
+    cleanups.push(() => document.removeEventListener('click', recordClick));
+    harness.reference.focus();
+    harness.setOpen(true);
+    return { harness, handle, listId, clicks };
+  }
+
+  function keyDown(target: Element, key: string): KeyboardEvent {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, composed: true });
+    target.dispatchEvent(event);
+    return event;
+  }
+
+  it('port: arrows typed before C# acknowledges the query run again over its items, and the Enter after them selects the item they reach', () => {
+    const { harness, handle, listId, clicks } = setupList(['apple', 'banana', 'pineapple']);
+    const input = harness.reference as HTMLInputElement;
+
+    typeInto(input, 'p');
+    keyDown(input, 'ArrowDown');
+    keyDown(input, 'ArrowDown');
+    const enter = keyDown(input, 'Enter');
+    // The arrows acted at once on the items shown (apple, banana); the Enter waits.
+    expect([harness.item(1).textContent, harness.item(1).hasAttribute('data-highlighted'), enter.defaultPrevented, clicks]).toEqual(['banana', true, true, []]);
+
+    // C# renders the query's items, then acknowledges the report.
+    harness.setItems(['apple', 'pineapple']);
+    handle.update(options({ open: true, mounted: true, listId, inputAck: 1, value: 'p', valueRevision: 1 }));
+
+    expect(clicks).toEqual(['pineapple']);
+  });
+
+  // Issue 271's rule: a key never waits for the circuit when no report is on its way.
+  it('port: an arrow and an Enter with no report on its way act at once', { tags: ['coverage'] }, () => {
+    const { harness, clicks } = setupList(['apple', 'banana']);
+    const input = harness.reference;
+
+    keyDown(input, 'ArrowDown');
+    const enter = keyDown(input, 'Enter');
+
+    expect([enter.defaultPrevented, clicks]).toEqual([true, ['apple']]);
+  });
+});
+

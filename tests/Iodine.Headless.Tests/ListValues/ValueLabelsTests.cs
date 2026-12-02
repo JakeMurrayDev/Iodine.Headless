@@ -109,6 +109,29 @@ public sealed class ValueLabelsTests : IDisposable
         Assert.Equal("A", ValueLabels.ResolveSelectedLabel(withItems, flat, null));
     }
 
+    // resolveValueLabel.test.ts's `isGroupedItems` table. Base UI classifies an array by its first element's `items` member;
+    // the port's view is grouped only when built from groups (the note above), so each row builds the view its items would
+    // be passed as: a leaf whose value carries an Items member of any kind is a flat leaf, and only groups make a grouped view.
+    [Theory(DisplayName = "classifies $name")]
+    [InlineData("an undefined items field", false)]
+    [InlineData("a non-array items field", false)]
+    [InlineData("an array items field", true)]
+    [InlineData("a list that starts with a flat item", false)]
+    [Trait("Requirement", "UTL-ALG-07")]
+    [Trait("Coverage", "citations-internal")]
+    public void Classifies(string name, bool expected)
+    {
+        LabeledItems<ItemsField> items = name switch
+        {
+            "an undefined items field" => LabeledItems<ItemsField>.Flat([new(new("a", null), null)]),
+            "a non-array items field" => LabeledItems<ItemsField>.Flat([new(new("a", 3), null)]),
+            "an array items field" => LabeledItems<ItemsField>.Grouped([[]]),
+            _ => LabeledItems<ItemsField>.Flat([new(new("a", null), null), new(new("group", Array.Empty<ItemsField>()), null)]),
+        };
+
+        Assert.Equal(expected, items.IsGrouped);
+    }
+
     [Fact(DisplayName = "port: a selected label is the leaf's label for an === match, and the stringified value otherwise")]
     [Trait("Requirement", "UTL-ALG-07")]
     [Trait("Requirement", "UTL-I18N-13")]
@@ -168,4 +191,6 @@ public sealed class ValueLabelsTests : IDisposable
     private static Dictionary<string, string?> Fonts() => new() { ["sans"] = "Sans-serif", ["serif"] = "Serif", ["mono"] = "Monospace" };
 
     private sealed record Option(string Value, string[] Items);
+
+    private sealed record ItemsField(string Value, object? Items);
 }

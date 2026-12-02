@@ -1,0 +1,120 @@
+@namespace Iodine.Headless.Tests.Components
+@inherits SelectTestBase
+@using Bunit
+@using Iodine.Headless.Interop
+@*
+    L2, the sweep of the fire-and-forget calls (2026-12-02; ADR 05 Amendments 2026-12-02, ADR 16 rule 8): a consumer
+    callback that a module's report runs outside any part's dispatch fails into the error boundary, never into a discarded
+    task: the popup's transitions completion, the trigger's typeahead match, the positioner's item activation and the
+    trigger's blur validation.
+*@
+
+@code {
+    private RecordingErrorBoundary boundary = null!;
+
+    private static void Throw(string message) => throw new InvalidOperationException(message);
+
+    private void AssertOneError(IRenderedComponent<SelectHost> cut, string message)
+    {
+        cut.WaitForAssertion(() => Assert.Single(boundary.Errors), TimeSpan.FromSeconds(5));
+        Assert.Equal(message, boundary.Errors[0].Message);
+    }
+
+    [Fact(DisplayName = "port: an OnOpenChangeComplete that fails after an await on the transitions module's report reaches the error boundary")]
+    [Trait("Requirement", "SEL-API-06")]
+    [Trait("Requirement", "ADR16-8")]
+    public async Task An_OnOpenChangeComplete_that_fails_after_an_await_reaches_the_error_boundary()
+    {
+        BunitJSModuleInterop transitions = ReportFailureProbes.RecordTransitions(JSInterop);
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<RecordingErrorBoundary @ref="boundary">
+            <SelectRoot TValue="string" DefaultOpen="true" OnOpenChangeComplete="@((bool _) => ReportFailureProbes.FailAfterAwait("The open change completion failed on purpose."))">
+                <SelectTrigger />
+                <SelectPortal>
+                    <SelectPositioner>
+                        <SelectPopup>
+                            <SelectItem Value="@("a")">a</SelectItem>
+                        </SelectPopup>
+                    </SelectPositioner>
+                </SelectPortal>
+            </SelectRoot>
+        </RecordingErrorBoundary>);
+        TransitionsTwin twin = OnRenderer(() => ReportFailureProbes.PopupTransitions(transitions));
+
+        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":true}"""));
+
+        AssertOneError(cut, "The open change completion failed on purpose.");
+    }
+
+    [Fact(DisplayName = "port: an OnValueChange that throws on the trigger's typeahead match reaches the error boundary")]
+    [Trait("Requirement", "SEL-KEY-04")]
+    [Trait("Requirement", "ADR16-8")]
+    public async Task An_OnValueChange_that_throws_on_the_triggers_typeahead_match_reaches_the_error_boundary()
+    {
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<RecordingErrorBoundary @ref="boundary">
+            <SelectRoot TValue="string" OnValueChange="@((ValueChangeEventArgs<string> _) => Throw("The typeahead's value change failed on purpose."))">
+                <SelectTrigger />
+                <SelectPortal>
+                    <SelectPositioner>
+                        <SelectPopup>
+                            <SelectItem Value="@("apple")">Apple</SelectItem>
+                            <SelectItem Value="@("cherry")">Cherry</SelectItem>
+                        </SelectPopup>
+                    </SelectPositioner>
+                </SelectPortal>
+            </SelectRoot>
+        </RecordingErrorBoundary>);
+        await OpenAsync(cut);
+
+        await MatchAsync(cut, 1, "c");
+
+        AssertOneError(cut, "The typeahead's value change failed on purpose.");
+    }
+
+    [Fact(DisplayName = "port: an OnValueChange that throws on the positioner's item activation report reaches the error boundary")]
+    [Trait("Requirement", "SEL-EVT-01")]
+    [Trait("Requirement", "ADR16-8")]
+    public async Task An_OnValueChange_that_throws_on_the_positioners_item_activation_report_reaches_the_error_boundary()
+    {
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<RecordingErrorBoundary @ref="boundary">
+            <SelectRoot TValue="string" OnValueChange="@((ValueChangeEventArgs<string> _) => Throw("The activation's value change failed on purpose."))">
+                <SelectTrigger />
+                <SelectPortal>
+                    <SelectPositioner>
+                        <SelectPopup>
+                            <SelectItem Value="@("a")">a</SelectItem>
+                            <SelectItem Value="@("b")">b</SelectItem>
+                        </SelectPopup>
+                    </SelectPositioner>
+                </SelectPortal>
+            </SelectRoot>
+        </RecordingErrorBoundary>);
+        await OpenAsync(cut);
+
+        await ClickOptionAsync(cut, "b");
+
+        AssertOneError(cut, "The activation's value change failed on purpose.");
+    }
+
+    [Fact(DisplayName = "port: a Validate that throws on the trigger's blur in onBlur mode reaches the error boundary")]
+    [Trait("Requirement", "SEL-FRM-07")]
+    [Trait("Requirement", "ADR16-8")]
+    public async Task A_Validate_that_throws_on_the_triggers_blur_reaches_the_error_boundary()
+    {
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<RecordingErrorBoundary @ref="boundary">
+            <FieldRoot ValidationMode="@ValidationMode.OnBlur" Validate="@(_ => throw new InvalidOperationException("The blur's validation failed on purpose."))">
+                <SelectRoot TValue="string">
+                    <SelectTrigger />
+                    <SelectPortal>
+                        <SelectPositioner />
+                    </SelectPortal>
+                </SelectRoot>
+            </FieldRoot>
+        </RecordingErrorBoundary>);
+        await this.SettleFormAsync(cut);
+        await this.FocusTriggerAsync(cut);
+
+        await this.BlurTriggerAsync(cut);
+
+        AssertOneError(cut, "The blur's validation failed on purpose.");
+    }
+}

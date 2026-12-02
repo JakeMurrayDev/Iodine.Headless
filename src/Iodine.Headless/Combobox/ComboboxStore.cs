@@ -24,11 +24,9 @@ internal abstract class ComboboxStore : PopupLifecycleStore<ComboboxStoreState>,
 
     private int emptyParts;
 
-    // The F6 follow-up (ADR 04 Amendments 2026-12-02): the mounted List parts, the membership revision they last rendered,
-    // and the revision the newest typed report that changed the filtered items left.
-    private int listParts;
-
-    private int renderedMembership = -1;
+    // The F6 follow-up (ADR 04 Amendments 2026-12-02): each mounted List part with the membership revision it last rendered,
+    // and the revision the newest typed report that changed the filtered items left (-1 for none waited for).
+    private readonly Dictionary<object, int> renderedLists = [];
 
     private int typedMembership = -1;
 
@@ -83,7 +81,26 @@ internal abstract class ComboboxStore : PopupLifecycleStore<ComboboxStoreState>,
     // the items the report left; on Server an interop call goes at once while a render can wait for the acknowledgements of
     // earlier batches (just after an open, many are in flight).
     /// <summary>Gets a value indicating whether a mounted list has not rendered the filtered items a typed report left yet.</summary>
-    public bool ItemsRenderPending => listParts > 0 && renderedMembership < typedMembership;
+    public bool ItemsRenderPending
+    {
+        get
+        {
+            if (typedMembership < 0)
+            {
+                return false;
+            }
+
+            foreach (int rendered in renderedLists.Values)
+            {
+                if (rendered < typedMembership)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
 
     /// <summary>Gets a task that completes once the latest input change's handler has run.</summary>
     public abstract Task InputChangeSettled { get; }
@@ -212,35 +229,59 @@ internal abstract class ComboboxStore : PopupLifecycleStore<ComboboxStoreState>,
     /// <returns>A task that completes with <see langword="true"/> when the text was committed and its follow-ups ran.</returns>
     public abstract Task<bool> SetInputValueAsync(string text, ChangeEventDetails details, bool typed = false);
 
-    /// <summary>Counts a mounted list part, whose renders of the filtered items <see cref="ItemsRenderPending"/> follows.</summary>
-    public void RegisterListPart() => listParts++;
+    /// <summary>Counts a mounted list part, whose renders of the filtered items <see cref="ItemsRenderPending"/> follows; again for the same part, nothing.</summary>
+    /// <param name="part">The list part.</param>
+    public void RegisterListPart(object part) => renderedLists.TryAdd(part, -1);
 
     /// <summary>Uncounts a list part that unmounted.</summary>
-    public void UnregisterListPart()
+    /// <param name="part">The list part.</param>
+    public void UnregisterListPart(object part)
     {
-        // A list that stays (a reopen's, while the closing one finishes) keeps the revision it rendered.
-        if (--listParts == 0)
+        bool pending = ItemsRenderPending;
+        if (!renderedLists.Remove(part))
         {
-            renderedMembership = -1;
+            return;
+        }
+
+        if (renderedLists.Count == 0)
+        {
             typedMembership = -1;
+        }
+
+        if (pending && !ItemsRenderPending)
+        {
             ItemsRendered?.Invoke();
         }
     }
 
     /// <summary>Records the membership revision a list part rendered, after its render reached the page.</summary>
+    /// <param name="part">The list part.</param>
     /// <param name="membership">The <see cref="ComboboxStoreState.MembershipRevision"/> of the list's render.</param>
-    public void NoteListRendered(int membership)
+    public void NoteListRendered(object part, int membership)
     {
-        if (membership == renderedMembership)
+        if (!renderedLists.TryGetValue(part, out int rendered) || rendered >= membership)
         {
             return;
         }
 
-        renderedMembership = membership;
-        if (!ItemsRenderPending)
+        bool pending = ItemsRenderPending;
+        renderedLists[part] = membership;
+        if (pending && !ItemsRenderPending)
         {
             ItemsRendered?.Invoke();
         }
+    }
+
+    /// <summary>Stops waiting for the lists' render of the filtered items a typed report left, past the input's bound.</summary>
+    public void AbandonItemsRender()
+    {
+        if (typedMembership < 0)
+        {
+            return;
+        }
+
+        typedMembership = -1;
+        ItemsRendered?.Invoke();
     }
 
     /// <summary>Records the side the positioner settled on.</summary>

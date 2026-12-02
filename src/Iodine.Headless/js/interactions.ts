@@ -757,8 +757,6 @@ interface SessionRecord extends InteractionSession {
   pressOpen: PendingRequest | null;
   /** The trigger request in flight, the session's effective open state (`effectiveOpen`), or `null`. */
   inFlight: InFlightRequest | null;
-  /** The last numbered trigger request sent, kept after C# answers it (`watchNextTriggerRequest`), or `null`. */
-  lastRequest: InFlightRequest | null;
   /** The `ran` number last applied. */
   ran: number;
   /** The number of the request the collapsed-reopen mark names while that request is unanswered, else 0. */
@@ -870,7 +868,6 @@ function createSessionRecord(token: string): SessionRecord {
     optimisticOpenEvent: null,
     pressOpen: null,
     inFlight: null,
-    lastRequest: null,
     ran: 0,
     collapsedReopenRequest: 0,
     outsidePressEnabled: true,
@@ -1277,42 +1274,50 @@ function beginRequest(record: SessionRecord, channel: HandleChannel, open: boole
   requestCounter += 1;
   const number = requestCounter;
   record.inFlight = { open, reason, event, trigger, number };
-  record.lastRequest = record.inFlight;
+  const mark = event === undefined ? undefined : pressRequests.get(event);
+  if (mark !== undefined && mark.record === record) {
+    mark.number = number;
+  }
   return number;
 }
 
 // The Combobox audit's F6 follow-up (ADR 04 Amendments 2026-12-02): Combobox's Trigger keeps the keys typed while its press's
 // open is on its way, for the input inside the popup. An open C# runs without committing (the consumer canceled it, or it
-// changed nothing) leaves the focus on the trigger, where Base UI's keys go, so the keeping ends at C#'s answer.
+// changed nothing) leaves the focus on the trigger, where Base UI's keys go, so the keeping ends at C#'s answer. The watch is
+// bound to the press's own event: the click controller marks the event it will request for, and its request's number is
+// written on the mark when the request begins (a frame later for a mousedown, FLT-PTR-02).
+const pressRequests = new WeakMap<Event, { readonly record: SessionRecord; number: number }>();
+
+// The click controller will request for this press: the mark its request's number completes.
+function markPressRequest(record: SessionRecord, event: Event): void {
+  pressRequests.set(event, { record, number: 0 });
+}
+
 /**
- * Watches the next request a trigger sends, a press's typically, and calls `onRan` once C# answers that it ran it (the
- * session's `ran` reaches its number), with the session's open state then: `false` for an open C# ran without committing.
- * A later request of the trigger is the one watched; a request whose invocation fails is never answered.
- * @param trigger An element a session registers as its trigger.
+ * Watches the request a press on a trigger made (its `mousedown` or `click` event, after the trigger's click handling ran
+ * for it) and calls `onRan` once C# answers that it ran it (the session's `ran` reaches its number), with the session's
+ * open state then: `false` for an open C# ran without committing. A request whose invocation fails, or that a later press
+ * superseded before it began, is never answered.
+ * @param event The press's `mousedown`, or the `click` of a press with no pointer.
  * @param onRan Called at most once.
- * @returns The cleanup that ends the watch; a no-op when no session registers the trigger.
+ * @returns The cleanup that ends the watch, or `null` when the press made no request.
  */
-export function watchNextTriggerRequest(trigger: Element, onRan: (open: boolean) => void): () => void {
-  let record: SessionRecord | undefined;
-  for (const candidate of sessions.values()) {
-    if (candidate.triggerElements.hasElement(trigger)) {
-      record = candidate;
-      break;
-    }
+export function watchPressRequest(event: Event, onRan: (open: boolean) => void): (() => void) | null {
+  const mark = pressRequests.get(event);
+  if (mark === undefined) {
+    return null;
   }
-  if (record === undefined) {
-    return () => undefined;
-  }
-  const watched = record;
-  const after = requestCounter;
-  const stop = onSessionChange(watched, () => {
-    const last = watched.lastRequest;
-    if (last === null || last.number <= after || !contains(trigger, last.trigger) || watched.ran < last.number) {
-      return;
+  const { record } = mark;
+  const answered = (): boolean => {
+    if (mark.number === 0 || record.ran < mark.number) {
+      return false;
     }
     stop();
-    onRan(watched.open);
-  });
+    onRan(record.open);
+    return true;
+  };
+  const stop = onSessionChange(record, () => void answered());
+  answered();
   return stop;
 }
 
@@ -3038,6 +3043,7 @@ function createClickController(context: HandleContext): Controller {
       return;
     }
     const nextOpen = getNextOpen(effectiveOpen(record), element, (openEventType) => openEventType === 'click' || openEventType === 'mousedown');
+    markPressRequest(record, event);
     const target = getTarget(event);
     const isTypeable = isTypeableElement(target);
     if (isTypeable || type === 'virtual') {
@@ -3090,6 +3096,7 @@ function createClickController(context: HandleContext): Controller {
       element,
       (openEventType) => openEventType === 'click' || openEventType === 'mousedown' || openEventType === 'keydown' || openEventType === 'keyup',
     );
+    markPressRequest(record, event);
     setOpenWithTouchDelay(nextOpen, event, element, type);
     lastPressPointerType = '';
   };

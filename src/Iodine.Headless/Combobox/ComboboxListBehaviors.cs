@@ -84,7 +84,7 @@ internal sealed class ComboboxListBehavior<TValue> : IAsyncDisposable
         openSubscription?.Dispose();
         composite.ItemsChanged -= OnItemsChanged;
         store?.ClearRenderedList(composite);
-        store?.UnregisterListPart();
+        store?.UnregisterListPart(this);
         composite.Dispose();
         if (store is not null && id is not null)
         {
@@ -104,8 +104,14 @@ internal sealed class ComboboxListBehavior<TValue> : IAsyncDisposable
     /// <param name="subscribe">The part's subscription factory over the store.</param>
     public void Subscribe(ComboboxStore? cascaded, PopupPortalContext? portalContext, Func<ComboboxStore, SelectorSubscription<ComboboxStoreState>> subscribe)
     {
-        store = ComboboxParts.RequireRoot<TValue>(cascaded, services.Family, "List");
-        store.RegisterListPart();
+        ComboboxStore<TValue> cascadedRoot = ComboboxParts.RequireRoot<TValue>(cascaded, services.Family, "List");
+        if (store is not null && !ReferenceEquals(store, cascadedRoot))
+        {
+            store.UnregisterListPart(this);
+        }
+
+        store = cascadedRoot;
+        store.RegisterListPart(this);
         portal = portalContext;
         SelectorSubscription<ComboboxStoreState> subscription = subscribe(store);
 
@@ -249,7 +255,7 @@ internal sealed class ComboboxListBehavior<TValue> : IAsyncDisposable
         }
 
         // The render that carried these items is on the page (the store's ItemsRenderPending).
-        Store.NoteListRendered(renderedMembership);
+        Store.NoteListRendered(this, renderedMembership);
 
         // A portaled part's sync.Handle attaches once the portal has moved its node (M4 track 1's design point 3): in place the
         // node is `display: none`, where every item is invisible.

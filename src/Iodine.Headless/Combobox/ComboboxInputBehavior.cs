@@ -28,6 +28,10 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
 
     private static readonly InteractionsClickOptions s_clickInside = new() { Event = MouseDownOnly, Toggle = false, Reason = InputPress };
 
+    // The longest the input's acknowledgement waits for the List's render of a typed report's items (the store's
+    // ItemsRenderPending): a render waiting for earlier batches' acknowledgements on Server comes well within it.
+    private static readonly TimeSpan s_itemsRenderBoundTime = TimeSpan.FromSeconds(1);
+
     private readonly ComboboxPartServices services;
 
     private readonly InteractionsTriggerBehavior interactions;
@@ -93,6 +97,10 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
 
     private bool syncAfterItems;
 
+    // The bound on that wait (the independent review of the F6 follow-up): a List that has not rendered the items by then no
+    // longer holds the acknowledgement, so held keys and a controlled write cannot stall behind a render that never comes.
+    private ITimer? itemsRenderBound;
+
     private bool disposed;
 
     /// <summary>Initializes a new instance of the <see cref="ComboboxInputBehavior"/> class.</summary>
@@ -154,6 +162,8 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
         {
             store.InputValueCommitted -= OnInputValueCommitted;
             store.ItemsRendered -= OnItemsRendered;
+            itemsRenderBound?.Dispose();
+            itemsRenderBound = null;
         }
 
         // A focused input that unmounts takes the field's focus with it (no blur reaches it).
@@ -474,6 +484,7 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
         if (holdAck)
         {
             syncAfterItems = true;
+            itemsRenderBound ??= (services.Clock ?? TimeProvider.System).CreateTimer(OnItemsRenderBound, null, s_itemsRenderBoundTime, Timeout.InfiniteTimeSpan);
         }
         else
         {
@@ -694,12 +705,27 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
     // The F6 follow-up: the list rendered the filtered items a commit's acknowledgement waited for.
     private void OnItemsRendered()
     {
+        itemsRenderBound?.Dispose();
+        itemsRenderBound = null;
         if (!disposed && syncAfterItems && sync.Handle is not null)
         {
             syncAfterItems = false;
             _ = Observe(SyncTwinAsync(lastElement));
         }
     }
+
+    // The bound passed on the clock's thread: on the renderer, the store stops waiting, which raises ItemsRendered.
+    private void OnItemsRenderBound(object? state) => _ = Observe(services.InvokeAsync(() =>
+    {
+        itemsRenderBound?.Dispose();
+        itemsRenderBound = null;
+        if (!disposed && syncAfterItems)
+        {
+            Store.AbandonItemsRender();
+        }
+
+        return Task.CompletedTask;
+    }));
 
     private Task RouteAsync(OpenChangeRequest request)
     {

@@ -1590,7 +1590,7 @@ describe('keys typed before the popup input takes the focus (port)', () => {
     // The open, committed and answered; the close a second press asks for, rendered and not answered.
     press(trigger);
     runFrames();
-    popup.updateSession({ session: { open: true, ran: requests()[0] } });
+    popup.updateSession({ session: { open: true, ran: requests()[0]! } });
     trigger.setAttribute('aria-expanded', 'true');
     press(trigger);
     runFrames();
@@ -1601,9 +1601,9 @@ describe('keys typed before the popup input takes the focus (port)', () => {
     const kept = key(trigger, 'b');
     runFrames();
     const [, close, reopen] = requests();
-    popup.updateSession({ session: { open: false, ran: close } });
+    popup.updateSession({ session: { open: false, ran: close! } });
     const atClose = [...seen];
-    popup.updateSession({ session: { open: false, ran: reopen } });
+    popup.updateSession({ session: { open: false, ran: reopen! } });
 
     expect([kept.defaultPrevented, atClose, seen]).toEqual([true, [], ['trigger:b']]);
   });

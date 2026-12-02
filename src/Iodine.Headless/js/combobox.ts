@@ -25,7 +25,7 @@ import { highlightListEdge, holdListKey, MODIFIER_KEYS } from './composite';
 import { activeElement, closest, contains, getTarget, isHTMLElement, isMouseWithinBounds, isScrollableY, platform as runtimePlatform } from './dom';
 import { eventInfo } from './event-info';
 import { dropReferenceFocusOut, noteReferenceFocusOut } from './focus-manager';
-import { isInteractiveElement, isTypeableElement, watchNextTriggerRequest } from './interactions';
+import { isInteractiveElement, isTypeableElement, watchPressRequest } from './interactions';
 import type { Platform } from './platform';
 import {
   createTwinChannel,
@@ -274,13 +274,15 @@ function attachInput(element: HTMLInputElement, initial: ComboboxOptions, channe
   // the change's handler, so an arrow typed after a query moves through that query's items and Enter selects the item the
   // arrows reached. Here the query's items render a round trip later on Server. An arrow still acts at once on the items
   // shown (issue 271: a user's key never waits for the circuit) and is kept with the number of the last report before it;
-  // once C# acknowledges that report (`inputAck`, sent after the query's renders), the arrows' highlight stands if its item
-  // is still there, and otherwise the highlight is cleared, as it stood after the query in Base UI, and the arrows run again
-  // in order. An Enter typed before the acknowledgement waits for it, prevented so the form does not submit ahead of the
-  // selection, and runs after the arrows; past the keeping's bound it runs as it would have at once.
+  // once C# acknowledges that report (`inputAck`, sent after the query's renders), the arrows' highlight stands only if the
+  // items they moved over are still the list's and their highlight is there; otherwise the highlight is cleared, as the typed
+  // change cleared it in Base UI (ComboboxInput.tsx:311-316), and the arrows run again in order over the query's items. An
+  // Enter typed before the acknowledgement waits for it, prevented so the form does not submit ahead of the selection, and
+  // runs after the arrows; past the keeping's bound, counted from its own press, it runs as it would have at once.
   let navigationKeys: { readonly key: KeptKey; readonly seq: number }[] = [];
-  let heldEnters: { readonly event: KeyboardEvent; readonly submits: boolean; readonly seq: number }[] = [];
-  let heldEnterTimer: ReturnType<typeof setTimeout> | null = null;
+  // The list's items, by id, when the first kept arrow moved over them.
+  let navigatedItems: string | null = null;
+  let heldEnters: { readonly event: KeyboardEvent; readonly submits: boolean; readonly seq: number; timer: ReturnType<typeof setTimeout> | null }[] = [];
   // The arrows run again here, which end at the input: its consumer's handlers and Blazor's had the originals.
   const replayedKeys = new WeakSet<Event>();
 
@@ -460,11 +462,16 @@ function attachInput(element: HTMLInputElement, initial: ComboboxOptions, channe
       // The F6 follow-up: the query's items have not rendered yet; the Enter waits for C#'s acknowledgement.
       const submits = !event.defaultPrevented;
       stopEvent(event);
-      heldEnters.push({ event, submits, seq });
-      heldEnterTimer ??= setTimeout(() => {
-        heldEnterTimer = null;
-        runHeldEnters(Number.MAX_SAFE_INTEGER);
+      const held: (typeof heldEnters)[number] = { event, submits, seq, timer: null };
+      // Its own bound: past it, this Enter and the ones held before it run.
+      held.timer = setTimeout(() => {
+        held.timer = null;
+        const index = heldEnters.indexOf(held);
+        if (index >= 0) {
+          runEnters(heldEnters.splice(0, index + 1));
+        }
       }, KEPT_KEYS_LIMIT_MS);
+      heldEnters.push(held);
       return;
     }
     if (event.key === 'Enter' && options.open) {
@@ -506,19 +513,15 @@ function attachInput(element: HTMLInputElement, initial: ComboboxOptions, channe
   // The popup's list is shown, or the list is inline: the items a query filters are on the page.
   const isListShown = (): boolean => (options.inline === true || options.open === true) && options.listId != null && doc.getElementById(options.listId) !== null;
 
-  // The Enters whose reports C# acknowledged, in order, as their keydown would have run then: still waiting for an unattached
-  // list (holdListKey) when one is shown.
-  const runHeldEnters = (ack: number): void => {
-    let count = 0;
-    while (count < heldEnters.length && heldEnters[count]!.seq <= ack) {
-      count += 1;
-    }
-    const enters = heldEnters.splice(0, count);
-    if (heldEnters.length === 0 && heldEnterTimer !== null) {
-      clearTimeout(heldEnterTimer);
-      heldEnterTimer = null;
-    }
-    for (const { event, submits } of enters) {
+  // The held Enters, in order, as their keydown would have run then: still waiting for an unattached list (holdListKey) when
+  // one is shown. Their consumer handlers ran at the press (the `navigate` point, or `OnKeyHandled` for the stopped key).
+  const runEnters = (enters: readonly (typeof heldEnters)[number][]): void => {
+    for (const held of enters) {
+      if (held.timer !== null) {
+        clearTimeout(held.timer);
+        held.timer = null;
+      }
+      const { event, submits } = held;
       if (!options.inline && isListShown() && holdListKey(element, event, () => replayEnter(event, submits))) {
         continue;
       }
@@ -526,8 +529,31 @@ function attachInput(element: HTMLInputElement, initial: ComboboxOptions, channe
     }
   };
 
-  // C#'s acknowledgement reached the reports the kept arrows followed: their highlight stands if its item is still on the
-  // page; otherwise the query removed it, so the highlight is cleared and the arrows run again, in order. A close drops them.
+  // The Enters whose reports C# acknowledged.
+  const runHeldEnters = (ack: number): void => {
+    let count = 0;
+    while (count < heldEnters.length && heldEnters[count]!.seq <= ack) {
+      count += 1;
+    }
+    runEnters(heldEnters.splice(0, count));
+  };
+
+  // The list's items as the arrows see them: the ids of its options and grid cells, in order.
+  const listItems = (): string => {
+    const list = options.listId ? doc.getElementById(options.listId) : null;
+    if (list === null) {
+      return '';
+    }
+    let ids = '';
+    for (const item of list.querySelectorAll('[role="option"], [role="gridcell"]')) {
+      ids += `${item.id}\n`;
+    }
+    return ids;
+  };
+
+  // C#'s acknowledgement reached the reports the kept arrows followed: their highlight stands if they moved over the items
+  // the list shows now and it is still there; otherwise (the query changed the items, or C#'s clear of the typed change
+  // removed the highlight) it is cleared and the arrows run again, in order. A close drops them.
   const reconcileKeys = (): void => {
     const ack = options.inputAck ?? 0;
     const shown = isListShown();
@@ -536,9 +562,13 @@ function attachInput(element: HTMLInputElement, initial: ComboboxOptions, channe
       count += 1;
     }
     const keys = navigationKeys.splice(0, shown ? count : navigationKeys.length);
+    const itemsBefore = navigatedItems;
+    if (navigationKeys.length === 0) {
+      navigatedItems = null;
+    }
     if (shown && keys.length > 0) {
       const activeId = element.getAttribute('aria-activedescendant');
-      if (!activeId || doc.getElementById(activeId) === null) {
+      if (!activeId || doc.getElementById(activeId) === null || itemsBefore !== listItems()) {
         highlightListEdge(element, null, undefined);
         for (const { key } of keys) {
           const replay = new KeyboardEvent('keydown', { ...key, bubbles: true, cancelable: true, composed: true });
@@ -579,6 +609,15 @@ function attachInput(element: HTMLInputElement, initial: ComboboxOptions, channe
       (options.inputAck ?? 0) < seq &&
       isListShown()
     ) {
+      if (navigationKeys.length >= MAX_KEPT_KEYS) {
+        // As `composite`'s held keys: past the most, the kept arrows are dropped; they acted at once.
+        navigationKeys = [];
+        navigatedItems = null;
+        return;
+      }
+      if (navigationKeys.length === 0) {
+        navigatedItems = listItems();
+      }
       navigationKeys.push({ key: keptKeyOf(event), seq });
     }
   };
@@ -658,11 +697,13 @@ function attachInput(element: HTMLInputElement, initial: ComboboxOptions, channe
     },
     dispose() {
       navigationKeys = [];
-      heldEnters = [];
-      if (heldEnterTimer !== null) {
-        clearTimeout(heldEnterTimer);
-        heldEnterTimer = null;
+      navigatedItems = null;
+      for (const held of heldEnters) {
+        if (held.timer !== null) {
+          clearTimeout(held.timer);
+        }
       }
+      heldEnters = [];
       expandedObserver.disconnect();
       element.removeEventListener('focusout', onFocusOut);
       element.removeEventListener('focusin', onFocusIn);
@@ -924,8 +965,8 @@ function editText(field: HTMLElement, inputType: 'insertText' | 'deleteContentBa
   field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType, data }));
 }
 
-// The default action of a kept key that its keydown left alone: a character, Backspace and Delete edit a text field; Enter
-// in an input submits its form as the browser's implicit submission would (CMB-FRM-07).
+// The default action of a kept key that its keydown left alone: a character, Backspace and Delete edit a text field, Home
+// and End move its caret; Enter in an input submits its form as the browser's implicit submission would (CMB-FRM-07).
 function runKeyDefault(target: HTMLElement, key: KeptKey): void {
   if (!isTypeableElement(target)) {
     return;
@@ -938,6 +979,13 @@ function runKeyDefault(target: HTMLElement, key: KeptKey): void {
     editText(target, 'deleteContentBackward', null);
   } else if (key.key === 'Delete') {
     editText(target, 'deleteContentForward', null);
+  } else if (key.key === 'Home' || key.key === 'End') {
+    // The caret's move, which a dispatched keydown does not make (an input the `combobox` handle owns moves it itself and
+    // prevents the key, CMB-KEY-06).
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+      const caret = key.key === 'Home' ? 0 : target.value.length;
+      target.setSelectionRange(caret, caret);
+    }
   } else if (Array.from(key.key).length === 1) {
     editText(target, 'insertText', key.key);
   }
@@ -990,8 +1038,13 @@ function attachTrigger(element: HTMLElement, initial: ComboboxOptions, channel: 
   let releasing = false;
   // Whether an update showed the popup open while keeping: one that shows it closed again ends the keeping.
   let openSeen = false;
-  // The watch of the press's request, which C# answers once it ran it (`interactions`' `watchNextTriggerRequest`).
+  // The press that started the keeping (its `mousedown`, or the `click` of a keyboard activation), and the watch of the
+  // request it made, which C# answers once it ran it (`interactions`' `watchPressRequest`).
+  let keptPress: Event | null = null;
   let stopWatching: (() => void) | null = null;
+  // The key of the keyboard activation that started the keeping (Enter, Space): its auto-repeats are swallowed, not kept.
+  let lastKeyDown: string | null = null;
+  let activationKey: string | null = null;
 
   // The popup's open state at the start of the event: the trigger's `aria-expanded`, which C# renders in the open's batch,
   // before the options of its after-render update.
@@ -1022,6 +1075,11 @@ function attachTrigger(element: HTMLElement, initial: ComboboxOptions, channel: 
     }
     stopWatching?.();
     stopWatching = null;
+    if (keptPress !== null) {
+      doc.removeEventListener(keptPress.type, onPressHandled);
+      keptPress = null;
+    }
+    activationKey = null;
     doc.removeEventListener('focusin', onDocumentFocusIn, true);
     return keys;
   };
@@ -1040,21 +1098,41 @@ function attachTrigger(element: HTMLElement, initial: ComboboxOptions, channel: 
     }
   };
 
-  const startKeeping = (watchRequest: boolean): void => {
+  const startKeeping = (press: Event | null): void => {
     stopKeeping();
     keeping = true;
+    keptPress = press;
     keptTimer = setTimeout(releaseOnTrigger, KEPT_KEYS_LIMIT_MS);
     doc.addEventListener('focusin', onDocumentFocusIn, true);
-    // The press's open goes to C# through the trigger's `interactions` handle (a frame after a mousedown, FLT-PTR-02).
-    if (watchRequest) {
-      stopWatching = watchNextTriggerRequest(element, (open) => {
-        stopWatching = null;
-        if (!open) {
-          releaseOnTrigger();
-        }
-      });
+    if (press !== null) {
+      doc.addEventListener(press.type, onPressHandled);
     }
   };
+
+  // The press's open goes to C# through the trigger's `interactions` handle, whose listeners on the trigger have run by the
+  // time the press reaches the document, whatever order the handles attached in: the keeping watches the request the press
+  // made (a frame after a mousedown, FLT-PTR-02), and a press that made none asked for no open, so the keeping ends at once.
+  // A press stopped before the document leaves the keeping to its bound.
+  function onPressHandled(event: Event): void {
+    if (keptPress === null) {
+      return;
+    }
+    doc.removeEventListener(keptPress.type, onPressHandled);
+    if (!keeping || keptPress !== event) {
+      keptPress = null;
+      return;
+    }
+    keptPress = null;
+    stopWatching = watchPressRequest(event, (open) => {
+      stopWatching = null;
+      if (!open) {
+        releaseOnTrigger();
+      }
+    });
+    if (stopWatching === null) {
+      stopKeeping();
+    }
+  }
 
   // The focus enters the popup: the kept keys go where the popup's initial focus put it, as Base UI's keys would: the input
   // by default, the popup element when the root renders no input. The replay runs once the focus move's own work is done,
@@ -1081,11 +1159,21 @@ function attachTrigger(element: HTMLElement, initial: ComboboxOptions, channel: 
     if (releasing) {
       return;
     }
+    if (!event.repeat) {
+      lastKeyDown = event.key;
+    }
     if (!keeping) {
       // ComboboxTrigger.tsx:247-256: the key asks for the open (onKeyDown below); the keys after it are the input's.
       if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && opensInputInside()) {
-        startKeeping(false);
+        startKeeping(null);
       }
+      return;
+    }
+    // The held activation key's auto-repeat: Base UI's next keydowns of it reach the focused input only after the user
+    // presses it again; the repeat neither acts on the trigger (a second toggle) nor joins the kept keys.
+    if (event.repeat && event.key === activationKey) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
       return;
     }
     const kind = keptKindOf(event);
@@ -1120,7 +1208,7 @@ function attachTrigger(element: HTMLElement, initial: ComboboxOptions, channel: 
       return;
     }
     if (event.button === 0 && pointerType !== 'touch' && opensInputInside()) {
-      startKeeping(true);
+      startKeeping(event);
     }
   };
   // A keyboard activation (Enter, Space) or a script's click: useClick toggles on a click with no pointer (CMB-KEY-11).
@@ -1133,7 +1221,8 @@ function attachTrigger(element: HTMLElement, initial: ComboboxOptions, channel: 
       return;
     }
     if (opensInputInside()) {
-      startKeeping(true);
+      startKeeping(event);
+      activationKey = lastKeyDown === 'Enter' || lastKeyDown === ' ' ? lastKeyDown : null;
     }
   };
 

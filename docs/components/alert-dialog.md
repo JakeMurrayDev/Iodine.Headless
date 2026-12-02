@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/alert-dialog/page.mdx` |
 | Prefix | `ADL` |
 | Status | implemented |
-| Revised | 2026-11-23 |
+| Revised | 2026-12-02 |
 | Builds on | [dialog](dialog.md) |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [popup-store-and-handles](../architecture/popup-store-and-handles.md), [transitions-and-mounting](../architecture/transitions-and-mounting.md), [button-behavior](../architecture/button-behavior.md), [floating-and-positioning](../architecture/floating-and-positioning.md), [shared-utilities](../architecture/shared-utilities.md) (all inherited through Dialog) |
@@ -138,6 +138,7 @@ Nothing is forwarded to an element.
 - **ADL-API-04** — MUST. `handle` accepts an `AlertDialog.Handle`. At run time it behaves exactly as DLG-API-08 (binding for the Root's mounted lifetime; interactions kept mounted while closed, PSH-STA-43). The type rejects a `Dialog.Handle`, but nothing checks it at run time (ADL-EDGE-02).
   Source: `alert-dialog/root/AlertDialogRoot.tsx:37-42`; `dialog/root/useRenderDialogRoot.tsx:30,92,96`. Test: [L2] `AlertDialogRoot.spec.tsx` "Dialog handles cannot be used for alert dialogs" (`@ts-expect-error`); detachedTriggersConformanceTests (`createHandle: AlertDialog.createHandle`).
   Port note 2026-10-29 (M4 track 9, [issue 124](https://github.com/JakeMurrayDev/Iodine.Headless/issues/124); plan §Settled): the type-level clause runs at [L1], `AlertDialogApiTests` "port: the AlertDialog parts take an AlertDialogHandle, which a DialogHandle is not, and the Dialog parts accept one"; detachedTriggersConformanceTests runs at [L4] with `new AlertDialogHandle<string>()`.
+  Note 2026-12-02 (the untested citations triage; ADR 13 §3, `docs/_tools/test_rows.py`): "Dialog handles cannot be used for alert dialogs" is not a test title: it is a `@ts-expect-error` comment in the type-level spec `AlertDialogRoot.spec.tsx`; the check runs as "port: the AlertDialog parts take an AlertDialogHandle, which a DialogHandle is not, and the Dialog parts accept one" (L1).
 
 #### State object, data attributes, CSS variables
 
@@ -319,6 +320,7 @@ With modality forced to `true`, the internal backdrop covers registered Triggers
 - **ADL-DIS-03** — MUST. Nesting precedence is unchanged (DLG-DIS-03, DLG-STA-07). An AlertDialog with an open nested dialog does not handle Escape. A nested AlertDialog is topmost over its parent, so Escape closes only the AlertDialog. Closing a nested AlertDialog by any means, including inside open or closed shadow roots and custom portal containers, leaves the parent open without calling the parent's `onOpenChange`. A nested AlertDialog's `Backdrop` renders only with `forceRender` (DLG-STR-05).
   Source: `dialog/root/useDialogRoot.ts:28,84,91-123`; `dialog/backdrop/DialogBackdrop.tsx:48`. Test: [L4] `DialogRoot.test.tsx` "nested alert dialog › keeps the parent open on close (outer: $outer, nested: $nested)" (×5 portal setups); `DialogPopup.test.tsx` "increments for nested alert dialog and decrements on close (cross-type)".
   Port note 2026-10-29 (M4 track 9, [issue 124](https://github.com/JakeMurrayDev/Iodine.Headless/issues/124); ADR 04 Amendments 2026-10-29, design point 10 of M4 track 8): Test: [L4] `dialog.spec.ts` "keeps the parent open on close (outer: …, nested: …)" for the alert dialog kind where the nested popup is outside the shadow root (two setups), and, where it sits in the shadow root (C# handlers do not fire there, so its Close does not run), "port: keeps the parent open when the nested alert dialog inside the shadow root closes on Escape, and a press on its backdrop leaves it open (outer: …, nested: …)" (three setups), both modes; [L2] `AlertDialogNestingTests` "increments for nested alert dialog and decrements on close (cross-type)".
+  Note 2026-12-02 (the untested citations triage; ADR 13 §3, `docs/_tools/test_rows.py`): "nested alert dialog › keeps the parent open on close (outer: $outer, nested: $nested)" runs as "keeps the parent open on close (outer: ${named(outer)}, nested: ${named(nested)})" and "port: keeps the parent open when the nested alert dialog inside the shadow root closes on Escape, and a press on its backdrop leaves it open (outer: ${named(outer)}, nested: ${named(nested)})" (L4, `dialog.spec.ts`).
 
 ## 7. Events and callbacks
 

@@ -11,7 +11,7 @@ Blazor port of MUI Base UI v1.9.0, built documentation-first. This file routes; 
 | How Base UI maps onto Blazor (settled decisions) | `docs/decisions/01..16-*.md`; index in `docs/README.md` §Decisions |
 | Vocabulary the port adds on top of Base UI | `CONTEXT.md` |
 | The pinned Base UI source and vendored packages (ignored by git) | `reference/base-ui/` (tag `v1.9.0`), `reference/vendor/`; re-create per `docs/conventions.md` §1 |
-| Lint of the documents | `python3 docs/_tools/check_docs.py` from the root; `docs/_tools/test_titles.py`, `apply_layers.py` |
+| Lint of the documents | `python3 docs/_tools/check_docs.py` from the root; `python3 docs/_tools/test_rows.py` (every cited title resolves to a port test, a dated note or a listed gap in `test_rows.allow`); `docs/_tools/test_titles.py`, `apply_layers.py` |
 | QA history and open gaps | `docs/_qa-notes.md` |
 | Milestones and what is next | `docs/decisions/12-implementation-order-and-milestones.md` |
 | Verification items and their schedule | `docs/decisions/14-verification-plan.md` (one GitHub issue each, label `verification`) |

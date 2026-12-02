@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/checkbox-group/page.mdx` |
 | Prefix | `CKG` |
 | Status | implemented |
-| Revised | 2026-11-23 |
+| Revised | 2026-12-02 |
 | Builds on | [checkbox](checkbox.md) (members and the parent are `Checkbox.Root` parts) |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [field-and-form-infrastructure](../architecture/field-and-form-infrastructure.md), [shared-utilities](../architecture/shared-utilities.md) |
@@ -67,6 +67,7 @@ Members need not be direct children: a `Checkbox.Root` anywhere in the group's s
   Source: `checkbox-group/CheckboxGroup.tsx:62-67,69-79`, `packages/utils/src/useControlled.ts:41-46,83-90`; see [UTL-STA-01](../architecture/shared-utilities.md). Test: [L2] `CheckboxGroup.test.tsx` "should control the value", "does not update the group when onValueChange cancels the event" (uncontrolled counterpart).
 - **CKG-API-02** — MUST. When `value` is `undefined` on the first render, the initial value MUST be `defaultValue`, with `undefined` and `null` both yielding an empty array; each group instance MUST get its own independent empty value.
   Source: `checkbox-group/CheckboxGroup.tsx:60,62-67`, `packages/utils/src/empty.ts:6`. Test: [L2] `CheckboxGroup.test.tsx` "should set the initial value", "should treat an omitted defaultValue as an empty array", "treats null as an empty array", "keeps omitted defaults isolated between groups in Strict Mode".
+  Note 2026-12-02 (the untested citations triage; ADR 13 §3, `docs/_tools/test_rows.py`): "keeps omitted defaults isolated between groups in Strict Mode" runs as "port: omitted defaults are not shared between groups" (L2, `CheckboxGroupTests.cs`).
 - **CKG-API-03** — MUST. `onValueChange` MUST receive the proposed next value array as its first argument and a change-event-details object (§3.3) as its second. Full firing rules are in §7.
   Source: `checkbox-group/CheckboxGroup.tsx:69-79,205-206`. Test: [L2] `CheckboxGroup.test.tsx` "should be called when the value changes".
 - **CKG-API-04** — MUST. `allValues`, when supplied, MUST be the list used for the parent's derived state, the select-all target, and the `aria-controls` order (CKG-STA-06, CKG-STA-07, CKG-ARIA-06). When absent, no parent behavior exists (CKG-STR-03).
@@ -171,6 +172,7 @@ A committed **member** toggle sets `snapshot := the new value` and `status := 'm
   Port note 2026-10-23 (M2 track 6, design point G4, settled by the orchestrator 2026-10-23; §16 Q8): a member updates its disabled entry together with its state, before its render, rather than after paint, so the parent reads the current states in the same task (`CheckboxGroupTests`); this drops the after-paint stale read that §14 allows.
 - **CKG-STA-10** — MUST. An omitted `defaultValue` MUST NOT create shared mutable state between group instances: toggling members or the parent in one group MUST NOT affect another group that also omitted `defaultValue`. `attach` and `dispose` of the part's JavaScript twin are idempotent; a repeated `attach` of the same element is a no-op.
   Source: `checkbox-group/CheckboxGroup.tsx:60`, `packages/utils/src/empty.ts:3-6`; see [UTL-EDGE-18](../architecture/shared-utilities.md). Test: [L2] `CheckboxGroup.test.tsx` "keeps omitted defaults isolated between groups in Strict Mode"; twin contract (repeated `attach`/`dispose` of the members' twins).
+  Note 2026-12-02 (the untested citations triage; ADR 13 §3, `docs/_tools/test_rows.py`): "keeps omitted defaults isolated between groups in Strict Mode" runs as "port: omitted defaults are not shared between groups" (L2, `CheckboxGroupTests.cs`).
 - **CKG-STA-11** — MUST. Within a `Field.Root`, the field's `filled` state MUST be set to `value.length > 0` post-commit, pre-paint after mount and after every value change — including when no rendered member corresponds to the value's entries. Server: relaxed, see §9.
   Source: `checkbox-group/CheckboxGroup.tsx:125-127`; see [FFI-STA-08](../architecture/field-and-form-infrastructure.md). Test: [L2] `CheckboxGroup.test.tsx` "[data-filled] follows the group value even without a matching rendered checkbox"; `CheckboxRoot.test.tsx` "adds [data-filled] attribute when any checkbox is filled when inside a group".
 - **CKG-STA-12** — MUST. Within a `Field.Root`, after every value change (not on mount) the field's `dirty` state MUST be set to "the value differs element-wise (same length, `Object.is` per index) from the registered initial value, treating a non-array initial value as `[]`"; returning to the initial selection in the same order clears `dirty`.

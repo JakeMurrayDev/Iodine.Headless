@@ -7,7 +7,7 @@
 | Tests | `internals/createBaseUIEventDetails.spec.ts`, `internals/useValueChanged.test.tsx`, `packages/utils/src/useControlled.test.tsx`; partial (only the titles on this doc's `Test:` lines; the rest of each file is covered by the owning doc): `utils/popups/popupStoreUtils.test.tsx` ("getPopupOpenState" and "applyPopupOpenChange" blocks; rest PSH), `floating-ui-react/hooks/useDismiss.test.tsx` (Escape preventDefault titles; rest FLT), `merge-props/mergeProps.test.ts` (`preventBaseUIHandler` titles; rest RND); plus the component tests cited inline |
 | Prefix | `EVD` |
 | Status | approved |
-| Revised | 2026-12-01 |
+| Revised | 2026-12-02 |
 | Used by | Every component document. Directly: accordion, alert-dialog, autocomplete, checkbox, checkbox-group, collapsible, combobox, context-menu, dialog, drawer, field, form, input, menu, menubar, navigation-menu, number-field, otp-field, popover, preview-card, radio, radio-group, select, slider, switch, tabs, toggle, toggle-group, tooltip. Architecture: `floating-and-positioning.md` (FLT), `popup-store-and-handles.md` (PSH), `transitions-and-mounting.md` (TRN), `field-and-form-infrastructure.md` (FFI), `button-behavior.md` (UBT), `rendering-and-composition.md` (RND), `shared-utilities.md` (UTL) |
 
 ## 1. Purpose
@@ -208,6 +208,7 @@ Correction (2026-11-18, ADR 12 Amendments 2026-11-18; the M6 plan's decision 25 
   Port note 2026-11-18 (M6 track 1, [issue 272](https://github.com/JakeMurrayDev/Iodine.Headless/issues/272); chosen by the user 2026-11-18, the M6 plan's decision 13 (a) and its proviso; ADR 08 Amendments 2026-11-18): `OnValueCommitted` (SLD-API-04, NUM-API-04) receives `ValueCommittedEventArgs<T>(T Value, GenericEventDetails Details)`, the twin of `ValueChangeEventArgs<T>`, whose `Details` are these generic details. Test: [L1] `tests/Iodine.Headless.Tests/Events/ValueCommittedEventArgsTests.cs` "port: ValueCommittedEventArgs carries the value and the details object itself".
 - **EVD-API-03** — MUST. `reason` MUST be one of the 36 literals of §3.5, and for a given callback MUST be one of the literals that callback declares in §4.3.3.
   Source: `internals/reason-parts.ts:1-43`; per-component unions in §3.6. Test: [L1] `internals/createBaseUIEventDetails.spec.ts` "@ts-expect-error reason must exist in REASONS".
+  Note 2026-12-02 (the untested citations triage; ADR 13 §3, `docs/_tools/test_rows.py`): "@ts-expect-error reason must exist in REASONS" is not a test title: it is a comment in the type-level spec `createBaseUIEventDetails.spec.ts`, which has no runtime test; the port's reasons are an enum, so the invalid literal does not compile.
 - **EVD-API-04** — MUST. When the change has no originating native event, `event` MUST be a freshly created generic event whose `type` is the string `base-ui` (never `undefined`).
   Source: `internals/createBaseUIEventDetails.ts:140, 170`. Test: [L1] `tabs/root/TabsRoot.test.tsx` "does not cancel automatic value changes" (asserts `event instanceof Event` and `event.type === 'base-ui'`).
 - **EVD-API-05** — MUST. When the change has an originating native event, `event` MUST be the *native* platform event (not a framework wrapper); the emitter passes `event.nativeEvent`.

@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/number-field/page.mdx` |
 | Prefix | `NUM` |
 | Status | implemented |
-| Revised | 2026-12-01 |
+| Revised | 2026-12-02 |
 | Builds on | none |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [button-behavior](../architecture/button-behavior.md), [field-and-form-infrastructure](../architecture/field-and-form-infrastructure.md), [shared-utilities](../architecture/shared-utilities.md) |
@@ -379,6 +379,7 @@ There is no mount/unmount lifecycle for the value parts; only `ScrubAreaCursor` 
   Source: `number-field/root/NumberFieldRoot.tsx:150,326-345`, `number-field/input/NumberFieldInput.tsx:119`. Test: [L2] `NumberFieldRoot.test.tsx` "should set the inputMode to numeric"; `NumberFieldRoot.iOS.test.tsx` "uses the decimal keyboard when negative values are impossible", "uses the text keyboard when negative values are allowed", "uses the text keyboard when no minimum is set".
 - **NUM-STA-20** — MUST. A stepper button's effective disabled MUST be `disabledProp || rootDisabled || atBoundary`, where `atBoundary` is `value !== null && value >= maxWithDefault` for `Increment` and `value !== null && value <= minWithDefault` for `Decrement`. `readOnly` is *not* part of the effective disabled (it is folded into the button mechanism's `disabled` option and the interaction gates instead).
   Source: `number-field/root/useNumberFieldStepperButton.ts:62-64,177`. Test: [L2] `useNumberFieldStepperButton.test.tsx` "passes disabled state to className when root is disabled" / "when button is disabled", "stops calling onValueChange once the boundary is reached"; `NumberFieldRoot.test.tsx` "does not render aria-readonly on stepper buttons". Docs: CHANGELOG.md v1.0.0-beta.2 "Fix button disabled state only including root disabled state".
+  Note 2026-12-02 (the untested citations triage; ADR 13 §3, `docs/_tools/test_rows.py`): "when button is disabled" is not a test title: it is the second case of "passes disabled state to className when $scenario", which runs as written (L2).
 
 ### 4.1 Formatting and parsing (I18N)
 
@@ -853,6 +854,7 @@ Consumer DOM handlers on every part (`onFocus`, `onBlur`, `onChange`, `onKeyDown
 - **NUM-EVT-07** — MUST. A *pending programmatic change* flag MUST be set whenever a change is applied and cleared whenever `onValueCommitted` fires; blur MUST commit (with `input-blur`, or `input-clear` for empty text) when this flag is set even if the user never typed — so a value changed by a hold whose release was never observed, or by any other uncommitted path, is still committed on blur — and MUST NOT commit again values already committed (keyboard/wheel steps).
   Source: `number-field/root/NumberFieldRoot.tsx:133-140,261`, `number-field/input/NumberFieldInput.tsx:152,168,199`. Test: [L2] `NumberFieldRoot.test.tsx` "calls onValueChange and onValueCommitted on wheel" ("Blur doesn't commit again").
   Port note 2026-11-19 (M6 track 6, issue 277, PR 6b): green at L2, `NumberFieldTypingTests` "calls onValueChange and onValueCommitted on wheel" (the blur after the wheel steps does not commit again).
+  Note 2026-12-02 (the untested citations triage; ADR 13 §3, `docs/_tools/test_rows.py`): "Blur doesn't commit again" is not a test title: it is a comment inside "calls onValueChange and onValueCommitted on wheel", which runs as written.
 - **NUM-EVT-08** — MUST. On blur with empty/whitespace text: request `null` with reason `input-clear` (stop if canceled); in `'onBlur'` mode commit validation with `null`; then fire `onValueCommitted(null, { reason: 'input-clear', event })` only if the text was manually edited, a programmatic change is pending, or the value was not already `null`. Blurring an untouched empty field MUST NOT commit. Blurring with no edits, no pending change and unchanged value MUST NOT fire `onValueCommitted` either.
   Source: `number-field/input/NumberFieldInput.tsx:156-172`. Test: [L2] `NumberFieldRoot.test.tsx` "fires null on blur when input is cleared", "does not fire when blurring an untouched empty field", "does not commit a canceled clear on blur"; `NumberFieldInput.test.tsx` "keeps full numeric precision across no-edit focus/blur cycles and subsequent stepping" (second blur does not commit).
   Port note 2026-11-19 (M6 track 6, issue 277, PR 6b): green at L2 for the three ported titles (`NumberFieldRootTypingTests`, `NumberFieldCommitTests`, `NumberFieldInputTypingTests`). Not ported: "does not commit a canceled clear on blur" (`NumberFieldRoot.test.tsx:888`), per NUM-EVT-04's note (decision 9 (a)).

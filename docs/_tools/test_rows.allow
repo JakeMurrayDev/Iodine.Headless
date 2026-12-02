@@ -1,0 +1,239 @@
+# Cited Base UI test titles with no port test yet: the gaps of docs/_qa-notes.md, "Untested citations triage (2026-12-02)".
+# One per line: document<TAB>requirement<TAB>layer<TAB>title, as `python3 docs/_tools/test_rows.py --report gaps` prints it.
+# `python3 docs/_tools/test_rows.py` (CI: docs-lint, build-and-test) fails on an unresolved title missing here and on a line
+# here that no longer matches one. Porting a gap removes its line; a new citation with no port test is ported, mapped with a
+# dated note (ADR 13 §3), or added here with a line in docs/_qa-notes.md saying why.
+docs/architecture/button-behavior.md	UBT-DOM-11	L2	should server-side render
+docs/architecture/button-behavior.md	UBT-PTR-01	L2	ignores a click on a disabled non-native button
+docs/architecture/button-behavior.md	UBT-EDGE-03	L2	does not inspect rendered disabled elements in production
+docs/architecture/composite-and-list-navigation.md	CMP-STA-17	L3	resolves an automatic index when the equivalent explicit index is removed
+docs/architecture/composite-and-list-navigation.md	CMP-KEY-05	L3	uniform 1x1 items
+docs/architecture/composite-and-list-navigation.md	CMP-KEY-10	L4	prevents default for grid navigation outside the configured orientation
+docs/architecture/composite-and-list-navigation.md	CMP-KEY-11	L4	stays on the current item when onLoop returns prevIndex
+docs/architecture/composite-and-list-navigation.md	CMP-KEY-12	L3	uniform 1x1 items
+docs/architecture/composite-and-list-navigation.md	CMP-KEY-12	L3	packs items into earlier gaps when dense
+docs/architecture/composite-and-list-navigation.md	CMP-KEY-12	L3	calls onLoop while navigating through grid cells
+docs/architecture/composite-and-list-navigation.md	CMP-KEY-12	L3	calls onLoop when looping vertically between rows
+docs/architecture/composite-and-list-navigation.md	CMP-KEY-12	L3	uses the forward edge when navigating from a spanning item
+docs/architecture/composite-and-list-navigation.md	CMP-KEY-13	L3	calls onLoop while navigating through grid cells
+docs/architecture/composite-and-list-navigation.md	CMP-KEY-13	L3	stays on the current item when onLoop returns prevIndex
+docs/architecture/composite-and-list-navigation.md	CMP-I18N-05	L3	uses the forward edge when navigating from a spanning item
+docs/architecture/composite-and-list-navigation.md	CMP-EVT-02	L3	calls onLoop when looping vertically between rows
+docs/architecture/composite-and-list-navigation.md	CMP-ALG-08	L3	uniform 1x1 items
+docs/architecture/composite-and-list-navigation.md	CMP-ALG-08	L3	calls onLoop when looping vertically between rows
+docs/architecture/composite-and-list-navigation.md	CMP-ALG-09	L3	packs items into earlier gaps when dense
+docs/architecture/composite-and-list-navigation.md	CMP-ALG-09	L3	uses the forward edge when navigating from a spanning item
+docs/architecture/composite-and-list-navigation.md	CMP-ALG-10	L3	uses the forward edge when navigating from a spanning item
+docs/architecture/composite-and-list-navigation.md	CMP-ALG-12	L3	uniform 1x1 items
+docs/architecture/composite-and-list-navigation.md	CMP-ALG-12	L3	packs items into earlier gaps when dense
+docs/architecture/composite-and-list-navigation.md	CMP-ALG-12	L3	calls onLoop while navigating through grid cells
+docs/architecture/composite-and-list-navigation.md	CMP-ALG-14	L3	stays on the current item when onLoop returns prevIndex
+docs/architecture/field-and-form-infrastructure.md	FFI-STR-03	L2	associates a Field.Item label with a parent checkbox
+docs/architecture/field-and-form-infrastructure.md	FFI-STR-07	L2	drops a pending validation when another field-aware control takes ownership
+docs/architecture/field-and-form-infrastructure.md	FFI-ARIA-04	L2	re-associates the label when a CheckboxGroup is replaced by another control
+docs/architecture/field-and-form-infrastructure.md	FFI-ARIA-09	L2	keeps the group label suppressed while its subtree is hidden
+docs/architecture/field-and-form-infrastructure.md	FFI-PTR-01	L4	does not throw when a label is clicked in a detached React root
+docs/architecture/field-and-form-infrastructure.md	FFI-PTR-04	L4	focuses the trigger in its shadow root without opening the popup (outer matching ID: %s)
+docs/architecture/field-and-form-infrastructure.md	FFI-PTR-04	L4	focuses a control in the light DOM from a label in a shadow root
+docs/architecture/field-and-form-infrastructure.md	FFI-PTR-04	L4	focuses a control in an ancestor shadow root from a label in a nested shadow root
+docs/architecture/field-and-form-infrastructure.md	FFI-FRM-02	L1	should debounce validation for field-aware controls
+docs/architecture/field-and-form-infrastructure.md	FFI-FRM-09	L4	keeps a message set outside the field on another input of the same field
+docs/architecture/field-and-form-infrastructure.md	FFI-FRM-15	L2	drops a pending validation when another field-aware control takes ownership
+docs/architecture/field-and-form-infrastructure.md	FFI-FRM-17	L4	excludes registration-gated controls from onFormSubmit when their field name is removed
+docs/architecture/field-and-form-infrastructure.md	FFI-FRM-35	L2	keeps the group label suppressed while its subtree is hidden
+docs/architecture/field-and-form-infrastructure.md	FFI-FRM-35	L2	preserves label association without looping when a control is unmounted and remounted
+docs/architecture/field-and-form-infrastructure.md	FFI-FRM-35	L2	preserves a non-native label association when a control is unmounted and remounted
+docs/architecture/field-and-form-infrastructure.md	FFI-ALG-07	L2	re-associates the label when a CheckboxGroup is replaced by another control
+docs/architecture/field-and-form-infrastructure.md	FFI-ALG-08	L4	focuses a control in an ancestor shadow root from a label in a nested shadow root
+docs/architecture/popup-store-and-handles.md	PSH-STA-26	L2	registers once the id resolves after the first commit
+docs/architecture/popup-store-and-handles.md	PSH-STA-42	L2	clears stored interaction props when unmounting
+docs/architecture/popup-store-and-handles.md	PSH-ALG-04	L2	registers once the id resolves after the first commit
+docs/architecture/popup-store-and-handles.md	PSH-EDGE-07	L1	does not throw in production when the same element is registered under multiple ids
+docs/architecture/rendering-and-composition.md	RND-API-08	L2	refs are handled as expected
+docs/architecture/rendering-and-composition.md	RND-API-08	L2	updates merged refs and event handlers when ref shape changes across rerenders
+docs/architecture/rendering-and-composition.md	RND-DOM-11	L4	emits the transition data attributes
+docs/architecture/rendering-and-composition.md	RND-DOM-11	L4	emits nothing outside a transition
+docs/architecture/rendering-and-composition.md	RND-DOM-19	L1	treats an undefined id on a render element as no id
+docs/architecture/rendering-and-composition.md	RND-DOM-21	L2	handles render element with existing ref
+docs/architecture/rendering-and-composition.md	RND-DOM-21	L2	attaches the render element ref
+docs/architecture/rendering-and-composition.md	RND-DOM-21	L2	returns the ref of a React element
+docs/architecture/rendering-and-composition.md	RND-DOM-21	L2	returns null for an element without a ref
+docs/architecture/rendering-and-composition.md	RND-DOM-21	L2	returns null for a fragment
+docs/architecture/rendering-and-composition.md	RND-DOM-21	L2	returns null when not provided a React element
+docs/architecture/rendering-and-composition.md	RND-DOM-22	L2	refs are handled as expected
+docs/architecture/rendering-and-composition.md	RND-DOM-22	L2	returns a single ref-setter function that forks the ref to its inputs
+docs/architecture/rendering-and-composition.md	RND-DOM-22	L2	forks if only one of the branches requires a ref
+docs/architecture/rendering-and-composition.md	RND-DOM-23	L2	updates merged refs and event handlers when ref shape changes across rerenders
+docs/architecture/rendering-and-composition.md	RND-DOM-23	L2	handles changing from no ref to some ref
+docs/architecture/rendering-and-composition.md	RND-DOM-23	L2	cleans up detached refs
+docs/architecture/rendering-and-composition.md	RND-DOM-32	L2	treats an undefined id on a render element as no id
+docs/architecture/rendering-and-composition.md	RND-DOM-32	L2	ignores a render element that does not set an id
+docs/architecture/rendering-and-composition.md	RND-DOM-32	L2	cannot see an id applied by a render function
+docs/architecture/rendering-and-composition.md	RND-DOM-32	L2	reads a server-created render element's id
+docs/architecture/rendering-and-composition.md	RND-DOM-33	L2	does not publish a generated fallback as an override
+docs/architecture/rendering-and-composition.md	RND-DOM-33	L2	publishes the id that lands on the rendered element
+docs/architecture/rendering-and-composition.md	RND-DOM-33	L2	releases the override when the element unmounts
+docs/architecture/rendering-and-composition.md	RND-DOM-43	L2	forwards ref to render element
+docs/architecture/rendering-and-composition.md	RND-EVT-02	L2	forwards all arguments for merged non-standard event handlers
+docs/architecture/rendering-and-composition.md	RND-EVT-06	L2	makes obscure multi-prop array events preventable when the event handler is first
+docs/architecture/rendering-and-composition.md	RND-EVT-07	L2	handles non-standard event handlers called with $name
+docs/architecture/rendering-and-composition.md	RND-EVT-08	L2	forwards all arguments for a lone non-standard event handler
+docs/architecture/rendering-and-composition.md	RND-EVT-08	L2	forwards all arguments for merged non-standard event handlers
+docs/architecture/rendering-and-composition.md	RND-EVT-08	L2	forwards additional arguments for synthetic event handlers
+docs/architecture/rendering-and-composition.md	RND-ALG-04	L1	handles non-standard event handlers called with $name
+docs/architecture/rendering-and-composition.md	RND-ALG-04	L1	forwards additional arguments for synthetic event handlers
+docs/architecture/rendering-and-composition.md	RND-ALG-09	L2	updates merged refs and event handlers when ref shape changes across rerenders
+docs/architecture/rendering-and-composition.md	RND-ALG-09	L2	refs are handled as expected
+docs/architecture/rendering-and-composition.md	RND-ALG-09	L2	does nothing if none of the forked branches requires a ref
+docs/architecture/rendering-and-composition.md	RND-ALG-12	L2	handles lazy elements
+docs/architecture/rendering-and-composition.md	RND-ALG-12	L2	reports a wrapper that unwraps to %s as an invalid render element
+docs/architecture/rendering-and-composition.md	RND-ALG-13	L1	handles non-standard event handlers called with $name
+docs/architecture/rendering-and-composition.md	RND-ALG-14	L1	warns when render is passed a function with an uppercase name
+docs/architecture/rendering-and-composition.md	RND-ALG-14	L1	warns when render is passed a function with an uppercase acronym prefix
+docs/architecture/rendering-and-composition.md	RND-ALG-14	L1	does not warn when render is passed a lowercase callback
+docs/architecture/rendering-and-composition.md	RND-ALG-14	L1	does not warn when render is passed a screaming snake case callback
+docs/architecture/rendering-and-composition.md	RND-ALG-14	L1	does not warn when render is passed a callback with an inferred useCallback name
+docs/architecture/rendering-and-composition.md	RND-EDGE-01	L2	warns when render is passed a function with an uppercase name
+docs/architecture/rendering-and-composition.md	RND-EDGE-01	L2	warns when render is passed a function with an uppercase acronym prefix
+docs/architecture/rendering-and-composition.md	RND-EDGE-02	L2	does not warn when render is passed a lowercase callback
+docs/architecture/rendering-and-composition.md	RND-EDGE-02	L2	does not warn when render is passed a screaming snake case callback
+docs/architecture/rendering-and-composition.md	RND-EDGE-02	L2	does not warn when render is passed a callback with an inferred useCallback name
+docs/architecture/rendering-and-composition.md	RND-EDGE-02	L2	does not warn when render is passed as a React element
+docs/architecture/rendering-and-composition.md	RND-EDGE-09	L2	returns undefined on the server
+docs/architecture/rendering-and-composition.md	RND-EDGE-09	L2	matches the server markup on the first client render
+docs/architecture/rendering-and-composition.md	RND-EDGE-09	L2	does not rerender after mounting with a provided id
+docs/architecture/shared-utilities.md	UTL-STA-23	L2	useStateSetter returns a stable callback that updates the store state
+docs/architecture/shared-utilities.md	UTL-STA-29	L1	returns the input function when called with a single selector
+docs/architecture/shared-utilities.md	UTL-STA-29	L1	supports one input selector plus a combiner
+docs/architecture/shared-utilities.md	UTL-STA-29	L1	supports six input selectors plus a combiner
+docs/architecture/shared-utilities.md	UTL-STA-29	L1	supports seven input selectors plus a combiner
+docs/architecture/shared-utilities.md	UTL-STA-29	L1	throws when given one more than the maximum (eight input selectors plus a combiner)
+docs/architecture/shared-utilities.md	UTL-STA-29	L1	passes extra args through to every input selector and to the combiner
+docs/architecture/shared-utilities.md	UTL-STA-30	L1	re-runs the combiner when input selector results change
+docs/architecture/shared-utilities.md	UTL-STA-30	L1	caches separately per state identity
+docs/architecture/shared-utilities.md	UTL-STA-30	L1	passes one extra argument to the combiner and memoizes on it
+docs/architecture/shared-utilities.md	UTL-STA-30	L1	passes two extra arguments to the combiner
+docs/architecture/shared-utilities.md	UTL-STA-30	L1	passes three extra arguments to the combiner
+docs/architecture/shared-utilities.md	UTL-STA-31	L1	uses an identity input selector when only a combiner is provided
+docs/architecture/shared-utilities.md	UTL-STA-31	L1	supports a zero-parameter combiner called with the state
+docs/architecture/shared-utilities.md	UTL-STA-31	L1	passes extra arguments to a single combiner alongside the state
+docs/architecture/shared-utilities.md	UTL-STA-32	L1	throws when the combiner takes more than three extra arguments
+docs/architecture/shared-utilities.md	UTL-STA-32	L1	throws when Function.length under-reports the combiner parameters
+docs/architecture/shared-utilities.md	UTL-STA-33	L1	produces a working factory when no options are provided
+docs/architecture/shared-utilities.md	UTL-STA-33	L1	forwards options through to the underlying reselect creator
+docs/architecture/shared-utilities.md	UTL-STA-33	L1	merges object memoizeOptions over the Object.is equality default
+docs/architecture/shared-utilities.md	UTL-STA-33	L1	does not forward the lruMemoize defaults to a custom memoizer
+docs/architecture/shared-utilities.md	UTL-STA-33	L1	does not break a custom memoizer that defaults its options parameter
+docs/architecture/shared-utilities.md	UTL-STA-33	L1	forwards custom memoizeOptions to a custom memoizer verbatim
+docs/architecture/shared-utilities.md	UTL-STA-33	L1	preserves the result reference with a resultEqualityCheck option
+docs/architecture/shared-utilities.md	UTL-STA-35	L2	should return null on the first render
+docs/architecture/shared-utilities.md	UTL-STA-35	L2	should return the previous value on subsequent renders
+docs/architecture/shared-utilities.md	UTL-STA-35	L2	should work with primitive values
+docs/architecture/shared-utilities.md	UTL-STA-35	L2	should treat NaN as unchanged
+docs/architecture/shared-utilities.md	UTL-STA-35	L2	should return the previous value when changing to NaN
+docs/architecture/shared-utilities.md	UTL-STA-35	L2	should distinguish positive and negative zero
+docs/architecture/shared-utilities.md	UTL-STA-35	L2	should ignore renders where the value does not change
+docs/architecture/shared-utilities.md	UTL-STA-35	L2	should work with object values
+docs/architecture/shared-utilities.md	UTL-STA-35	L2	should handle undefined and null values
+docs/architecture/shared-utilities.md	UTL-STA-35	L2	should handle rapid value changes
+docs/architecture/shared-utilities.md	UTL-STA-35	L2	should maintain type safety
+docs/architecture/shared-utilities.md	UTL-STA-37	L3	subscribes to the provided matchMedia and updates on change
+docs/architecture/shared-utilities.md	UTL-STA-38	L3	returns defaultMatches when matchMedia is unavailable
+docs/architecture/shared-utilities.md	UTL-STA-39	L3	subscribes to the provided matchMedia and updates on change
+docs/architecture/shared-utilities.md	UTL-STA-40	L3	uses ssrMatchMedia for the server snapshot
+docs/architecture/shared-utilities.md	UTL-STA-40	L3	uses the client matchMedia result as the server snapshot when noSsr is set
+docs/architecture/shared-utilities.md	UTL-EVT-05	L3	keeps callback accounting correct when a frame is canceled more than once
+docs/architecture/shared-utilities.md	UTL-EVT-07	L1	IdleCallback class
+docs/architecture/shared-utilities.md	UTL-EVT-07	L1	create() returns a new instance each time
+docs/architecture/shared-utilities.md	UTL-EVT-07	L1	runs the scheduled callback after the current task
+docs/architecture/shared-utilities.md	UTL-EVT-07	L1	clear() cancels a pending callback
+docs/architecture/shared-utilities.md	UTL-EVT-07	L1	start() clears any previously scheduled callback
+docs/architecture/shared-utilities.md	UTL-EVT-07	L1	can be reused after the callback has run
+docs/architecture/shared-utilities.md	UTL-EVT-07	L1	disposeEffect() returns the clear function
+docs/architecture/shared-utilities.md	UTL-EVT-07	L1	schedules and cancels callbacks when requestIdleCallback is unavailable
+docs/architecture/shared-utilities.md	UTL-EVT-08	L2	returns a stable scheduler across re-renders
+docs/architecture/shared-utilities.md	UTL-EVT-08	L2	cancels a pending callback on unmount
+docs/architecture/shared-utilities.md	UTL-EVT-09	L1	calls the callback after the specified delay
+docs/architecture/shared-utilities.md	UTL-EVT-09	L1	replaces a timeout when start is called with the same key
+docs/architecture/shared-utilities.md	UTL-EVT-09	L1	clears a pending timeout
+docs/architecture/shared-utilities.md	UTL-EVT-09	L1	does not error when clearing a non-existent key
+docs/architecture/shared-utilities.md	UTL-EVT-09	L1	clears all active timeouts
+docs/architecture/shared-utilities.md	UTL-EVT-09	L1	allows safe clear after a timeout has fired
+docs/architecture/shared-utilities.md	UTL-EVT-10	L1	calls fetchFn for each queued key
+docs/architecture/shared-utilities.md	UTL-EVT-10	L1	respects maxConcurrentRequests
+docs/architecture/shared-utilities.md	UTL-EVT-10	L1	does not re-queue a key that is already pending
+docs/architecture/shared-utilities.md	UTL-EVT-10	L1	supports custom getKeyId for complex key types
+docs/architecture/shared-utilities.md	UTL-EVT-10	L1	processes keys in FIFO order
+docs/architecture/shared-utilities.md	UTL-EVT-11	L1	reports correct request status
+docs/architecture/shared-utilities.md	UTL-EVT-12	L1	continues processing when fetchFn rejects
+docs/architecture/shared-utilities.md	UTL-EVT-12	L1	processes next queued item on setRequestSettled
+docs/architecture/shared-utilities.md	UTL-EVT-12	L1	processes next queued item on clearPendingRequest
+docs/architecture/shared-utilities.md	UTL-EVT-12	L1	clears all queued and pending requests
+docs/architecture/shared-utilities.md	UTL-EVT-13	L3	adds the listener and returns an unsubscribe function
+docs/architecture/shared-utilities.md	UTL-EVT-14	L3	calls each cleanup in order and skips empty values
+docs/architecture/shared-utilities.md	UTL-DOM-13	L2	does not overflow a %s scroller with %s content
+docs/architecture/shared-utilities.md	UTL-ARIA-01	L2	falls back to the trigger id
+docs/architecture/shared-utilities.md	UTL-ARIA-01	L2	uses a render element's own label instead of the trigger
+docs/architecture/shared-utilities.md	UTL-ARIA-01	L2	reads a server-created render element's label
+docs/architecture/shared-utilities.md	UTL-I18N-07	L1	stringifies Intl locale arguments for cache keys
+docs/architecture/shared-utilities.md	UTL-EDGE-11	L1	creates a logger with a custom prefix
+docs/architecture/shared-utilities.md	UTL-EDGE-11	L1	creates a logger without a prefix
+docs/architecture/shared-utilities.md	UTL-EDGE-11	L1	joins multiple messages with a space
+docs/architecture/shared-utilities.md	UTL-EDGE-11	L1	deduplicates each severity independently
+docs/architecture/shared-utilities.md	UTL-EDGE-11	L1	logs again after reset
+docs/architecture/shared-utilities.md	UTL-EDGE-12	L1	logs again after reset
+docs/architecture/shared-utilities.md	UTL-EDGE-12	L1	deduplicates each severity independently
+docs/architecture/shared-utilities.md	UTL-EDGE-13	L1	formats error message with code only
+docs/architecture/shared-utilities.md	UTL-EDGE-13	L1	formats error message with code and args
+docs/architecture/shared-utilities.md	UTL-EDGE-13	L1	creates a formatter with custom URL and prefix
+docs/architecture/shared-utilities.md	UTL-EDGE-13	L1	creates a formatter that handles args correctly
+docs/architecture/shared-utilities.md	UTL-EDGE-13	L1	handles special characters in args
+docs/architecture/shared-utilities.md	UTL-EDGE-15	L1	returns true for arrays with the same elements in the same order
+docs/architecture/shared-utilities.md	UTL-EDGE-15	L1	returns false when elements differ
+docs/architecture/shared-utilities.md	UTL-EDGE-15	L1	returns false when lengths differ
+docs/architecture/shared-utilities.md	UTL-EDGE-15	L1	returns true for the same array reference
+docs/architecture/shared-utilities.md	UTL-EDGE-15	L1	returns true for two empty arrays
+docs/architecture/shared-utilities.md	UTL-EDGE-15	L1	treats NaN as equal to NaN (Object.is semantics)
+docs/architecture/shared-utilities.md	UTL-EDGE-15	L1	treats 0 as different from -0 (Object.is semantics)
+docs/architecture/shared-utilities.md	UTL-EDGE-15	L1	compares by reference by default
+docs/architecture/shared-utilities.md	UTL-EDGE-15	L1	uses the provided comparer
+docs/architecture/shared-utilities.md	UTL-EDGE-15	L1	lets the provided comparer override Object.is semantics
+docs/architecture/shared-utilities.md	UTL-EDGE-15	L1	consults the provided comparer even for the same array reference
+docs/architecture/shared-utilities.md	UTL-EDGE-18	L1	keeps the shared EMPTY_ARRAY frozen
+docs/architecture/shared-utilities.md	UTL-EDGE-18	L1	keeps the shared EMPTY_OBJECT frozen
+docs/architecture/shared-utilities.md	UTL-ALG-07	L1	classifies %s
+docs/architecture/shared-utilities.md	UTL-ALG-09	L3	keeps callback accounting correct when a frame is canceled more than once
+docs/architecture/shared-utilities.md	UTL-EDGE-26	L2	warns if useSyncedValues keys change between renders
+docs/architecture/transitions-and-mounting.md	TRN-STA-01	L2	emits nothing outside a transition
+docs/architecture/transitions-and-mounting.md	TRN-DOM-01	L4	emits the transition data attributes
+docs/architecture/transitions-and-mounting.md	TRN-DOM-02	L4	emits the transition data attributes
+docs/architecture/transitions-and-mounting.md	TRN-DOM-03	L2	emits nothing outside a transition
+docs/components/combobox.md	CMB-API-27	L2	derives an id only when the root has an id
+docs/components/field.md	FLD-STR-04	L2	associates a Field.Item label with a parent checkbox
+docs/components/field.md	FLD-API-06	L2	should debounce validation for field-aware controls
+docs/components/field.md	FLD-DOM-06	L2	re-associates the label when a CheckboxGroup is replaced by another control
+docs/components/field.md	FLD-DOM-06	L2	keeps the group label suppressed while its subtree is hidden
+docs/components/field.md	FLD-DOM-06	L2	associates a Field.Item label with a parent checkbox
+docs/components/field.md	FLD-DOM-07	L2	preserves a non-native label association when a control is unmounted and remounted
+docs/components/field.md	FLD-ARIA-01	-	preserves a non-native label association when a control is unmounted and remounted
+docs/components/field.md	FLD-PTR-02	-	associates a Field.Item label with a parent checkbox
+docs/components/field.md	FLD-FRM-04	L2	drops a pending validation when another field-aware control takes ownership
+docs/components/field.md	FLD-FRM-14	L2	drops a pending validation when another field-aware control takes ownership
+docs/components/field.md	FLD-FRM-15	L2	excludes registration-gated controls from onFormSubmit when their field name is removed
+docs/components/field.md	FLD-FRM-16	L2	preserves label association without looping when a control is unmounted and remounted
+docs/components/field.md	FLD-FRM-16	L2	preserves a non-native label association when a control is unmounted and remounted
+docs/components/field.md	FLD-FRM-16	L2	keeps the group label suppressed while its subtree is hidden
+docs/components/menu.md	MNU-DOM-21	L2	omits partial ids during SSR and wires relationships after hydration
+docs/components/menu.md	MNU-ARIA-03	L2	omits partial ids during SSR and wires relationships after hydration
+docs/components/menu.md	MNU-EDGE-02	L2	does not emit the nested modal warning in production
+docs/components/menu.md	MNU-EDGE-06	L2	does not inspect rendered disabled elements in production
+docs/components/popover.md	POP-EDGE-09	L2	does not re-render inactive triggers
+docs/components/slider.md	SLD-API-11	L2	renders the inline pre-hydration script for edge-aligned thumbs
+docs/components/slider.md	SLD-DOM-03	L2	renders the inline pre-hydration script for edge-aligned thumbs
+docs/components/slider.md	SLD-PTR-17	L4	ends a cancelled %s drag after disabling and re-enabling during a touch drag
+docs/components/slider.md	SLD-PTR-23	L4	ends a cancelled %s drag after disabling and re-enabling during a touch drag
+docs/components/slider.md	SLD-ANI-03	L4	renders the inline pre-hydration script for edge-aligned thumbs
+docs/components/slider.md	SLD-ANI-03	L4	renders a single pre-hydration script with the last thumb
+docs/components/slider.md	SLD-EDGE-15	L4	ends a cancelled %s drag after disabling and re-enabling during a touch drag
+docs/components/tabs.md	TAB-STA-11	L2	renders a panel that suspends when opened with the boundary outside the root
+docs/components/tooltip.md	TIP-EDGE-13	L2	keeps an open root open when ownership moves to a trigger that has not hydrated

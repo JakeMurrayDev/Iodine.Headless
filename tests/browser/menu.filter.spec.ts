@@ -193,6 +193,28 @@ test.describe('virtual focus', () => {
     await expect(input(page)).toHaveAttribute('aria-activedescendant', (await item(page, 'Duplicate').getAttribute('id')) ?? 'missing');
     await expect(item(page, 'Duplicate')).toHaveAttribute('data-highlighted', '');
   });
+
+  // MNU-STA-18, STA-20: the title above when a busy server flushes the query's render batches, the list's registration and
+  // the Input's acknowledgement in one frame, which the page handles in one task (CI's browser-server run of 2026-12-01,
+  // menu.filter.spec.ts:180). The key the acknowledgement runs again must follow the item change, as Base UI's key follows
+  // the commit that filtered the items, and nothing later in that task may judge its highlight by the items it replaced. On
+  // WebAssembly there is no circuit, so the title is coverage there.
+  test('port: an arrow key pressed while the typed query is on its way to C# moves through the items that query leaves, when the query\'s items and its acknowledgement reach the page in one frame', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    if (mode === 'server') {
+      await delayCircuitMessages(page, 0, 'OnValueChange', 400, 50);
+    }
+    await render(page, mode);
+    await input(page).focus();
+    await input(page).pressSequentially('d');
+    await expect(item(page, 'Rename')).toHaveCount(0);
+
+    await input(page).pressSequentially('u');
+    await page.keyboard.press('ArrowDown');
+
+    await expect(item(page, 'Delete')).toHaveCount(0);
+    await expect(input(page)).toHaveAttribute('aria-activedescendant', (await item(page, 'Duplicate').getAttribute('id')) ?? 'missing');
+    await expect(item(page, 'Duplicate')).toHaveAttribute('data-highlighted', '');
+  });
 });
 
 // MenuFilterRoot.initialHighlight.test.tsx on `menu-filter-initial` (MNU-STA-22, KEY-22, FOC-*; M5 track 12), titles

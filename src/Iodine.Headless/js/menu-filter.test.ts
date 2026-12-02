@@ -446,6 +446,39 @@ describe('the key router', () => {
 
     expect(input.getAttribute('aria-activedescendant')).toBe(harness.item(1).id);
   });
+
+  // MNU-STA-18 with STA-20: CI's browser-server run of 2026-12-01 (menu.filter.spec.ts:180) received the query's render, the
+  // list's registration and the echo in one frame, handled in one task. The key runs again after the item change, as Base
+  // UI's follows the commit that filtered the items, so the List's item-change rule must not judge its highlight by the
+  // items the render replaced once the task's microtasks run.
+  it('port: a navigation key run again in the task that removed its item keeps its highlight once the List\'s observer has run', async () => {
+    const harness = createListHarness({
+      reference: 'input',
+      list: { virtual: true, itemsChangeHighlight: 'clear' },
+      itemAttributes: () => ({ role: 'menuitem' }),
+      session: { open: true },
+    });
+    harnesses.push(harness);
+    const input = harness.reference as HTMLInputElement;
+    const fake = createFakeTwin();
+    handles.push(attach(harness.floating!, JSON.stringify({ part: 'list', menuKey: 'menu-1' }), createFakeTwin().twin));
+    handles.push(attach(input, JSON.stringify({ part: 'input', menuKey: 'menu-1', open: true, orientation: 'vertical' }), fake.twin));
+    input.focus();
+    typeQuery(input, 'o');
+    const [change] = fake.reported<{ seq: number }>('OnValueChange');
+    keyDown(input, 'ArrowDown');
+    await vi.waitFor(() => expect(input.getAttribute('aria-activedescendant')).toBe(harness.item(0).id), { timeout: 1000, interval: 5 });
+
+    // One task: the query's render removes the highlighted item, the list's registration follows, then C# echoes the edit.
+    harness.item(0).remove();
+    harness.update({});
+    updateInput({ inputAck: change?.seq ?? -1 });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    // Base UI: the query's reset, then ArrowDown on what the query left: its first item, which was the second.
+    expect(input.getAttribute('aria-activedescendant')).toBe(harness.item(1).id);
+    expect(harness.item(1).hasAttribute('data-highlighted')).toBe(true);
+  });
 });
 
 // MNU-ARIA-15 (MenuStore.ts:107-111, useMenuItemCommonProps.ts:63-68, 82; design point 5 (c)): on WebKit only, while the

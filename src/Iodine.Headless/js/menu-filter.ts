@@ -192,6 +192,10 @@ interface FocusOwner {
 
 const owners = new Map<string, FocusOwner>();
 
+// The Lists by menu key, each as its handling of the item changes its observer has seen and not yet delivered (MNU-STA-20):
+// the Input runs it before it replays a navigation key, so the key follows the item change as Base UI's follows the commit.
+const listItemChanges = new Map<string, () => void>();
+
 // The trigger of each filterable submenu, by the submenu's session token: its popup's close key returns there
 // (MenuFilterSubmenuRoot.tsx:203, `activeTriggerElement`).
 const submenuTriggers = new Map<string, HTMLElement>();
@@ -569,6 +573,13 @@ function attachInput(input: HTMLInputElement, initial: MenuFilterOptions, channe
     if (disposed || options.open !== true || keys.length === 0) {
       return;
     }
+    // MNU-STA-20 first: Base UI handles the item change in the commit that filtered the items, before the key. A busy
+    // server flushes the query's render and this echo in one frame, which the page handles in one task; the List's
+    // observer would then deliver the item change after the replay, judge the replay's highlight by the items it replaced
+    // and clear it (CI's browser-server run of 2026-12-01, menu.filter.spec.ts:180). Its pending records are handled now.
+    if (options.menuKey) {
+      listItemChanges.get(options.menuKey)?.();
+    }
     const activeId = input.getAttribute('aria-activedescendant');
     if (activeId && input.ownerDocument.getElementById(activeId) !== null) {
       return;
@@ -763,12 +774,24 @@ function attachList(list: HTMLElement, initial: MenuFilterOptions, channel: Twin
     highlightListEdge(owner, autoHighlight && items.length > 0 ? 'first' : null, undefined);
   };
 
-  const observer = new MutationObserver(() => {
+  const onMutations = (): void => {
     reportTexts();
     onItemsChange();
-  });
+  };
+  const observer = new MutationObserver(onMutations);
   observer.observe(list, { subtree: true, childList: true, characterData: true });
   previousItems = itemsOf();
+  // The Input's replay of a navigation key handles the records the observer holds first (`listItemChanges`); taken here,
+  // they are not delivered again.
+  const handleItemChanges = (): void => {
+    if (!disposed && observer.takeRecords().length > 0) {
+      onMutations();
+    }
+  };
+  const listKey = options.menuKey ?? null;
+  if (listKey !== null) {
+    listItemChanges.set(listKey, handleItemChanges);
+  }
   // FilterDropdownList.tsx:45-50 (MNU-STA-22): a pointer moving or pressing on the list ends the keyboard modality, so the
   // input shows its own highlight again while it has visible focus.
   const onPointer = (): void => {
@@ -796,6 +819,9 @@ function attachList(list: HTMLElement, initial: MenuFilterOptions, channel: Twin
       }
       disposed = true;
       observer.disconnect();
+      if (listKey !== null && listItemChanges.get(listKey) === handleItemChanges) {
+        listItemChanges.delete(listKey);
+      }
       list.removeEventListener('mousedown', onMouseDown);
       list.removeEventListener('focus', onFocus);
       list.removeEventListener('keydown', onKeyDown);

@@ -93,9 +93,9 @@ internal sealed class ComboboxChipsBehavior : IAsyncDisposable
         subscription.Select(static state => state.ElementIds.Input);
         list.ItemsChanged += services.RequestRender;
         twin = new ComboboxTwin(services.JSRuntime) { Decider = press.Decide };
-        twin.InputPressed += snapshot => _ = Observe(services.InvokeAsync(() => OnInputPressAsync(snapshot)));
-        twin.RemoveRequested += request => _ = Observe(services.InvokeAsync(() => RemoveAsync(request)));
-        twin.OpenRequested += snapshot => _ = Observe(services.InvokeAsync(() =>
+        twin.InputPressed += snapshot => ConsumerTasks.Observe(services.InvokeAsync, () => OnInputPressAsync(snapshot), services.DispatchException);
+        twin.RemoveRequested += request => ConsumerTasks.Observe(services.InvokeAsync, () => RemoveAsync(request), services.DispatchException);
+        twin.OpenRequested += snapshot => ConsumerTasks.Observe(services.InvokeAsync, () =>
         {
             // The module's focus found no input: a conditional one mounts with this open and takes the focus then.
             if (Store.State.ElementIds.Input is null)
@@ -104,7 +104,7 @@ internal sealed class ComboboxChipsBehavior : IAsyncDisposable
             }
 
             return Store.RequestOpenAsync(true, new OpenChangeEventDetails(EventReason.ListNavigation, snapshot));
-        }));
+        }, services.DispatchException);
     }
 
     /// <summary>Applies the id the part renders and publishes it, and the reading direction.</summary>
@@ -208,18 +208,6 @@ internal sealed class ComboboxChipsBehavior : IAsyncDisposable
         ComboboxStore root = Store;
         await root.ClearHighlightAsync(request.Event);
         await root.RemoveAtAsync(request.Index, EventReason.None, request.Event);
-    }
-
-    private async Task Observe(Task task)
-    {
-        try
-        {
-            await task;
-        }
-        catch (Exception exception) when (!task.IsCanceled)
-        {
-            await services.DispatchException(exception);
-        }
     }
 }
 
@@ -368,7 +356,7 @@ internal sealed class ComboboxChipBehavior : IDisposable
         if (twin is null)
         {
             twin = new ComboboxTwin(services.JSRuntime) { Decider = Decide };
-            twin.ChipEventReported += snapshot => _ = Observe(services.InvokeAsync(() => RunReportedAsync(snapshot)));
+            twin.ChipEventReported += snapshot => ConsumerTasks.Observe(services.InvokeAsync, () => RunReportedAsync(snapshot), services.DispatchException);
         }
 
         return sync.SyncAsync(twin, target, s_chipOptions);
@@ -492,7 +480,7 @@ internal sealed class ComboboxChipRemoveBehavior : IAsyncDisposable
         subscription.Select(static state => state.ReadOnly);
         subscription.Select(static state => state.ElementIds.Input);
         twin = new ComboboxTwin(services.JSRuntime) { Decider = Decide };
-        twin.RemoveRequested += request => _ = Observe(services.InvokeAsync(() => RemoveReportedAsync(request.Index, request.Event)));
+        twin.RemoveRequested += request => ConsumerTasks.Observe(services.InvokeAsync, () => RemoveReportedAsync(request.Index, request.Event), services.DispatchException);
     }
 
     /// <summary>Applies the part's parameters.</summary>

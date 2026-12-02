@@ -149,14 +149,14 @@ internal sealed class ComboboxTriggerBehavior : IAsyncDisposable
         typeahead.SetList(store.ListNavigation, CompositeListRole.Trigger);
         typeahead.TypeaheadSource = () => Disabled ? null : Store.TriggerTypeahead;
         twin = new ComboboxTwin(services.JSRuntime);
-        twin.Blurred += snapshot => _ = Observe(services.InvokeAsync(() =>
+        twin.Blurred += snapshot => ConsumerTasks.Observe(services.InvokeAsync, () =>
         {
             OnFocusChange(false);
             return Task.CompletedTask;
-        }));
+        }, services.DispatchException);
         // A report sent before the disabled state reached the module (Server) opens nothing either (final review F3).
-        twin.OpenRequested += snapshot => _ = Observe(services.InvokeAsync(() => Disabled ? Task.CompletedTask : Store.RequestOpenAsync(true, new OpenChangeEventDetails(EventReason.ListNavigation, snapshot))));
-        twin.OpenCanceled += snapshot => _ = Observe(services.InvokeAsync(() => Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.CancelOpen, snapshot))));
+        twin.OpenRequested += snapshot => ConsumerTasks.Observe(services.InvokeAsync, () => Disabled ? Task.CompletedTask : Store.RequestOpenAsync(true, new OpenChangeEventDetails(EventReason.ListNavigation, snapshot)), services.DispatchException);
+        twin.OpenCanceled += snapshot => ConsumerTasks.Observe(services.InvokeAsync, () => Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.CancelOpen, snapshot)), services.DispatchException);
     }
 
     /// <summary>Applies the part's parameters.</summary>
@@ -418,18 +418,6 @@ internal sealed class ComboboxTriggerBehavior : IAsyncDisposable
         }
 
         return root.RequestOpenAsync(request.Open, request.Details);
-    }
-
-    private async Task Observe(Task task)
-    {
-        try
-        {
-            await task;
-        }
-        catch (Exception exception) when (!task.IsCanceled)
-        {
-            await services.DispatchException(exception);
-        }
     }
 
     // AriaCombobox.tsx:838-850: the trigger keeps the field's focus while the focus moves into the popup; the popup's close by

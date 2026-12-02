@@ -207,19 +207,21 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
         subscription.Select(static state => state.SelectionMode == ComboboxSelectionMode.None ? state.SelectionRevision : 0);
         store.SetInputInsidePopup(insidePopup);
         twin = new ComboboxTwin(services.JSRuntime);
-        twin.InputChanged += change => _ = Observe(services.InvokeAsync(() => Store.HandleInputChangeAsync(change.Text, change.Typed, change.Composing, change.Event, change.Seq, change.CompositionEnd)));
-        twin.ClearRequested += request => _ = Observe(services.InvokeAsync(() => EscapeAsync(request)));
-        twin.RemoveRequested += request => _ = Observe(services.InvokeAsync(() => Store.RemoveLastAsync(request.Index, request.Event)));
+        twin.InputChanged += change => ConsumerTasks.Observe(services.InvokeAsync, () => Store.HandleInputChangeAsync(change.Text, change.Typed, change.Composing, change.Event, change.Seq, change.CompositionEnd), services.DispatchException);
+        twin.ClearRequested += request => ConsumerTasks.Observe(services.InvokeAsync, () => EscapeAsync(request), services.DispatchException);
+        twin.RemoveRequested += request => ConsumerTasks.Observe(services.InvokeAsync, () => Store.RemoveLastAsync(request.Index, request.Event), services.DispatchException);
         twin.SelectionEventReported += snapshot => Store.SetSelectionEvent(snapshot);
         twin.Decider = Decide;
-        twin.KeyHandled += snapshot => _ = Observe(services.InvokeAsync(() => RunHandledKeyAsync(snapshot)));
+        twin.KeyHandled += snapshot => ConsumerTasks.Observe(services.InvokeAsync, () => RunHandledKeyAsync(snapshot), services.DispatchException);
 
         // ADR 04 Amendments 2026-11-03 (6): a committed text reaches the module's writer without a render of the input.
         store.InputValueCommitted += OnInputValueCommitted;
         store.ItemsRendered += OnItemsRendered;
-        twin.EnterCloseRequested += snapshot => _ = Observe(services.InvokeAsync(() => Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.None, snapshot))));
-        twin.DismissPressed += snapshot => _ = Observe(services.InvokeAsync(
-            () => Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.ClosePress, snapshot, new EventTrigger(Store.State.ElementIds.StartDismiss, null)))));
+        twin.EnterCloseRequested += snapshot => ConsumerTasks.Observe(services.InvokeAsync, () => Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.None, snapshot)), services.DispatchException);
+        twin.DismissPressed += snapshot => ConsumerTasks.Observe(
+            services.InvokeAsync,
+            () => Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.ClosePress, snapshot, new EventTrigger(Store.State.ElementIds.StartDismiss, null))),
+            services.DispatchException);
     }
 
     /// <summary>Applies the part's parameters.</summary>
@@ -715,7 +717,7 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
     }
 
     // The bound passed on the clock's thread: on the renderer, the store stops waiting, which raises ItemsRendered.
-    private void OnItemsRenderBound(object? state) => _ = Observe(services.InvokeAsync(() =>
+    private void OnItemsRenderBound(object? state) => ConsumerTasks.Observe(services.InvokeAsync, () =>
     {
         itemsRenderBound?.Dispose();
         itemsRenderBound = null;
@@ -725,7 +727,7 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
         }
 
         return Task.CompletedTask;
-    }));
+    }, services.DispatchException);
 
     private Task RouteAsync(OpenChangeRequest request)
     {

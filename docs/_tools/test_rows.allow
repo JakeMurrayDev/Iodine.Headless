@@ -8,4 +8,3 @@ docs/architecture/shared-utilities.md	UTL-STA-38	L3	returns defaultMatches when 
 docs/architecture/shared-utilities.md	UTL-STA-39	L3	subscribes to the provided matchMedia and updates on change
 docs/architecture/shared-utilities.md	UTL-STA-40	L3	uses ssrMatchMedia for the server snapshot
 docs/architecture/shared-utilities.md	UTL-STA-40	L3	uses the client matchMedia result as the server snapshot when noSsr is set
-docs/architecture/shared-utilities.md	UTL-DOM-13	L2	does not overflow a %s scroller with %s content

@@ -189,6 +189,7 @@ public static class FixtureCatalog
         ["radio-standalone"] = new(typeof(RadioStandaloneFixture)),
         ["radio-native-button"] = new(typeof(RadioNativeButtonFixture)),
         ["radio-indicator"] = new(typeof(RadioIndicatorFixture)),
+        ["radio-visually-hidden"] = new(typeof(RadioVisuallyHiddenFixture)),
         ["radio-group-basic"] = new(typeof(RadioGroupBasicFixture)),
         ["radio-group-controlled"] = new(typeof(RadioGroupControlledFixture)),
         ["radio-group-rtl"] = new(typeof(RadioGroupRtlFixture)),

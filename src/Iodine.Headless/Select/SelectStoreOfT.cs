@@ -27,7 +27,7 @@ internal sealed class SelectStore<TValue> : SelectStore
     private static readonly bool s_nullableValue = ValueNull.IsNull(default(TValue));
 
     private readonly Dictionary<string, SelectItemRegistration<TValue>> items = new(StringComparer.Ordinal);
-    private readonly List<SelectItemRegistration<TValue>> registrationOrder = [];
+    private readonly RegistrationOrder<SelectItemRegistration<TValue>> registrationOrder = new();
     private string[] orderedIds = [];
     private ItemSlot<TValue>[] slots = [];
     private int publishedCount;
@@ -46,7 +46,6 @@ internal sealed class SelectStore<TValue> : SelectStore
     private string? firstTextId;
     private int? closingIndex;
     private bool closingTextsChanged;
-    private long registrySlots;
 
     /// <summary>Initializes a new instance of the <see cref="SelectStore{TValue}"/> class.</summary>
     /// <param name="floatingId">The generated id of the popup.</param>
@@ -119,8 +118,8 @@ internal sealed class SelectStore<TValue> : SelectStore
     // A deterministic measure of the registration order's bookkeeping, which SelectRegistryScalingTests reads instead of a
     // wall time (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
     /// <summary>Gets the number of list slots the registration order's bookkeeping has touched since the store was created.</summary>
-    /// <value>Every slot a membership test or a removal passes over or shifts, plus one per addition.</value>
-    internal long RegistrySlots => registrySlots;
+    /// <value>One per membership test, registration and removal, plus every slot a compaction passes over.</value>
+    internal long RegistrySlots => registrationOrder.TouchedSlots;
 
     /// <summary>Records whether the root's default value was supplied at its first parameter set.</summary>
     /// <param name="supplied">Whether <c>DefaultValue</c> was supplied.</param>
@@ -194,13 +193,7 @@ internal sealed class SelectStore<TValue> : SelectStore
     public void Register(SelectItemRegistration<TValue> registration)
     {
         items[registration.Id] = registration;
-        int index = registrationOrder.IndexOf(registration);
-        registrySlots += index < 0 ? registrationOrder.Count : index + 1;
-        if (index < 0)
-        {
-            registrySlots++;
-            registrationOrder.Add(registration);
-        }
+        registrationOrder.Add(registration);
     }
 
     /// <summary>Unregisters an item, unless another registration has since taken its id.</summary>
@@ -212,8 +205,6 @@ internal sealed class SelectStore<TValue> : SelectStore
             items.Remove(registration.Id);
         }
 
-        // List.Remove scans up to the registration and shifts the ones after it: every slot.
-        registrySlots += registrationOrder.Count;
         registrationOrder.Remove(registration);
     }
 
@@ -767,9 +758,9 @@ internal sealed class SelectStore<TValue> : SelectStore
             yield break;
         }
 
-        for (int i = 0; i < registrationOrder.Count; i++)
+        foreach (SelectItemRegistration<TValue> registration in registrationOrder)
         {
-            yield return registrationOrder[i];
+            yield return registration;
         }
     }
 
@@ -810,7 +801,7 @@ internal sealed class SelectStore<TValue> : SelectStore
 /// <summary>What a select item registers with its store: its id, its value and what activation and placement read.</summary>
 /// <typeparam name="TValue">The type of the select's values.</typeparam>
 /// <param name="id">The id the item renders.</param>
-internal sealed class SelectItemRegistration<TValue>(string id)
+internal sealed class SelectItemRegistration<TValue>(string id) : IRegistrationSlot
 {
     /// <summary>Gets the id the item renders.</summary>
     public string Id { get; } = id;
@@ -829,6 +820,9 @@ internal sealed class SelectItemRegistration<TValue>(string id)
 
     /// <summary>Gets or sets the item's index in rendered order, or -1 before the list reported it.</summary>
     public int Index { get; set; } = -1;
+
+    /// <inheritdoc />
+    public int RegistrationSlot { get; set; } = -1;
 
     /// <summary>
     /// Gets or sets the item's activation: its consumer <c>onclick</c>, then the commit when the second argument is

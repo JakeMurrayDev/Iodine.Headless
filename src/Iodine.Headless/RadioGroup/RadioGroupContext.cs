@@ -16,8 +16,7 @@ namespace Iodine.Headless;
 internal sealed class RadioGroupContext<TValue> : RadioGroupContext
 {
     private readonly List<Action> listeners = [];
-    private readonly List<RadioRoot<TValue>> radios = [];
-    private long registrySlots;
+    private readonly RegistrationOrder<RadioRoot<TValue>> radios = new();
 
     /// <summary>Initializes a new instance of the <see cref="RadioGroupContext{TValue}"/> class.</summary>
     /// <param name="request">Runs the group's half of a radio's request: its change callback, then its commit.</param>
@@ -80,8 +79,8 @@ internal sealed class RadioGroupContext<TValue> : RadioGroupContext
     // A deterministic measure of the registry's bookkeeping, which RadioGroupRegistryScalingTests reads instead of a wall
     // time (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
     /// <summary>Gets the number of list slots the radio registry's bookkeeping has touched since the context was created.</summary>
-    /// <value>Every slot a removal passes over or shifts, plus one per registration.</value>
-    internal long RegistrySlots => registrySlots;
+    /// <value>One per membership test, registration and removal, plus every slot a compaction passes over.</value>
+    internal long RegistrySlots => radios.TouchedSlots;
 
     // RAD-STA-01 with ADR 08 Amendments 2026-10-22: `null` selects nothing, so a null group value checks no radio, a null
     // radio value included (radio.md's dated note on `null === null`).
@@ -131,20 +130,11 @@ internal sealed class RadioGroupContext<TValue> : RadioGroupContext
 
     /// <summary>Adds a radio of the group, in render order.</summary>
     /// <param name="radio">The radio.</param>
-    public void Register(RadioRoot<TValue> radio)
-    {
-        registrySlots++;
-        radios.Add(radio);
-    }
+    public void Register(RadioRoot<TValue> radio) => radios.Add(radio);
 
     /// <summary>Removes a radio added with <see cref="Register"/>.</summary>
     /// <param name="radio">The radio.</param>
-    public void Unregister(RadioRoot<TValue> radio)
-    {
-        // List.Remove scans up to the radio and shifts the ones after it: every slot.
-        registrySlots += radios.Count;
-        radios.Remove(radio);
-    }
+    public void Unregister(RadioRoot<TValue> radio) => radios.Remove(radio);
 
     /// <summary>Finds the radio whose element has the given id.</summary>
     /// <param name="id">The element id, or <see langword="null"/>.</param>
@@ -156,11 +146,11 @@ internal sealed class RadioGroupContext<TValue> : RadioGroupContext
             return null;
         }
 
-        for (int i = 0; i < radios.Count; i++)
+        foreach (RadioRoot<TValue> radio in radios)
         {
-            if (string.Equals(radios[i].ElementId, id, StringComparison.Ordinal))
+            if (string.Equals(radio.ElementId, id, StringComparison.Ordinal))
             {
-                return radios[i];
+                return radio;
             }
         }
 
@@ -177,18 +167,19 @@ internal sealed class RadioGroupContext<TValue> : RadioGroupContext
             return Task.CompletedTask;
         }
 
-        if (radios.Count == 1)
+        Task[]? refreshes = radios.Count == 1 ? null : new Task[radios.Count];
+        int next = 0;
+        foreach (RadioRoot<TValue> radio in radios)
         {
-            return radios[0].FieldBehavior.RefreshInputAsync();
+            if (refreshes is null)
+            {
+                return radio.FieldBehavior.RefreshInputAsync();
+            }
+
+            refreshes[next++] = radio.FieldBehavior.RefreshInputAsync();
         }
 
-        Task[] refreshes = new Task[radios.Count];
-        for (int i = 0; i < radios.Count; i++)
-        {
-            refreshes[i] = radios[i].FieldBehavior.RefreshInputAsync();
-        }
-
-        return AwaitInTurnAsync(refreshes);
+        return refreshes is null ? Task.CompletedTask : AwaitInTurnAsync(refreshes);
     }
 
     // RDG-FRM-06; radio-group/RadioGroup.tsx:154-167 (getFormValue inside a form): some radio's input is checked and eligible.
@@ -196,10 +187,10 @@ internal sealed class RadioGroupContext<TValue> : RadioGroupContext
     /// <returns><see langword="true"/> when a selected radio's hidden input is eligible.</returns>
     public bool AnySubmitted()
     {
-        for (int i = 0; i < radios.Count; i++)
+        foreach (RadioRoot<TValue> radio in radios)
         {
-            CheckableFieldBehavior field = radios[i].FieldBehavior;
-            if (radios[i].Checked && field.ValidationInput.State.Eligible)
+            CheckableFieldBehavior field = radio.FieldBehavior;
+            if (radio.Checked && field.ValidationInput.State.Eligible)
             {
                 return true;
             }
@@ -214,9 +205,9 @@ internal sealed class RadioGroupContext<TValue> : RadioGroupContext
     /// <param name="field">The group's field.</param>
     public void ReleaseFocused(FieldRootContext field)
     {
-        for (int i = 0; i < radios.Count; i++)
+        foreach (RadioRoot<TValue> radio in radios)
         {
-            field.SetFocused(radios[i].FieldBehavior, false, false);
+            field.SetFocused(radio.FieldBehavior, false, false);
         }
     }
 
@@ -226,11 +217,11 @@ internal sealed class RadioGroupContext<TValue> : RadioGroupContext
     /// <param name="refused">The radio whose request was refused, which restores its own input.</param>
     public void RestoreSelected(RadioRoot<TValue> refused)
     {
-        for (int i = 0; i < radios.Count; i++)
+        foreach (RadioRoot<TValue> radio in radios)
         {
-            if (!ReferenceEquals(radios[i], refused) && radios[i].Checked)
+            if (!ReferenceEquals(radio, refused) && radio.Checked)
             {
-                radios[i].RestoreCheckedInput();
+                radio.RestoreCheckedInput();
             }
         }
     }

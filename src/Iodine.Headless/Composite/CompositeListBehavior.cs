@@ -1,5 +1,6 @@
 using Iodine.Headless.Interop;
 using Iodine.Headless.Rendering;
+using Iodine.Headless.Utilities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 
@@ -29,7 +30,7 @@ internal sealed class CompositeListBehavior : IDisposable
     private readonly PartIdGenerator idGenerator;
     private readonly Action stateChanged;
     private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly List<CompositeListItemBehavior> items = [];
+    private readonly RegistrationOrder<CompositeListItemBehavior> items = new();
 
     // The audit of 2026-12-01 (Composite F3): the first registered item of each id, the one the list sends and joins.
     private readonly Dictionary<string, CompositeListItemBehavior> firstById = new(StringComparer.Ordinal);
@@ -44,7 +45,6 @@ internal sealed class CompositeListBehavior : IDisposable
     private bool disposed;
     private string? lateId;
     private int nextGuess;
-    private long registrySlots;
 
     // The number of registered items behind an earlier registration of their id; while 0, a removal looks nothing up.
     private int shadowedItems;
@@ -79,8 +79,8 @@ internal sealed class CompositeListBehavior : IDisposable
     // A deterministic measure of the registry's bookkeeping, which CompositeRegistryScalingTests reads instead of a wall
     // time (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
     /// <summary>Gets the number of list slots the item registry's bookkeeping has touched since the behavior was created.</summary>
-    /// <value>Every slot a removal passes over or shifts, plus one per registration.</value>
-    internal long RegistrySlots => registrySlots;
+    /// <value>One per membership test, registration and removal, plus every slot a compaction passes over.</value>
+    internal long RegistrySlots => items.TouchedSlots;
 
     /// <inheritdoc />
     public void Dispose()
@@ -192,8 +192,11 @@ internal sealed class CompositeListBehavior : IDisposable
     /// <param name="item">The item, whose id is set.</param>
     internal void Register(CompositeListItemBehavior item)
     {
-        registrySlots++;
-        items.Add(item);
+        if (!items.Add(item))
+        {
+            return;
+        }
+
         if (firstById.TryAdd(item.Id, item))
         {
             itemsVersion++;
@@ -208,8 +211,6 @@ internal sealed class CompositeListBehavior : IDisposable
     /// <param name="item">The item.</param>
     internal void Unregister(CompositeListItemBehavior item)
     {
-        // List.Remove scans up to the item and shifts the ones after it: every slot.
-        registrySlots += items.Count;
         if (!items.Remove(item))
         {
             return;
@@ -286,11 +287,11 @@ internal sealed class CompositeListBehavior : IDisposable
     // The first remaining registration of an id, after the one that held it left; whether there was one.
     private bool PromoteFirst(string id)
     {
-        for (int i = 0; i < items.Count; i++)
+        foreach (CompositeListItemBehavior item in items)
         {
-            if (string.Equals(items[i].Id, id, StringComparison.Ordinal))
+            if (string.Equals(item.Id, id, StringComparison.Ordinal))
             {
-                firstById[id] = items[i];
+                firstById[id] = item;
                 return true;
             }
         }
@@ -302,9 +303,9 @@ internal sealed class CompositeListBehavior : IDisposable
     {
         firstById.Clear();
         shadowedItems = 0;
-        for (int i = 0; i < items.Count; i++)
+        foreach (CompositeListItemBehavior item in items)
         {
-            if (!firstById.TryAdd(items[i].Id, items[i]))
+            if (!firstById.TryAdd(item.Id, item))
             {
                 shadowedItems++;
             }
@@ -322,11 +323,11 @@ internal sealed class CompositeListBehavior : IDisposable
     {
         CompositeItemRegistration[] registrations = new CompositeItemRegistration[firstById.Count];
         int next = 0;
-        for (int i = 0; i < items.Count; i++)
+        foreach (CompositeListItemBehavior item in items)
         {
-            if (IsSent(items[i]))
+            if (IsSent(item))
             {
-                registrations[next++] = new CompositeItemRegistration(items[i].Id, null) { Index = items[i].ExplicitIndex };
+                registrations[next++] = new CompositeItemRegistration(item.Id, null) { Index = item.ExplicitIndex };
             }
         }
 
@@ -348,9 +349,8 @@ internal sealed class CompositeListBehavior : IDisposable
 
         // Only the first registration of an id is joined, as only it was sent.
         HashSet<string> seen = new(StringComparer.Ordinal);
-        for (int i = 0; i < items.Count; i++)
+        foreach (CompositeListItemBehavior item in items)
         {
-            CompositeListItemBehavior item = items[i];
             item.SetIndex(seen.Add(item.Id) && positions.TryGetValue(item.Id, out int position) ? position : -1);
         }
 

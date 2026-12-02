@@ -106,7 +106,7 @@ public static class RadioRootDataAttributes
 /// initialized.
 /// </para>
 /// </remarks>
-public sealed class RadioRoot<TValue> : PartBase<RadioRootState>
+public sealed class RadioRoot<TValue> : PartBase<RadioRootState>, IRegistrationSlot
 {
     private const string DefaultTag = "span";
     private const string RadioType = "radio";
@@ -145,6 +145,7 @@ public sealed class RadioRoot<TValue> : PartBase<RadioRootState>
     private TValue serializedValue = default!;
     private string? formValue;
     private bool disposed;
+    private int groupSlot = -1;
 
     /// <summary>Initializes a new instance of the <see cref="RadioRoot{TValue}"/> class.</summary>
     public RadioRoot()
@@ -283,6 +284,14 @@ public sealed class RadioRoot<TValue> : PartBase<RadioRootState>
     // RAD-DOM-01: the root always has an id (the generated one, or the control id in native mode).
     /// <inheritdoc />
     protected override bool UsesGeneratedId => true;
+
+    // The radio's slot in its group's registry.
+    /// <inheritdoc />
+    int IRegistrationSlot.RegistrationSlot
+    {
+        get => groupSlot;
+        set => groupSlot = value;
+    }
 
     // For the group: the id the composite item registers and the focus-driven selection names.
     /// <summary>Gets the id of the radio button's element.</summary>

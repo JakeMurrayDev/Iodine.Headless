@@ -1,3 +1,4 @@
+using Iodine.Headless.Utilities;
 using Microsoft.AspNetCore.Components;
 
 namespace Iodine.Headless;
@@ -14,7 +15,7 @@ namespace Iodine.Headless;
 // - Without a list it is inert, unlike a composite item (CMP-STR-02): index -1, nothing registered, a dispose that does not
 //   throw (CMP-STR-03; Base UI's no-op default context, CompositeListContext.ts:18-23).
 /// <summary>The item mechanism of a registration-only list: its registration and the index the list reports for it.</summary>
-internal sealed class CompositeListItemBehavior : IDisposable
+internal sealed class CompositeListItemBehavior : IDisposable, IRegistrationSlot
 {
     private readonly CompositeListContext? list;
     private readonly Action indexChanged;
@@ -46,6 +47,9 @@ internal sealed class CompositeListItemBehavior : IDisposable
     /// <summary>Gets the id the item registered.</summary>
     /// <value>The id the part renders on its element; empty before the first parameter set.</value>
     public string Id { get; private set; } = string.Empty;
+
+    /// <inheritdoc />
+    public int RegistrationSlot { get; set; } = -1;
 
     /// <inheritdoc />
     public void Dispose()

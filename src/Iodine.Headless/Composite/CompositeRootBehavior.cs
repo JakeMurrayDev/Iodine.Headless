@@ -1,5 +1,6 @@
 using Iodine.Headless.Interop;
 using Iodine.Headless.Rendering;
+using Iodine.Headless.Utilities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.JSInterop;
@@ -56,12 +57,17 @@ internal sealed class CompositeRootBehavior : IDisposable
     private readonly Func<Exception, Task> dispatchException;
     private readonly EventCallback onKeyDown;
     private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly List<CompositeItemBehavior> items = [];
+    private readonly RegistrationOrder<CompositeItemBehavior> items = new();
 
     // The audit of 2026-12-01 (Composite F3): the first registered item of each id, the one the root sends and joins, so a
     // lookup by id is O(1) where a scan of the items was O(n) per item.
     private readonly Dictionary<string, CompositeItemBehavior> firstById = new(StringComparer.Ordinal);
-    private readonly List<CompositeItemBehavior> orderedItems = [];
+
+    // The item registries of 2026-12-02 (ADR 16): a removed item leaves a null in the reported order, at its first
+    // occurrence's slot (CompositeItemBehavior.OrderedSlot), so a removal is O(1); the order is compacted when it is read
+    // or when the removed items are half of it. An id the report names twice joins its item twice, as before; a removal
+    // then moves the item's slot to its next occurrence, which List.Remove left in place.
+    private readonly List<CompositeItemBehavior?> orderedItems = [];
     private TaskCompletionSource? readWaitEndedSource;
     private AttributeValue consumerKeyDown;
     private DecidedKey? decidedKeyDown;
@@ -94,7 +100,9 @@ internal sealed class CompositeRootBehavior : IDisposable
 
     private CompositeListOptions? typeaheadList;
     private CompositeItemBehavior? highlightedItem;
-    private long registrySlots;
+    private int orderedRemoved;
+    private int orderedRepeats;
+    private long orderedSlots;
 
     /// <summary>Occurs when the highlighted index the module reports changed, once per change.</summary>
     public event Action<int>? HighlightChanged;
@@ -231,7 +239,18 @@ internal sealed class CompositeRootBehavior : IDisposable
     /// The items whose ids the last report named, in index order, without an item removed since; empty until the first
     /// report, and always empty without <see cref="ReportItems"/>.
     /// </value>
-    public IReadOnlyList<CompositeItemBehavior> OrderedItems => orderedItems;
+    public IReadOnlyList<CompositeItemBehavior> OrderedItems
+    {
+        get
+        {
+            if (orderedRemoved > 0)
+            {
+                CompactOrder();
+            }
+
+            return orderedItems!;
+        }
+    }
 
     /// <summary>Gets the highlighted index the module last reported.</summary>
     /// <value>The index of the item that holds the tab stop; 0 until a report arrives.</value>
@@ -252,8 +271,11 @@ internal sealed class CompositeRootBehavior : IDisposable
     // A deterministic measure of the registry's bookkeeping, which CompositeRegistryScalingTests reads instead of a wall
     // time (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
     /// <summary>Gets the number of list slots the item registry's bookkeeping has touched since the behavior was created.</summary>
-    /// <value>Every slot a removal from the items or from their reported order passes over or shifts, plus one per registration.</value>
-    internal long RegistrySlots => registrySlots;
+    /// <value>
+    /// One per membership test, registration and removal of the items and per removal from their reported order, plus every
+    /// slot a compaction of either passes over.
+    /// </value>
+    internal long RegistrySlots => items.TouchedSlots + orderedSlots;
 
     /// <inheritdoc />
     public void Dispose()
@@ -521,8 +543,11 @@ internal sealed class CompositeRootBehavior : IDisposable
     /// <param name="item">The item, whose registration is set.</param>
     internal void Register(CompositeItemBehavior item)
     {
-        registrySlots++;
-        items.Add(item);
+        if (!items.Add(item))
+        {
+            return;
+        }
+
         if (firstById.TryAdd(item.Registration.Id, item))
         {
             itemsVersion++;
@@ -537,15 +562,12 @@ internal sealed class CompositeRootBehavior : IDisposable
     /// <param name="item">The item.</param>
     internal void Unregister(CompositeItemBehavior item)
     {
-        // List.Remove scans up to the item and shifts the ones after it: every slot of each list.
-        registrySlots += items.Count;
         if (!items.Remove(item))
         {
             return;
         }
 
-        registrySlots += orderedItems.Count;
-        orderedItems.Remove(item);
+        RemoveFromOrder(item);
 
         // An item behind another registration of its id was never sent, so its removal changes nothing sent.
         string id = item.Registration.Id;
@@ -690,9 +712,9 @@ internal sealed class CompositeRootBehavior : IDisposable
             return true;
         }
 
-        for (int i = 0; i < items.Count; i++)
+        foreach (CompositeItemBehavior item in items)
         {
-            if (items[i].HasKeyHandler)
+            if (item.HasKeyHandler)
             {
                 return true;
             }
@@ -708,11 +730,11 @@ internal sealed class CompositeRootBehavior : IDisposable
     // The first remaining registration of an id, after the one that held it left; whether there was one.
     private bool PromoteFirst(string id)
     {
-        for (int i = 0; i < items.Count; i++)
+        foreach (CompositeItemBehavior item in items)
         {
-            if (string.Equals(items[i].Registration.Id, id, StringComparison.Ordinal))
+            if (string.Equals(item.Registration.Id, id, StringComparison.Ordinal))
             {
-                firstById[id] = items[i];
+                firstById[id] = item;
                 return true;
             }
         }
@@ -724,9 +746,9 @@ internal sealed class CompositeRootBehavior : IDisposable
     {
         firstById.Clear();
         shadowedItems = 0;
-        for (int i = 0; i < items.Count; i++)
+        foreach (CompositeItemBehavior item in items)
         {
-            if (!firstById.TryAdd(items[i].Registration.Id, items[i]))
+            if (!firstById.TryAdd(item.Registration.Id, item))
             {
                 shadowedItems++;
             }
@@ -735,6 +757,72 @@ internal sealed class CompositeRootBehavior : IDisposable
 
     private CompositeItemBehavior? FindItem(string? id) =>
         !string.IsNullOrEmpty(id) && firstById.TryGetValue(id, out CompositeItemBehavior? item) ? item : null;
+
+    // Whether the item's first occurrence in the reported order lies before `end`.
+    private bool IsOrderedBefore(CompositeItemBehavior item, int end)
+    {
+        int slot = item.OrderedSlot;
+        return (uint)slot < (uint)end && ReferenceEquals(orderedItems[slot], item);
+    }
+
+    // List.Remove's effect on the reported order: the item's first occurrence goes, a later one stays.
+    private void RemoveFromOrder(CompositeItemBehavior item)
+    {
+        orderedSlots++;
+        int slot = item.OrderedSlot;
+        if (!IsOrderedBefore(item, orderedItems.Count))
+        {
+            return;
+        }
+
+        orderedItems[slot] = null;
+        orderedRemoved++;
+        item.OrderedSlot = -1;
+        if (orderedRepeats > 0)
+        {
+            for (int i = slot + 1; i < orderedItems.Count; i++)
+            {
+                orderedSlots++;
+                if (ReferenceEquals(orderedItems[i], item))
+                {
+                    item.OrderedSlot = i;
+                    orderedRepeats--;
+                    break;
+                }
+            }
+        }
+
+        if (orderedRemoved * 2 >= orderedItems.Count)
+        {
+            CompactOrder();
+        }
+    }
+
+    // The remaining items keep their order; each item's slot is its first occurrence's.
+    private void CompactOrder()
+    {
+        orderedSlots += orderedItems.Count;
+        int next = 0;
+        for (int i = 0; i < orderedItems.Count; i++)
+        {
+            if (orderedItems[i] is not { } item)
+            {
+                continue;
+            }
+
+            bool first = !IsOrderedBefore(item, next);
+            orderedItems[next] = item;
+            if (first)
+            {
+                item.OrderedSlot = next;
+            }
+
+            next++;
+        }
+
+        orderedItems.RemoveRange(next, orderedItems.Count - next);
+        orderedRemoved = 0;
+    }
 
     private CompositeTwin CreateTwin()
     {
@@ -769,11 +857,11 @@ internal sealed class CompositeRootBehavior : IDisposable
         {
             registrations = new CompositeItemRegistration[firstById.Count];
             int next = 0;
-            for (int i = 0; i < items.Count; i++)
+            foreach (CompositeItemBehavior item in items)
             {
-                if (IsSent(items[i]))
+                if (IsSent(item))
                 {
-                    registrations[next++] = items[i].Registration;
+                    registrations[next++] = item.Registration;
                 }
             }
         }
@@ -908,10 +996,21 @@ internal sealed class CompositeRootBehavior : IDisposable
     private void OnItemsChange(IReadOnlyList<string> ids)
     {
         orderedItems.Clear();
+        orderedRemoved = 0;
+        orderedRepeats = 0;
         for (int i = 0; i < ids.Count; i++)
         {
             if (FindItem(ids[i]) is { } item)
             {
+                if (IsOrderedBefore(item, orderedItems.Count))
+                {
+                    orderedRepeats++;
+                }
+                else
+                {
+                    item.OrderedSlot = orderedItems.Count;
+                }
+
                 orderedItems.Add(item);
             }
         }

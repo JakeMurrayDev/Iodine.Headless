@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using Iodine.Headless.Interop;
+using Iodine.Headless.Utilities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.JSInterop;
@@ -25,7 +26,7 @@ namespace Iodine.Headless;
 //   inputs instead (checkbox-group §8, FFI-FRM-24); a commit it starts refreshes every member's input.
 // - ADR 05 Amendments 2026-10-22: EditContext participation through the checked expression.
 /// <summary>The field behavior of a control backed by a hidden checkbox input.</summary>
-internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource
+internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource, IRegistrationSlot
 {
     private const string BlurReport = "blur";
     private const string FocusReport = "focus";
@@ -81,6 +82,7 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource
     private bool rendered;
     private bool initialized;
     private bool disposed;
+    private int groupMemberSlot = -1;
 
     /// <summary>Initializes a new instance of the <see cref="CheckableFieldBehavior"/> class.</summary>
     /// <param name="ownId">The id the control's labelable element renders when neither its field nor the consumer gives one.</param>
@@ -171,6 +173,10 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource
     /// <value>The group's refresh of its members' inputs, or <see langword="null"/> to refresh the control's own input.</value>
     public Func<Task>? GroupRefresh { get; set; }
 
+    /// <summary>Gets or sets the identity the control registered with its checkbox group, which the group's form projection lists.</summary>
+    /// <value>The identity, or <see langword="null"/> for a member without one, which the projection never lists.</value>
+    public string? GroupIdentity { get; set; }
+
     /// <summary>Gets a value indicating whether the control shows its value as ticked.</summary>
     /// <value>The value the control last took.</value>
     public bool Checked => parameters.Checked;
@@ -182,6 +188,14 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource
     /// <summary>Gets a task that completes when the form module is attached to the root and the hidden input.</summary>
     /// <value>The attach task, for the fixtures.</value>
     public Task TwinAttached => attachedSource.Task;
+
+    // The control's slot in its checkbox group's member registry.
+    /// <inheritdoc />
+    int IRegistrationSlot.RegistrationSlot
+    {
+        get => groupMemberSlot;
+        set => groupMemberSlot = value;
+    }
 
     /// <inheritdoc />
     public void Dispose()

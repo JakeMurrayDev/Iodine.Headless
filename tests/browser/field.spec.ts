@@ -1002,6 +1002,15 @@ test.describe('useLabel', () => {
       for (const outerMatchingId of [false, true]) {
         test(`focuses the trigger in its shadow root without opening the popup (outer matching ID: ${outerMatchingId})`, { tag: '@coverage' }, async ({ page, mode }) => {
           const fixture = await gotoPopupFixture(page, mode, fixtureName, label ? { label } : {});
+          // Base UI renders into the shadow root from the start; the move stands in for that. A part that mounts after
+          // the move cannot attach on Server, because Blazor looks element references up in the document, which no page
+          // Blazor renders meets. The Select mounts its closed popup when its trigger first takes focus, so the trigger
+          // takes focus once before the move and the popup's items attach first; the label's click then mounts nothing.
+          const trigger = page.getByRole('combobox');
+          await trigger.focus();
+          await settlePopup(fixture);
+          await trigger.blur();
+          await settlePopup(fixture);
           const host = await moveIntoShadowRoot(fixture, outerMatchingId);
 
           await host.getByText('Country', { exact: true }).click();
@@ -1025,6 +1034,8 @@ test.describe('useLabel', () => {
   // FFI-PTR-04, FFI-ALG-08 (2026-12-02): a Combobox without a Field (`?field=none`), its label moved into a shadow root.
   test('focuses a control in the light DOM from a label in a shadow root', { tag: '@coverage' }, async ({ page, mode }) => {
     const fixture = await gotoPopupFixture(page, mode, 'combobox-use-label', { field: 'none' });
+    // As above: every attach lands before the spec moves the parts.
+    await settlePopup(fixture);
     await fixture.getByText('Country', { exact: true }).evaluate((label) => {
       const host = document.createElement('div');
       host.setAttribute('data-label-host', '');
@@ -1041,6 +1052,8 @@ test.describe('useLabel', () => {
 
   test('focuses a control in an ancestor shadow root from a label in a nested shadow root', { tag: '@coverage' }, async ({ page, mode }) => {
     const fixture = await gotoPopupFixture(page, mode, 'combobox-use-label', { field: 'none' });
+    // As above: every attach lands before the spec moves the parts.
+    await settlePopup(fixture);
     const trigger = page.getByRole('combobox');
     await fixture.getByText('Country', { exact: true }).evaluate((label, triggerId) => {
       const trigger = document.getElementById(triggerId)!;
@@ -1072,6 +1085,8 @@ test.describe('useLabel', () => {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     const fixture = await gotoPopupFixture(page, mode, 'select-use-label', { label: 'field' });
+    // As above: every attach lands before the spec moves the parts.
+    await settlePopup(fixture);
 
     const windowErrors = await fixture.getByText('Country', { exact: true }).evaluate(async (label) => {
       const trigger = document.querySelector('[role="combobox"]')!;

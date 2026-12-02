@@ -56,6 +56,7 @@ import { forceEnding } from './transitions';
 import {
   attachTarget,
   createTwinChannel,
+  disposeOnLost,
   parseOptions,
   resolveReference,
   type DotNetTwin,
@@ -1560,13 +1561,14 @@ export function attach(
   if (options.role === 'indent') {
     return attachIndent(element, options);
   }
+  const channel = createTwinChannel(twinReference);
   if (options.role === 'popup') {
-    return attachPopup(element, options, createTwinChannel(twinReference));
+    return disposeOnLost(channel, attachPopup(element, options, channel));
   }
   if (options.role === 'swipe-area') {
-    return attachSwipeArea(element, options, createTwinChannel(twinReference), references, captures);
+    return disposeOnLost(channel, attachSwipeArea(element, options, channel, references, captures));
   }
-  return attachViewport(element, options, createTwinChannel(twinReference), references, captures);
+  return disposeOnLost(channel, attachViewport(element, options, channel, references, captures));
 }
 
 // ---------------------------------------------------------------------------------------------------------------

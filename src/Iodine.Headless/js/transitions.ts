@@ -23,6 +23,7 @@ import { eventInfo } from './event-info';
 import { styleWriter, type StyleLayer } from './dom';
 import {
   createTwinChannel,
+  disposeOnLost,
   parseOptions,
   resolveElement,
   type DotNetTwin,
@@ -1251,5 +1252,5 @@ export function attach(
     }
   };
   element[attachedHandle] = handle;
-  return handle;
+  return disposeOnLost(twin, handle);
 }

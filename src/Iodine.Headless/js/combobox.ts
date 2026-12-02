@@ -29,6 +29,7 @@ import { isInteractiveElement, isTypeableElement, watchPressRequest } from './in
 import type { Platform } from './platform';
 import {
   createTwinChannel,
+  disposeOnLost,
   parseOptions,
   resolveElement,
   resolveReference,
@@ -1585,7 +1586,7 @@ export function createAttach(platform: Platform): typeof attach {
       },
     };
     element[handleKey] = owned;
-    return owned;
+    return disposeOnLost(channel, owned);
   };
 }
 

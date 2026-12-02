@@ -13,6 +13,7 @@
 import { platform } from './platform';
 import {
   createTwinChannel,
+  disposeOnLost,
   parseOptions,
   resolveElement,
   type DotNetTwin,
@@ -1340,7 +1341,7 @@ export function attach(
   element.addEventListener('click', onClick);
   apply();
 
-  return {
+  return disposeOnLost(twin, {
     update(nextOptionsJson: string) {
       if (disposed) {
         return;
@@ -1361,7 +1362,7 @@ export function attach(
       supersedeProbe = noop;
       stopSourceObserver();
     },
-  };
+  });
 }
 
 // ---------------------------------------------------------------------------------------------------------------

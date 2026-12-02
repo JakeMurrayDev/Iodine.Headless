@@ -25,6 +25,7 @@ import { platform } from './platform';
 import {
   attachTarget,
   createTwinChannel,
+  disposeOnLost,
   parseOptions,
   resolveReference,
   type DotNetTwin,
@@ -477,7 +478,8 @@ export function attach(
   if (existing) {
     return existing;
   }
-  const handle = attachTrigger(element, options, createTwinChannel(twinReference), twinReference);
+  const channel = createTwinChannel(twinReference);
+  const handle = attachTrigger(element, options, channel, twinReference);
   const wrapped: TwinHandle = {
     update(nextOptionsJson, nextReferences, nextCaptures) {
       handle.update(nextOptionsJson, nextReferences, nextCaptures);
@@ -490,5 +492,5 @@ export function attach(
     },
   };
   element[attachedHandle] = wrapped;
-  return wrapped;
+  return disposeOnLost(channel, wrapped);
 }

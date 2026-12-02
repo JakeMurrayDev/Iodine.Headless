@@ -9,6 +9,7 @@ import { decide } from './decide';
 import { eventInfo, type EventInfo } from './event-info';
 import {
   createTwinChannel,
+  disposeOnLost,
   parseOptions,
   resolveElement,
   type DotNetTwin,
@@ -621,7 +622,7 @@ export function attach(
   if ('read' in handle) {
     wrapper.read = (handle as FormElementTwinHandle).read;
   }
-  return wrapper;
+  return disposeOnLost(channel, wrapper);
 }
 
 // FLD-EVT-01..07, FLD-FOC-01..04, FLD-KEY-01, FFI-ALG-16, FFI-STA-09, FFI-FOC-05, FFI-EDGE-06/07, FLD-API-15/16.

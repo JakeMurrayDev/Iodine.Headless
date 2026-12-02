@@ -38,6 +38,7 @@ import { platform } from './platform';
 import { setAligned } from './positioning';
 import {
   createTwinChannel,
+  disposeOnLost,
   parseOptions,
   resolveElement,
   resolveReference,
@@ -946,7 +947,7 @@ function attachPositioner(element: SelectElement, initial: SelectOptions, twinRe
     scheduleArrowVisibility();
   }
   sync();
-  return handle;
+  return disposeOnLost(twin, handle);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1171,7 +1172,7 @@ function attachTrigger(element: SelectElement, initial: SelectOptions, twinRefer
     },
   };
   element[triggerHandle] = handle;
-  return handle;
+  return disposeOnLost(twin, handle);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

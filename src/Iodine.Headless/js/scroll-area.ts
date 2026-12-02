@@ -8,6 +8,7 @@ import { getFiniteAnimations } from './transitions';
 import {
   attachTarget,
   createTwinChannel,
+  disposeOnLost,
   parseOptions,
   resolveReference,
   type AttachTarget,
@@ -1290,7 +1291,7 @@ export function attach(
     state.queueMeasure();
   }
 
-  return {
+  return disposeOnLost(state.twin, {
     update(nextJson, nextReferences, nextCaptures) {
       if (disposed) {
         return;
@@ -1353,5 +1354,5 @@ export function attach(
         state.queueMeasure();
       }
     },
-  };
+  });
 }

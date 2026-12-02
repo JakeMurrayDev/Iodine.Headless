@@ -176,6 +176,33 @@ export function createTwinChannel(twin: DotNetTwin): TwinChannel {
   };
 }
 
+// The sweep of 2026-12-02 (ADR 04 Amendments 2026-12-02): each module hands the handle it returns to C# here, so a lost
+// circuit stops the handle's listeners, observers and timers. The loss can also follow C#'s own dispose (a report rejected
+// because the reference was already disposed), so the handle's dispose runs once; the handle stays the object passed in,
+// since modules compare it with the one they stored on the element.
+/**
+ * Disposes `handle` when `channel` learns its twin is gone, and makes its `dispose` run once.
+ * @param channel The handle's channel, or `undefined` for a handle that has none (it is then returned as it is).
+ * @param handle The handle the module returns to C#.
+ * @returns `handle`.
+ */
+export function disposeOnLost<T extends { dispose(): void }>(channel: TwinChannel | null | undefined, handle: T): T {
+  if (!channel) {
+    return handle;
+  }
+  const dispose = handle.dispose;
+  let disposed = false;
+  handle.dispose = function disposeOnce(this: T) {
+    if (disposed) {
+      return;
+    }
+    disposed = true;
+    dispose.call(this);
+  };
+  channel.onLost(() => handle.dispose());
+  return handle;
+}
+
 // ADR 04 Amendments 2026-10-28 (design point 9 of M4 track 8): the shadow roots the `portal` module moved nodes into,
 // counted per registration and kept on `globalThis`, so every bundle of the library reads the one page-global map. ADR 04
 // Amendments 2026-11-26 (issue 316; design point 5 (a), chosen by the user 2026-11-26): the documents of same-origin frames

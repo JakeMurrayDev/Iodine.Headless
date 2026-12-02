@@ -34,6 +34,7 @@ import {
 import {
   attachTarget,
   createTwinChannel,
+  disposeOnLost,
   parseOptions,
   resolveReference,
   type AttachTarget,
@@ -355,10 +356,14 @@ export function attach(
   }
 
   switch (options.part) {
-    case 'viewport':
-      return attachViewport(element, options, createTwinChannel(dotNetRef), references, captures);
-    case 'root':
-      return attachRoot(element, options, createTwinChannel(dotNetRef));
+    case 'viewport': {
+      const channel = createTwinChannel(dotNetRef);
+      return disposeOnLost(channel, attachViewport(element, options, channel, references, captures));
+    }
+    case 'root': {
+      const channel = createTwinChannel(dotNetRef);
+      return disposeOnLost(channel, attachRoot(element, options, channel));
+    }
     case 'content':
       return attachContent(element, options, references, captures);
     default:

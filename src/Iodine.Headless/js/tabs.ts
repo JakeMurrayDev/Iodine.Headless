@@ -29,6 +29,7 @@ import { decide } from './decide';
 import { eventInfo } from './event-info';
 import {
   createTwinChannel,
+  disposeOnLost,
   parseOptions,
   resolveElement,
   type DotNetTwin,
@@ -713,7 +714,7 @@ function attachList(element: TabsElement, initialOptions: TabsOptions, twinRefer
     }
   }
 
-  return handle;
+  return disposeOnLost(twin, handle);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -795,7 +796,7 @@ function attachIndicator(element: TabsElement, initialOptions: TabsOptions, twin
   } else {
     measure();
   }
-  return handle;
+  return disposeOnLost(twin, handle);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

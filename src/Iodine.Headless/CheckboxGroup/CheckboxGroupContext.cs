@@ -1,3 +1,4 @@
+using Iodine.Headless.Utilities;
 using Microsoft.AspNetCore.Components;
 
 namespace Iodine.Headless;
@@ -10,7 +11,7 @@ namespace Iodine.Headless;
 internal sealed class CheckboxGroupContext
 {
     private readonly List<Action> listeners = [];
-    private readonly List<Member> members = [];
+    private readonly RegistrationOrder<CheckableFieldBehavior> members = new();
 
     /// <summary>Initializes a new instance of the <see cref="CheckboxGroupContext"/> class.</summary>
     /// <param name="initialValue">The group's value at its first render.</param>
@@ -55,6 +56,12 @@ internal sealed class CheckboxGroupContext
     /// <value>The scope, or <see langword="null"/> outside a field; a box that shares it claims no control id.</value>
     public LabelableScope? Scope { get; set; }
 
+    // A deterministic measure of the registry's bookkeeping, which CheckboxGroupRegistryScalingTests reads instead of a wall
+    // time (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the member registry's bookkeeping has touched since the context was created.</summary>
+    /// <value>One per membership test, addition and removal, plus every slot a compaction passes over.</value>
+    internal long RegistrySlots => members.TouchedSlots;
+
     // CKG §8 (the validation registry keyed by identity): the members whose hidden inputs are the field's validation inputs,
     // in registration order, with the identity each registered for the form projection (CKG-FRM-03).
     /// <summary>Adds or updates a member whose hidden input is one of its field's validation inputs.</summary>
@@ -62,31 +69,14 @@ internal sealed class CheckboxGroupContext
     /// <param name="identity">The member's identity, or <see langword="null"/> when it has none, which the projection never lists.</param>
     public void RegisterMember(CheckableFieldBehavior behavior, string? identity)
     {
-        for (int i = 0; i < members.Count; i++)
-        {
-            if (ReferenceEquals(members[i].Behavior, behavior))
-            {
-                members[i] = new Member(behavior, identity);
-                return;
-            }
-        }
-
-        members.Add(new Member(behavior, identity));
+        // A registered member keeps its place and takes the new identity.
+        behavior.GroupIdentity = identity;
+        members.Add(behavior);
     }
 
     /// <summary>Removes a member added with <see cref="RegisterMember"/>.</summary>
     /// <param name="behavior">The member's field behavior.</param>
-    public void UnregisterMember(CheckableFieldBehavior behavior)
-    {
-        for (int i = 0; i < members.Count; i++)
-        {
-            if (ReferenceEquals(members[i].Behavior, behavior))
-            {
-                members.RemoveAt(i);
-                return;
-            }
-        }
-    }
+    public void UnregisterMember(CheckableFieldBehavior behavior) => members.Remove(behavior);
 
     // DP6 for a group: a commit reads every member input's native state from a fresh report.
     /// <summary>Brings the native state of every member's hidden input up to date.</summary>
@@ -98,18 +88,19 @@ internal sealed class CheckboxGroupContext
             return Task.CompletedTask;
         }
 
-        if (members.Count == 1)
+        Task[]? refreshes = members.Count == 1 ? null : new Task[members.Count];
+        int next = 0;
+        foreach (CheckableFieldBehavior member in members)
         {
-            return members[0].Behavior.RefreshInputAsync();
+            if (refreshes is null)
+            {
+                return member.RefreshInputAsync();
+            }
+
+            refreshes[next++] = member.RefreshInputAsync();
         }
 
-        Task[] refreshes = new Task[members.Count];
-        for (int i = 0; i < members.Count; i++)
-        {
-            refreshes[i] = members[i].Behavior.RefreshInputAsync();
-        }
-
-        return AwaitInTurnAsync(refreshes);
+        return refreshes is null ? Task.CompletedTask : AwaitInTurnAsync(refreshes);
     }
 
     // CKG-FRM-03; checkbox-group/CheckboxGroup.tsx:100-118 (getFormValue).
@@ -121,9 +112,9 @@ internal sealed class CheckboxGroupContext
         List<string> projected = [];
         foreach (string entry in value)
         {
-            foreach (Member member in members)
+            foreach (CheckableFieldBehavior member in members)
             {
-                if (string.Equals(member.Identity, entry, StringComparison.Ordinal) && member.Behavior.Checked && member.Behavior.ValidationInput.State.Eligible)
+                if (string.Equals(member.GroupIdentity, entry, StringComparison.Ordinal) && member.Checked && member.ValidationInput.State.Eligible)
                 {
                     projected.Add(entry);
                     break;
@@ -193,6 +184,4 @@ internal sealed class CheckboxGroupContext
             }
         }
     }
-
-    private readonly record struct Member(CheckableFieldBehavior Behavior, string? Identity);
 }

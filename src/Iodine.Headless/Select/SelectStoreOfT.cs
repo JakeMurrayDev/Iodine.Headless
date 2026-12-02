@@ -27,7 +27,7 @@ internal sealed class SelectStore<TValue> : SelectStore
     private static readonly bool s_nullableValue = ValueNull.IsNull(default(TValue));
 
     private readonly Dictionary<string, SelectItemRegistration<TValue>> items = new(StringComparer.Ordinal);
-    private readonly List<SelectItemRegistration<TValue>> registrationOrder = [];
+    private readonly RegistrationOrder<SelectItemRegistration<TValue>> registrationOrder = new();
     private string[] orderedIds = [];
     private ItemSlot<TValue>[] slots = [];
     private int publishedCount;
@@ -115,6 +115,12 @@ internal sealed class SelectStore<TValue> : SelectStore
     /// <summary>Gets the item values in rendered order.</summary>
     public ReadOnlySpan<ItemSlot<TValue>> Slots => slots;
 
+    // A deterministic measure of the registration order's bookkeeping, which SelectRegistryScalingTests reads instead of a
+    // wall time (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the registration order's bookkeeping has touched since the store was created.</summary>
+    /// <value>One per membership test, registration and removal, plus every slot a compaction passes over.</value>
+    internal long RegistrySlots => registrationOrder.TouchedSlots;
+
     /// <summary>Records whether the root's default value was supplied at its first parameter set.</summary>
     /// <param name="supplied">Whether <c>DefaultValue</c> was supplied.</param>
     public void SetDefaultSupplied(bool supplied)
@@ -187,10 +193,7 @@ internal sealed class SelectStore<TValue> : SelectStore
     public void Register(SelectItemRegistration<TValue> registration)
     {
         items[registration.Id] = registration;
-        if (!registrationOrder.Contains(registration))
-        {
-            registrationOrder.Add(registration);
-        }
+        registrationOrder.Add(registration);
     }
 
     /// <summary>Unregisters an item, unless another registration has since taken its id.</summary>
@@ -755,9 +758,9 @@ internal sealed class SelectStore<TValue> : SelectStore
             yield break;
         }
 
-        for (int i = 0; i < registrationOrder.Count; i++)
+        foreach (SelectItemRegistration<TValue> registration in registrationOrder)
         {
-            yield return registrationOrder[i];
+            yield return registration;
         }
     }
 
@@ -798,7 +801,7 @@ internal sealed class SelectStore<TValue> : SelectStore
 /// <summary>What a select item registers with its store: its id, its value and what activation and placement read.</summary>
 /// <typeparam name="TValue">The type of the select's values.</typeparam>
 /// <param name="id">The id the item renders.</param>
-internal sealed class SelectItemRegistration<TValue>(string id)
+internal sealed class SelectItemRegistration<TValue>(string id) : IRegistrationSlot
 {
     /// <summary>Gets the id the item renders.</summary>
     public string Id { get; } = id;
@@ -817,6 +820,9 @@ internal sealed class SelectItemRegistration<TValue>(string id)
 
     /// <summary>Gets or sets the item's index in rendered order, or -1 before the list reported it.</summary>
     public int Index { get; set; } = -1;
+
+    /// <inheritdoc />
+    public int RegistrationSlot { get; set; } = -1;
 
     /// <summary>
     /// Gets or sets the item's activation: its consumer <c>onclick</c>, then the commit when the second argument is

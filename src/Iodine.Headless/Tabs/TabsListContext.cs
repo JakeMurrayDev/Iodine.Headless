@@ -1,4 +1,5 @@
 using Iodine.Headless.Interop;
+using Iodine.Headless.Utilities;
 using Microsoft.AspNetCore.Components;
 
 namespace Iodine.Headless;
@@ -10,7 +11,7 @@ namespace Iodine.Headless;
 /// <summary>The registry a tab list shares with the tabs and indicators rendered inside it.</summary>
 internal sealed class TabsListContext
 {
-    private readonly List<TabsTabEntry> tabs = [];
+    private readonly RegistrationOrder<TabsTabEntry> tabs = new();
     private readonly Action handlersChanged;
 
     /// <summary>Initializes a new instance of the <see cref="TabsListContext"/> class.</summary>
@@ -26,9 +27,9 @@ internal sealed class TabsListContext
     {
         get
         {
-            for (int i = 0; i < tabs.Count; i++)
+            foreach (TabsTabEntry tab in tabs)
             {
-                if (tabs[i].HasConsumerClick)
+                if (tab.HasConsumerClick)
                 {
                     return true;
                 }
@@ -44,9 +45,9 @@ internal sealed class TabsListContext
     {
         get
         {
-            for (int i = 0; i < tabs.Count; i++)
+            foreach (TabsTabEntry tab in tabs)
             {
-                if (tabs[i].HasConsumerFocus)
+                if (tab.HasConsumerFocus)
                 {
                     return true;
                 }
@@ -55,6 +56,12 @@ internal sealed class TabsListContext
             return false;
         }
     }
+
+    // A deterministic measure of the registry's bookkeeping, which TabsRegistryScalingTests reads instead of a wall time
+    // (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the tab registry's bookkeeping has touched since the context was created.</summary>
+    /// <value>One per membership test, registration and removal, plus every slot a compaction passes over.</value>
+    internal long RegistrySlots => tabs.TouchedSlots;
 
     /// <summary>Throws the error of a tab or indicator rendered outside a tab list.</summary>
     /// <param name="context">The cascaded context, or <see langword="null"/>.</param>
@@ -101,11 +108,11 @@ internal sealed class TabsListContext
             return null;
         }
 
-        for (int i = 0; i < tabs.Count; i++)
+        foreach (TabsTabEntry tab in tabs)
         {
-            if (string.Equals(tabs[i].ElementId, id, StringComparison.Ordinal))
+            if (string.Equals(tab.ElementId, id, StringComparison.Ordinal))
             {
-                return tabs[i];
+                return tab;
             }
         }
 
@@ -127,7 +134,7 @@ internal sealed class TabsListContext
 
 // The List reaches a generic Tab through this entry: the activation the module reports names the Tab by its element id.
 /// <summary>A tab as its list's registry sees it, independent of the type of its value.</summary>
-internal abstract class TabsTabEntry
+internal abstract class TabsTabEntry : IRegistrationSlot
 {
     /// <summary>Gets the id of the tab's element.</summary>
     /// <value>The consumer's id or the generated one.</value>
@@ -145,6 +152,9 @@ internal abstract class TabsTabEntry
     /// <summary>Gets a value indicating whether the consumer gave the tab an <c>onfocus</c>.</summary>
     /// <value><see langword="true"/> while the tab has one.</value>
     public abstract bool HasConsumerFocus { get; }
+
+    /// <inheritdoc />
+    public int RegistrationSlot { get; set; } = -1;
 
     /// <summary>Runs an activation inside the dispatch: the consumer's handler for the event, then the request.</summary>
     /// <param name="snapshot">The <c>click</c> or <c>focusin</c>.</param>

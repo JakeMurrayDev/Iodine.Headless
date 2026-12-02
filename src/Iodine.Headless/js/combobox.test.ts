@@ -1323,7 +1323,7 @@ describe('keys typed before the popup input takes the focus (port)', () => {
     inputFake: FakeTwin;
   }
 
-  function setup(overrides: Partial<ComboboxOptions> = {}): { trigger: HTMLButtonElement; fake: FakeTwin; open: () => Opened; seen: string[] } {
+  function setup(overrides: Partial<ComboboxOptions> = {}): { trigger: HTMLButtonElement; handle: TwinHandle; fake: FakeTwin; open: () => Opened; seen: string[] } {
     const trigger = document.createElement('button');
     trigger.id = 'trigger';
     trigger.setAttribute('aria-expanded', 'false');
@@ -1331,7 +1331,8 @@ describe('keys typed before the popup input takes the focus (port)', () => {
     outside.id = 'outside';
     document.body.append(trigger, outside);
     const fake = createFakeTwin();
-    handles.push(attach(trigger, options({ part: 'trigger', insidePopup: true, ...overrides }), fake.twin));
+    const handle = attach(trigger, options({ part: 'trigger', insidePopup: true, ...overrides }), fake.twin);
+    handles.push(handle);
     // Every keydown that reaches the document, by its target: a kept key is stopped on the trigger.
     const seen: string[] = [];
     const onKey = (event: KeyboardEvent): void => {
@@ -1354,7 +1355,7 @@ describe('keys typed before the popup input takes the focus (port)', () => {
       handles.push(createAttach(desktop)(input, options({ insidePopup: true, open: true, mounted: true, popupId: 'popup' }), inputFake.twin));
       return { popup, input, inputFake };
     };
-    return { trigger, fake, open, seen };
+    return { trigger, handle, fake, open, seen };
   }
 
   function press(trigger: HTMLElement, pointerType = 'mouse'): void {
@@ -1409,10 +1410,11 @@ describe('keys typed before the popup input takes the focus (port)', () => {
     input.focus();
     await Promise.resolve();
 
+    // The input's Home moves the caret to the start and stops (CMB-KEY-06), so the Delete after it removes the first letter.
     expect([input.value, texts(inputFake).map(([text]) => text), seen]).toEqual([
       'a',
       ['b', 'bx', 'b', 'ba', 'a'],
-      ['input:b', 'input:x', 'input:Backspace', 'input:q', 'input:a', 'input:Home', 'input:Delete', 'input:ArrowDown'],
+      ['input:b', 'input:x', 'input:Backspace', 'input:q', 'input:a', 'input:Delete', 'input:ArrowDown'],
     ]);
   });
 
@@ -1429,18 +1431,22 @@ describe('keys typed before the popup input takes the focus (port)', () => {
     expect([passed.map((event) => event.defaultPrevented), kept.defaultPrevented, input.value]).toEqual([[false, false, false], true, 'A']);
   });
 
-  it('port: Tab, a focus move out of the popup, or a second press drops the kept keys', async () => {
+  it('port: Tab, a focus move out of the popup, a second press, or a close after the open drops the kept keys', async () => {
     const results: Array<[boolean, string]> = [];
-    for (const leave of ['tab', 'focus', 'press'] as const) {
-      const { trigger, open } = setup();
+    for (const leave of ['tab', 'focus', 'press', 'close'] as const) {
+      const { trigger, handle, open } = setup();
       press(trigger);
       const kept = key(trigger, 'a');
       if (leave === 'tab') {
         key(trigger, 'Tab');
       } else if (leave === 'focus') {
         document.getElementById('outside')!.focus();
-      } else {
+      } else if (leave === 'press') {
         press(trigger);
+      } else {
+        // C#'s updates: the open, then a close (an outside press, say) before the input took the focus.
+        handle.update(options({ part: 'trigger', insidePopup: true, open: true }));
+        handle.update(options({ part: 'trigger', insidePopup: true, open: false }));
       }
       const { input } = open();
       input.focus();
@@ -1450,6 +1456,7 @@ describe('keys typed before the popup input takes the focus (port)', () => {
     }
 
     expect(results).toEqual([
+      [true, ''],
       [true, ''],
       [true, ''],
       [true, ''],

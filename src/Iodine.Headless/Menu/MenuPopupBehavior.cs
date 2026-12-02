@@ -267,8 +267,9 @@ internal sealed class MenuPopupBehavior : IAsyncDisposable
 
             // MenuFilterSubmenuRoot.tsx:203-213 (MNU-KEY-32): a filterable submenu's close key closes it with the
             // list-navigation reason; the module returns focus to the parent.
-            filterModule.Twin.SubmenuKey += report => _ = invokeAsync(() =>
-                menu.RequestOpenAsync(report.Open, new OpenChangeEventDetails(EventReason.ListNavigation, report.Event)));
+            filterModule.Twin.SubmenuKey += report => ConsumerTasks.Observe(
+                invokeAsync(() => menu.RequestOpenAsync(report.Open, new OpenChangeEventDetails(EventReason.ListNavigation, report.Event))),
+                dispatchException);
         }
     }
 
@@ -539,7 +540,8 @@ internal sealed class MenuPopupBehavior : IAsyncDisposable
         {
             transitions = new TransitionsTwin(jsRuntime);
             transitions.StatusChanged += change => root?.MirrorStatus(change.Status);
-            transitions.TransitionCompleted += opened => _ = invokeAsync(() => root!.CompleteTransitionAsync(opened));
+            // The sweep of 2026-12-02: an OnOpenChangeComplete that fails reaches the part (ADR 05 Amendments 2026-12-02).
+            transitions.TransitionCompleted += opened => ConsumerTasks.Observe(invokeAsync(() => root!.CompleteTransitionAsync(opened)), dispatchException);
         }
 
         if (transitionsHandle is null)

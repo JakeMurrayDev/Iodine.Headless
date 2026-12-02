@@ -101,7 +101,9 @@ public sealed class MenuInput : PartBase<MenuInputState>
         filterSubscription = current.Subscribe(RequestRender);
         inputRegistration = current.RegisterInput();
         module = new MenuFilterModuleAttachment(JSRuntime);
-        module.Twin.ValueChanged += change => _ = InvokeAsync(() => RequestQueryAsync(current, change));
+        // The sweep of 2026-12-02 (ADR 05 Amendments 2026-12-02): a report's failure, the consumer's OnValueChange or
+        // OnOpenChange among it, reaches the part instead of a discarded task.
+        module.Twin.ValueChanged += change => ConsumerTasks.Observe(InvokeAsync(() => RequestQueryAsync(current, change)), this);
         module.Twin.HighlightedChanged += highlighted => _ = InvokeAsync(() => SetHighlighted(highlighted));
 
         // MenuRoot.tsx:622-638 (M5 track 12, granted by the orchestrator 2026-11-11): under virtual focus the Input holds
@@ -118,8 +120,9 @@ public sealed class MenuInput : PartBase<MenuInputState>
 
         // MNU-KEY-26 (useMenuFilterKeyDown.ts:179-192): Shift+Tab in the input closes the menu with focus-out; the focus
         // manager returns focus on the close.
-        module.Twin.FocusedOut += report => _ = InvokeAsync(() =>
-            RootContext.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut, report.Event)));
+        module.Twin.FocusedOut += report => ConsumerTasks.Observe(
+            InvokeAsync(() => RootContext.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut, report.Event))),
+            this);
         base.OnInitialized();
     }
 

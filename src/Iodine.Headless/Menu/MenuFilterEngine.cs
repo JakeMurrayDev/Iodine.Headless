@@ -707,7 +707,14 @@ internal sealed class MenuFilterRootContext
         if (closed && provider.Value.Length > 0)
         {
             closeQuery = provider.Value;
-            _ = ResetOnCloseAsync();
+
+            // The sweep of 2026-12-02 (ADR 05 Amendments 2026-12-02): the reset's query request, the consumer's
+            // OnValueChange among it, fails into the provider instead of a discarded task.
+            Task reset = ResetOnCloseAsync();
+            if (provider.Owner is { } owner)
+            {
+                ConsumerTasks.Observe(reset, owner);
+            }
         }
         else if ((isOpen || !mounted.Value) && closeQuery is not null)
         {

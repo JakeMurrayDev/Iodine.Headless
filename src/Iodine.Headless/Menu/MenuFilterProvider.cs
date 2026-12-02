@@ -144,7 +144,11 @@ internal sealed class MenuFilterProviderContext
     /// <summary>Initializes a new instance of the <see cref="MenuFilterProviderContext"/> class.</summary>
     /// <param name="logger">The logger of the query's development warnings, or <see langword="null"/>.</param>
     /// <param name="owner">The provider, which takes the failures of the query callback's rests; or <see langword="null"/>.</param>
-    public MenuFilterProviderContext(ILogger? logger, IConsumerTaskOwner? owner = null) => query = new Controlled<string>("MenuFilterProvider", "value", logger, owner);
+    public MenuFilterProviderContext(ILogger? logger, IConsumerTaskOwner? owner = null)
+    {
+        query = new Controlled<string>("MenuFilterProvider", "value", logger, owner);
+        Owner = owner;
+    }
 
     private MenuFilterProviderContext()
     {
@@ -155,6 +159,10 @@ internal sealed class MenuFilterProviderContext
 
     /// <summary>Gets a value indicating whether this instance stands for no provider.</summary>
     public bool IsConsumed => query is null;
+
+    /// <summary>Gets the provider, which takes the failures of the query requests no part's dispatch observes.</summary>
+    /// <value>The provider, or <see langword="null"/> for <see cref="Consumed"/>.</value>
+    public IConsumerTaskOwner? Owner { get; }
 
     /// <summary>Gets the consumer's filter, or <see langword="null"/>.</summary>
     public Func<string, string, bool>? Filter { get; private set; }

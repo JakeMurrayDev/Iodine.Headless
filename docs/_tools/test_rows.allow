@@ -3,8 +3,3 @@
 # `python3 docs/_tools/test_rows.py` (CI: docs-lint, build-and-test) fails on an unresolved title missing here and on a line
 # here that no longer matches one. Porting a gap removes its line; a new citation with no port test is ported, mapped with a
 # dated note (ADR 13 §3), or added here with a line in docs/_qa-notes.md saying why.
-docs/architecture/shared-utilities.md	UTL-STA-37	L3	subscribes to the provided matchMedia and updates on change
-docs/architecture/shared-utilities.md	UTL-STA-38	L3	returns defaultMatches when matchMedia is unavailable
-docs/architecture/shared-utilities.md	UTL-STA-39	L3	subscribes to the provided matchMedia and updates on change
-docs/architecture/shared-utilities.md	UTL-STA-40	L3	uses ssrMatchMedia for the server snapshot
-docs/architecture/shared-utilities.md	UTL-STA-40	L3	uses the client matchMedia result as the server snapshot when noSsr is set

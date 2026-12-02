@@ -536,7 +536,8 @@ public sealed class SliderRoot : PartBase<SliderRootState>
         return [RangeMath.Clamp(raw.TryGetValue(out double number) ? number : min, min, max)];
     }
 
-    // SLD-STA-09 (areValuesEqual): a number by `===`, a list by length and `===` per element; the kinds never match.
+    // SLD-STA-09 (areValuesEqual): a number by `===`, a list by length and areArraysEqual's default, Object.is per element
+    // (Equality.Is: NaN equals NaN, -0 differs from 0); the kinds never match.
     internal static bool SameRaw(SliderValues candidate, SliderValues current)
     {
         if (candidate.TryGetValue(out double a))
@@ -561,7 +562,7 @@ public sealed class SliderRoot : PartBase<SliderRootState>
 
         for (int i = 0; i < left.Count; i++)
         {
-            if (left[i] != right[i])
+            if (!Equality.Is(left[i], right[i]))
             {
                 return false;
             }

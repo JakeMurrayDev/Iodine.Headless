@@ -273,6 +273,16 @@ internal sealed record InteractionsClickOptions
     /// <value><see langword="false"/> to keep it open; <see langword="null"/>, the default, toggles.</value>
     public bool? Toggle { get; init; }
 
+    // NAV-PTR-05, NAV-PTR-07 (ADR 04 Amendments 2026-12-02): NavigationMenuTrigger.tsx's `toggle: isActiveItem`, decided in the
+    // browser, which knows the switch it just requested before C# has answered it.
+    /// <summary>Gets a value indicating whether a repeated press closes only on the session's active trigger, which the module reads as the press begins.</summary>
+    /// <value>
+    /// <see langword="true"/> for a navigation menu's trigger, whose <see cref="Toggle"/> is then not read; the default
+    /// <see langword="false"/> is not sent.
+    /// </value>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ToggleActive { get; init; }
+
     /// <summary>Gets a value indicating whether strictly mouse-like presses are ignored.</summary>
     /// <value><see langword="true"/> to ignore them; the default <see langword="false"/> is not sent.</value>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

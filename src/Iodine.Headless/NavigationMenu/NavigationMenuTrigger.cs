@@ -65,6 +65,12 @@ public sealed class NavigationMenuTrigger : PartBase<NavigationMenuTriggerState>
 
     private static readonly StateAttributesMapping<NavigationMenuTriggerState> s_mapping = PopupStateMapping.CreatePressableTrigger<NavigationMenuTriggerState>();
 
+    // NAV-PTR-05, NAV-PTR-07 (NavigationMenuTrigger.tsx:537-541, useClick.ts:112-123; ADR 04 Amendments 2026-12-02): Base UI's
+    // `toggle: isActiveItem` is read in the browser as the press begins, from the session's effective reference, so a click
+    // right after a hover switch toggles the switched-to item closed on Server before C# has answered the switch. The options
+    // no longer change with the activation.
+    private static readonly InteractionsClickOptions s_click = new() { ToggleActive = true, PatientClick = true };
+
     private readonly EventCallback onKeyDown;
     private readonly EventCallback onKeyUp;
     private readonly EventCallback onClick;
@@ -400,7 +406,9 @@ public sealed class NavigationMenuTrigger : PartBase<NavigationMenuTriggerState>
         // OnParametersSet (a controlled Root's page re-renders inside the dispatch) and OnAfterRenderAsync. On Server the
         // activation is a report the module sends from its listener, which C# runs after the whole dispatch: no hold. The
         // stalled-load titles pin both listener orders, uncontrolled and controlled, with a dispatched click and a trusted
-        // one (Enter).
+        // one (Enter). Since 2026-12-02 the toggle itself no longer crosses: the module reads the trigger's activity as the
+        // click begins (s_click, ADR 04 Amendments 2026-12-02), so no option this Trigger sends changes with its activation,
+        // and the hold keeps the order for any that would.
         if (activation.Dispatching == true && activation.Event?.Type == "click")
         {
             holdInteractions = true;
@@ -443,10 +451,7 @@ public sealed class NavigationMenuTrigger : PartBase<NavigationMenuTriggerState>
         // lands a round trip after this render on Server, and a hover role sent as `null` meanwhile drops the leave.
         bool positioner = positionerMounted!.Value;
         bool floating = positioner || viewportId!.Value is not null;
-        bool active = IsActive;
-        InteractionsClickOptions? click = (positioner || closed) && !Disabled
-            ? new InteractionsClickOptions { Toggle = active, PatientClick = true }
-            : null;
+        InteractionsClickOptions? click = (positioner || closed) && !Disabled ? s_click : null;
         InteractionsHoverOptions? hover = (floating || closed) && !Disabled
             ? new InteractionsHoverOptions
             {

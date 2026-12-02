@@ -157,6 +157,12 @@ export interface ClickOptions {
   // FLT-PTR-05
   /** Whether a repeated press closes; `true` when absent. */
   toggle?: boolean | null;
+  /**
+   * Whether a repeated press closes only on the session's active trigger, read as the press's event begins: the trigger an
+   * open C# has not answered names (a hover switch's pending anchor, a press in flight), else the committed one.
+   * NavigationMenu's `toggle: isActiveItem` (NAV-PTR-05); `toggle` is not read with it.
+   */
+  toggleActive?: boolean | null;
   /** Whether strictly mouse-like presses are dropped. */
   ignoreMouse?: boolean | null;
   // FLT-PTR-06
@@ -3048,9 +3054,25 @@ function createClickController(context: HandleContext): Controller {
   // The enhanced click handler's last pointerdown type (PSH-ALG-19), kept apart from useClick's own record.
   let lastPressPointerType: PressInteractionType = '';
   let cleanup: Cleanup | null = null;
+  let installedToggleActive = false;
   let patient: PatientClickState | null = null;
+  // NAV-PTR-05, NAV-PTR-07 (useClick.ts:112-123; NavigationMenuTrigger.tsx:537-541, 729-735): Base UI's click role reads
+  // `toggle: isActiveItem` from the render before the event, its handler's closure. The trigger's activity is read in the
+  // browser as the event begins, in the document's capture phase, ahead of every listener on the trigger: a hover switch C#
+  // has not answered counts at once (the session's effective reference), and a click activation that commits inside the
+  // dispatch, as NavigationMenu's does on WebAssembly before this role's listener, does not count for its own click.
+  let startedEvent: Event | null = null;
+  let activeAtStart = false;
 
   const clickOptions = (): ClickOptions | null => context.options.trigger?.click ?? null;
+
+  const noteActiveAtStart = (event: Event) => {
+    startedEvent = event;
+    activeAtStart = effectiveReference(record) === element;
+  };
+
+  // An event the document did not see begin (one dispatched on a detached trigger) reads the state as it is.
+  const activeBefore = (event: Event) => (startedEvent === event ? activeAtStart : effectiveReference(record) === element);
 
   // PSH-ALG-19 (utils/useOpenInteractionType.ts:18-27): `button.ts`'s classification (design point 5, settled by the
   // orchestrator 2026-10-27); iOS's empty type is touch.
@@ -3105,7 +3127,12 @@ function createClickController(context: HandleContext): Controller {
   // FLT-ALG-16: the next open value.
   // ADR 04 Amendments 2026-12-01 (audit 2026-12-01, composite F1): the effective state, so a press inside the round trip of
   // an earlier request reads what Base UI's store holds after that request's `setOpen` (useClick.ts:94-122).
-  const getNextOpen = (open: boolean, currentTarget: EventTarget | null, isClickLikeOpenEvent: (type: string | undefined) => boolean) => {
+  const getNextOpen = (
+    open: boolean,
+    currentTarget: EventTarget | null,
+    event: Event,
+    isClickLikeOpenEvent: (type: string | undefined) => boolean,
+  ) => {
     const options = clickOptions();
     const openEvent = effectiveOpenEvent(record);
     const hasClickedOnInactiveTrigger = effectiveReference(record) !== currentTarget;
@@ -3115,7 +3142,7 @@ function createClickController(context: HandleContext): Controller {
     if (!open) {
       return true;
     }
-    if (options?.toggle === false) {
+    if (options?.toggleActive ? !activeBefore(event) : options?.toggle === false) {
       return true;
     }
     // The patient-click window starts with the hover open's relay (FLT-API-06's reading), so a hover open still in flight
@@ -3143,7 +3170,7 @@ function createClickController(context: HandleContext): Controller {
     if (event.button !== 0 || eventOption === 'click' || (isMouseLikePointerType(type, true) && options?.ignoreMouse)) {
       return;
     }
-    const nextOpen = getNextOpen(effectiveOpen(record), element, (openEventType) => openEventType === 'click' || openEventType === 'mousedown');
+    const nextOpen = getNextOpen(effectiveOpen(record), element, event, (openEventType) => openEventType === 'click' || openEventType === 'mousedown');
     markPressRequest(record, event);
     const target = getTarget(event);
     const isTypeable = isTypeableElement(target);
@@ -3195,6 +3222,7 @@ function createClickController(context: HandleContext): Controller {
     const nextOpen = getNextOpen(
       effectiveOpen(record),
       element,
+      event,
       (openEventType) => openEventType === 'click' || openEventType === 'mousedown' || openEventType === 'keydown' || openEventType === 'keyup',
     );
     markPressRequest(record, event);
@@ -3208,9 +3236,12 @@ function createClickController(context: HandleContext): Controller {
   };
 
   const install = () => {
-    if (cleanup !== null || clickOptions() === null) {
+    const options = clickOptions();
+    if (cleanup !== null || options === null) {
       return;
     }
+    installedToggleActive = options.toggleActive === true;
+    const doc = ownerDocument(element);
     patient = patientClickState(record);
     if (patient.listening === 0) {
       record.events.on('openchange', patient.onOpenChange);
@@ -3223,6 +3254,8 @@ function createClickController(context: HandleContext): Controller {
       listen(element, 'mousedown', onMouseDown),
       listen(element, 'click', onClick),
       listen(element, 'keydown', onKeyDown),
+      installedToggleActive && listen(doc, 'mousedown', noteActiveAtStart, true),
+      installedToggleActive && listen(doc, 'click', noteActiveAtStart, true),
       () => {
         state.listening -= 1;
         // NAV-PTR-05 (M5 track 2): the window is the session's, as Base UI keeps it on the Trigger (stickIfOpenTimeout) and
@@ -3237,6 +3270,7 @@ function createClickController(context: HandleContext): Controller {
   const uninstall = () => {
     cleanup?.();
     cleanup = null;
+    startedEvent = null;
     frame.cancel();
     touchOpenTimeout.clear();
   };
@@ -3244,9 +3278,13 @@ function createClickController(context: HandleContext): Controller {
   install();
   return {
     update() {
-      if (clickOptions() === null) {
+      const options = clickOptions();
+      if (options === null) {
         uninstall();
       } else {
+        if (cleanup !== null && installedToggleActive !== (options.toggleActive === true)) {
+          uninstall();
+        }
         install();
       }
     },

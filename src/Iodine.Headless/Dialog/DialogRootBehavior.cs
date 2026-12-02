@@ -18,7 +18,9 @@ namespace Iodine.Headless;
 //   (DLG-STA-05, design point 1 of M4 track 8, settled by the orchestrator 2026-10-28), so the parent's parts render in the
 //   same batch.
 // The topmost gate (DLG-STA-07, KEY-04, PTR-12) is the nested count, sent as EscapeKey and OutsidePress (design point 8 of
-// M4 track 8, settled by the orchestrator 2026-10-28; ADR 04 Amendments 2026-10-28).
+// M4 track 8, settled by the orchestrator 2026-10-28; ADR 04 Amendments 2026-10-28). Escape's gate is marked
+// NestedEscapeGate, so the module lifts it once the nested popups are closing, before this commit's update arrives
+// (DLG-KEY-04, ADR 04 Amendments 2026-12-02).
 /// <summary>The behavior of a dialog-family root: its store, handle, session, dismissal and nested report.</summary>
 /// <typeparam name="TPayload">The type of the payload the dialog's triggers carry.</typeparam>
 internal sealed class DialogRootBehavior<TPayload> : IAsyncDisposable
@@ -244,6 +246,7 @@ internal sealed class DialogRootBehavior<TPayload> : IAsyncDisposable
         dismiss = new InteractionsDismissOptions
         {
             EscapeKey = state.Topmost ? null : false,
+            NestedEscapeGate = !state.Topmost,
             OutsidePress = state.Topmost && !state.DisablePointerDismissal ? null : false,
             OutsidePressEvent = hasBackdrop ? s_intentional : state.Modality == DialogModality.TrapFocus ? s_trapFocus : s_nonModal,
             PrimaryButtonOnly = true,

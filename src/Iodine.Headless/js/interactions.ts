@@ -105,6 +105,12 @@ export interface DismissOptions {
   ownBackdropIds?: string[] | null;
   /** Dialog's predicate: only the topmost open popup dismisses. */
   topmost?: boolean | null;
+  // DLG-KEY-04 (useDialogRoot.ts:28,84; ADR 04 Amendments 2026-12-02).
+  /**
+   * Whether `escapeKey: false` is the topmost gate of a dialog with open nested dialogs, which the module lifts once every
+   * open popup nested in this one has a close in flight, or had one when C# committed it after the gate was sent.
+   */
+  nestedEscapeGate?: boolean | null;
   // FLT-DIS-09's cross-menu branch (NavigationMenuList.tsx:54-65); M5 track 2.
   /** A selector matched from the press target outward: a press inside a match is not outside. */
   outsidePressExemptSelector?: string | null;
@@ -754,6 +760,8 @@ interface SessionRecord extends InteractionSession {
   pending: PendingRequest | null;
   /** The mark of the session's close request C# has not answered yet, or `null` (design point 13.9, gap 14). */
   closeInFlight: object | null;
+  /** The dismissal sequence when C# committed a close this session had requested, or 0 (`nestedEscapeGateLifted`). */
+  requestedCloseSequence: number;
   /** A press's open event recorded on its request, with the one it replaced, until C# commits or cancels the request. */
   optimisticOpenEvent: { request: PendingRequest; previous: Event | undefined } | null;
   /**
@@ -794,6 +802,9 @@ let openCounter = 0;
 // ADR 04 Amendments 2026-12-01: the numbers of trigger requests, unique on the page, so a session C# keeps across a new
 // session record never meets a number it already answered.
 let requestCounter = 0;
+// ADR 04 Amendments 2026-12-02: orders a requested close's commit against the dismissal options that carried a nested
+// gate (`nestedEscapeGateLifted`).
+let dismissSequence = 0;
 
 function createTriggerMap(triggers: Map<string, Element>): SessionTriggerMap {
   return {
@@ -871,6 +882,7 @@ function createSessionRecord(token: string): SessionRecord {
     answered: 0,
     pending: null,
     closeInFlight: null,
+    requestedCloseSequence: 0,
     optimisticOpenEvent: null,
     pressOpen: null,
     inFlight: null,
@@ -1079,6 +1091,7 @@ function applySessionOptions(record: SessionRecord, options: InteractionsOptions
   const reference = record.domReferenceElement;
   const answered = role.answered ?? 0;
   const answeredRequest = (relay !== null && relay.revision !== record.lastRevision) || answered !== record.answered;
+  const closeWasInFlight = record.closeInFlight !== null;
   record.parentToken = role.parentToken ?? null;
   record.floatingId = role.floatingId ?? undefined;
   record.ending = role.ending === true;
@@ -1134,6 +1147,12 @@ function applySessionOptions(record: SessionRecord, options: InteractionsOptions
     openCounter += 1;
     record.openOrder = openCounter;
   } else if (!open) {
+    // ADR 04 Amendments 2026-12-02: a close this session requested, now committed; an enclosing dialog's nested gate counts
+    // it until C# sends that dialog's dismissal again.
+    if (record.open && closeWasInFlight) {
+      dismissSequence += 1;
+      record.requestedCloseSequence = dismissSequence;
+    }
     record.openOrder = 0;
     // Issue 269: the placement belongs to an open's positioning; a reopened popup's leave waits for its own pass (until then
     // it takes the plain close, G6 of PR 168) instead of a safe polygon drawn on the previous open's side.
@@ -1736,6 +1755,8 @@ interface DismissState {
   touchState: DismissTouchState | null;
   /** Whether a close was requested and the relay has not brought the next open since. */
   disarmed: boolean;
+  /** The dismissal sequence when C# last sent options carrying `nestedEscapeGate`, or 0. */
+  gateSequence: number;
   cancelDismissOnEndTimeout: Timer;
   /** The end of the touch window `cancelDismissOnEndTimeout` runs, on the events' clock (`timeStamp`); `null` without one. */
   touchCancelAt: number | null;
@@ -1888,6 +1909,7 @@ function dismissState(record: SessionRecord): DismissState {
     currentPointerType: '',
     touchState: null,
     disarmed: false,
+    gateSequence: 0,
     graceTimeout: createTimer(),
     resync: null,
     replayPress: null,
@@ -1960,7 +1982,9 @@ function markInsidePressStartPrevented(record: SessionRecord, event: MouseEvent)
 // popup has just left the document, still blocks its parent, whatever order the sessions' listeners run in. The first
 // Escape listener of a keydown records the forest's nodes (their parents, open states and Escape bubbling) before any
 // listener closes a popup, and every session's check reads that record for the keydown. Design point 11.6's in-flight rule
-// stays the hover cascade's (ADR 04 Amendments 2026-10-29), and the outside press keeps the committed state.
+// stays the hover cascade's (ADR 04 Amendments 2026-10-29), and the outside press keeps the committed state. A later keydown
+// reads a child whose close is in flight as closed (ADR 04 Amendments 2026-12-02): React flushed that close before it, so
+// a second Escape inside the close's round trip reaches the parent, as in Base UI.
 const nodesAtKeydownStart = new WeakMap<Event, readonly SessionNode[]>();
 
 function recordNodesAtKeydownStart(record: SessionRecord, event: KeyboardEvent): readonly SessionNode[] {
@@ -1971,7 +1995,7 @@ function recordNodesAtKeydownStart(record: SessionRecord, event: KeyboardEvent):
     const recorded = record.tree.nodesRef.current.map((node): SessionNode => {
       const context = node.context;
       const session = node.id === undefined ? undefined : sessions.get(node.id);
-      const open = context !== undefined && (context.open || (session !== undefined && isOpenForDismissal(session)));
+      const open = context !== undefined && (context.open || (session !== undefined && isOpenForDismissal(session))) && !(session !== undefined && session.closeInFlight !== null);
       return {
         id: node.id,
         parentId: node.parentId,
@@ -1983,7 +2007,7 @@ function recordNodesAtKeydownStart(record: SessionRecord, event: KeyboardEvent):
     // at the Escape, its node not yet in the forest). Until then an open session, or a press-requested open, is recorded
     // from its session, under the parent token its root sent; Base UI's popup is a node from its render.
     for (const session of sessions.values()) {
-      if (session.parentToken !== null && isOpenForDismissal(session) && !(session.hasNode && session.floatingElement !== null)) {
+      if (session.parentToken !== null && isOpenForDismissal(session) && session.closeInFlight === null && !(session.hasNode && session.floatingElement !== null)) {
         recorded.push({
           id: session.token,
           parentId: session.parentToken,
@@ -1995,6 +2019,77 @@ function recordNodesAtKeydownStart(record: SessionRecord, event: KeyboardEvent):
     nodesAtKeydownStart.set(event, nodes);
   }
   return nodes;
+}
+
+// DLG-KEY-04 (useDialogRoot.ts:28,84; ADR 04 Amendments 2026-12-02): a dialog's `escapeKey` is `isTopmost`, which React
+// sets again in the flush that closes its nested dialog, before the next keydown. C# sends the gate with the commit, a
+// round trip later on Server, so the module keeps the Escape listener of a gated dialog (`listensForEscape`) and lifts the
+// gate itself once every open popup nested in the dialog is closing. The guess yields to C#: a nested close C# commits
+// counts only until C# sends the dialog's dismissal again, and a close C# declines ends its close in flight with the
+// answer.
+function listensForEscape(options: DismissOptions | null): boolean {
+  return options !== null && (options.escapeKey !== false || options.nestedEscapeGate === true);
+}
+
+/**
+ * Whether a dialog's nested gate is lifted in the browser: no session nested in it (in the session forest, at any depth) is
+ * open without a close in flight in it or between them, and at least one is closing, or closed by a close it requested
+ * after C# last sent the gate.
+ * @param record The dialog's session.
+ * @param options Its dismissal options.
+ * @param state Its dismissal state.
+ * @returns `true` when the gate is lifted.
+ */
+function nestedEscapeGateLifted(record: SessionRecord, options: DismissOptions, state: DismissState): boolean {
+  if (options.nestedEscapeGate !== true) {
+    return false;
+  }
+  let lifted = false;
+  for (const session of sessions.values()) {
+    const closing = closingBelow(session, record);
+    if (closing === undefined) {
+      continue;
+    }
+    if (closing) {
+      lifted = true;
+    } else if (isOpenForDismissal(session)) {
+      return false;
+    } else if (session.requestedCloseSequence > state.gateSequence) {
+      lifted = true;
+    }
+  }
+  return lifted;
+}
+
+/**
+ * Walks a session's parents up to an ancestor.
+ * @returns `undefined` when the session is not nested in the ancestor; otherwise whether it, or a session between them,
+ * has a close in flight.
+ */
+function closingBelow(session: SessionRecord, ancestor: SessionRecord): boolean | undefined {
+  let closing = false;
+  let current = session;
+  for (let depth = 0; depth < sessions.size; depth++) {
+    if (current === ancestor) {
+      return undefined;
+    }
+    if (current.closeInFlight !== null) {
+      closing = true;
+    }
+    const parentToken = current.parentToken;
+    if (parentToken === null) {
+      return undefined;
+    }
+    if (parentToken === ancestor.token) {
+      return closing;
+    }
+    const parent = sessions.get(parentToken);
+    if (parent === undefined) {
+      return undefined;
+    }
+    current = parent;
+  }
+  return undefined;
 }
 
 function hasBlockingChild(record: SessionRecord, bubbleKey: '__escapeKeyBubbles' | '__outsidePressBubbles', nodes: readonly SessionNode[] = record.tree.nodesRef.current): boolean {
@@ -2022,7 +2117,7 @@ function closeOnEscapeKeyDown(record: SessionRecord, event: KeyboardEvent): void
   const nodesAtStart = recordNodesAtKeydownStart(record, event);
   const state = dismissState(record);
   const options = state.options;
-  if (!isOpenForDismissal(record) || options === null || options.escapeKey === false) {
+  if (!isOpenForDismissal(record) || options === null || (options.escapeKey === false && !nestedEscapeGateLifted(record, options, state))) {
     return;
   }
   // FLT-KEY-02 (issue 251): the innermost popup decides first, whichever session's document listener runs first.
@@ -2673,7 +2768,7 @@ function createSessionDismissController(context: HandleContext): Controller {
 
     // FLT-DIS-01, FLT-DIS-16.
     const unsubscribe = mergeCleanups(
-      options.escapeKey !== false &&
+      listensForEscape(options) &&
         mergeCleanups(
           listenEscapeOnDocument(doc, (event: KeyboardEvent) => closeOnEscapeKeyDown(record, event)),
           listen(doc, 'compositionstart', handleCompositionStart),
@@ -2729,11 +2824,17 @@ function createSessionDismissController(context: HandleContext): Controller {
 
   const sync = () => {
     const options = context.options.session?.dismiss ?? null;
+    // ADR 04 Amendments 2026-12-02: a record C# sent with the gate on, which counts only the requested closes committed
+    // after it (an update re-applied by a session change is the same record).
+    if (options !== state.options && options?.nestedEscapeGate === true) {
+      dismissSequence += 1;
+      state.gateSequence = dismissSequence;
+    }
     state.options = options;
     state.owner = context;
     const bubbles = normalizeBubbles({ escapeKey: options?.bubblesEscapeKey, outsidePress: options?.bubblesOutsidePress });
     // The effect's inputs that can change here (useDismiss.ts:754-773); the stable callbacks read `state.options`.
-    const key = [record.open, isOpenForDismissal(record), record.floatingElement !== null, options !== null, options?.escapeKey !== false, options?.outsidePress !== false, bubbles.escapeKey, bubbles.outsidePress].join();
+    const key = [record.open, isOpenForDismissal(record), record.floatingElement !== null, options !== null, listensForEscape(options), options?.outsidePress !== false, bubbles.escapeKey, bubbles.outsidePress].join();
     if (key === effectKey) {
       return;
     }

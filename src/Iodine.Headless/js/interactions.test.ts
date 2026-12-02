@@ -3006,6 +3006,80 @@ describe('useDismiss', () => {
       });
     });
 
+    // DLG-KEY-04, FLT-KEY-02 (ADR 04 Amendments 2026-12-02): Base UI's first Escape closes the nested popup, and React
+    // flushes that close before the next keydown, so a second Escape is the parent's. On Server the close's commit is a
+    // round trip away (`commit: false`); a later keydown reads the child whose close is in flight as closed.
+    it('port: on Server a second Escape while the nested popup\'s close is in flight is the parent\'s', () => {
+      const outer = harness({ open: true });
+      outer.attachSession({ session: { dismiss: {} } });
+      outer.attachFloating(element('div'));
+      const inner = harness({ open: true, commit: false });
+      inner.attachSession({ session: { dismiss: {}, parentToken: outer.token } });
+      inner.attachFloating(element('div'));
+
+      const first = keyDown(document.body);
+      const second = keyDown(document.body);
+
+      expect(inner.requests.map((request) => request.payload.reason)).toEqual(['escape-key']);
+      expect(outer.requests.map((request) => request.payload.reason)).toEqual(['escape-key']);
+      expect([first.defaultPrevented, second.defaultPrevented]).toEqual([true, true]);
+      expect(outer.open).toBe(false);
+    });
+
+    // useDialogRoot.ts:28,84: a dialog's `escapeKey` is `isTopmost`, sent as `escapeKey: false` with `nestedEscapeGate`
+    // while a nested dialog is open. The module keeps the parent's listener and lifts the gate once the nested popup is
+    // closing, then while its committed close is newer than the gate C# last sent; a record C# sends again with the gate
+    // keeps it (the next title).
+    it('port: on Server a dialog\'s nested gate holds while the nested popup is open, and lifts for a second Escape while its close is in flight', () => {
+      const gated = { escapeKey: false, nestedEscapeGate: true };
+      const outer = harness({ open: true });
+      outer.attachSession({ session: { dismiss: gated } });
+      outer.attachFloating(element('div'));
+      const innerOptions = { open: true, commit: false };
+      const inner = harness(innerOptions);
+      inner.attachSession({ session: { dismiss: {}, parentToken: outer.token } });
+      inner.attachFloating(element('div'));
+
+      // The gate holds while the nested popup is open: the first Escape is the nested popup's alone.
+      keyDown(document.body);
+      expect(outer.requests).toEqual([]);
+      expect(inner.requests.map((request) => request.payload.reason)).toEqual(['escape-key']);
+
+      // Its close is in flight: the second Escape is the parent's.
+      const second = keyDown(document.body);
+      expect(second.defaultPrevented).toBe(true);
+      expect(outer.requests.map((request) => request.payload.reason)).toEqual(['escape-key']);
+    });
+
+    it('port: a nested popup\'s committed close lifts its dialog\'s gate until C# sends the gate again', () => {
+      for (const resent of [false, true]) {
+        const gated = { escapeKey: false, nestedEscapeGate: true };
+        const outer = harness({ open: true, commit: false });
+        outer.attachSession({ session: { dismiss: gated } });
+        outer.attachFloating(element('div'));
+        const innerOptions = { open: true, commit: false };
+        const inner = harness(innerOptions);
+        inner.attachSession({ session: { dismiss: {}, parentToken: outer.token } });
+        inner.attachFloating(element('div'));
+
+        keyDown(document.body);
+        // C# commits the nested close; the dialog's update that lifts its gate has not arrived, or C# sent the gate again
+        // (it still counts a nested dialog).
+        innerOptions.commit = true;
+        inner.setOpen(false, 'escape-key');
+        expect(inner.open).toBe(false);
+        if (resent) {
+          outer.updateSession({ session: { dismiss: { ...gated } } });
+        }
+
+        const event = keyDown(document.body);
+
+        expect([resent, event.defaultPrevented, outer.requests.map((request) => request.payload.reason)]).toEqual([resent, !resent, resent ? [] : ['escape-key']]);
+        inner.dispose();
+        outer.dispose();
+      }
+    });
+
     // ADR 04 Amendments 2026-11-11 (menu.others.spec.ts:205 on Server, PR 233's run 42954678792): a nested popup opened by
     // a press is open in Base UI from the press's commit, so an Escape right after closes it, not its parent. On Server C#'s
     // commit reaches the session a round trip after the popup renders; until C# answers the press, its requested open counts

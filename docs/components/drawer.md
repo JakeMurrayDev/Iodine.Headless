@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/drawer/page.mdx` |
 | Prefix | `DRW` |
 | Status | implemented |
-| Revised | 2026-12-01 |
+| Revised | 2026-12-02 |
 | Builds on | [dialog](dialog.md) |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [popup-store-and-handles](../architecture/popup-store-and-handles.md) (swipe tracker §4.7.5), [transitions-and-mounting](../architecture/transitions-and-mounting.md), [button-behavior](../architecture/button-behavior.md), [floating-and-positioning](../architecture/floating-and-positioning.md), [shared-utilities](../architecture/shared-utilities.md) |
@@ -825,6 +825,7 @@ Escape, outside press, focus-out, Close, trigger toggle and imperative closes ar
   Source: `drawer/viewport/DrawerViewport.tsx:639-698` (no `disablePointerDismissal` check). Test: none.
 - **DRW-DIS-04** — MUST. In a drawer stack only the frontmost drawer can be swiped (DRW-PTR-18); Escape and outside presses follow DLG-DIS-03 (topmost dialog-family Root, counting nested Dialogs too).
   Source: `drawer/viewport/DrawerViewport.tsx:311`; `dialog/root/useDialogRoot.ts:28,67,84`. Test: [L4] `DrawerViewport.test.tsx` "does not mark nested drawers as swiping until movement passes the threshold".
+  Port note (2026-12-02, DLG-KEY-04's note of that date): Escape pressed twice in a row closes a nested drawer and then its parent drawer, and a drawer nested in a dialog and then the dialog, on Server too. [L4] `drawer.spec.ts` › "Escape twice over a nested popup" › "port: Escape pressed twice, 20 ms apart, closes the nested drawer and then its parent drawer (75 ms one way on Server)", "port: Escape pressed twice, 20 ms apart, closes the drawer nested in a dialog and then the dialog (75 ms one way on Server)" (red on Server against main 7ca25408, `@coverage-wasm`).
 - **DRW-DIS-05** — MUST. Closing a drawer that has snap points by any path (Escape, outside press, Close, swipe, imperative, `close-watcher`) resets the snap point per DRW-STA-04, and a swipe-to-close from a snap point first requests the `null` snap point (DRW-ALG-01), which can veto the dismissal.
   Source: `drawer/root/DrawerRoot.tsx:150-169`; `drawer/viewport/DrawerViewport.tsx:556-571`. Test: [L4] `DrawerViewport.test.tsx` "does not start swipe dismissal when closing the snap point is canceled"; `DrawerRoot.test.tsx` "resets the active snap point when closing".
   Port note 2026-11-21 (M6 track 8b slice 5, [issue 279](https://github.com/JakeMurrayDev/Iodine.Headless/issues/279)): [L4] "resets the active snap point when closing" is green on both modes, ported to L4 by the user's choice of 2026-11-20 (recorded on issue 279); it also stays at [L2] in `DrawerSnapPointTests` (DRW-STA-04). A real click on the Close at the controlled snap point `1` closes the drawer with `close-press` and resets the snap point to `100px`. A planted fault that skips the Root's reset after a close turns it red (`1`), quoted in PR 305. "does not start swipe dismissal when closing the snap point is canceled" was already green on both modes (slice 3, DRW-ALG-01's note).

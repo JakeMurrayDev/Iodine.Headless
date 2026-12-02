@@ -1418,6 +1418,25 @@ describe('keys typed before the popup input takes the focus (port)', () => {
     ]);
   });
 
+  // A root with no Input renders the popup alone, and its initial focus lands on the popup element (CMB-API-51's default
+  // with no input): Base UI's keys go there, so an Escape typed in the window reaches the dismissal from the popup.
+  it('port: with no input in the popup, the kept keys go to the popup element that takes the focus', async () => {
+    const { trigger, seen } = setup();
+    press(trigger);
+    const kept = key(trigger, 'Escape');
+
+    const popup = document.createElement('div');
+    popup.id = 'popup';
+    popup.tabIndex = -1;
+    document.body.append(popup);
+    trigger.setAttribute('aria-expanded', 'true');
+    trigger.setAttribute('aria-controls', 'popup');
+    popup.focus();
+    await Promise.resolve();
+
+    expect([kept.defaultPrevented, seen]).toEqual([true, ['popup:Escape']]);
+  });
+
   it('port: a modifier alone, an input method key and a shortcut pass through while the trigger keeps the keys around them', async () => {
     const { trigger, open } = setup();
     press(trigger);

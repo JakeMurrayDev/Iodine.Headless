@@ -1302,3 +1302,211 @@ describe('an Enter before the popup list attaches (port)', () => {
     expect(clicked).toEqual(['image']);
   });
 });
+
+// The Combobox audit's F6 (ADR 01's row "CMB-FOC-03, CMB-API-51, AUT-FOC-01", amended 2026-12-02): Base UI focuses the input
+// inside the popup in the open's commit (FloatingFocusManager's initial focus), so the keys typed right after a Trigger press
+// go into it. The port's input exists once C#'s open renders; meanwhile the trigger keeps those keys and replays them into
+// the input once it takes the focus, as the keydowns and the text edits typing makes.
+describe('keys typed before the popup input takes the focus (port)', () => {
+  const cleanups: Array<() => void> = [];
+
+  afterEach(() => {
+    for (const cleanup of cleanups.splice(0)) {
+      cleanup();
+    }
+    vi.useRealTimers();
+  });
+
+  interface Opened {
+    popup: HTMLElement;
+    input: HTMLInputElement;
+    inputFake: FakeTwin;
+  }
+
+  function setup(overrides: Partial<ComboboxOptions> = {}): { trigger: HTMLButtonElement; fake: FakeTwin; open: () => Opened; seen: string[] } {
+    const trigger = document.createElement('button');
+    trigger.id = 'trigger';
+    trigger.setAttribute('aria-expanded', 'false');
+    const outside = document.createElement('button');
+    outside.id = 'outside';
+    document.body.append(trigger, outside);
+    const fake = createFakeTwin();
+    handles.push(attach(trigger, options({ part: 'trigger', insidePopup: true, ...overrides }), fake.twin));
+    // Every keydown that reaches the document, by its target: a kept key is stopped on the trigger.
+    const seen: string[] = [];
+    const onKey = (event: KeyboardEvent): void => {
+      seen.push(`${(event.target as Element).id}:${event.key}`);
+    };
+    document.addEventListener('keydown', onKey);
+    cleanups.push(() => document.removeEventListener('keydown', onKey));
+    // C#'s open: the popup with its input renders, the trigger names it, and the input's handle attaches.
+    const open = (): Opened => {
+      const popup = document.createElement('div');
+      popup.id = 'popup';
+      popup.setAttribute('role', 'dialog');
+      const input = document.createElement('input');
+      input.id = 'input';
+      popup.append(input);
+      document.body.append(popup);
+      trigger.setAttribute('aria-expanded', 'true');
+      trigger.setAttribute('aria-controls', 'popup');
+      const inputFake = createFakeTwin();
+      handles.push(createAttach(desktop)(input, options({ insidePopup: true, open: true, mounted: true, popupId: 'popup' }), inputFake.twin));
+      return { popup, input, inputFake };
+    };
+    return { trigger, fake, open, seen };
+  }
+
+  function press(trigger: HTMLElement, pointerType = 'mouse'): void {
+    trigger.focus();
+    trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType }));
+    trigger.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+  }
+
+  function key(target: Element, name: string, init: KeyboardEventInit = {}): KeyboardEvent {
+    const event = new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, composed: true, ...init });
+    target.dispatchEvent(event);
+    target.dispatchEvent(new KeyboardEvent('keyup', { key: name, bubbles: true, cancelable: true, composed: true, ...init }));
+    return event;
+  }
+
+  const texts = (fake: FakeTwin): Array<[string, boolean]> => fake.reported<ComboboxInputChange>('OnInputChange').map((change) => [change.text, change.typed]);
+
+  it('port: keys typed on the trigger while its press asks for the open are kept, and typed into the popup input once it takes the focus', async () => {
+    const { trigger, open, seen } = setup();
+    press(trigger);
+    const kept = ['a', 'p', 'p'].map((name) => key(trigger, name));
+    expect([kept.map((event) => event.defaultPrevented), seen]).toEqual([[true, true, true], []]);
+
+    const { input, inputFake } = open();
+    input.focus();
+    await Promise.resolve();
+
+    expect([input.value, texts(inputFake), seen]).toEqual([
+      'app',
+      [
+        ['a', true],
+        ['ap', true],
+        ['app', true],
+      ],
+      ['input:a', 'input:p', 'input:p'],
+    ]);
+  });
+
+  it('port: the kept keys replay in order: Backspace and Delete edit the text, Home and ArrowDown reach the input, and a key its handler prevents types nothing', async () => {
+    const { trigger, open, seen } = setup();
+    press(trigger);
+    for (const name of ['b', 'x', 'Backspace', 'q', 'a', 'Home', 'Delete', 'ArrowDown']) {
+      key(trigger, name);
+    }
+
+    const { input, inputFake } = open();
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'q') {
+        event.preventDefault();
+      }
+    });
+    input.focus();
+    await Promise.resolve();
+
+    expect([input.value, texts(inputFake).map(([text]) => text), seen]).toEqual([
+      'a',
+      ['b', 'bx', 'b', 'ba', 'a'],
+      ['input:b', 'input:x', 'input:Backspace', 'input:q', 'input:a', 'input:Home', 'input:Delete', 'input:ArrowDown'],
+    ]);
+  });
+
+  it('port: a modifier alone, an input method key and a shortcut pass through while the trigger keeps the keys around them', async () => {
+    const { trigger, open } = setup();
+    press(trigger);
+    const passed = [key(trigger, 'Shift', { shiftKey: true }), key(trigger, 'Process', { isComposing: true }), key(trigger, 'c', { metaKey: true })];
+    const kept = key(trigger, 'A', { shiftKey: true });
+
+    const { input } = open();
+    input.focus();
+    await Promise.resolve();
+
+    expect([passed.map((event) => event.defaultPrevented), kept.defaultPrevented, input.value]).toEqual([[false, false, false], true, 'A']);
+  });
+
+  it('port: Tab, a focus move out of the popup, or a second press drops the kept keys', async () => {
+    const results: Array<[boolean, string]> = [];
+    for (const leave of ['tab', 'focus', 'press'] as const) {
+      const { trigger, open } = setup();
+      press(trigger);
+      const kept = key(trigger, 'a');
+      if (leave === 'tab') {
+        key(trigger, 'Tab');
+      } else if (leave === 'focus') {
+        document.getElementById('outside')!.focus();
+      } else {
+        press(trigger);
+      }
+      const { input } = open();
+      input.focus();
+      await Promise.resolve();
+      results.push([kept.defaultPrevented, input.value]);
+      document.body.replaceChildren();
+    }
+
+    expect(results).toEqual([
+      [true, ''],
+      [true, ''],
+      [true, ''],
+    ]);
+  });
+
+  it('port: a keyboard activation of the trigger and its ArrowDown ask for the open, so the keys after them are kept too', async () => {
+    const results: string[] = [];
+    for (const opener of ['click', 'arrow'] as const) {
+      const { trigger, open } = setup();
+      trigger.focus();
+      if (opener === 'click') {
+        trigger.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 }));
+      } else {
+        key(trigger, 'ArrowDown');
+      }
+      key(trigger, 'o');
+      key(trigger, 'k');
+      const { input } = open();
+      input.focus();
+      await Promise.resolve();
+      results.push(input.value);
+      document.body.replaceChildren();
+    }
+
+    expect(results).toEqual(['ok', 'ok']);
+  });
+
+  it('port: kept keys wait at most five seconds for the input; then they run on the trigger, as without the keeping', () => {
+    vi.useFakeTimers();
+    const { trigger, seen } = setup();
+    press(trigger);
+    const kept = key(trigger, 'z');
+    vi.advanceTimersByTime(4_999);
+    expect([kept.defaultPrevented, seen]).toEqual([true, []]);
+
+    vi.advanceTimersByTime(1);
+
+    expect(seen).toEqual(['trigger:z']);
+  });
+
+  // Guards of what the keeping leaves alone (coverage: the base kept nothing at all).
+  it('port: a touch press, a press with the input outside the popup and a press on the open trigger keep no keys', { tags: ['coverage'] }, () => {
+    const prevented: boolean[] = [];
+    const touch = setup();
+    press(touch.trigger, 'touch');
+    prevented.push(key(touch.trigger, 'a').defaultPrevented);
+    document.body.replaceChildren();
+    const outside = setup({ insidePopup: false });
+    press(outside.trigger);
+    prevented.push(key(outside.trigger, 'a').defaultPrevented);
+    document.body.replaceChildren();
+    const opened = setup({ open: true });
+    opened.trigger.setAttribute('aria-expanded', 'true');
+    press(opened.trigger);
+    prevented.push(key(opened.trigger, 'a').defaultPrevented);
+
+    expect(prevented).toEqual([false, false, false]);
+  });
+});

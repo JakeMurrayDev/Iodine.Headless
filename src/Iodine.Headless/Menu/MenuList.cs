@@ -48,7 +48,13 @@ public sealed class MenuList : PartBase<EmptyState>
         if (RootContext!.Filter is { } filter)
         {
             filterModule = new MenuFilterModuleAttachment(JSRuntime);
-            filterModule.Twin.TextsChanged += texts => _ = InvokeAsync(() => filter.SetTexts(texts.Ids, texts.Texts));
+            // The sweep of 2026-12-02 (ADR 05 Amendments 2026-12-02): the texts filter the items again, so the consumer's
+            // Filter runs inside the report; its throw reaches the part instead of the module's interop call.
+            filterModule.Twin.TextsChanged += texts => InvokeObserved(() =>
+            {
+                filter.SetTexts(texts.Ids, texts.Texts);
+                return Task.CompletedTask;
+            });
             textIdsSubscription = filter.SubscribeTextIds(() => _ = InvokeAsync(StateHasChanged));
         }
 

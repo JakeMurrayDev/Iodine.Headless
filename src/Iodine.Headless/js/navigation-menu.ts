@@ -43,6 +43,7 @@ import { getPopupAnchoringStyles, type PhysicalSide } from './popup';
 import { createAnimationsWatcher, createFrameSlot, ENDING_STYLE, STARTING_STYLE, type AnimationsWatcher, type FrameSlot } from './transitions';
 import {
   createTwinChannel,
+  disposeOnLost,
   parseOptions,
   resolveElement,
   resolveReference,
@@ -1833,5 +1834,5 @@ export function attach(
     },
   };
   element[attachedHandle] = wrapped;
-  return wrapped;
+  return disposeOnLost(channel, wrapped);
 }

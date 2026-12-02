@@ -87,7 +87,7 @@ internal sealed class ComboboxInputGroupBehavior : IAsyncDisposable
         subscription.Select(static state => state.ElementIds.Input);
         subscription.Select(static state => state.ElementIds.Chips);
         twin = new ComboboxTwin(services.JSRuntime) { Decider = press.Decide };
-        twin.InputPressed += snapshot => _ = Observe(services.InvokeAsync(() => OnInputPressAsync(snapshot)));
+        twin.InputPressed += snapshot => ConsumerTasks.Observe(services.InvokeAsync, () => OnInputPressAsync(snapshot), services.DispatchException);
     }
 
     /// <summary>Applies the part's rendered id and publishes it to the store.</summary>
@@ -140,17 +140,5 @@ internal sealed class ComboboxInputGroupBehavior : IAsyncDisposable
         return root.State.Disabled || !root.OpenOnInputClick
             ? Task.CompletedTask
             : root.RequestOpenAsync(true, new OpenChangeEventDetails(EventReason.InputPress, snapshot));
-    }
-
-    private async Task Observe(Task task)
-    {
-        try
-        {
-            await task;
-        }
-        catch (Exception exception) when (!task.IsCanceled)
-        {
-            await services.DispatchException(exception);
-        }
     }
 }

@@ -27,6 +27,7 @@ internal sealed class DialogTransitions : IAsyncDisposable
     private readonly bool externalExit;
     private readonly Action<TransitionStatus?>? statusChanged;
     private readonly Func<bool, Task>? completed;
+    private readonly Func<Exception, Task>? dispatchException;
     private readonly Func<Func<Task>, Task> invokeAsync;
     private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private TransitionsTwin? twin;
@@ -48,13 +49,20 @@ internal sealed class DialogTransitions : IAsyncDisposable
     /// <param name="invokeAsync">Runs work on the part's renderer, as <c>ComponentBase.InvokeAsync</c>.</param>
     /// <param name="statusChanged">Mirrors a reported status into the store, or <see langword="null"/>.</param>
     /// <param name="completed">Applies a finished enter or exit, or <see langword="null"/> for a part that reports none.</param>
-    public DialogTransitions(IJSRuntime jsRuntime, bool externalExit, Func<Func<Task>, Task> invokeAsync, Action<TransitionStatus?>? statusChanged = null, Func<bool, Task>? completed = null)
+    /// <param name="dispatchException">Routes a failure of <paramref name="completed"/> to the part; required with it.</param>
+    public DialogTransitions(IJSRuntime jsRuntime, bool externalExit, Func<Func<Task>, Task> invokeAsync, Action<TransitionStatus?>? statusChanged = null, Func<bool, Task>? completed = null, Func<Exception, Task>? dispatchException = null)
     {
+        if (completed is not null)
+        {
+            ArgumentNullException.ThrowIfNull(dispatchException);
+        }
+
         this.jsRuntime = jsRuntime;
         this.externalExit = externalExit;
         this.invokeAsync = invokeAsync;
         this.statusChanged = statusChanged;
         this.completed = completed;
+        this.dispatchException = dispatchException;
     }
 
     /// <summary>Gets a task that completes once the handle has attached the first time.</summary>
@@ -194,7 +202,8 @@ internal sealed class DialogTransitions : IAsyncDisposable
 
             if (completed is not null)
             {
-                twin.TransitionCompleted += opened => _ = invokeAsync(() => completed(opened));
+                // The sweep of 2026-12-02: an OnOpenChangeComplete that fails reaches the part (ADR 05 Amendments 2026-12-02).
+                twin.TransitionCompleted += opened => ConsumerTasks.Observe(invokeAsync, () => completed(opened), dispatchException!);
             }
         }
 

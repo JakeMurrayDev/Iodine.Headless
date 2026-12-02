@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Iodine.Headless.Interop;
 using Iodine.Headless.Utilities;
 using Microsoft.AspNetCore.Components;
@@ -38,6 +39,7 @@ internal sealed class FocusManagerBehavior : IAsyncDisposable
     private readonly IJSRuntime jsRuntime;
     private readonly Func<Func<Task>, Task> invokeAsync;
     private readonly Func<EventSnapshot, Task> requestClose;
+    private readonly Func<Exception, Task> dispatchException;
     private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private FocusManagerInputs inputs = new();
     private PopupPortalContext? portal;
@@ -61,14 +63,17 @@ internal sealed class FocusManagerBehavior : IAsyncDisposable
     /// <param name="jsRuntime">The runtime the twin imports its module through.</param>
     /// <param name="invokeAsync">Runs work on the part's renderer, as <c>ComponentBase.InvokeAsync</c>.</param>
     /// <param name="requestClose">Asks the popup to close with the reason <c>focus-out</c> and the snapshot of the event.</param>
-    public FocusManagerBehavior(IJSRuntime jsRuntime, Func<Func<Task>, Task> invokeAsync, Func<EventSnapshot, Task> requestClose)
+    /// <param name="dispatchException">Routes a failure of the close request to the part, as its <c>DispatchExceptionAsync</c>.</param>
+    public FocusManagerBehavior(IJSRuntime jsRuntime, Func<Func<Task>, Task> invokeAsync, Func<EventSnapshot, Task> requestClose, Func<Exception, Task> dispatchException)
     {
         ArgumentNullException.ThrowIfNull(jsRuntime);
         ArgumentNullException.ThrowIfNull(invokeAsync);
         ArgumentNullException.ThrowIfNull(requestClose);
+        ArgumentNullException.ThrowIfNull(dispatchException);
         this.jsRuntime = jsRuntime;
         this.invokeAsync = invokeAsync;
         this.requestClose = requestClose;
+        this.dispatchException = dispatchException;
     }
 
     private bool IsUntrappedTypeableCombobox => inputs.TypeableComboboxAnchor && inputs.InitialFocus is { } focus && focus.TryGetValue(out bool move) && !move;
@@ -313,7 +318,9 @@ internal sealed class FocusManagerBehavior : IAsyncDisposable
     private FocusManagerTwin CreateTwin()
     {
         FocusManagerTwin created = new(jsRuntime);
-        created.FocusOutCloseRequested += request => _ = invokeAsync(() => RouteFocusOutCloseAsync(request));
+        // The sweep of 2026-12-02 (ADR 05 Amendments 2026-12-02): a failure of the close, the consumer's OnOpenChange
+        // among it, reaches the part instead of the discarded task.
+        created.FocusOutCloseRequested += request => ConsumerTasks.Observe(invokeAsync, () => RouteFocusOutCloseAsync(request), dispatchException);
         created.InteractionTypeChanged += type => RecordedInteractionType = InteractionTypeLiterals.FromLiteral(type);
         return created;
     }
@@ -355,8 +362,21 @@ internal sealed class FocusManagerBehavior : IAsyncDisposable
 
         Answered++;
         changed = true;
-        await requestClose(request.Event);
+
+        // FLT-FOC-11: the request is answered whatever its outcome, so the module re-arms; a failed close is answered first
+        // and fails after, since the error boundary it reaches may remove the part (the Drawer audit's rule, 2026-12-01).
+        ExceptionDispatchInfo? failure = null;
+        try
+        {
+            await requestClose(request.Event);
+        }
+        catch (Exception exception)
+        {
+            failure = ExceptionDispatchInfo.Capture(exception);
+        }
+
         await PushAsync();
+        failure?.Throw();
     }
 
     // Issue 189 (design point 10-189a (a), chosen by the user 2026-11-30): a close while the attach is in flight (with its

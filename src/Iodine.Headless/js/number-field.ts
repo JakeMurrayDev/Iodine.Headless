@@ -26,6 +26,7 @@ import { eventInfo, type EventInfo } from './event-info';
 import { platform } from './platform';
 import {
   createTwinChannel,
+  disposeOnLost,
   parseOptions,
   resolveElement,
   type DotNetTwin,
@@ -621,7 +622,7 @@ export function attach(
   hidden?.addEventListener('focus', onHiddenFocus, true);
   hidden?.addEventListener('change', onHiddenChange);
 
-  return {
+  return disposeOnLost(twin, {
     update(nextOptionsJson: string) {
       if (disposed) {
         return;
@@ -658,7 +659,7 @@ export function attach(
       // A submit still held goes ahead: the field that held it is gone, and nothing will answer for it.
       releaseSubmit();
     },
-  };
+  });
 }
 
 // number-field/utils/getViewportRect.ts (NUM-PTR-16, §16 item 13): the scrub area padded by half the teleport distance on
@@ -1019,7 +1020,7 @@ function attachScrubArea(area: ScrubElement, initial: NumberFieldScrubOptions, t
   area.addEventListener('click', onClickCapture, true);
   area.addEventListener('touchstart', onTouchStart, { passive: false });
 
-  return {
+  return disposeOnLost(twin, {
     update(nextOptionsJson: string, nextReferences?: TwinReferences) {
       if (disposed) {
         return;
@@ -1050,7 +1051,7 @@ function attachScrubArea(area: ScrubElement, initial: NumberFieldScrubOptions, t
       area.removeEventListener('click', onClickCapture, true);
       area.removeEventListener('touchstart', onTouchStart);
     },
-  };
+  });
 }
 
 // The cursor's handle (NUM-STR-06, NUM-DOM-13/14): C# renders it while the scrub area's conditions hold and the portal

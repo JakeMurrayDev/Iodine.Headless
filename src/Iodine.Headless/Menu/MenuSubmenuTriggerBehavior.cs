@@ -35,6 +35,7 @@ internal sealed class MenuSubmenuTriggerBehavior : IAsyncDisposable
     private readonly string familyName;
     private readonly IJSRuntime jsRuntime;
     private readonly Func<Func<Task>, Task> invokeAsync;
+    private readonly Func<Exception, Task> dispatchException;
     private readonly PlatformFlags platform;
     private readonly Action requestRender;
     private readonly EventCallback onKeyDown;
@@ -92,6 +93,7 @@ internal sealed class MenuSubmenuTriggerBehavior : IAsyncDisposable
     {
         _ = owner;
         this.invokeAsync = invokeAsync;
+        this.dispatchException = dispatchException;
         this.jsRuntime = jsRuntime;
         this.familyName = familyName;
         this.platform = platform;
@@ -418,7 +420,8 @@ internal sealed class MenuSubmenuTriggerBehavior : IAsyncDisposable
         // none; a canceled close keeps the trigger and the submenu.
         if (filterSlot is { FilteredOut: true } && submenu is { State.Open: true } open)
         {
-            _ = open.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.None));
+            // The sweep of 2026-12-02: a failure of the close, the consumer's OnOpenChange among it, reaches the part.
+            ConsumerTasks.Observe(open.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.None)), dispatchException);
         }
 
         Register();
@@ -456,8 +459,10 @@ internal sealed class MenuSubmenuTriggerBehavior : IAsyncDisposable
             submenuModule = new MenuFilterModuleAttachment(jsRuntime);
             // The request names this trigger, as Base UI's passes `event.currentTarget`, so the trigger becomes the
             // submenu's active trigger and renders open.
-            submenuModule.Twin.SubmenuKey += report => _ = invokeAsync(() =>
-                submenu!.RequestOpenAsync(report.Open, new OpenChangeEventDetails(EventReason.ListNavigation, report.Event) { Trigger = new EventTrigger(id, submenuElement) }));
+            submenuModule.Twin.SubmenuKey += report => ConsumerTasks.Observe(
+                invokeAsync,
+                () => submenu!.RequestOpenAsync(report.Open, new OpenChangeEventDetails(EventReason.ListNavigation, report.Event) { Trigger = new EventTrigger(id, submenuElement) }),
+                dispatchException);
         }
 
         submenuElement = target;

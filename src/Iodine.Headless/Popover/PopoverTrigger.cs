@@ -400,7 +400,8 @@ public sealed class PopoverTrigger<TPayload> : PartBase<PopoverTriggerState>, IP
     private void OnGuardFocused(string guard, EventSnapshot snapshot)
     {
         ElementReference? element = guard == "before" ? preGuard : focusTarget;
-        _ = InvokeAsync(() => behavior.Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut)
+        // The sweep of 2026-12-02: a failure of the close, the consumer's OnOpenChange among it, reaches the part.
+        InvokeObserved(() => behavior.Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut)
         {
             Event = snapshot,
             Trigger = new EventTrigger(null, element),

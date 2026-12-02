@@ -505,11 +505,15 @@ internal sealed class MenuTriggerBehavior<TPayload> : IAsyncDisposable, IMenuTri
     private void OnGuardFocused(string guard, EventSnapshot snapshot)
     {
         ElementReference? element = guard == "before" ? preGuard : focusTarget;
-        _ = invokeAsync(() => trigger.Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut)
-        {
-            Event = snapshot,
-            Trigger = new EventTrigger(null, element),
-        }));
+        // The sweep of 2026-12-02: a failure of the close, the consumer's OnOpenChange among it, reaches the part.
+        ConsumerTasks.Observe(
+            invokeAsync,
+            () => trigger.Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut)
+            {
+                Event = snapshot,
+                Trigger = new EventTrigger(null, element),
+            }),
+            dispatchException);
     }
 
     // DP 10-426 (a), chosen by the user 2026-11-30 (issue 426): the bar notifies its values from its OnParametersSet, so a

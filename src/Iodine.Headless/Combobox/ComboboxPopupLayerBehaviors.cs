@@ -508,7 +508,7 @@ internal sealed class ComboboxPopupBehavior : IAsyncDisposable
     public ComboboxPopupBehavior(ComboboxPartServices services)
     {
         this.services = services;
-        focus = new FocusManagerBehavior(services.JSRuntime, services.InvokeAsync, snapshot => Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut, snapshot)));
+        focus = new FocusManagerBehavior(services.JSRuntime, services.InvokeAsync, snapshot => Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut, snapshot)), services.DispatchException);
     }
 
     /// <summary>Gets the root's store.</summary>
@@ -763,7 +763,7 @@ internal sealed class ComboboxPopupBehavior : IAsyncDisposable
         {
             transitions = new TransitionsTwin(services.JSRuntime);
             transitions.StatusChanged += change => Store.MirrorStatus(change.Status);
-            transitions.TransitionCompleted += opened => _ = Observe(services.InvokeAsync(() => Store.CompleteTransitionAsync(opened)));
+            transitions.TransitionCompleted += opened => ConsumerTasks.Observe(services.InvokeAsync, () => Store.CompleteTransitionAsync(opened), services.DispatchException);
             sentTransitions = options;
             transitionsHandle = await transitions.AttachAsync(element, options);
 
@@ -820,23 +820,13 @@ internal sealed class ComboboxPopupBehavior : IAsyncDisposable
         {
             // ComboboxInternalDismissButton.tsx:28: close-press with the button as its trigger.
             twin = new ComboboxTwin(services.JSRuntime);
-            twin.DismissPressed += snapshot => _ = Observe(services.InvokeAsync(
-                () => Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.ClosePress, snapshot, new EventTrigger(Store.State.ElementIds.EndDismiss, null)))));
+            twin.DismissPressed += snapshot => ConsumerTasks.Observe(
+                services.InvokeAsync,
+                () => Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.ClosePress, snapshot, new EventTrigger(Store.State.ElementIds.EndDismiss, null))),
+                services.DispatchException);
         }
 
         await twinSync.SyncAsync(twin, element, options);
-    }
-
-    private async Task Observe(Task task)
-    {
-        try
-        {
-            await task;
-        }
-        catch (Exception exception) when (!task.IsCanceled)
-        {
-            await services.DispatchException(exception);
-        }
     }
 }
 

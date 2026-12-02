@@ -9,7 +9,7 @@ import { contains, ownerWindow, platform as runtimePlatform, selectAll, trackCom
 import type { CompositionTracker, Platform } from './dom';
 import { eventInfo } from './event-info';
 import type { EventInfo } from './event-info';
-import { createTwinChannel, parseOptions, resolveElement } from './twin';
+import { createTwinChannel, disposeOnLost, parseOptions, resolveElement } from './twin';
 import type { DotNetTwin, TwinCaptures, TwinHandle, TwinOptions, TwinReferences } from './twin';
 
 /** The decision point asked before an edit runs (fallback `run`); C#'s chain runs the request. */
@@ -566,7 +566,7 @@ function attachWith(
 
   apply(options, true);
 
-  return {
+  return disposeOnLost(twin, {
     update(nextJson: string): void {
       if (!disposed) {
         apply(parseOptions<OtpFieldOptions>(nextJson), false);
@@ -589,7 +589,7 @@ function attachWith(
       trackers.clear();
       ended.clear();
     },
-  };
+  });
 }
 
 // The slot pattern is a single-character class (OTP-STA-05) such as `\d` or `[a-zA-Z]`, matched against one character.

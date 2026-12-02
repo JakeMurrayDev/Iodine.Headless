@@ -355,14 +355,14 @@ internal sealed class ComboboxRootBehavior<TValue> : IAsyncDisposable
             {
                 if (!report.DefaultPrevented)
                 {
-                    _ = ObserveAsync(invokeAsync(() => root.Store.HandleAutofillAsync(report.Text, report.Event)));
+                    ConsumerTasks.Observe(invokeAsync, () => root.Store.HandleAutofillAsync(report.Text, report.Event), dispatchException);
                 }
             };
-            formTwin.ControlReported += report => _ = ObserveAsync(invokeAsync(() =>
+            formTwin.ControlReported += report => ConsumerTasks.Observe(invokeAsync, () =>
             {
                 OnControlReport(report);
                 return Task.CompletedTask;
-            }));
+            }, dispatchException);
             formRevision = 1;
             sentConstraints = Constraints(store.State);
             formOptions = FormOptionsOf(serialized, focusTarget);

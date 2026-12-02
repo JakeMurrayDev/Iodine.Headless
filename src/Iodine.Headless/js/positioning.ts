@@ -58,6 +58,7 @@ import {
 import { observeOpenInput } from './transitions';
 import {
   createTwinChannel,
+  disposeOnLost,
   parseOptions,
   resolveElement,
   resolveReference,
@@ -1504,5 +1505,5 @@ export function attach(
     handle.aligned(true, pending.onPositioned);
   }
   refresh();
-  return handle;
+  return disposeOnLost(twin, handle);
 }

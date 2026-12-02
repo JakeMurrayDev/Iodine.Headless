@@ -41,6 +41,7 @@ import {
 import { createFrameSlot, type FrameSlot } from './transitions';
 import {
   createTwinChannel,
+  disposeOnLost,
   parseOptions,
   resolveElement,
   resolveReference,
@@ -2207,7 +2208,7 @@ function attachGroup(
     },
   };
   root[attachedHandle] = handle;
-  return handle;
+  return disposeOnLost(twin, handle);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -4463,7 +4464,7 @@ function attachList(
     return true;
   };
   element[attachedHandle] = twinHandle;
-  return twinHandle;
+  return disposeOnLost(channel, twinHandle);
 }
 
 // The typeahead runs after the list navigation of the same keydown under the same veto (mergeProps runs the consumer's

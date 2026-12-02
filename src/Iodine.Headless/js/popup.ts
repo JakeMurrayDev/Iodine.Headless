@@ -32,7 +32,7 @@ import { platform } from './platform';
 import { readPlacement } from './positioning';
 import { acquireScrollLock } from './scroll-lock';
 import { createAnimationsWatcher, createFrameSlot, type AnimationsWatcher } from './transitions';
-import { createTwinChannel, parseOptions, resolveElement, type DotNetTwin, type TwinCaptures, type TwinChannel, type TwinHandle, type TwinOptions, type TwinReferences } from './twin';
+import { createTwinChannel, disposeOnLost, parseOptions, resolveElement, type DotNetTwin, type TwinCaptures, type TwinChannel, type TwinHandle, type TwinOptions, type TwinReferences } from './twin';
 
 /** The report of the Viewport's direction and transitioning flag. */
 export const VIEWPORT_REPORT = 'OnViewportChange';
@@ -296,7 +296,7 @@ export function attach(
     },
   };
   element[attachedHandle] = handle;
-  return handle;
+  return disposeOnLost(channel, handle);
 }
 
 // An id resolves from the node's own root first (its shadow root, else its document), then from its document, as

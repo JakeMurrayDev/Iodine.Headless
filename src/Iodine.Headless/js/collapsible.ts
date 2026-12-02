@@ -41,6 +41,7 @@ import {
 } from './transitions';
 import {
   createTwinChannel,
+  disposeOnLost,
   parseOptions,
   resolveElement,
   type DotNetTwin,
@@ -759,5 +760,5 @@ export function attach(
   };
 
   let session: Session = bind(first);
-  return handle;
+  return disposeOnLost(twin, handle);
 }

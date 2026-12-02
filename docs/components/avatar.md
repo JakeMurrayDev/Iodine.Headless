@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/avatar/page.mdx` |
 | Prefix | `AVA` |
 | Status | implemented |
-| Revised | 2026-11-23 |
+| Revised | 2026-12-02 |
 | Builds on | none |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [transitions-and-mounting](../architecture/transitions-and-mounting.md), [shared-utilities](../architecture/shared-utilities.md) |
@@ -356,6 +356,7 @@ Not applicable — no dismissable surface.
 
 - **AVA-EVT-01** — MUST. `onLoadingStatusChange(status)` MUST be called post-commit, pre-paint after each commit in which the Image status changed, with the new status, before the Root status is updated (AVA-STA-05). It MUST NOT be called with `'idle'`, MUST NOT be called when the status is re-set to the value it already has, and MUST NOT be called when the Image is removed.
   Source: `avatar/image/AvatarImage.tsx:121-134`. Test: [L2] `AvatarImage.test.tsx` "fires when the image loads" (`['loading','loaded']`), "fires when the image errors" (`['loading','error']`), "preserves loaded status when the render element changes" (no call on unchanged status), "derives the status from the rendered element load event".
+  Port note 2026-12-02 (the sweep of the fire-and-forget calls; ADR 05 Amendments 2026-12-02, ADR 16 rule 8): the `dom` module's image status report ran `onLoadingStatusChange` in a discarded task; its failure now reaches the error boundary. [L2] `AvatarReportFailureTests.cs` "port: an OnLoadingStatusChange that fails after an await on the dom module's image report reaches the error boundary".
 - **AVA-EVT-02** — MUST. Status values that are overwritten within the same synchronous evaluation pass MUST NOT be reported: a probe or element that is already complete reports only `'loaded'` or `'error'` (never a preceding `'loading'`), and a source-less Image reports only `'error'`.
   Source: `avatar/image/useImageLoadingStatus.ts:43,60-63`, `avatar/image/AvatarImage.tsx:77-83,126-130`. Test: [L3] `AvatarImage.test.tsx` "fires for cached image errors without emitting idle", "reports an error when there is no source" (`['error']`), "resets the status when the source changes to an unloaded one" (`['loaded','loading','error']` — the cached first source never reports `'loading'`).
 - **AVA-EVT-03** — MUST. In kept-mounted mode with a substitute that does not forward the DOM handle, only event-driven statuses MUST be reported (no `'loading'` is ever reported, AVA-STA-13).

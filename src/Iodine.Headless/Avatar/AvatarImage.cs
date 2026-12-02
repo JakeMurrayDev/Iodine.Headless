@@ -406,7 +406,8 @@ public sealed class AvatarImage : PartBase<AvatarImageState>
     }
 
     // Separate from the callback so that the closure is allocated only for a change.
-    private void PostStatus(ImageLoadingStatus next) => _ = InvokeAsync(() => SetStatusAsync(next));
+    // The sweep of 2026-12-02 (ADR 05 Amendments 2026-12-02): an OnLoadingStatusChange that fails reaches the part.
+    private void PostStatus(ImageLoadingStatus next) => InvokeObserved(() => SetStatusAsync(next));
 
     // One change of the image's own status, from the module or from the element's events.
     private async Task SetStatusAsync(ImageLoadingStatus next)

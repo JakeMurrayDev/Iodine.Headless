@@ -8,7 +8,7 @@ import { eventInfo } from './event-info';
 import type { EventInfo } from './event-info';
 import { matchesFocusVisible } from './interactions';
 import { createFrameSlot } from './transitions';
-import { attachTarget, createTwinChannel, parseOptions, resolveReference } from './twin';
+import { attachTarget, createTwinChannel, disposeOnLost, parseOptions, resolveReference } from './twin';
 import type { AttachTarget, DotNetTwin, TwinCaptures, TwinHandle, TwinOptions, TwinReferences } from './twin';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1564,5 +1564,5 @@ export function attach(
     },
   };
   root[attachedHandle] = handle;
-  return handle;
+  return disposeOnLost(twin, handle);
 }

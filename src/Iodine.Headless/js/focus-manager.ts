@@ -30,6 +30,7 @@ import {
 import { cancelFrame, observeOpenInput, requestFrame } from './transitions';
 import {
   createTwinChannel,
+  disposeOnLost,
   parseOptions,
   resolveElement,
   resolveReference as resolveTwinReference,
@@ -2056,7 +2057,7 @@ export function attach(
     lateOptions.delete(popup);
     handle.update(late.optionsJson, late.references, late.captures);
   }
-  return handle;
+  return disposeOnLost(twin, handle);
 }
 
 /**

@@ -342,10 +342,12 @@ public sealed class SelectRoot<TValue> : ComponentBase, IAsyncDisposable
         {
             session = new InteractionsSessionBehavior(JSRuntime, store.SessionToken!, RouteAsync, DispatchExceptionAsync) { Dismiss = s_dismiss };
             list = new ListNavigationBehavior(store.SessionToken!, session.TwinAttached, RouteAsync, DispatchExceptionAsync);
-            list.Matched += match => _ = InvokeAsync(() => store.MatchItemAsync(match.Index, match.Event));
+            // The sweep of 2026-12-02 (ADR 05 Amendments 2026-12-02): a report's failure, the consumer's OnValueChange or
+            // Validate among it, goes to the store's owner, this root, instead of a discarded task.
+            list.Matched += match => ConsumerTasks.Observe(InvokeAsync, () => store.MatchItemAsync(match.Index, match.Event), store);
             store.List = list;
             fieldHalf = new SelectField(Formless, JSRuntime, store.FieldChanged, InvokeAsync, DispatchExceptionAsync);
-            fieldHalf.Autofilled += report => _ = AutofillAsync(report);
+            fieldHalf.Autofilled += report => ConsumerTasks.Observe(AutofillAsync(report), store);
             store.Field = fieldHalf;
             store.BoxedValue = BoxedValue;
             store.Dismissed += OnDismissed;
@@ -610,7 +612,7 @@ public sealed class SelectRoot<TValue> : ComponentBase, IAsyncDisposable
     }
 
     // SEL-FOC-10, SEL-FRM-03, SEL-FRM-07 (SelectRoot.tsx:303-313).
-    private void OnDismissed() => _ = fieldHalf!.HandleDismissAsync(BoxedValue());
+    private void OnDismissed() => ConsumerTasks.Observe(fieldHalf!.HandleDismissAsync(BoxedValue()), behavior.Store);
 
     // SEL-FRM-18, SEL-FRM-19 (SelectRoot.tsx:525-568): force-mount, then the match by value or label text, else by rendered
     // label; the force-mount's render runs inside this dispatch, so the items have registered when the match runs.

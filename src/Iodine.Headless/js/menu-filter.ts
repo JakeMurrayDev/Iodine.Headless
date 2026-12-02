@@ -27,6 +27,7 @@ import { isVirtualPointerEvent } from './interactions';
 import { platform } from './platform';
 import {
   createTwinChannel,
+  disposeOnLost,
   parseOptions,
   resolveElement,
   type DotNetTwin,
@@ -1426,5 +1427,5 @@ export function attach(
     },
   };
   element[handleKey] = handle;
-  return handle;
+  return disposeOnLost(channel, handle);
 }

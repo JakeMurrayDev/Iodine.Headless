@@ -555,7 +555,8 @@ internal sealed class MenuRootBehavior<TPayload> : IAsyncDisposable
         string? label = report.ItemId is null ? null : report.Label;
         if (reporter.Report(report.Index, report.ItemId, report.Event, label) is { } args && onItemHighlighted.HasDelegate)
         {
-            _ = invokeAsync(() => onItemHighlighted.InvokeAsync(args));
+            // The sweep of 2026-12-02: an OnItemHighlighted that fails reaches the root (ADR 05 Amendments 2026-12-02).
+            ConsumerTasks.Observe(invokeAsync, () => onItemHighlighted.InvokeAsync(args), dispatchException);
         }
     }
 

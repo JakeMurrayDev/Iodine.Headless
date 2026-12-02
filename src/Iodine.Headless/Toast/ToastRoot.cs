@@ -143,8 +143,14 @@ public sealed class ToastRoot<TData> : PartBase<ToastRootState>
     public ToastRoot()
     {
         renderPart = RenderPart;
-        onReport = report => _ = InvokeAsync(() => ApplyReport(report));
-        onTransitionCompleted = open => _ = InvokeAsync(() => CompleteTransition(open));
+        // The sweep of 2026-12-02 (ADR 05 Amendments 2026-12-02): a report's failure, the consumer's OnClose or OnRemove
+        // among it, reaches the part instead of the module's interop call or a discarded task.
+        onReport = report => InvokeObserved(() => ApplyReport(report));
+        onTransitionCompleted = open => InvokeObserved(() =>
+        {
+            CompleteTransition(open);
+            return Task.CompletedTask;
+        });
     }
 
     // The store's copy of the toast when it holds one, else the parameter.

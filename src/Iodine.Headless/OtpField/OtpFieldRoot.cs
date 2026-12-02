@@ -856,7 +856,9 @@ public sealed class OtpFieldRoot : PartBase<OtpFieldRootState>
 
     // OTP-FRM-11..13 (OTPFieldRoot.tsx:409-431): an autofill of the hidden input commits like typing, then focuses the last
     // filled slot.
-    private void OnAutofilled(FormAutofillReport report) => _ = InvokeAsync(() => Enqueue(handleAutofill, report));
+    // The sweep of 2026-12-02 (ADR 05 Amendments 2026-12-02): a report's failure, the consumer's OnValueChange,
+    // OnValueInvalid or Validate among it, reaches the part instead of a discarded task.
+    private void OnAutofilled(FormAutofillReport report) => InvokeObserved(() => Enqueue(handleAutofill, report));
 
     private async Task HandleAutofillAsync(FormAutofillReport report)
     {
@@ -875,7 +877,7 @@ public sealed class OtpFieldRoot : PartBase<OtpFieldRootState>
         Refresh();
     }
 
-    private void OnEdited(OtpFieldEditReport edit) => _ = InvokeAsync(() => Enqueue(handleEdit, edit));
+    private void OnEdited(OtpFieldEditReport edit) => InvokeObserved(() => Enqueue(handleEdit, edit));
 
     // Audit F2 (SliderRoot.Enqueue is the precedent): edits and autofills run one at a time, in the order they
     // were reported, each after the previous one's request and callbacks finished. Base UI's onValueChange is synchronous, so
@@ -898,7 +900,7 @@ public sealed class OtpFieldRoot : PartBase<OtpFieldRootState>
 
     private void OnSlotFocused(OtpFieldFocusReport report) => _ = InvokeAsync(() => HandleSlotFocus(FindSlot(report.Index) ?? (object)this, report.Index));
 
-    private void OnSlotBlurred(OtpFieldBlurReport report) => _ = InvokeAsync(() => HandleLeaveAsync(focusOwner ?? FindSlot(report.Index) ?? (object)this));
+    private void OnSlotBlurred(OtpFieldBlurReport report) => InvokeObserved(() => HandleLeaveAsync(focusOwner ?? FindSlot(report.Index) ?? (object)this));
 
     // OTP-EDGE-05 (OTPFieldInput.tsx:312-321).
     private void OnPasteUnreadable(OtpFieldPasteUnreadableReport report) =>
@@ -944,11 +946,8 @@ public sealed class OtpFieldRoot : PartBase<OtpFieldRootState>
 
         if (edit is not null)
         {
-            Task task = Enqueue(handleEdit, edit);
-            if (task.IsFaulted)
-            {
-                _ = DispatchExceptionAsync(task.Exception!.GetBaseException());
-            }
+            // The sweep of 2026-12-02: the edit's failure reaches the part whether it failed at once or after the answer.
+            ConsumerTasks.Observe(Enqueue(handleEdit, edit), this);
         }
 
         return DecisionPolicy.Run;

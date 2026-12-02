@@ -62,6 +62,9 @@ internal sealed record PopoverSpec
 
     public Func<PopoverTriggerState, string?>? TriggerClass { get; init; }
 
+    /// <summary>Gets the class function of the trigger at a 1-based index, ahead of <see cref="TriggerClass"/>.</summary>
+    public Func<int, Func<PopoverTriggerState, string?>?>? TriggerClassAt { get; init; }
+
     public Func<PopoverBackdropState, string?>? BackdropClass { get; init; }
 
     public Func<PopoverPopupState, string?>? PopupClass { get; init; }
@@ -321,9 +324,9 @@ internal static class PopoverTree
                 builder.AddComponentParameter(19, nameof(PopoverTrigger<int>.Handle), handle);
             }
 
-            if (spec.TriggerClass is not null)
+            if ((spec.TriggerClassAt?.Invoke(i) ?? spec.TriggerClass) is { } triggerClass)
             {
-                builder.AddComponentParameter(20, nameof(PopoverTrigger<int>.ClassValue), spec.TriggerClass);
+                builder.AddComponentParameter(20, nameof(PopoverTrigger<int>.ClassValue), triggerClass);
             }
 
             builder.AddComponentParameter(21, nameof(PopoverTrigger<int>.ChildContent), (RenderFragment)(b => b.AddContent(0, "Toggle")));

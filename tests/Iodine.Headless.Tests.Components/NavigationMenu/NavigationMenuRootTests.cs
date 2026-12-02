@@ -854,8 +854,12 @@ public sealed class NavigationMenuRootTests : IDisposable
 
         string options = test.LastTriggerOptions(first);
         Assert.DoesNotContain("\"restMs\":", options, StringComparison.Ordinal);
-        Assert.Contains("\"toggle\":true", options, StringComparison.Ordinal);
-        Assert.Contains("\"toggle\":false", test.LastTriggerOptions(cut.Find("[data-testid=\"trigger-item-2\"]").Id!), StringComparison.Ordinal);
+        // ADR 04 Amendments 2026-12-02 (NAV-PTR-05): whether a trigger is active is read in the browser as its press begins,
+        // the session's effective reference, so every trigger's click role carries the same options, active or not.
+        string second = test.LastTriggerOptions(cut.Find("[data-testid=\"trigger-item-2\"]").Id!);
+        Assert.Contains("\"click\":{\"toggleActive\":true,\"patientClick\":true}", options, StringComparison.Ordinal);
+        Assert.Contains("\"click\":{\"toggleActive\":true,\"patientClick\":true}", second, StringComparison.Ordinal);
+        Assert.Contains("\"activeTriggerId\":\"" + first + "\"", test.LastSessionOptions(), StringComparison.Ordinal);
     }
 
     [Fact(DisplayName = "the Root's module handle carries the mounted state and the close reason, and focus-out reports are answered")]

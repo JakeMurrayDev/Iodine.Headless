@@ -287,6 +287,7 @@ public static class FixtureCatalog
         ["dialog-shadow"] = new(typeof(DialogShadowFixture)),
         ["dialog-popover"] = new(typeof(DialogPopoverFixture)),
         ["dialog-popover-nested"] = new(typeof(DialogPopoverNestedFixture)),
+        ["dialog-nested"] = new(typeof(DialogNestedFixture)),
         ["dialog-confirmation"] = new(typeof(DialogConfirmationFixture)),
         ["alert-dialog-conformance"] = new(typeof(AlertDialogConformanceFixture)),
         ["alert-dialog-shared"] = new(typeof(AlertDialogSharedFixture)),

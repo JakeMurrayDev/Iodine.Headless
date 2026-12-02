@@ -1,6 +1,7 @@
 import { delayCircuit, expect, Fixture, fixtureUrl, pointOf, swipeOnTimeline, test, testWithTouch, touchDrag, type Page, type RenderMode } from './helpers';
 import type { Locator, Route } from '@playwright/test';
 import { gotoPopupFixture, pressControl, settle } from './suites/popupFixture';
+import { expectEscapeTwiceClosesBoth } from './suites/nestedEscape';
 
 // The [L4] rows of docs/components/drawer.md (DRW), both render modes, Server first (ADR 04 §6). Titles are Base UI's
 // (drawer/**/*.test.tsx at v1.9.0) unless marked "port:". M6 track 8a (issue 279): the rows that need only the C# parts and
@@ -3418,5 +3419,18 @@ test.describe('<Drawer.Popup /> registered variables', () => {
     await popup.evaluate((element) => (element as HTMLElement).style.setProperty('--drawer-swipe-movement-x', '5px'));
     expect(await computed(popup, '--drawer-swipe-movement-x')).toBe('5px');
     expect(await computed(page.getByRole('textbox', { name: 'Field' }), '--drawer-swipe-movement-x')).toBe('0px');
+  });
+});
+
+// DLG-KEY-04, FLT-KEY-02 (2026-12-02; ADR 04 Amendments 2026-12-02): Escape pressed twice in a row closes the nested popup,
+// then its parent. On Server the second Escape comes inside the round trip of the first one's close: the parent's
+// dismissal must not wait for C# to stop counting the nested popup (suites/nestedEscape.ts). WebAssembly closes the nested
+// popup inside the first keydown, so its run guards the same flow (`@coverage-wasm`).
+test.describe('Escape twice over a nested popup', () => {
+  test('port: Escape pressed twice, 20 ms apart, closes the nested drawer and then its parent drawer (75 ms one way on Server)', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    await expectEscapeTwiceClosesBoth(page, mode, 'drawer', 'drawer');
+  });
+  test('port: Escape pressed twice, 20 ms apart, closes the drawer nested in a dialog and then the dialog (75 ms one way on Server)', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    await expectEscapeTwiceClosesBoth(page, mode, 'dialog', 'drawer');
   });
 });

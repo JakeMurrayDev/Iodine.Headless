@@ -14,6 +14,7 @@ import { detachedTriggersConformanceTests } from './suites/detachedTriggersConfo
 import { dialogRootSharedTests } from './suites/dialogRootSharedTests';
 import { popupConformanceTests } from './suites/popupConformanceTests';
 import { gotoPopupFixture, openChanges, setRootOpen, settle, type PopupFixtureOptions } from './suites/popupFixture';
+import { expectEscapeTwiceClosesBoth } from './suites/nestedEscape';
 
 // The [L4] rows of docs/components/alert-dialog.md (ADL), both render modes, Server first (ADR 04 §6). Titles are Base UI's
 // (alert-dialog/root/AlertDialogRoot.test.tsx at v1.9.0) unless marked "port:". The shared suites run with AlertDialog's
@@ -417,5 +418,15 @@ test.describe('Server relaxations (ADR 01)', () => {
     if (mode === 'server') {
       expect(t.focus! - t.open!).toBeGreaterThanOrEqual(140);
     }
+  });
+});
+
+// DLG-KEY-04, FLT-KEY-02 (2026-12-02; ADR 04 Amendments 2026-12-02): Escape pressed twice in a row closes the nested popup,
+// then its parent. On Server the second Escape comes inside the round trip of the first one's close: the parent's
+// dismissal must not wait for C# to stop counting the nested popup (suites/nestedEscape.ts). WebAssembly closes the nested
+// popup inside the first keydown, so its run guards the same flow (`@coverage-wasm`).
+test.describe('Escape twice over a nested popup', () => {
+  test('port: Escape pressed twice, 20 ms apart, closes the nested alert dialog and then its parent dialog (75 ms one way on Server)', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    await expectEscapeTwiceClosesBoth(page, mode, 'dialog', 'alert-dialog');
   });
 });

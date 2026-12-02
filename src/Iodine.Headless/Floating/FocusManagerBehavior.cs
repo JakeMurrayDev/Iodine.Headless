@@ -320,7 +320,7 @@ internal sealed class FocusManagerBehavior : IAsyncDisposable
         FocusManagerTwin created = new(jsRuntime);
         // The sweep of 2026-12-02 (ADR 05 Amendments 2026-12-02): a failure of the close, the consumer's OnOpenChange
         // among it, reaches the part instead of the discarded task.
-        created.FocusOutCloseRequested += request => ConsumerTasks.Observe(invokeAsync(() => RouteFocusOutCloseAsync(request)), dispatchException);
+        created.FocusOutCloseRequested += request => ConsumerTasks.Observe(invokeAsync, () => RouteFocusOutCloseAsync(request), dispatchException);
         created.InteractionTypeChanged += type => RecordedInteractionType = InteractionTypeLiterals.FromLiteral(type);
         return created;
     }

@@ -258,8 +258,8 @@ public sealed class SelectTrigger<TValue> : PartBase<SelectTriggerState<TValue>>
         module = new SelectModuleAttachment(JSRuntime);
         SelectStore<TValue> current = store;
         // The sweep of 2026-12-02: a report's failure, the consumer's OnOpenChange or Validate among it, reaches the part.
-        module.Twin.OpenCanceled += snapshot => ConsumerTasks.Observe(InvokeAsync(() => current.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.CancelOpen, snapshot))), this);
-        module.Twin.TriggerBlurred += intoPopup => ConsumerTasks.Observe(InvokeAsync(() => current.Field?.HandleBlurAsync(intoPopup, current.BoxedValue?.Invoke()) ?? Task.CompletedTask), this);
+        module.Twin.OpenCanceled += snapshot => InvokeObserved(() => current.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.CancelOpen, snapshot)));
+        module.Twin.TriggerBlurred += intoPopup => InvokeObserved(() => current.Field?.HandleBlurAsync(intoPopup, current.BoxedValue?.Invoke()) ?? Task.CompletedTask);
         store.FieldStateChanged += fieldChanged;
         base.OnInitialized();
     }

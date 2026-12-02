@@ -501,6 +501,32 @@ public abstract class PartBase<TState> : ComponentBase, IComponent, IPartHost, I
         });
     }
 
+    // The sweep of the families' fire-and-forget calls (2026-12-02; ADR 05 Amendments 2026-12-02): a module's report, a twin's
+    // event or a timer the part does not await. The renderer's dispatcher runs the work inline when the caller is already on
+    // it (every report on Server, every call on WebAssembly), so a synchronous throw would escape to the caller, the
+    // module's interop call; it is the task's failure instead. A completed task allocates nothing beyond the work's delegate.
+    /// <summary>Runs <paramref name="work"/> on the part's renderer without awaiting it, and routes its failure to the part.</summary>
+    /// <param name="work">The work, such as applying a module's report.</param>
+    /// <remarks>
+    /// A failure, thrown or from the returned task, reaches the part's error boundary through
+    /// <see cref="ComponentBase.DispatchExceptionAsync"/>, and is logged as an unhandled error once the part is gone
+    /// (<see cref="ConsumerTasks.Observe(Task, IConsumerTaskOwner)"/>); a canceled task is ignored.
+    /// </remarks>
+    private protected void InvokeObserved(Func<Task> work)
+    {
+        Task task;
+        try
+        {
+            task = InvokeAsync(work);
+        }
+        catch (Exception exception)
+        {
+            task = Task.FromException(exception);
+        }
+
+        ConsumerTasks.Observe(task, this);
+    }
+
     private async Task AwaitAndDispatchAsync(Task task)
     {
         try

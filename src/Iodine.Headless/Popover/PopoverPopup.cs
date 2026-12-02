@@ -459,7 +459,7 @@ public sealed class PopoverPopup : PartBase<PopoverPopupState>
             transitions = new TransitionsTwin(JSRuntime);
             transitions.StatusChanged += change => RootContext?.MirrorStatus(change.Status);
             // The sweep of 2026-12-02: an OnOpenChangeComplete that fails reaches the part (ADR 05 Amendments 2026-12-02).
-            transitions.TransitionCompleted += opened => ConsumerTasks.Observe(InvokeAsync(() => RootContext!.CompleteTransitionAsync(opened)), this);
+            transitions.TransitionCompleted += opened => InvokeObserved(() => RootContext!.CompleteTransitionAsync(opened));
         }
 
         if (transitionsHandle is null)

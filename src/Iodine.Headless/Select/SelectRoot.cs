@@ -344,7 +344,7 @@ public sealed class SelectRoot<TValue> : ComponentBase, IAsyncDisposable
             list = new ListNavigationBehavior(store.SessionToken!, session.TwinAttached, RouteAsync, DispatchExceptionAsync);
             // The sweep of 2026-12-02 (ADR 05 Amendments 2026-12-02): a report's failure, the consumer's OnValueChange or
             // Validate among it, goes to the store's owner, this root, instead of a discarded task.
-            list.Matched += match => ConsumerTasks.Observe(InvokeAsync(() => store.MatchItemAsync(match.Index, match.Event)), store);
+            list.Matched += match => ConsumerTasks.Observe(InvokeAsync, () => store.MatchItemAsync(match.Index, match.Event), store);
             store.List = list;
             fieldHalf = new SelectField(Formless, JSRuntime, store.FieldChanged, InvokeAsync, DispatchExceptionAsync);
             fieldHalf.Autofilled += report => ConsumerTasks.Observe(AutofillAsync(report), store);

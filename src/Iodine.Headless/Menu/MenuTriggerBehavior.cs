@@ -507,11 +507,12 @@ internal sealed class MenuTriggerBehavior<TPayload> : IAsyncDisposable, IMenuTri
         ElementReference? element = guard == "before" ? preGuard : focusTarget;
         // The sweep of 2026-12-02: a failure of the close, the consumer's OnOpenChange among it, reaches the part.
         ConsumerTasks.Observe(
-            invokeAsync(() => trigger.Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut)
+            invokeAsync,
+            () => trigger.Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut)
             {
                 Event = snapshot,
                 Trigger = new EventTrigger(null, element),
-            })),
+            }),
             dispatchException);
     }
 

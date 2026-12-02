@@ -203,7 +203,7 @@ internal sealed class DialogTransitions : IAsyncDisposable
             if (completed is not null)
             {
                 // The sweep of 2026-12-02: an OnOpenChangeComplete that fails reaches the part (ADR 05 Amendments 2026-12-02).
-                twin.TransitionCompleted += opened => ConsumerTasks.Observe(invokeAsync(() => completed(opened)), dispatchException!);
+                twin.TransitionCompleted += opened => ConsumerTasks.Observe(invokeAsync, () => completed(opened), dispatchException!);
             }
         }
 

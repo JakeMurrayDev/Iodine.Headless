@@ -401,13 +401,11 @@ public sealed class PopoverTrigger<TPayload> : PartBase<PopoverTriggerState>, IP
     {
         ElementReference? element = guard == "before" ? preGuard : focusTarget;
         // The sweep of 2026-12-02: a failure of the close, the consumer's OnOpenChange among it, reaches the part.
-        ConsumerTasks.Observe(
-            InvokeAsync(() => behavior.Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut)
-            {
-                Event = snapshot,
-                Trigger = new EventTrigger(null, element),
-            })),
-            this);
+        InvokeObserved(() => behavior.Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut)
+        {
+            Event = snapshot,
+            Trigger = new EventTrigger(null, element),
+        }));
     }
 
     // The inputs of the interactions handle's options (SyncInteractions).

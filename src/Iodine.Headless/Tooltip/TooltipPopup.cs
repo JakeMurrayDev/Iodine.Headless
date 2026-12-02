@@ -260,7 +260,7 @@ public sealed class TooltipPopup : PartBase<TooltipPopupState>
             transitions = new TransitionsTwin(JSRuntime);
             transitions.StatusChanged += change => view?.MirrorStatus(change.Status);
             // The sweep of 2026-12-02: an OnOpenChangeComplete that fails reaches the part (ADR 05 Amendments 2026-12-02).
-            transitions.TransitionCompleted += opened => ConsumerTasks.Observe(InvokeAsync(() => view?.CompleteTransitionAsync(opened) ?? Task.CompletedTask), this);
+            transitions.TransitionCompleted += opened => InvokeObserved(() => view?.CompleteTransitionAsync(opened) ?? Task.CompletedTask);
         }
 
         if (transitionsHandle is null)

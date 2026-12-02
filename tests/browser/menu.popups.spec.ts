@@ -3,6 +3,7 @@ import { expect, test, throttleCpu, type Page, type RenderMode } from './helpers
 import { center, holdClock, moveTo, parkPointer, recordSelectors, recorded, selectorSeen, waitMs, withClock } from './menu.helpers';
 import { finishSwitchTransitions, recordSwitchTransitions, switchTransitions } from './helpers/switchTransitions';
 import { gotoPopupFixture, openChangeCompletes, openChanges, pressControl, settle, type PopupFixtureOptions } from './suites/popupFixture';
+import { expectEscapeTwiceClosesBoth } from './suites/nestedEscape';
 
 // The L4 titles of MenuRoot.test.tsx's nested popups, MenuPopupEnterTransition.test.tsx, MenuPopupTransitionState.test.tsx,
 // the indicators' exit titles, MenuRoot.triggerless.test.tsx, MenuRoot.detached-triggers.test.tsx's hover hand-offs and
@@ -780,5 +781,15 @@ test.describe('<Menu.Positioner /> with a controlled parent', () => {
     await pressControl(fixture.locator('[data-set-open="false"]'));
 
     await expect.poll(async () => (await recorded(fixture, 'data-submenu-open-changes')).at(-1)).toBe('false:sibling-open');
+  });
+});
+
+// DLG-KEY-04, FLT-KEY-02 (2026-12-02; ADR 04 Amendments 2026-12-02): Escape pressed twice in a row closes the nested popup,
+// then its parent. On Server the second Escape comes inside the round trip of the first one's close: the parent's
+// dismissal must not wait for C# to stop counting the nested popup (suites/nestedEscape.ts). WebAssembly closes the nested
+// popup inside the first keydown, so its run guards the same flow (`@coverage-wasm`).
+test.describe('Escape twice over a nested popup', () => {
+  test('port: Escape pressed twice, 20 ms apart, closes the menu nested in a dialog and then the dialog (75 ms one way on Server)', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    await expectEscapeTwiceClosesBoth(page, mode, 'dialog', 'menu');
   });
 });

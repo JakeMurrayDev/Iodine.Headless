@@ -1,0 +1,157 @@
+@namespace Iodine.Headless.Fixtures.Client.DialogFixtures
+@using System.Globalization
+@using Iodine.Headless
+@using Iodine.Headless.Fixtures.Client.DrawerFixtures
+@using Iodine.Headless.Fixtures.Client.PopupFixtures
+@inherits PopupSuiteFixtureBase
+
+@*
+    The `dialog-nested` fixture (added 2026-12-02, DLG-KEY-04's note of that date): a popup nested in a dialog-family popup,
+    both open from the first render, for Escape pressed twice in a row.
+    - `outer=dialog|drawer` (default `dialog`): the outer root, a Dialog or a Drawer (with its Viewport), whose popup
+      `outer-popup` holds the button `outer-inside`;
+    - `inner=dialog|alert-dialog|drawer|popover|menu` (default `dialog`): the root nested in the outer popup, a Dialog, an
+      AlertDialog (with its Backdrop), a Drawer (with its Viewport), a Popover (with a trigger `inner-trigger`, its popup
+      moving no focus) or a Menu (with a trigger `inner-trigger` and two items); its popup is `inner-popup`.
+    The container renders each root's open changes as `data-outer-changes` and `data-inner-changes` (space-separated
+    `open:reason` entries), and `data-popups-attached` is `true` once both popups' handles attached.
+*@
+<FixtureContainer Name="dialog-nested" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync"
+                  data-outer-changes="@string.Join(' ', outerChanges)" data-inner-changes="@string.Join(' ', innerChanges)"
+                  data-popups-attached="@(popupsAttached ? "true" : "false")">
+    <style>
+        /* The portals render outside the container: as Base UI's demos position their popups, above the internal backdrop. */
+        [data-base-ui-portal] [role="dialog"], [data-base-ui-portal] [role="alertdialog"] { position: relative; z-index: 1; }
+    </style>
+    <button type="button" data-sync-button data-key-control style="position: fixed; right: 0; bottom: 0; z-index: 2" @onclick="() => Sync++" @onkeydown="OnShift(() => Sync++)">Sync</button>
+    @if (Query("outer") == "drawer")
+    {
+        <DrawerRoot TPayload="NoPayload" @ref="outerDrawer" DefaultOpen="true" OnOpenChange="args => Record(outerChanges, args)">
+            <DrawerPortal>
+                <DrawerViewport>
+                    <DrawerPopup @ref="outerDrawerPopup" data-testid="outer-popup">
+                        <button type="button" data-testid="outer-inside">Inside the outer popup</button>
+                        @Inner
+                    </DrawerPopup>
+                </DrawerViewport>
+            </DrawerPortal>
+        </DrawerRoot>
+    }
+    else
+    {
+        <DialogRoot TPayload="NoPayload" @ref="outerDialog" DefaultOpen="true" OnOpenChange="args => Record(outerChanges, args)">
+            <DialogPortal>
+                <DialogPopup @ref="outerDialogPopup" data-testid="outer-popup">
+                    <button type="button" data-testid="outer-inside">Inside the outer popup</button>
+                    @Inner
+                </DialogPopup>
+            </DialogPortal>
+        </DialogRoot>
+    }
+</FixtureContainer>
+
+@code {
+    private readonly List<string> outerChanges = [];
+    private readonly List<string> innerChanges = [];
+    private DialogRoot<NoPayload>? outerDialog;
+    private DrawerRoot<NoPayload>? outerDrawer;
+    private DialogPopup? outerDialogPopup;
+    private DrawerPopup? outerDrawerPopup;
+    private DialogRoot<NoPayload>? innerDialog;
+    private AlertDialogRoot<NoPayload>? innerAlertDialog;
+    private DrawerRoot<NoPayload>? innerDrawer;
+    private PopoverRoot<NoPayload>? innerPopover;
+    private MenuRoot<NoPayload>? innerMenu;
+    private DialogPopup? innerDialogPopup;
+    private AlertDialogPopup? innerAlertDialogPopup;
+    private DrawerPopup? innerDrawerPopup;
+    private PopoverPopup? innerPopoverPopup;
+    private MenuPopup? innerMenuPopup;
+    private bool popupsAttached;
+
+    protected override IEnumerable<Task> Attachments =>
+    [
+        outerDialog?.SessionAttached ?? Task.CompletedTask,
+        outerDrawer?.SessionAttached ?? Task.CompletedTask,
+        innerDialog?.SessionAttached ?? Task.CompletedTask,
+        innerAlertDialog?.SessionAttached ?? Task.CompletedTask,
+        innerDrawer?.SessionAttached ?? Task.CompletedTask,
+        innerPopover?.SessionAttached ?? Task.CompletedTask,
+        innerMenu?.SessionAttached ?? Task.CompletedTask,
+    ];
+
+    private RenderFragment Inner => Query("inner") switch
+    {
+        "alert-dialog" =>
+            @<AlertDialogRoot TPayload="NoPayload" @ref="innerAlertDialog" DefaultOpen="true" OnOpenChange="args => Record(innerChanges, args)">
+                <AlertDialogPortal>
+                    <AlertDialogBackdrop />
+                    <AlertDialogPopup @ref="innerAlertDialogPopup" data-testid="inner-popup">
+                        Nested alert dialog
+                        <AfterRenderSignal Rendered="OnInnerPopupRendered" />
+                    </AlertDialogPopup>
+                </AlertDialogPortal>
+            </AlertDialogRoot>,
+        "drawer" =>
+            @<DrawerRoot TPayload="NoPayload" @ref="innerDrawer" DefaultOpen="true" OnOpenChange="args => Record(innerChanges, args)">
+                <DrawerPortal>
+                    <DrawerViewport>
+                        <DrawerPopup @ref="innerDrawerPopup" data-testid="inner-popup">
+                            Nested drawer
+                            <AfterRenderSignal Rendered="OnInnerPopupRendered" />
+                        </DrawerPopup>
+                    </DrawerViewport>
+                </DrawerPortal>
+            </DrawerRoot>,
+        "popover" =>
+            @<PopoverRoot TPayload="NoPayload" @ref="innerPopover" DefaultOpen="true" OnOpenChange="args => Record(innerChanges, args)">
+                <PopoverTrigger TPayload="NoPayload" data-testid="inner-trigger">Popover</PopoverTrigger>
+                <PopoverPortal>
+                    <PopoverPositioner>
+                        <PopoverPopup @ref="innerPopoverPopup" data-testid="inner-popup" InitialFocus="false">
+                            Nested popover
+                            <AfterRenderSignal Rendered="OnInnerPopupRendered" />
+                        </PopoverPopup>
+                    </PopoverPositioner>
+                </PopoverPortal>
+            </PopoverRoot>,
+        "menu" =>
+            @<MenuRoot TPayload="NoPayload" @ref="innerMenu" DefaultOpen="true" OnOpenChange="args => Record(innerChanges, args)">
+                <MenuTrigger TPayload="NoPayload" data-testid="inner-trigger">Menu</MenuTrigger>
+                <MenuPortal>
+                    <MenuPositioner>
+                        <MenuPopup @ref="innerMenuPopup" data-testid="inner-popup">
+                            <MenuItem>Item 1</MenuItem>
+                            <MenuItem>Item 2</MenuItem>
+                            <AfterRenderSignal Rendered="OnInnerPopupRendered" />
+                        </MenuPopup>
+                    </MenuPositioner>
+                </MenuPortal>
+            </MenuRoot>,
+        _ =>
+            @<DialogRoot TPayload="NoPayload" @ref="innerDialog" DefaultOpen="true" OnOpenChange="args => Record(innerChanges, args)">
+                <DialogPortal>
+                    <DialogPopup @ref="innerDialogPopup" data-testid="inner-popup">
+                        Nested dialog
+                        <AfterRenderSignal Rendered="OnInnerPopupRendered" />
+                    </DialogPopup>
+                </DialogPortal>
+            </DialogRoot>,
+    };
+
+    private async Task OnInnerPopupRendered()
+    {
+        await (outerDialogPopup?.TwinAttached ?? Task.CompletedTask);
+        await (outerDrawerPopup?.TwinAttached ?? Task.CompletedTask);
+        await (innerDialogPopup?.TwinAttached ?? Task.CompletedTask);
+        await (innerAlertDialogPopup?.TwinAttached ?? Task.CompletedTask);
+        await (innerDrawerPopup?.TwinAttached ?? Task.CompletedTask);
+        await (innerPopoverPopup?.TwinAttached ?? Task.CompletedTask);
+        await (innerMenuPopup?.TwinAttached ?? Task.CompletedTask);
+        popupsAttached = true;
+        StateHasChanged();
+    }
+
+    private void Record(List<string> changes, ValueChangeEventArgs<bool> args) =>
+        changes.Add(string.Create(CultureInfo.InvariantCulture, $"{(args.Value ? "true" : "false")}:{args.Details.Reason.ToLiteral()}"));
+}

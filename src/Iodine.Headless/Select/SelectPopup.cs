@@ -202,7 +202,7 @@ public sealed class SelectPopup : PartBase<SelectPopupState>
         list = new CompositeRootBehavior(JSRuntime, IdGenerator, StateHasChanged, DispatchExceptionAsync, onKeyDown) { ReportItems = true };
         list.ItemsChanged += OnItemsChanged;
         store.PopupList = list;
-        focus = new FocusManagerBehavior(JSRuntime, InvokeAsync, snapshot => store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut) { Event = snapshot }));
+        focus = new FocusManagerBehavior(JSRuntime, InvokeAsync, snapshot => store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut) { Event = snapshot }), DispatchExceptionAsync);
         popupModule = new PopupModuleAttachment(JSRuntime);
         boundaryPart = store.RegisterBoundaryPart();
         retainRegistration = store.OnUnmountPreventionChanging(AnnounceRetainExit);

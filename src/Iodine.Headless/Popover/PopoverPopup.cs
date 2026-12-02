@@ -271,7 +271,7 @@ public sealed class PopoverPopup : PartBase<PopoverPopupState>
         // render of the close: on Server the call lands before the close's batch, and after an attach already sent.
         retainRegistration = root.OnUnmountPreventionChanging(AnnounceRetainExit);
         focus = new FocusManagerBehavior(JSRuntime, InvokeAsync, snapshot =>
-            root.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut) { Event = snapshot }));
+            root.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut) { Event = snapshot }), DispatchExceptionAsync);
         boundaryPart = root.RegisterBoundaryPart();
         PositionerContext!.AddListener(positionerChanged);
         module = new PopupModuleAttachment(JSRuntime);
@@ -458,7 +458,8 @@ public sealed class PopoverPopup : PartBase<PopoverPopupState>
         {
             transitions = new TransitionsTwin(JSRuntime);
             transitions.StatusChanged += change => RootContext?.MirrorStatus(change.Status);
-            transitions.TransitionCompleted += opened => _ = InvokeAsync(() => RootContext!.CompleteTransitionAsync(opened));
+            // The sweep of 2026-12-02: an OnOpenChangeComplete that fails reaches the part (ADR 05 Amendments 2026-12-02).
+            transitions.TransitionCompleted += opened => ConsumerTasks.Observe(InvokeAsync(() => RootContext!.CompleteTransitionAsync(opened)), this);
         }
 
         if (transitionsHandle is null)

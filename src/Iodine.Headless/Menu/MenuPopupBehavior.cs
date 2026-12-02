@@ -37,6 +37,7 @@ internal sealed class MenuPopupBehavior : IAsyncDisposable
     private readonly Action requestRender;
     private readonly Action mirrorChanged;
     private readonly Func<Func<Task>, Task> invokeAsync;
+    private readonly Func<Exception, Task> dispatchException;
     private readonly CompositeRootBehavior list;
     private readonly PopupModuleAttachment module;
     private readonly TaskCompletionSource attached = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -102,6 +103,7 @@ internal sealed class MenuPopupBehavior : IAsyncDisposable
         this.requestRender = requestRender;
         this.mirrorChanged = mirrorChanged;
         this.invokeAsync = invokeAsync;
+        this.dispatchException = dispatchException;
         list = new CompositeRootBehavior(jsRuntime, idGenerator, requestRender, dispatchException, onKeyDown);
         module = new PopupModuleAttachment(jsRuntime);
     }
@@ -247,7 +249,7 @@ internal sealed class MenuPopupBehavior : IAsyncDisposable
         subscription.Select(MenuSelectors.RootId);
         retainRegistration = menu.OnUnmountPreventionChanging(AnnounceRetainExit);
         focus = new FocusManagerBehavior(jsRuntime, invokeAsync, snapshot =>
-            menu.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut) { Event = snapshot }));
+            menu.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut) { Event = snapshot }), dispatchException);
         boundaryPart = menu.RegisterBoundaryPart();
         this.positioner.AddListener(mirrorChanged);
         list.SetList(menu.List, CompositeListRole.Floating);

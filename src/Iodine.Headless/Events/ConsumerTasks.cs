@@ -190,6 +190,28 @@ internal static partial class ConsumerTasks
         _ = ObserveAsync(task, dispatchException);
     }
 
+    // The sweep of the families' fire-and-forget calls (2026-12-02; ADR 05 Amendments 2026-12-02): a part's report of a
+    // module, a twin's event or an imperative call it does not await goes to the part as the owner of the work, the path a
+    // change callback's rest takes, so a part that is gone has the failure logged instead of losing it, and the steady state
+    // (a completed task) allocates nothing: the part passes itself, not a delegate.
+    /// <summary>Observes a task the caller does not await, dispatching its failure to <paramref name="owner"/>.</summary>
+    /// <param name="task">The task to observe.</param>
+    /// <param name="owner">The component the work belongs to.</param>
+    /// <remarks>
+    /// A task that completed successfully or was canceled is ignored. A failure goes to the owner's
+    /// <see cref="IConsumerTaskOwner.DispatchConsumerFailureAsync"/>; when the owner can no longer dispatch, it is logged as an
+    /// unhandled error through the owner's <see cref="IConsumerTaskOwner.ConsumerFailureLogger"/>.
+    /// </remarks>
+    public static void Observe(Task task, IConsumerTaskOwner owner)
+    {
+        if (task.IsCompletedSuccessfully || task.IsCanceled)
+        {
+            return;
+        }
+
+        _ = ObserveOwnedAsync(task, owner);
+    }
+
     /// <summary>Awaits <paramref name="tasks"/> in order and surfaces their failures.</summary>
     /// <param name="tasks">The tasks.</param>
     /// <returns>

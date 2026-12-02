@@ -358,7 +358,7 @@ public sealed class FocusManagerBehaviorTests : IDisposable
     public async Task An_attach_that_fails_because_the_popup_left_is_dropped_and_a_later_render_attaches_again()
     {
         GoneElementRuntime runtime = new();
-        await using FocusManagerBehavior behavior = new(runtime, work => work(), _ => Task.CompletedTask);
+        await using FocusManagerBehavior behavior = new(runtime, work => work(), _ => Task.CompletedTask, _ => Task.CompletedTask);
 
         await behavior.AfterRenderAsync(new ElementReference("gone"), null);
         await behavior.AfterRenderAsync(new ElementReference("gone"), null);
@@ -378,7 +378,7 @@ public sealed class FocusManagerBehaviorTests : IDisposable
     public async Task Inputs_set_while_the_attach_is_in_flight_reach_the_module_at_once_by_element()
     {
         HeldAttachRuntime runtime = new();
-        await using FocusManagerBehavior behavior = new(runtime, work => work(), _ => Task.CompletedTask);
+        await using FocusManagerBehavior behavior = new(runtime, work => work(), _ => Task.CompletedTask, _ => Task.CompletedTask);
         ElementReference popup = new("popup");
         ElementReference target = new("final-target");
 

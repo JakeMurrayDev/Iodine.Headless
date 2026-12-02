@@ -508,7 +508,7 @@ internal sealed class ComboboxPopupBehavior : IAsyncDisposable
     public ComboboxPopupBehavior(ComboboxPartServices services)
     {
         this.services = services;
-        focus = new FocusManagerBehavior(services.JSRuntime, services.InvokeAsync, snapshot => Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut, snapshot)));
+        focus = new FocusManagerBehavior(services.JSRuntime, services.InvokeAsync, snapshot => Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut, snapshot)), services.DispatchException);
     }
 
     /// <summary>Gets the root's store.</summary>

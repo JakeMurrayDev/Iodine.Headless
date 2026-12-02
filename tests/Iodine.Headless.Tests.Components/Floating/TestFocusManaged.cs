@@ -74,7 +74,7 @@ internal sealed class TestFocusManaged : PartBase<EmptyState>
 
     protected override void OnInitialized()
     {
-        Behavior = new FocusManagerBehavior(JSRuntime, InvokeAsync, snapshot => OnFocusOutClose?.Invoke(snapshot) ?? Task.CompletedTask);
+        Behavior = new FocusManagerBehavior(JSRuntime, InvokeAsync, snapshot => OnFocusOutClose?.Invoke(snapshot) ?? Task.CompletedTask, DispatchExceptionAsync);
         base.OnInitialized();
     }
 

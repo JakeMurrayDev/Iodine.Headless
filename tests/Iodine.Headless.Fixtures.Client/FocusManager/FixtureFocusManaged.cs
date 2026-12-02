@@ -113,7 +113,7 @@ public sealed class FixtureFocusManaged : PartBase<EmptyState>
     /// <inheritdoc />
     protected override void OnInitialized()
     {
-        behavior = new FocusManagerBehavior(JSRuntime, InvokeAsync, snapshot => OnFocusOutClose.InvokeAsync(snapshot));
+        behavior = new FocusManagerBehavior(JSRuntime, InvokeAsync, snapshot => OnFocusOutClose.InvokeAsync(snapshot), DispatchExceptionAsync);
         base.OnInitialized();
     }
 

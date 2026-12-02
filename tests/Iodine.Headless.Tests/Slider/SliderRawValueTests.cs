@@ -19,6 +19,7 @@ public sealed class SliderRawValueTests
 
     [Fact(DisplayName = "port: a single candidate equals the raw value by ===, so -0 equals 0")]
     [Trait("Requirement", "SLD-STA-09")]
+    [Trait("Coverage", "citations-internal")]
     public void A_single_candidate_equals_the_raw_value_by_strict_equality()
     {
         Assert.True(SliderRoot.SameRaw(new SliderValues(-0.0), new SliderValues(0.0)));

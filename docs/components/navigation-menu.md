@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/navigation-menu/page.mdx` |
 | Prefix | `NAV` |
 | Status | implemented |
-| Revised | 2026-12-01 |
+| Revised | 2026-12-02 |
 | Builds on | none |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [button-behavior](../architecture/button-behavior.md), [composite-and-list-navigation](../architecture/composite-and-list-navigation.md), [floating-and-positioning](../architecture/floating-and-positioning.md), [popup-store-and-handles](../architecture/popup-store-and-handles.md), [transitions-and-mounting](../architecture/transitions-and-mounting.md), [shared-utilities](../architecture/shared-utilities.md) |
@@ -210,6 +210,7 @@ None.
   Source: `navigation-menu/trigger/NavigationMenuTrigger.tsx:77,711-715`; see [button-behavior](../architecture/button-behavior.md) UBT-API-02, UBT-DOM-01/02. Test: [L2] `NavigationMenuTrigger.test.tsx` describeConformance (`button: true`, non-native re-run).
 - **NAV-API-10** — MUST. `disabled` defaults to `false`. While `true`: hover, click, touch and keyboard opening are all suppressed and `onValueChange` is never called (NAV-EDGE-06); the trigger remains in the tab order (`focusableWhenDisabled: true`, no `disabled` attribute, `aria-disabled="true"`, NAV-ARIA-03) and renders `data-disabled` (NAV-DOM-08).
   Source: `navigation-menu/trigger/NavigationMenuTrigger.tsx:78,128-130,438-440,620-622,711-715`. Test: [L4] `NavigationMenuRoot.test.tsx` "does not open on hover/click/touch/via keyboard when the trigger is disabled" (four tests); `NavigationMenuTrigger.test.tsx` "applies the data-disabled style hook only when disabled".
+  Note 2026-12-02 (the untested citations triage; ADR 13 §3, `docs/_tools/test_rows.py`): "does not open on hover/click/touch/via keyboard when the trigger is disabled" is not a test title: it is shorthand for four Base UI titles, which run as written ("does not open on hover when the trigger is disabled", "does not open on click when the trigger is disabled", "does not open on touch when the trigger is disabled", "does not open via keyboard when the trigger is disabled").
 
 #### State object (`NavigationMenu.Trigger.State`)
 
@@ -1239,6 +1240,7 @@ The Positioner uses the shared anchor-positioning mechanism ([floating-and-posit
   Source: `navigation-menu/root/NavigationMenuRootContext.ts:55-57`. Test: [L2] `NavigationMenuRootContext.test.ts` "sets a development display name", "omits the display name in production".
 - **NAV-EDGE-06** — MUST. A disabled Trigger ignores hover (no rest timer, no lock), click, touch tap and the open key, never calls `onValueChange`, keeps `aria-expanded="false"`, remains focusable, and does not take part in hover/click interactions even while another item is open (hovering it does not switch).
   Source: `navigation-menu/trigger/NavigationMenuTrigger.tsx:128-130,438-440,620-622`. Test: [L4] `NavigationMenuRoot.test.tsx` "does not open on hover/click/touch/via keyboard when the trigger is disabled".
+  Note 2026-12-02 (the untested citations triage; ADR 13 §3, `docs/_tools/test_rows.py`): "does not open on hover/click/touch/via keyboard when the trigger is disabled" is not a test title: it is shorthand for four Base UI titles, which run as written ("does not open on hover when the trigger is disabled", "does not open on click when the trigger is disabled", "does not open on touch when the trigger is disabled", "does not open via keyboard when the trigger is disabled").
 - **NAV-EDGE-07** — MUST. Items with identical `value`s are all considered active when that value is open (every such Trigger reports expanded and every such Content opens); the behavior is otherwise unspecified (§16 Q6). An Item whose value never matches any Trigger (a value-less Item wrapping a plain Link) is a valid list item.
   Source: `navigation-menu/trigger/NavigationMenuTrigger.tsx:126`; `navigation-menu/content/NavigationMenuContent.tsx:62`. Test: none; `NavigationMenuRoot.test.tsx` `TestNavigationMenuWithTopLevelLink` fixture (Item without value holding a Link).
   Port note (2026-11-04, M5 track 5, [issue 163](https://github.com/JakeMurrayDev/Iodine.Headless/issues/163); the review of PR 168, fix 7): [L2] `NavigationMenuPortRowsTests.cs` "port: Items with identical values are all active while that value is open".

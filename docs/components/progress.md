@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/progress/page.mdx` |
 | Prefix | `PRG` |
 | Status | implemented |
-| Revised | 2026-11-23 |
+| Revised | 2026-12-02 |
 | Builds on | none |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [field-and-form-infrastructure](../architecture/field-and-form-infrastructure.md) (label-id publication only), [shared-utilities](../architecture/shared-utilities.md) |
@@ -38,6 +38,7 @@ The order of Label, Track and Value inside Root is free (the docs anatomy places
 - **PRG-STR-02** — MUST. `Progress.Track`, `Progress.Indicator`, `Progress.Value` and `Progress.Label` MUST be rendered inside the subtree of a `Progress.Root`; rendering any of them elsewhere MUST throw the error in PRG-EDGE-01.
   Source: `progress/root/ProgressRootContext.tsx:28-37`, `progress/track/ProgressTrack.tsx:21`, `progress/indicator/ProgressIndicator.tsx:21`, `progress/value/ProgressValue.tsx:20`, `progress/label/ProgressLabel.tsx:22`. Test: [L2] `ProgressLabel.test.tsx` "throws a descriptive error when rendered outside <Progress.Root>".
   Port note 2026-10-21 (PRG-EDGE-01): the error is the port's own message, see PRG-EDGE-01.
+  Note 2026-12-02 (the untested citations triage; ADR 13 §3, `docs/_tools/test_rows.py`): "throws a descriptive error when rendered outside <Progress.Root>" runs as "throws a descriptive error when rendered outside <ProgressRoot>" (L2, `ProgressLabelTests.cs`).
 - **PRG-STR-03** — MUST. `Progress.Track` is structural: it MUST render an element carrying the root's status data attributes (PRG-DOM-02) and the consumer's attributes, and nothing else (no built-in styles, handlers or ARIA).
   Source: `progress/track/ProgressTrack.tsx:19-28`. Test: [L2] `ProgressRoot.test.tsx` "keeps every composed part synchronized through the status cycle" (track attributes).
 
@@ -363,6 +364,7 @@ Progress emits no warnings and no dev-only diagnostics of its own.
 - **PRG-EDGE-01** — MUST. Rendering `Progress.Track`, `Progress.Indicator`, `Progress.Value` or `Progress.Label` outside a `Progress.Root` MUST throw an error with the message `Base UI: ProgressRootContext is missing. Progress parts must be placed within <Progress.Root>.` (thrown in all builds).
   Source: `progress/root/ProgressRootContext.tsx:28-37`. Test: [L2] `ProgressLabel.test.tsx` "throws a descriptive error when rendered outside <Progress.Root>".
   Port note 2026-10-21: the message is ``Iodine: The `ProgressRoot` context is missing. Progress parts must be placed within `<ProgressRoot>`.`` (the port's words under ADR 08 Amendments 2026-10-20: it starts `Iodine: ` and quotes code in backticks); the error is an `InvalidOperationException` thrown in every build, by the track as well (unlike Meter's).
+  Note 2026-12-02 (the untested citations triage; ADR 13 §3, `docs/_tools/test_rows.py`): "throws a descriptive error when rendered outside <Progress.Root>" runs as "throws a descriptive error when rendered outside <ProgressRoot>" (L2, `ProgressLabelTests.cs`).
 - **PRG-EDGE-02** — MUST. With `min === max === value`, the percentage MUST be `0` (the `0/0` NaN case), `aria-valuenow` MUST be `min`, the Indicator width `0%`, the default formatted value the formatted `0` percent, and status `'complete'`.
   Source: `progress/root/ProgressRoot.tsx:50-53`. Test: [L2] `ProgressRoot.test.tsx` "normalizes aria attributes when min equals max" (status not asserted).
 - **PRG-EDGE-03** — MUST. With a finite `value > max`, the percentage MUST be `100`, `aria-valuenow` `max`, the formatted value derived from the clamped value, and status `'complete'`; with `value < min`, the percentage MUST be `0` and `aria-valuenow` `min`. `getAriaValueText` and a Value children function still receive the raw value.

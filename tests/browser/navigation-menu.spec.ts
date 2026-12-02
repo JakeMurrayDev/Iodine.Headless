@@ -2421,27 +2421,72 @@ test.describe('Server relaxations', () => {
     }
   });
 
-  test('port: a click on the trigger a hover switch just activated closes the menu on WebAssembly, and keeps it open within the round trip on Server', async ({ page, mode }) => {
-    if (mode === 'server') {
-      await delayCircuit(page, DELAY);
-    }
+  // NAV-PTR-05, NAV-PTR-07: Base UI's hover switch makes trigger 2 the active item and resets the recorded open event in
+  // the same task (NavigationMenuTrigger.tsx:537-541, 571-576), so a click right after it toggles the menu closed
+  // (useClick.ts:112-123). The browser knows the switch it just requested, so the click role reads trigger 2 as the active
+  // one at once on Server too, whatever the circuit's delay. The WebAssembly run commits the switch inside the hover, so
+  // it guards the same flow (`@coverage-wasm`); a delay has nothing to slow there, so it runs once.
+  //
+  // The pointer reaches trigger 2 through the popup, which releases the List's lock (NAV-PTR-11): straight from trigger 1
+  // it would cross the locked List, no `mouseenter` would switch the menu, and the press would close it from outside (the
+  // per-mode title these replace passed on WebAssembly that way, with `null:outside-press`).
+  async function openThenReachTrigger2(page: Page, mode: RenderMode): Promise<Locator> {
     const fixture = await gotoMenu(page, mode);
     await hoverTrigger(page, 1);
     await page.clock.runFor(OPEN_DELAY + 10);
     await expect(content(page, 1)).toBeVisible();
-
-    // NAV-PTR-05, NAV-PTR-07: the click comes at once after the hover that switches to trigger 2.
-    await hoverTrigger(page, 2);
-    await clickInPlace(page);
     await settle(fixture);
+    await hoverElement(page, page.getByTestId('positioner'));
+    await expect.poll(() => inlinePointerEvents(page.getByTestId('list'))).toBe('');
+    return fixture;
+  }
 
-    if (mode === 'wasm') {
-      await expect(page.getByTestId('popup-root')).toHaveCount(0);
-      await expect(trigger(page, 2)).toHaveAttribute('aria-expanded', 'false');
-    } else {
-      await expect(trigger(page, 2)).toHaveAttribute('aria-expanded', 'true');
-      await expect(content(page, 2)).toBeVisible();
-    }
+  async function expectClosedByThePress(page: Page, fixture: Locator): Promise<void> {
+    await settle(fixture);
+    await expect(page.getByTestId('popup-root')).toHaveCount(0);
+    await expect(trigger(page, 2)).toHaveAttribute('aria-expanded', 'false');
+    expect(await valueChanges(fixture)).toEqual(['item-1:trigger-hover', 'item-2:trigger-hover', 'null:trigger-press']);
+  }
+
+  for (const delay of [50, 150]) {
+    test(`port: a click on the trigger a hover switch just activated closes the menu (${delay} ms one way on Server)`, { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+      test.skip(mode === 'wasm' && delay !== 50, 'No circuit to delay on WebAssembly; the 50 ms entry runs it');
+      if (mode === 'server') {
+        await delayCircuit(page, delay);
+      }
+      const fixture = await openThenReachTrigger2(page, mode);
+
+      // The click comes at once after the hover that switches to trigger 2.
+      await hoverTrigger(page, 2);
+      await clickInPlace(page);
+
+      await expectClosedByThePress(page, fixture);
+    });
+  }
+
+  // With no delay on the circuit a local round trip ends before a real pointer's next input, so the click comes in the
+  // hover's own task, as Base UI's titles fire them (`fireEvent.mouseEnter`, then `fireEvent.click`).
+  test('port: a click in the task of the hover that switched to its trigger closes the menu (0 ms one way on Server)', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    const fixture = await openThenReachTrigger2(page, mode);
+
+    await trigger(page, 2).evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const mouse = { bubbles: true, cancelable: true, composed: true, clientX: box.x + 10, clientY: box.y + 8, button: 0 };
+      const pointer = { ...mouse, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+      element.dispatchEvent(new PointerEvent('pointerover', pointer));
+      element.dispatchEvent(new PointerEvent('pointerenter', { ...pointer, bubbles: false }));
+      element.dispatchEvent(new MouseEvent('mouseover', mouse));
+      element.dispatchEvent(new MouseEvent('mouseenter', { ...mouse, bubbles: false }));
+      element.dispatchEvent(new PointerEvent('pointermove', pointer));
+      element.dispatchEvent(new MouseEvent('mousemove', mouse));
+      element.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, buttons: 1 }));
+      element.dispatchEvent(new MouseEvent('mousedown', { ...mouse, buttons: 1 }));
+      element.dispatchEvent(new PointerEvent('pointerup', pointer));
+      element.dispatchEvent(new MouseEvent('mouseup', mouse));
+      element.dispatchEvent(new MouseEvent('click', { ...mouse, detail: 1 }));
+    });
+
+    await expectClosedByThePress(page, fixture);
   });
 });
 

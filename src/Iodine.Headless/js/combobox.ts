@@ -15,16 +15,17 @@
 //   A committed value is not written during a composition (ComboboxInput.tsx:178, `composingValue ?? inputValue`).
 // - The popup's handle: the focus redirect to the input (ComboboxPopup.tsx:90-98) and the end dismiss button's press.
 // - The list's handle: the items' pointerdown and mousedown defaults and the drag-select release (PTR-03..05).
-// - The trigger's handle: the press's focus move and its one-shot mouseup (`cancel-open`, PTR-02, 03). The input group's
-//   and the chips' handles: the input press (PTR-08, handleInputPress.ts); the chips' also the chip keys (KEY-07..10). The
-//   clear's: the press default; the chip removes': the press default and the `remove` point.
+// - The trigger's handle: the press's focus move and its one-shot mouseup (`cancel-open`, PTR-02, 03), and the keys typed
+//   while the open it asked for is on its way, kept for the input inside the popup (the Combobox audit's F6). The input
+//   group's and the chips' handles: the input press (PTR-08, handleInputPress.ts); the chips' also the chip keys
+//   (KEY-07..10). The clear's: the press default; the chip removes': the press default and the `remove` point.
 // Transcribed from Base UI v1.9.0: combobox/input/ComboboxInput.tsx:212-430, combobox/root/AriaCombobox.tsx:681-707,
 // combobox/popup/ComboboxPopup.tsx:85-99, combobox/item/ComboboxItem.tsx:146-185, combobox/utils/parts.ts:46-58.
-import { holdListKey } from './composite';
-import { closest, contains, getTarget, isHTMLElement, isMouseWithinBounds, isScrollableY, platform as runtimePlatform } from './dom';
+import { holdListKey, MODIFIER_KEYS } from './composite';
+import { activeElement, closest, contains, getTarget, isHTMLElement, isMouseWithinBounds, isScrollableY, platform as runtimePlatform } from './dom';
 import { eventInfo } from './event-info';
 import { dropReferenceFocusOut, noteReferenceFocusOut } from './focus-manager';
-import { isInteractiveElement } from './interactions';
+import { isInteractiveElement, isTypeableElement } from './interactions';
 import type { Platform } from './platform';
 import {
   createTwinChannel,
@@ -723,6 +724,144 @@ function attachList(element: HTMLElement, initial: ComboboxOptions, channel: Twi
   };
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// The keys a Trigger keeps for the input inside its popup (the Combobox audit's F6; ADR 01 Amendments 2026-12-02)
+// ---------------------------------------------------------------------------------------------------------------
+
+// Base UI's focus manager focuses the input inside the popup in the open's commit (ComboboxPopup.tsx:110-117, the default
+// initial focus of a press that is not a touch), so the keys typed right after a Trigger press go into it. The port's input
+// exists once C#'s open renders, and takes the focus when the popup's focus manager attaches, after the portal's move: a
+// round trip or more after the press on Server, the open's render and attaches on WebAssembly. Meanwhile the trigger keeps
+// the keys the input and its list act on, prevented and stopped (they are the input's, not the trigger's), and once the
+// focus enters a text field inside the popup it replays them there, in order, as the keydowns and the text edits typing
+// makes, so the input's own handling (its typed reports, their acknowledgement, the filter, the list's navigation and its
+// held keys) runs as for typing.
+
+/** The longest the trigger keeps keys for the popup's input, in milliseconds; `composite`'s bound on its held keys. */
+const KEPT_KEYS_LIMIT_MS = 5_000;
+
+/** The most keys the trigger keeps; one more drops them all, as `composite`'s held keys do. */
+const MAX_KEPT_KEYS = 64;
+
+// Keys pressed alone to modify the next one, and an input method's: they pass the keeping and neither join nor drop it.
+const PASSING_KEYS: ReadonlySet<string> = new Set([...MODIFIER_KEYS, 'AltGraph', 'CapsLock', 'Dead', 'Process']);
+
+// The named keys the input inside the popup or its list acts on: the text edits, the selection and the close, the list's
+// navigation and the caret's Home and End (CMB-KEY-06).
+const KEPT_NAMED_KEYS: ReadonlySet<string> = new Set(['Backspace', 'Delete', 'Enter', 'Escape', 'ArrowDown', 'ArrowUp', 'Home', 'End']);
+
+/** What the replay of a kept key needs of its keydown. */
+interface KeptKey {
+  readonly key: string;
+  readonly code: string;
+  readonly location: number;
+  readonly repeat: boolean;
+  readonly shiftKey: boolean;
+  readonly altKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+}
+
+/**
+ * What the trigger does with a keydown while it keeps keys: `keep` a character typing inserts (with Shift or AltGraph, not
+ * a shortcut) or a named key the input or its list acts on; `leave` on Tab, which moves the focus on and drops the kept keys;
+ * `pass` anything else (a modifier alone, an input method's key, a shortcut), which neither joins nor drops them.
+ * @param event The keydown on the trigger.
+ * @returns The keeping's verdict.
+ */
+function keptKindOf(event: KeyboardEvent): 'keep' | 'leave' | 'pass' {
+  // CMB-KEY-14: an input method's keydown is its own (event.isComposing, `which === 229`).
+  if (event.isComposing || event.which === 229 || PASSING_KEYS.has(event.key)) {
+    return 'pass';
+  }
+  if (event.key === 'Tab') {
+    return 'leave';
+  }
+  if (Array.from(event.key).length === 1) {
+    const altGraph = event.getModifierState('AltGraph');
+    return event.metaKey || ((event.ctrlKey || event.altKey) && !altGraph) ? 'pass' : 'keep';
+  }
+  return !event.ctrlKey && !event.metaKey && !event.altKey && KEPT_NAMED_KEYS.has(event.key) ? 'keep' : 'pass';
+}
+
+function keptKeyOf(event: KeyboardEvent): KeptKey {
+  return {
+    key: event.key,
+    code: event.code,
+    location: event.location,
+    repeat: event.repeat,
+    shiftKey: event.shiftKey,
+    altKey: event.altKey,
+    ctrlKey: event.ctrlKey,
+    metaKey: event.metaKey,
+  };
+}
+
+// The text edit typing a key makes, which a dispatched keydown does not run. `execCommand` makes it through the browser's
+// editing, as typing does (its `beforeinput` and `input` with the `inputType`, the undo history); without it (jsdom) the
+// text is written at the selection and an `input` event of the same `inputType` follows, which the input's handle
+// classifies as typed.
+function editText(field: HTMLElement, inputType: 'insertText' | 'deleteContentBackward' | 'deleteContentForward', data: string | null): void {
+  const doc = field.ownerDocument;
+  const command = inputType === 'insertText' ? 'insertText' : inputType === 'deleteContentBackward' ? 'delete' : 'forwardDelete';
+  if (typeof doc.execCommand === 'function' && doc.queryCommandSupported(command)) {
+    doc.execCommand(command, false, data ?? undefined);
+    return;
+  }
+  if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) || field.readOnly || field.disabled) {
+    return;
+  }
+  const length = field.value.length;
+  let from = field.selectionStart ?? length;
+  let to = field.selectionEnd ?? from;
+  if (from === to && inputType === 'deleteContentBackward') {
+    from = Math.max(0, from - 1);
+  } else if (from === to && inputType === 'deleteContentForward') {
+    to = Math.min(length, to + 1);
+  }
+  if (from === to && data === null) {
+    return;
+  }
+  field.setRangeText(data ?? '', from, to, 'end');
+  field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType, data }));
+}
+
+// The default action of a kept key that its keydown left alone: a character, Backspace and Delete edit a text field; Enter
+// in an input submits its form as the browser's implicit submission would (CMB-FRM-07).
+function runKeyDefault(target: HTMLElement, key: KeptKey): void {
+  if (!isTypeableElement(target)) {
+    return;
+  }
+  if (key.key === 'Enter') {
+    if (target instanceof HTMLInputElement) {
+      submitImplicitly(target);
+    }
+  } else if (key.key === 'Backspace') {
+    editText(target, 'deleteContentBackward', null);
+  } else if (key.key === 'Delete') {
+    editText(target, 'deleteContentForward', null);
+  } else if (Array.from(key.key).length === 1) {
+    editText(target, 'insertText', key.key);
+  }
+}
+
+// Each kept key, in order, as a keydown and a keyup on the target, with the keydown's default action when no listener
+// prevented it; a key that moved the focus away (Escape's close, an Enter's selection) leaves the rest unrun, as the keys
+// after it would have gone elsewhere.
+function runKeptKeys(target: HTMLElement, keys: readonly KeptKey[]): void {
+  const doc = target.ownerDocument;
+  for (const key of keys) {
+    if (activeElement(doc) !== target) {
+      return;
+    }
+    const init: KeyboardEventInit = { ...key, bubbles: true, cancelable: true, composed: true };
+    if (target.dispatchEvent(new KeyboardEvent('keydown', init))) {
+      runKeyDefault(target, key);
+    }
+    target.dispatchEvent(new KeyboardEvent('keyup', init));
+  }
+}
+
 // The trigger's handle (PTR-02, PTR-03; ComboboxTrigger.tsx:96-100,177-233): a press that is not a touch focuses the input
 // and, with the input outside the popup, keeps the focus there. A press while closed with the input inside the popup waits
 // for its release once: a release away from the trigger, the popup and the list, and more than 5px outside the trigger's
@@ -738,6 +877,154 @@ function attachTrigger(element: HTMLElement, initial: ComboboxOptions, channel: 
       pendingRelease = null;
     }
   };
+
+  // The keeping (the Combobox audit's F6): from a press, a keyboard activation or ArrowDown/ArrowUp that asks for the open
+  // of a popup whose input is inside it (or of a root with no input registered), until the focus enters the popup or goes
+  // anywhere else, Tab or another press (a toggle: Base UI's next press closes) ends it, the popup closes again, or the
+  // bound passes.
+  let keeping = false;
+  let kept: KeptKey[] = [];
+  let keptTimer: ReturnType<typeof setTimeout> | null = null;
+  // The codes of the kept keydowns whose keyup is still to come while the keeping lasts: it is the kept key's too (a Space
+  // keyup clicks a button). Once the keeping ends a keyup goes where the focus is.
+  const keptCodes = new Set<string>();
+  // The bound's run of the kept keys on the trigger, which the keeping lets through.
+  let releasing = false;
+  // Whether an update showed the popup open while keeping: one that shows it closed again ends the keeping.
+  let openSeen = false;
+
+  // The popup's open state at the start of the event: the trigger's `aria-expanded`, which C# renders in the open's batch,
+  // before the options of its after-render update.
+  const isClosedNow = (): boolean => {
+    const expanded = element.getAttribute('aria-expanded');
+    return expanded === null ? !options.open : expanded !== 'true';
+  };
+  const opensInputInside = (): boolean => options.insidePopup === true && !options.disabled && isClosedNow();
+  const popupContains = (target: Element): boolean => {
+    for (const id of [element.getAttribute('aria-controls'), options.popupId]) {
+      const popup = id ? doc.getElementById(id) : null;
+      if (popup !== null && contains(popup, target)) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const stopKeeping = (): KeptKey[] => {
+    const keys = kept;
+    kept = [];
+    keeping = false;
+    openSeen = false;
+    keptCodes.clear();
+    if (keptTimer !== null) {
+      clearTimeout(keptTimer);
+      keptTimer = null;
+    }
+    doc.removeEventListener('focusin', onDocumentFocusIn, true);
+    return keys;
+  };
+
+  // The bound, as `composite`'s: past it the kept keys run as they would have without the keeping, on the trigger while it
+  // still has the focus (an open C# declined leaves the keys to the closed trigger's typeahead, CMB-KEY-12).
+  const expireKeeping = (): void => {
+    keptTimer = null;
+    const keys = stopKeeping();
+    releasing = true;
+    try {
+      runKeptKeys(element, keys);
+    } finally {
+      releasing = false;
+    }
+  };
+
+  const startKeeping = (): void => {
+    stopKeeping();
+    keeping = true;
+    keptTimer = setTimeout(expireKeeping, KEPT_KEYS_LIMIT_MS);
+    doc.addEventListener('focusin', onDocumentFocusIn, true);
+  };
+
+  // The focus enters the popup: the kept keys go where the popup's initial focus put it, as Base UI's keys would: the input
+  // by default, the popup element when the root renders no input. The replay runs once the focus move's own work is done,
+  // before any later key, on the element focused then, so it follows the popup's hand-over of a focus on itself or its list
+  // to the input (CMB-FOC-04). A focus anywhere else drops the keys.
+  function onDocumentFocusIn(event: FocusEvent): void {
+    const target = getTarget(event) as Element | null;
+    if (target === null || target === element) {
+      return;
+    }
+    const keys = stopKeeping();
+    if (keys.length === 0 || !popupContains(target)) {
+      return;
+    }
+    queueMicrotask(() => {
+      const focused = activeElement(doc);
+      if (isHTMLElement(focused) && popupContains(focused)) {
+        runKeptKeys(focused, keys);
+      }
+    });
+  }
+
+  const onKeyDownCapture = (event: KeyboardEvent): void => {
+    if (releasing) {
+      return;
+    }
+    if (!keeping) {
+      // ComboboxTrigger.tsx:247-256: the key asks for the open (onKeyDown below); the keys after it are the input's.
+      if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && opensInputInside()) {
+        startKeeping();
+      }
+      return;
+    }
+    const kind = keptKindOf(event);
+    if (kind === 'leave') {
+      stopKeeping();
+      return;
+    }
+    if (kind === 'pass') {
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    keptCodes.add(event.code || event.key);
+    if (kept.length >= MAX_KEPT_KEYS) {
+      stopKeeping();
+      return;
+    }
+    kept.push(keptKeyOf(event));
+  };
+  const onKeyUpCapture = (event: KeyboardEvent): void => {
+    if (keptCodes.delete(event.code || event.key)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  };
+
+  // The press that asks for the open, read before the press handlers of `interactions` run (they may commit the open inside
+  // the event on WebAssembly). A press while keeping is the next press, which closes.
+  const onMouseDownCapture = (event: MouseEvent): void => {
+    if (keeping) {
+      stopKeeping();
+      return;
+    }
+    if (event.button === 0 && pointerType !== 'touch' && opensInputInside()) {
+      startKeeping();
+    }
+  };
+  // A keyboard activation (Enter, Space) or a script's click: useClick toggles on a click with no pointer (CMB-KEY-11).
+  const onClickCapture = (event: MouseEvent): void => {
+    if (event.detail !== 0) {
+      return;
+    }
+    if (keeping) {
+      stopKeeping();
+      return;
+    }
+    if (opensInputInside()) {
+      startKeeping();
+    }
+  };
+
   const trackPointer = (event: PointerEvent): void => {
     pointerType = event.pointerType;
   };
@@ -767,6 +1054,7 @@ function attachTrigger(element: HTMLElement, initial: ComboboxOptions, channel: 
       if (contains(element, target) || contains(popup, target) || contains(list, target) || isMouseWithinBounds(release, element)) {
         return;
       }
+      stopKeeping();
       channel.report('OnCancelOpen', eventInfo(release));
     };
     pendingRelease = onRelease;
@@ -795,19 +1083,35 @@ function attachTrigger(element: HTMLElement, initial: ComboboxOptions, channel: 
   };
   element.addEventListener('pointerdown', trackPointer);
   element.addEventListener('pointerenter', trackPointer);
+  element.addEventListener('mousedown', onMouseDownCapture, true);
   element.addEventListener('mousedown', onMouseDown);
+  element.addEventListener('click', onClickCapture, true);
   element.addEventListener('focusout', onFocusOut);
+  element.addEventListener('keydown', onKeyDownCapture, true);
+  element.addEventListener('keyup', onKeyUpCapture, true);
   element.addEventListener('keydown', onKeyDown);
   return {
     update(optionsJson: string) {
       options = parseOptions<ComboboxOptions>(optionsJson);
+      // A popup that opened and closed again before its input took the focus leaves the keys nowhere to go.
+      if (keeping && options.open) {
+        openSeen = true;
+      } else if (keeping && openSeen) {
+        stopKeeping();
+      }
     },
     dispose() {
       stopWaiting();
+      stopKeeping();
+      keptCodes.clear();
       element.removeEventListener('pointerdown', trackPointer);
       element.removeEventListener('pointerenter', trackPointer);
+      element.removeEventListener('mousedown', onMouseDownCapture, true);
       element.removeEventListener('mousedown', onMouseDown);
+      element.removeEventListener('click', onClickCapture, true);
       element.removeEventListener('focusout', onFocusOut);
+      element.removeEventListener('keydown', onKeyDownCapture, true);
+      element.removeEventListener('keyup', onKeyUpCapture, true);
       element.removeEventListener('keydown', onKeyDown);
     },
   };

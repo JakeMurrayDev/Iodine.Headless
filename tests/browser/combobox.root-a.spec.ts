@@ -1,5 +1,5 @@
 import { type Locator } from '@playwright/test';
-import { expect, test, type Page, type RenderMode } from './helpers';
+import { delayCircuit, expect, test, type Page, type RenderMode } from './helpers';
 import { center, clearScrollCalls, clickThrough, gotoCombobox, NEAREST, recorded, scrollCalls, spyScrollIntoView, type FixtureOptions } from './combobox.helpers';
 import { openChangeCompletes, openChanges, pressControl, settle } from './suites/popupFixture';
 
@@ -741,6 +741,29 @@ test.describe('<Combobox.Root />', () => {
       await page.keyboard.press('Enter');
 
       await expect(field).toHaveValue('apple');
+    });
+
+    // Base UI filters in the input's change, so the arrows typed after a query move through that query's items and Enter
+    // selects the one they reach: `app` leaves Apple and Pineapple, the second ArrowDown reaches Pineapple. On Server the
+    // query's items render a round trip later; the keys are typed at once, under a 50 ms one-way delay (`delayCircuit`). The
+    // WebAssembly run renders the query inside its input event, so it guards the same flow.
+    test('port: a query, ArrowDown, ArrowDown and Enter typed at once select the item the arrows reach over the query\'s items (50 ms one way on Server)', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+      if (mode === 'server') {
+        await delayCircuit(page, 50);
+      }
+      await gotoRoot(page, mode, { items: 'Apple|Banana|Pineapple|Cherry' });
+
+      const field = input(page);
+      await field.click();
+      await expect(page.getByRole('listbox')).toBeVisible();
+
+      await page.keyboard.type('app');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+
+      await expect(page.getByRole('listbox')).toHaveCount(0);
+      await expect(field).toHaveValue('Pineapple');
     });
   });
 });

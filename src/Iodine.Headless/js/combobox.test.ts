@@ -23,6 +23,7 @@ import { detectPlatform } from './platform';
 import type { TwinHandle } from './twin';
 import { resetFrameScheduler } from './transitions';
 import { createFakeTwin, type FakeTwin } from './test-support/fake-twin';
+import { createPopupHarness } from './test-support/interactions-harness';
 import { createListHarness, type ListHarness } from './test-support/list-harness';
 
 const handles: TwinHandle[] = [];
@@ -1502,6 +1503,50 @@ describe('keys typed before the popup input takes the focus (port)', () => {
     }
 
     expect(results).toEqual(['ok', 'ok']);
+  });
+
+  // ADR 04 Amendments 2026-12-01 (the effective open state): C# answers every trigger request it ran, `Ran` in the session's
+  // options. A press whose open C# ran without opening (the consumer canceled it) leaves the focus on the trigger, where Base
+  // UI's keys go at once (its closed typeahead, CMB-KEY-12; ArrowDown's open): the kept keys run there at the answer.
+  it('port: keys kept after a press whose open C# runs without opening run on the trigger at its answer', async () => {
+    // useClick's mousedown path requests the open in the next frame (FLT-PTR-02), which the test runs by hand.
+    let frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+    vi.stubGlobal('cancelAnimationFrame', () => undefined);
+    const popup = createPopupHarness({ commit: false });
+    cleanups.push(() => {
+      popup.dispose();
+      resetInteractionsForTest();
+      vi.unstubAllGlobals();
+    });
+    popup.attachSession();
+    const trigger = document.createElement('button');
+    trigger.id = 'trigger';
+    trigger.setAttribute('aria-expanded', 'false');
+    document.body.append(trigger);
+    // C# attaches the trigger's `interactions` handle before its `combobox` handle.
+    popup.attachTrigger(trigger, { trigger: { click: { event: 'mousedown' } } });
+    const fake = createFakeTwin();
+    handles.push(attach(trigger, options({ part: 'trigger', insidePopup: true }), fake.twin));
+    const seen: string[] = [];
+    const onKey = (event: KeyboardEvent): void => {
+      seen.push(`${(event.target as Element).id}:${event.key}`);
+    };
+    document.addEventListener('keydown', onKey);
+    cleanups.push(() => document.removeEventListener('keydown', onKey));
+
+    press(trigger);
+    const kept = key(trigger, 'b');
+    const pending = frames;
+    frames = [];
+    pending.forEach((callback) => callback(0));
+    const request = popup.requests.find((sent) => sent.method === 'OnPress')?.payload.request as number;
+    expect([kept.defaultPrevented, seen, typeof request]).toEqual([true, [], 'number']);
+
+    // C#'s answer: the request ran, and the popup stays closed.
+    popup.updateSession({ session: { open: false, ran: request } });
+
+    expect(seen).toEqual(['trigger:b']);
   });
 
   it('port: kept keys wait at most five seconds for the input; then they run on the trigger, as without the keeping', () => {

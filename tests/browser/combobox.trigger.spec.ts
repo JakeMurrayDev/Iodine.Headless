@@ -521,21 +521,41 @@ test.describe('keys typed right after a Trigger press (port)', () => {
     await expect(page.getByRole('option')).toHaveText(['Apple', 'Pineapple']);
   });
 
-  // The list's navigation keys and Enter typed in the window are the input's: the first ArrowDown highlights Apple, the
-  // second Banana, and Enter selects it. Before the fix they met the trigger, whose Enter toggled the open in flight closed.
-  test('port: ArrowDown, ArrowDown and Enter pressed at once after a Trigger press select the second item (50 ms one way on Server)', async ({ page, mode }) => {
+  // The query, the list's navigation keys and Enter typed in the window are the input's: `app` leaves Apple and Pineapple,
+  // the second ArrowDown reaches Pineapple and Enter selects it. Before the fix the keys met the trigger, whose closed
+  // typeahead matched Apple, or whose Enter toggled the open in flight closed.
+  test('port: a query, ArrowDown, ArrowDown and Enter typed at once after a Trigger press select the item they reach (50 ms one way on Server)', async ({ page, mode }) => {
     if (mode === 'server') {
       await delayCircuit(page, 50);
     }
     await gotoCombobox(page, mode, ROOT, { case: 'popup-input', items: 'Apple|Banana|Pineapple|Cherry', label: 'Fruits' });
 
     await trigger(page).click();
+    await page.keyboard.type('app');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
 
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(trigger(page)).toHaveText('Banana');
+    await expect(trigger(page)).toHaveText('Pineapple');
+    await expect(trigger(page)).toBeFocused();
+  });
+
+  // ADR 04 Amendments 2026-12-01 (the effective open state): C# answers every trigger request it ran. A press whose open the
+  // consumer cancels leaves the focus on the trigger, where Base UI's keys go at once; the keys the trigger kept meanwhile
+  // run there at C#'s answer, not at the keeping's 5 s bound. ArrowDown on the trigger asks for the open again
+  // (`list-navigation`), which the consumer cancels too. A coverage title: the base kept no keys.
+  test('port: keys typed at once after a Trigger press whose open the consumer cancels act on the trigger within a round trip (50 ms one way on Server)', { tag: '@coverage' }, async ({ page, mode }) => {
+    if (mode === 'server') {
+      await delayCircuit(page, 50);
+    }
+    const fixture = await gotoCombobox(page, mode, 'combobox-trigger', { input: 'inside', cancelOpen: true });
+
+    await trigger(page).click();
+    await page.keyboard.press('ArrowDown');
+
+    await expect.poll(() => recorded(fixture, 'data-open-changes'), { timeout: 2_000 }).toEqual(['true:trigger-press', 'true:list-navigation']);
+    await expect(listbox(page)).toHaveCount(0);
     await expect(trigger(page)).toBeFocused();
   });
 });

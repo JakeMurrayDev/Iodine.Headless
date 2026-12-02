@@ -3,7 +3,6 @@
 # `python3 docs/_tools/test_rows.py` (CI: docs-lint, build-and-test) fails on an unresolved title missing here and on a line
 # here that no longer matches one. Porting a gap removes its line; a new citation with no port test is ported, mapped with a
 # dated note (ADR 13 §3), or added here with a line in docs/_qa-notes.md saying why.
-docs/architecture/composite-and-list-navigation.md	CMP-STA-17	L3	resolves an automatic index when the equivalent explicit index is removed
 docs/architecture/composite-and-list-navigation.md	CMP-KEY-05	L3	uniform 1x1 items
 docs/architecture/composite-and-list-navigation.md	CMP-KEY-10	L4	prevents default for grid navigation outside the configured orientation
 docs/architecture/composite-and-list-navigation.md	CMP-KEY-11	L4	stays on the current item when onLoop returns prevIndex

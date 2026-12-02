@@ -517,6 +517,23 @@ describe('<CompositeList />', () => {
       expect(registry.indexOf(automaticTwo)).toBe(2);
     });
 
+    // CMP-STA-17 (2026-12-02, untested citations): Base UI reads the item's `data-index`; the port's item index is the
+    // registry's, which C# reads from the order report.
+    it('resolves an automatic index when the equivalent explicit index is removed', { tags: ['coverage'] }, () => {
+      const { registry, published } = createRegistry();
+      const indexed = document.body.appendChild(listItem('indexed'));
+      registry.register(indexed, { index: 0 });
+      registry.flush();
+      expect(registry.indexOf(indexed)).toBe(0);
+
+      registry.register(indexed);
+      registry.flush();
+
+      expect(registry.indexOf(indexed)).toBe(0);
+      expect(Array.from(published.at(-1)!.values(), (metadata) => metadata.index)).toEqual([0]);
+      expect(registry.elements).toEqual([indexed]);
+    });
+
     // Port, 2026-10-22: React replaced the `elementsRef` object; the registry owns its one elements array, so the
     // restatement is a rebuild that changes nothing: the array is re-synced in place and nothing is published.
     it('syncs replacement refs without publishing an unchanged map', () => {

@@ -757,6 +757,8 @@ interface SessionRecord extends InteractionSession {
   pressOpen: PendingRequest | null;
   /** The trigger request in flight, the session's effective open state (`effectiveOpen`), or `null`. */
   inFlight: InFlightRequest | null;
+  /** The last numbered trigger request sent, kept after C# answers it (`watchNextTriggerRequest`), or `null`. */
+  lastRequest: InFlightRequest | null;
   /** The `ran` number last applied. */
   ran: number;
   /** The number of the request the collapsed-reopen mark names while that request is unanswered, else 0. */
@@ -868,6 +870,7 @@ function createSessionRecord(token: string): SessionRecord {
     optimisticOpenEvent: null,
     pressOpen: null,
     inFlight: null,
+    lastRequest: null,
     ran: 0,
     collapsedReopenRequest: 0,
     outsidePressEnabled: true,
@@ -1274,7 +1277,43 @@ function beginRequest(record: SessionRecord, channel: HandleChannel, open: boole
   requestCounter += 1;
   const number = requestCounter;
   record.inFlight = { open, reason, event, trigger, number };
+  record.lastRequest = record.inFlight;
   return number;
+}
+
+// The Combobox audit's F6 follow-up (ADR 04 Amendments 2026-12-02): Combobox's Trigger keeps the keys typed while its press's
+// open is on its way, for the input inside the popup. An open C# runs without committing (the consumer canceled it, or it
+// changed nothing) leaves the focus on the trigger, where Base UI's keys go, so the keeping ends at C#'s answer.
+/**
+ * Watches the next request a trigger sends, a press's typically, and calls `onRan` once C# answers that it ran it (the
+ * session's `ran` reaches its number), with the session's open state then: `false` for an open C# ran without committing.
+ * A later request of the trigger is the one watched; a request whose invocation fails is never answered.
+ * @param trigger An element a session registers as its trigger.
+ * @param onRan Called at most once.
+ * @returns The cleanup that ends the watch; a no-op when no session registers the trigger.
+ */
+export function watchNextTriggerRequest(trigger: Element, onRan: (open: boolean) => void): () => void {
+  let record: SessionRecord | undefined;
+  for (const candidate of sessions.values()) {
+    if (candidate.triggerElements.hasElement(trigger)) {
+      record = candidate;
+      break;
+    }
+  }
+  if (record === undefined) {
+    return () => undefined;
+  }
+  const watched = record;
+  const after = requestCounter;
+  const stop = onSessionChange(watched, () => {
+    const last = watched.lastRequest;
+    if (last === null || last.number <= after || !contains(trigger, last.trigger) || watched.ran < last.number) {
+      return;
+    }
+    stop();
+    onRan(watched.open);
+  });
+  return stop;
 }
 
 // ADR 04 Amendments 2026-10-29 (gap 16 of M4 track 5): Base UI's `useClick` writes the open event in its click handler, so

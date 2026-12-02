@@ -24,6 +24,14 @@ internal abstract class ComboboxStore : PopupLifecycleStore<ComboboxStoreState>,
 
     private int emptyParts;
 
+    // The F6 follow-up (ADR 04 Amendments 2026-12-02): the mounted List parts, the membership revision they last rendered,
+    // and the revision the newest typed report that changed the filtered items left.
+    private int listParts;
+
+    private int renderedMembership = -1;
+
+    private int typedMembership = -1;
+
     private int popupParts;
 
     private bool inputFocusPending;
@@ -33,6 +41,9 @@ internal abstract class ComboboxStore : PopupLifecycleStore<ComboboxStoreState>,
 
     /// <summary>Occurs when the committed input text changed, for the input's <c>value</c> writer.</summary>
     public event Action? InputValueCommitted;
+
+    /// <summary>Occurs when the mounted lists have rendered the filtered items, or the last list left, after they had not.</summary>
+    public event Action? ItemsRendered;
 
     /// <summary>Occurs after a close by focus-out or an outside press while the input is inside the popup, for the field's touched state.</summary>
     public event Action? ClosedFromInsidePopup;
@@ -65,6 +76,14 @@ internal abstract class ComboboxStore : PopupLifecycleStore<ComboboxStoreState>,
     /// writer compares with its newest report (the Combobox audit's F4, 2026-12-01).
     /// </summary>
     public abstract int InputAck { get; }
+
+    // The F6 follow-up (ADR 04 Amendments 2026-12-02; `menu-filter`'s acknowledged-edit rule of 2026-12-01): Base UI filters in
+    // the change's handler, so a key after a query meets the query's items. The input's handle replays the keys pressed while
+    // a report was on its way once C# acknowledges it, so the acknowledgement must reach the page after the List's render of
+    // the items the report left; on Server an interop call goes at once while a render can wait for the acknowledgements of
+    // earlier batches (just after an open, many are in flight).
+    /// <summary>Gets a value indicating whether a mounted list has not rendered the filtered items a typed report left yet.</summary>
+    public bool ItemsRenderPending => listParts > 0 && renderedMembership < typedMembership;
 
     /// <summary>Gets a task that completes once the latest input change's handler has run.</summary>
     public abstract Task InputChangeSettled { get; }
@@ -193,6 +212,37 @@ internal abstract class ComboboxStore : PopupLifecycleStore<ComboboxStoreState>,
     /// <returns>A task that completes with <see langword="true"/> when the text was committed and its follow-ups ran.</returns>
     public abstract Task<bool> SetInputValueAsync(string text, ChangeEventDetails details, bool typed = false);
 
+    /// <summary>Counts a mounted list part, whose renders of the filtered items <see cref="ItemsRenderPending"/> follows.</summary>
+    public void RegisterListPart() => listParts++;
+
+    /// <summary>Uncounts a list part that unmounted.</summary>
+    public void UnregisterListPart()
+    {
+        // A list that stays (a reopen's, while the closing one finishes) keeps the revision it rendered.
+        if (--listParts == 0)
+        {
+            renderedMembership = -1;
+            typedMembership = -1;
+            ItemsRendered?.Invoke();
+        }
+    }
+
+    /// <summary>Records the membership revision a list part rendered, after its render reached the page.</summary>
+    /// <param name="membership">The <see cref="ComboboxStoreState.MembershipRevision"/> of the list's render.</param>
+    public void NoteListRendered(int membership)
+    {
+        if (membership == renderedMembership)
+        {
+            return;
+        }
+
+        renderedMembership = membership;
+        if (!ItemsRenderPending)
+        {
+            ItemsRendered?.Invoke();
+        }
+    }
+
     /// <summary>Records the side the positioner settled on.</summary>
     /// <param name="side">The side, or <see langword="null"/> when no positioner renders.</param>
     public void SetPopupSide(Side? side)
@@ -267,6 +317,10 @@ internal abstract class ComboboxStore : PopupLifecycleStore<ComboboxStoreState>,
             NotifySessionInputsChanged();
         }
     }
+
+    /// <summary>Records the membership revision a typed report's change of the filtered items left, which the lists render next.</summary>
+    /// <param name="revision">The <see cref="ComboboxStoreState.MembershipRevision"/> after the report.</param>
+    protected void NoteTypedMembership(int revision) => typedMembership = revision;
 
     /// <summary>Raises <see cref="InputValueCommitted"/>, or keeps it for the end of a typed change that defers it.</summary>
     protected void NotifyInputValueCommitted()
@@ -2064,6 +2118,7 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
             return;
         }
 
+        int membership = State.MembershipRevision;
         DeferInputValueCommitted();
         try
         {
@@ -2071,6 +2126,19 @@ internal sealed class ComboboxStore<TValue> : ComboboxStore
         }
         finally
         {
+            if (State.MembershipRevision != membership)
+            {
+                NoteTypedMembership(State.MembershipRevision);
+            }
+
+            // The F6 follow-up (ADR 04 Amendments 2026-12-02): every report C# ran is acknowledged, one that committed no new
+            // text included (the input's handle holds the keys typed after a report until it is), as the newest report only.
+            if (report != 0 && report == inputSeq && inputAck < report)
+            {
+                inputAck = report;
+                NotifyInputValueCommitted();
+            }
+
             ResumeInputValueCommitted();
         }
     }

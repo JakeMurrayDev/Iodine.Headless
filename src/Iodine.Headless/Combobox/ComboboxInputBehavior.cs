@@ -83,6 +83,16 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
 
     private bool elementMounted;
 
+    // The F6 follow-up (the store's ItemsRenderPending): the committed text, its revision and the acknowledgement last sent,
+    // which the handle keeps while a list has not rendered the filtered items, and whether a sync waits for that render.
+    private string? sentValue;
+
+    private int sentValueRevision;
+
+    private int sentInputAck;
+
+    private bool syncAfterItems;
+
     private bool disposed;
 
     /// <summary>Initializes a new instance of the <see cref="ComboboxInputBehavior"/> class.</summary>
@@ -143,6 +153,7 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
         if (store is not null)
         {
             store.InputValueCommitted -= OnInputValueCommitted;
+            store.ItemsRendered -= OnItemsRendered;
         }
 
         // A focused input that unmounts takes the field's focus with it (no blur reaches it).
@@ -195,6 +206,7 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
 
         // ADR 04 Amendments 2026-11-03 (6): a committed text reaches the module's writer without a render of the input.
         store.InputValueCommitted += OnInputValueCommitted;
+        store.ItemsRendered += OnItemsRendered;
         twin.EnterCloseRequested += snapshot => _ = Observe(services.InvokeAsync(() => Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.None, snapshot))));
         twin.DismissPressed += snapshot => _ = Observe(services.InvokeAsync(
             () => Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.ClosePress, snapshot, new EventTrigger(Store.State.ElementIds.StartDismiss, null)))));
@@ -455,6 +467,21 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
 
         ComboboxStore root = Store;
         ComboboxStoreState state = root.State;
+
+        // The F6 follow-up: while a list has not rendered the filtered items, the module keeps the text, the revision and the
+        // acknowledgement it has, and the newer ones go once the list has rendered them.
+        bool holdAck = sync.Handle is not null && root.ItemsRenderPending;
+        if (holdAck)
+        {
+            syncAfterItems = true;
+        }
+        else
+        {
+            sentValue = state.InputValue;
+            sentValueRevision = state.InputRevision;
+            sentInputAck = root.InputAck;
+        }
+
         ComboboxOptions options = new()
         {
             Part = ComboboxTwin.InputPart,
@@ -468,9 +495,9 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
             ChipsId = state.ElementIds.Chips,
             ListId = state.ElementIds.List,
             PopupId = state.ElementIds.Popup,
-            Value = state.InputValue,
-            ValueRevision = state.InputRevision,
-            InputAck = root.InputAck,
+            Value = sentValue,
+            ValueRevision = sentValueRevision,
+            InputAck = sentInputAck,
             Open = state.Lifecycle.EffectiveOpen,
             Mounted = state.Lifecycle.Mounted,
             Rtl = Rtl,
@@ -660,6 +687,16 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
     {
         if (!disposed && sync.Handle is not null)
         {
+            _ = Observe(SyncTwinAsync(lastElement));
+        }
+    }
+
+    // The F6 follow-up: the list rendered the filtered items a commit's acknowledgement waited for.
+    private void OnItemsRendered()
+    {
+        if (!disposed && syncAfterItems && sync.Handle is not null)
+        {
+            syncAfterItems = false;
             _ = Observe(SyncTwinAsync(lastElement));
         }
     }

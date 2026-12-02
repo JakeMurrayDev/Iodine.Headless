@@ -37,6 +37,28 @@ public sealed class PopoverReportFailureTests : IDisposable
         Assert.Equal("The open change completion failed on purpose.", cut.Instance.Errors[0].Message);
     }
 
+    // The report arrives on the renderer's dispatcher (Server's interop dispatch; every call on WebAssembly), which runs the
+    // part's work inline: a synchronous throw escaped InvokeAsync to the module's interop call, where it became an error in
+    // the browser's console instead of reaching the error boundary.
+    [Fact(DisplayName = "port: an OnOpenChangeComplete that throws synchronously on the transitions module's report reaches the error boundary")]
+    [Trait("Requirement", "POP-API-04")]
+    [Trait("Requirement", "ADR16-8")]
+    public async Task An_OnOpenChangeComplete_that_throws_synchronously_reaches_the_error_boundary()
+    {
+        BunitJSModuleInterop transitions = ReportFailureProbes.RecordTransitions(test.Context.JSInterop);
+        IRenderedComponent<RecordingErrorBoundary> cut = Render(new PopoverSpec
+        {
+            DefaultOpen = true,
+            OnOpenChangeComplete = EventCallback.Factory.Create<bool>(this, (bool _) => throw new InvalidOperationException("The open change completion threw on purpose.")),
+        });
+        TransitionsTwin twin = await cut.InvokeAsync(() => ReportFailureProbes.PopupTransitions(transitions));
+
+        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":true}"""));
+
+        cut.WaitForAssertion(() => Assert.Single(cut.Instance.Errors), TimeSpan.FromSeconds(5));
+        Assert.Equal("The open change completion threw on purpose.", cut.Instance.Errors[0].Message);
+    }
+
     [Fact(DisplayName = "port: an OnOpenChange that throws on a focused trigger guard's close reaches the error boundary")]
     [Trait("Requirement", "POP-FOC-04")]
     [Trait("Requirement", "ADR16-8")]

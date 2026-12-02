@@ -1315,6 +1315,8 @@ describe('keys typed before the popup input takes the focus (port)', () => {
     for (const cleanup of cleanups.splice(0)) {
       cleanup();
     }
+    resetInteractionsForTest();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 
@@ -1331,6 +1333,11 @@ describe('keys typed before the popup input takes the focus (port)', () => {
     const outside = document.createElement('button');
     outside.id = 'outside';
     document.body.append(trigger, outside);
+    // The trigger's `interactions` handle, which C# attaches first: its press requests the open; C# has not answered.
+    const session = createPopupHarness({ commit: false });
+    cleanups.push(() => session.dispose());
+    session.attachSession();
+    session.attachTrigger(trigger, { trigger: { click: { event: 'mousedown' } } });
     const fake = createFakeTwin();
     const handle = attach(trigger, options({ part: 'trigger', insidePopup: true, ...overrides }), fake.twin);
     handles.push(handle);
@@ -1549,6 +1556,113 @@ describe('keys typed before the popup input takes the focus (port)', () => {
     expect(seen).toEqual(['trigger:b']);
   });
 
+  // The independent review of the follow-up: the watch is bound to the request the press made, not to the next number the
+  // page draws. Here the press reopens while the close an earlier press asked for is still on its way (C# rendered the close,
+  // so the trigger shows the popup closed, but has not answered it); C# answers both, and only the reopen's answer ends the
+  // keeping.
+  it('port: a press while a close is in flight keeps the keys and runs them on the trigger at the answer to its own request', () => {
+    const popup = createPopupHarness({ commit: false });
+    cleanups.push(() => popup.dispose());
+    popup.attachSession();
+    const trigger = document.createElement('button');
+    trigger.id = 'trigger';
+    trigger.setAttribute('aria-expanded', 'false');
+    document.body.append(trigger);
+    popup.attachTrigger(trigger, { trigger: { click: { event: 'mousedown' } } });
+    const fake = createFakeTwin();
+    handles.push(attach(trigger, options({ part: 'trigger', insidePopup: true }), fake.twin));
+    const seen: string[] = [];
+    const onKey = (event: KeyboardEvent): void => {
+      seen.push(`${(event.target as Element).id}:${event.key}`);
+    };
+    document.addEventListener('keydown', onKey);
+    cleanups.push(() => document.removeEventListener('keydown', onKey));
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+    vi.stubGlobal('cancelAnimationFrame', () => undefined);
+    const runFrames = (): void => {
+      for (const callback of frames.splice(0)) {
+        callback(0);
+      }
+    };
+    const requests = (): number[] => popup.requests.filter((sent) => sent.method === 'OnPress').map((sent) => sent.payload.request as number);
+
+    // The open, committed and answered; the close a second press asks for, rendered and not answered.
+    press(trigger);
+    runFrames();
+    popup.updateSession({ session: { open: true, ran: requests()[0] } });
+    trigger.setAttribute('aria-expanded', 'true');
+    press(trigger);
+    runFrames();
+    trigger.setAttribute('aria-expanded', 'false');
+
+    // The reopen inside the close's round trip.
+    press(trigger);
+    const kept = key(trigger, 'b');
+    runFrames();
+    const [, close, reopen] = requests();
+    popup.updateSession({ session: { open: false, ran: close } });
+    const atClose = [...seen];
+    popup.updateSession({ session: { open: false, ran: reopen } });
+
+    expect([kept.defaultPrevented, atClose, seen]).toEqual([true, [], ['trigger:b']]);
+  });
+
+  // A press the trigger's click handling makes no request for asks for no open: the keeping ends at once.
+  it('port: a press the trigger\'s click handling makes no request for keeps no keys', { tags: ['coverage'] }, () => {
+    const popup = createPopupHarness({ commit: false });
+    cleanups.push(() => popup.dispose());
+    popup.attachSession();
+    const trigger = document.createElement('button');
+    trigger.setAttribute('aria-expanded', 'false');
+    document.body.append(trigger);
+    popup.attachTrigger(trigger, { trigger: { click: { event: 'mousedown', ignoreMouse: true } } });
+    const fake = createFakeTwin();
+    handles.push(attach(trigger, options({ part: 'trigger', insidePopup: true }), fake.twin));
+
+    press(trigger);
+    const typed = key(trigger, 'b');
+
+    expect(typed.defaultPrevented).toBe(false);
+  });
+
+  it('port: the auto-repeat of the Enter that activated the trigger is swallowed, not kept', async () => {
+    const { trigger, open, seen } = setup();
+    trigger.focus();
+    key(trigger, 'Enter');
+    trigger.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 0 }));
+    const repeat = key(trigger, 'Enter', { repeat: true });
+    key(trigger, 'a');
+
+    const { input } = open();
+    input.focus();
+    await Promise.resolve();
+
+    expect([repeat.defaultPrevented, input.value, seen]).toEqual([true, 'a', ['trigger:Enter', 'input:a']]);
+  });
+
+  // A text field the popup's initial focus lands on that no `combobox` handle owns (a consumer's): a dispatched Home or End
+  // does not move its caret, so the replay does.
+  it('port: a replayed Home or End moves the caret of the text field the keys go to', async () => {
+    const { trigger, seen } = setup();
+    press(trigger);
+    for (const name of ['a', 'b', 'Home', 'c', 'End', 'd']) {
+      key(trigger, name);
+    }
+    const popup = document.createElement('div');
+    popup.id = 'popup';
+    const field = document.createElement('input');
+    field.id = 'field';
+    popup.append(field);
+    document.body.append(popup);
+    trigger.setAttribute('aria-expanded', 'true');
+    trigger.setAttribute('aria-controls', 'popup');
+    field.focus();
+    await Promise.resolve();
+
+    expect([field.value, seen.length]).toEqual(['cabd', 6]);
+  });
+
   it('port: kept keys wait at most five seconds for the input; then they run on the trigger, as without the keeping', () => {
     vi.useFakeTimers();
     const { trigger, seen } = setup();
@@ -1598,12 +1712,22 @@ describe('arrows and Enter typed while a query is on its way (port)', () => {
     resetFrameScheduler();
   });
 
-  function setupList(items: string[]): { harness: ListHarness; handle: TwinHandle; listId: string; clicks: string[] } {
-    const harness = createListHarness({ reference: 'input', floatingRole: 'listbox', items, list: { virtual: true, focusItemOnOpen: false } });
+  function setupList(
+    items: string[],
+    extra: Partial<ComboboxOptions> = {},
+    synchronous = false,
+  ): { harness: ListHarness; handle: TwinHandle; listId: string; clicks: string[]; fake: FakeTwin } {
+    const harness = createListHarness({
+      reference: 'input',
+      floatingRole: 'listbox',
+      items,
+      itemAttributes: () => ({ role: 'option' }),
+      list: { virtual: true, focusItemOnOpen: false },
+    });
     cleanups.push(() => harness.dispose());
     const listId = `${harness.popup.token}-floating`;
-    const fake = createFakeTwin();
-    const handle = createAttach(desktop)(harness.reference, options({ open: true, mounted: true, listId }), fake.twin);
+    const fake = createFakeTwin({ synchronous });
+    const handle = createAttach(desktop)(harness.reference, options({ open: true, mounted: true, listId, ...extra }), fake.twin);
     handles.push(handle);
     const clicks: string[] = [];
     const recordClick = (event: MouseEvent): void => {
@@ -1613,7 +1737,7 @@ describe('arrows and Enter typed while a query is on its way (port)', () => {
     cleanups.push(() => document.removeEventListener('click', recordClick));
     harness.reference.focus();
     harness.setOpen(true);
-    return { harness, handle, listId, clicks };
+    return { harness, handle, listId, clicks, fake };
   }
 
   function keyDown(target: Element, key: string): KeyboardEvent {
@@ -1638,6 +1762,74 @@ describe('arrows and Enter typed while a query is on its way (port)', () => {
     handle.update(options({ open: true, mounted: true, listId, inputAck: 1, value: 'p', valueRevision: 1 }));
 
     expect(clicks).toEqual(['pineapple']);
+  });
+
+  // The independent review of the follow-up: the highlight's element surviving the query's render is no sign that the arrows
+  // reached the same item. Base UI's typed change clears the highlight (ComboboxInput.tsx:311-316) and the arrows move from
+  // there over the query's items.
+  it('port: arrows typed before C# acknowledges a query that changed the items run again from no highlight, even when the highlighted element survives', () => {
+    const { harness, handle, listId, clicks } = setupList(['apple', 'banana', 'cherry', 'date']);
+    const input = harness.reference as HTMLInputElement;
+    keyDown(input, 'ArrowDown');
+    keyDown(input, 'ArrowDown');
+
+    typeInto(input, 'a');
+    keyDown(input, 'ArrowDown');
+    keyDown(input, 'Enter');
+    expect(harness.item(2).hasAttribute('data-highlighted')).toBe(true);
+
+    // The query's items: the element of the third item stays and shows date.
+    harness.setItems(['apple', 'banana', 'date']);
+    handle.update(options({ open: true, mounted: true, listId, inputAck: 1, value: 'a', valueRevision: 1 }));
+
+    expect(clicks).toEqual(['apple']);
+  });
+
+  it('port: each Enter held for a query waits five seconds from its own press at most, then runs as it would have at once', () => {
+    vi.useFakeTimers();
+    try {
+      const { harness, fake } = setupList(['apple', 'banana']);
+      const input = harness.reference as HTMLInputElement;
+      typeInto(input, 'a');
+      const first = keyDown(input, 'Enter');
+      vi.advanceTimersByTime(3_000);
+      typeInto(input, 'ab');
+      keyDown(input, 'Enter');
+      vi.advanceTimersByTime(1_999);
+      expect([first.defaultPrevented, fake.reported('OnEnterClose').length]).toEqual([true, 0]);
+
+      vi.advanceTimersByTime(1);
+      const afterFirst = fake.reported('OnEnterClose').length;
+      vi.advanceTimersByTime(3_000);
+
+      expect([afterFirst, fake.reported('OnEnterClose').length]).toEqual([1, 2]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // The consumer's onKeyDown runs once for a held Enter: on Server through `OnKeyHandled` (the stopped key never reaches
+  // Blazor), on WebAssembly in the `navigate` point at the press; its replay asks nothing again.
+  it('port: a held Enter reaches the consumer\'s keydown handler exactly once on each mode', () => {
+    const results: [number, number][] = [];
+    for (const synchronous of [false, true]) {
+      const { harness, handle, listId, fake } = setupList(['apple', 'banana'], { decidesKeyDown: true }, synchronous);
+      const input = harness.reference as HTMLInputElement;
+      typeInto(input, 'a');
+      keyDown(input, 'Enter');
+      harness.setItems(['apple', 'banana']);
+      handle.update(options({ open: true, mounted: true, listId, inputAck: 1, value: 'a', valueRevision: 1, decidesKeyDown: true }));
+      const asked = fake.decisions.filter((decision) => decision.point === NAVIGATE_POINT && (decision.event as { key?: string }).key === 'Enter').length;
+      results.push([fake.reported('OnKeyHandled').length, asked]);
+      for (const cleanup of cleanups.splice(0)) {
+        cleanup();
+      }
+    }
+
+    expect(results).toEqual([
+      [1, 0],
+      [0, 1],
+    ]);
   });
 
   // Issue 271's rule: a key never waits for the circuit when no report is on its way.

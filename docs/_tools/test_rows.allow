@@ -178,10 +178,3 @@ docs/architecture/shared-utilities.md	UTL-EDGE-18	L1	keeps the shared EMPTY_OBJE
 docs/architecture/shared-utilities.md	UTL-ALG-07	L1	classifies %s
 docs/architecture/shared-utilities.md	UTL-ALG-09	L3	keeps callback accounting correct when a frame is canceled more than once
 docs/architecture/shared-utilities.md	UTL-EDGE-26	L2	warns if useSyncedValues keys change between renders
-docs/components/slider.md	SLD-API-11	L2	renders the inline pre-hydration script for edge-aligned thumbs
-docs/components/slider.md	SLD-DOM-03	L2	renders the inline pre-hydration script for edge-aligned thumbs
-docs/components/slider.md	SLD-PTR-17	L4	ends a cancelled %s drag after disabling and re-enabling during a touch drag
-docs/components/slider.md	SLD-PTR-23	L4	ends a cancelled %s drag after disabling and re-enabling during a touch drag
-docs/components/slider.md	SLD-ANI-03	L4	renders the inline pre-hydration script for edge-aligned thumbs
-docs/components/slider.md	SLD-ANI-03	L4	renders a single pre-hydration script with the last thumb
-docs/components/slider.md	SLD-EDGE-15	L4	ends a cancelled %s drag after disabling and re-enabling during a touch drag

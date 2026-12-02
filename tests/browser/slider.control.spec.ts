@@ -234,6 +234,45 @@ test.describe('<Slider.Control />', () => {
       await expect(control).not.toHaveAttribute('data-dragging');
     });
 
+    // SLD-EDGE-15, SLD-PTR-17, SLD-PTR-23 (2026-12-02, untested citations): Base UI's title as it fires it. The touch
+    // phase is the browser's (CDP), the second gesture the synthetic pointer events Base UI dispatches, since a real
+    // mouse or pen cannot send pointercancel.
+    for (const pointerType of ['mouse', 'pen'] as const) {
+      test(`ends a cancelled ${pointerType} drag after disabling and re-enabling during a touch drag`, { tag: '@coverage' }, async ({ page, mode }) => {
+        const fixture = await open(page, mode, 'slider-disabled', { value: '20' });
+        const root = fixture.getByTestId('root');
+        const control = fixture.getByTestId('control');
+        const box = await origin(fixture);
+        const cdp = await touchSession(page);
+        await touch(cdp, 'touchStart', [{ x: box.x + 40, y: box.y + 5 }]);
+        await expect(fixture).toHaveAttribute('data-changes', '40:track-press:0');
+        await pressControl(fixture.getByTestId('toggle-disabled'));
+        await expect(root).toHaveAttribute('data-disabled', '');
+        await touch(cdp, 'touchCancel', []);
+        await pressControl(fixture.getByTestId('toggle-disabled'));
+        await expect(root).not.toHaveAttribute('data-disabled');
+
+        const dispatch = (target: 'control' | 'body' | 'elsewhere', type: string, init: PointerEventInit) =>
+          control.evaluate((element, args) => {
+            const node = args.target === 'control' ? element : args.target === 'body' ? document.body : document.querySelector('[data-testid="elsewhere"]')!;
+            node.dispatchEvent(new PointerEvent(args.type, { bubbles: true, cancelable: true, composed: true, pointerId: 7, pointerType: args.pointerType, clientY: args.y, ...args.init }));
+          }, { target, type, init, pointerType, y: box.y + 5 });
+        await dispatch('control', 'pointerdown', { button: 0, buttons: 1, clientX: box.x + 50 });
+        await dispatch('body', 'pointermove', { buttons: 1, clientX: box.x + 70 });
+        await dispatch('body', 'pointercancel', {});
+
+        await expect(fixture).toHaveAttribute('data-commits', '70:drag');
+        await expect(control).not.toHaveAttribute('data-dragging');
+
+        const elsewhere = (await fixture.getByTestId('elsewhere').boundingBox())!;
+        await dispatch('elsewhere', 'pointermove', { buttons: 1, clientX: elsewhere.x + 90 });
+        await dispatch('elsewhere', 'pointerup', { buttons: 0, clientX: elsewhere.x + 90 });
+        await settle(fixture);
+        await expect(fixture).toHaveAttribute('data-changes', '40:track-press:0 50:track-press:0 70:drag:0');
+        await expect(fixture).toHaveAttribute('data-commits', '70:drag');
+      });
+    }
+
     // SLD-EDGE-15, SLD-PTR-17, SLD-PTR-23, SLD-PTR-11. Base UI ends the mouse drag with a pointercancel, which a real
     // mouse cannot send; the release ends it here.
     test('port: ends a mouse drag after disabling and re-enabling during a touch drag', async ({ page, mode }) => {

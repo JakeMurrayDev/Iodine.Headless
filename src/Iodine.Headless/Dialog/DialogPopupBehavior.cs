@@ -87,7 +87,7 @@ internal sealed class DialogPopupBehavior : IAsyncDisposable
         focus = new FocusManagerBehavior(jsRuntime, invokeAsync, RequestFocusOutCloseAsync, dispatchException);
         floating = new InteractionsFloatingBehavior(jsRuntime, request => context!.RequestOpenAsync(request.Open, request.Details), dispatchException);
         scrollLock = new PopupScrollLockBehavior(jsRuntime);
-        transitions = new DialogTransitions(jsRuntime, externalExit: false, invokeAsync, status => context!.MirrorStatus(status), opened => context!.CompleteTransitionAsync(opened));
+        transitions = new DialogTransitions(jsRuntime, externalExit: false, invokeAsync, status => context!.MirrorStatus(status), opened => context!.CompleteTransitionAsync(opened), dispatchException);
         keys = new PopupModuleAttachment(jsRuntime);
     }
 

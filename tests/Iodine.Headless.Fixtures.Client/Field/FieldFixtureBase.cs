@@ -32,6 +32,8 @@ public abstract class FieldFixtureBase : ComponentBase
             FieldLabel label => label.TwinAttached,
             Form form => form.TwinAttached,
             FieldError error => error.TwinAttached,
+            RadioRoot<string> radio => radio.TwinAttached,
+            CheckboxRoot box => box.TwinAttached,
             _ => Task.CompletedTask,
         }));
         Attached = true;

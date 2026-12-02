@@ -418,6 +418,51 @@ public sealed class FieldRootTests : IDisposable
         Assert.Equal("true", Control().GetAttribute("aria-invalid"));
     }
 
+    // FieldRoot.test.tsx "drops a pending validation when another field-aware control takes ownership" (2026-12-02,
+    // untested citations; FLD-FRM-04/14, FFI-STR-07, FFI-FRM-15): a Switch.Root that joins the field takes ownership of
+    // it, which cancels the text control's debounced commit. The Switch's modules run in bUnit's loose mode.
+    [Fact(DisplayName = "drops a pending validation when another field-aware control takes ownership")]
+    [Trait("Coverage", "citations-2026-12-02")]
+    [Trait("Requirement", "FLD-FRM-04")]
+    [Trait("Requirement", "FLD-FRM-14")]
+    [Trait("Requirement", "FFI-STR-07")]
+    [Trait("Requirement", "FFI-FRM-15")]
+    public async Task Drops_a_pending_validation_when_another_field_aware_control_takes_ownership()
+    {
+        Context.JSInterop.Mode = JSRuntimeMode.Loose;
+        int calls = 0;
+        RenderFragment Build(bool showSwitch) => SliderTestContext.Part<FieldRoot>(r => r
+            .AddUnmatched("data-testid", "root")
+            .Add(x => x.ValidationDebounceTime, 100)
+            .Add(x => x.ValidationMode, ValidationMode.OnChange)
+            .Add(x => x.Validate, _ =>
+            {
+                calls++;
+                return ValueTask.FromResult<FieldValidationResult?>("error");
+            })
+            .AddChildContent(builder =>
+            {
+                builder.AddContent(0, SliderTestContext.Part<FieldControl>(c => c.AddUnmatched("data-testid", "control")));
+                if (showSwitch)
+                {
+                    builder.AddContent(1, SliderTestContext.Part<SwitchRoot>());
+                }
+
+                builder.AddContent(2, SliderTestContext.Part<FieldError>(e => e.AddUnmatched("data-testid", "error")));
+            }));
+        IRenderedComponent<SliderHost> cut = Context.Render<SliderHost>(p => p.AddChildContent(Build(false)));
+
+        host.Module.Control.Input(cut, "abc", Native.Valid);
+        await cut.InvokeAsync(() => host.Clock.Advance(TimeSpan.FromMilliseconds(99)));
+
+        cut.Render(p => p.AddChildContent(Build(true)));
+        await cut.InvokeAsync(() => host.Clock.Advance(TimeSpan.FromMilliseconds(100)));
+
+        Assert.Equal(0, calls);
+        Assert.Empty(cut.FindAll("[data-testid=error]"));
+        Assert.False(cut.Find("[data-testid=root]").HasAttribute("data-invalid"));
+    }
+
     // FieldRoot.test.tsx "keeps [data-dirty] on a RadioGroup when returning to the first picked value" (M2 track 8;
     // FLD-DOM-02, FFI-STA-04/05): the baseline is the value at the group's first registration, here null.
     [Fact(DisplayName = "keeps [data-dirty] on a RadioGroup when returning to the first picked value")]

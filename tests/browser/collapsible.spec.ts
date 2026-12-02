@@ -430,6 +430,73 @@ test.describe('<Collapsible.Panel />', () => {
       await expect.poll(() => panel.evaluate((node) => node.style.getPropertyValue('--collapsible-panel-height'))).toMatch(/px$|^auto$/);
     });
 
+    // stateAttributesMapping.test.ts (TRN-DOM-01/02; 2026-12-02, untested citations): the transitions module writes the
+    // status as data-starting-style alone while starting and data-ending-style alone while ending. The page keeps every
+    // mutation of the two attributes on the panel, and the spec replays them: the value after a mutation is the next
+    // record's old value for that attribute, or the attribute's final value.
+    test('emits the transition data attributes', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await gotoCollapsible(page, mode, 'collapsible-css-transition', { animations: true });
+      const { container, trigger, panel } = collapsibleCase(fixture, 'opening');
+      await container.evaluate((node) => {
+        const records: { target: Element; name: string | null; old: string | null }[] = [];
+        (node as unknown as { transitionRecords: typeof records }).transitionRecords = records;
+        new MutationObserver((mutations) => {
+          for (const mutation of mutations) {
+            if (mutation.type === 'childList') {
+              for (const added of mutation.addedNodes) {
+                if (added instanceof Element) {
+                  for (const panel of [added, ...added.querySelectorAll('[data-panel]')].filter((element) => element.matches('[data-panel]'))) {
+                    records.push({ target: panel, name: null, old: null });
+                  }
+                }
+              }
+            } else if (mutation.target instanceof Element && mutation.target.matches('[data-panel]')) {
+              records.push({ target: mutation.target, name: mutation.attributeName, old: mutation.oldValue });
+            }
+          }
+        }).observe(node, { subtree: true, childList: true, attributes: true, attributeOldValue: true, attributeFilter: ['data-starting-style', 'data-ending-style'] });
+      });
+
+      await trigger.click();
+      await expect(panel).toHaveAttribute('data-open');
+      await expect(panel).not.toHaveAttribute('data-starting-style');
+      await trigger.click();
+      await expect(panel).toHaveCount(0);
+
+      const states = await container.evaluate((node) => {
+        const records = (node as unknown as { transitionRecords: { target: Element; name: string | null; old: string | null }[] }).transitionRecords;
+        const after = (index: number, name: string) => {
+          for (let next = index + 1; next < records.length; next += 1) {
+            if (records[next].target === records[index].target && records[next].name === name) {
+              return records[next].old;
+            }
+          }
+          return records[index].target.getAttribute(name);
+        };
+        return records.map((_, index) => `${after(index, 'data-starting-style') !== null}|${after(index, 'data-ending-style') !== null}`);
+      });
+      expect(states).toContain('true|false');
+      expect(states).toContain('false|true');
+      expect(states).not.toContain('true|true');
+    });
+
+    // stateAttributesMapping.test.ts (TRN-DOM-03, RND-DOM-11; 2026-12-02): once the open's motion is over, and before
+    // any, the panel carries neither transition attribute, nor the generic data-transitionstatus.
+    test('emits nothing outside a transition', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await gotoCollapsible(page, mode, 'collapsible-css-transition', { animations: true });
+      const { trigger, panel } = collapsibleCase(fixture, 'closing');
+      const transitionAttributes = () => panel.evaluate((node) => node.getAttributeNames().filter((name) => /starting|ending|transition/.test(name)));
+
+      await expect(panel).toHaveAttribute('data-open');
+      expect(await transitionAttributes()).toEqual([]);
+
+      await trigger.click();
+      await expect(panel).toHaveCount(0);
+      await trigger.click();
+      await expect(panel).toHaveAttribute('data-open');
+      await expect.poll(transitionAttributes).toEqual([]);
+    });
+
     test('restores a measured height before applying closing transition styles', async ({ page, mode }) => {
       const fixture = await gotoCollapsible(page, mode, 'collapsible-css-transition', { animations: true });
       const { container, trigger, panel } = collapsibleCase(fixture, 'closing');

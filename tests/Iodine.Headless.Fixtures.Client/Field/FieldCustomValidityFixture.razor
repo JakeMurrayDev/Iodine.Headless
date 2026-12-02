@@ -9,7 +9,9 @@
     (its Field.Validity argument is rendered as data attributes), `clears-own`, `restores`, `withdrawn`, `barred` (a
     read-only control in a Form), `barred-own` (a read-only control the button makes editable) and `reinstalls` (the field
     and form audit's F15: an onChange field whose validator always fails, so its message is installed again after a script
-    replaced it).
+    replaced it), and `radio-other-input` (FieldRoot.test.tsx "keeps a message set outside the field on another input of the
+    same field": a RadioGroup in an onBlur field whose validator fails for `cats`, validated by the button through
+    ValidateAsync, as Base UI's actionsRef.validate(); its Field.Validity argument is rendered as data attributes).
 *@
 <FixtureContainer Name="field-custom-validity" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync">
     <button type="button" data-sync-button @onclick="() => Sync++">Sync</button>
@@ -92,6 +94,17 @@
             <FieldError data-testid="error" />
         </FieldRoot>
     </div>
+    <style>[data-case="radio-other-input"] [role="radio"] { display: inline-block; width: 1rem; height: 1rem; border: 1px solid; }</style>
+    <div data-case="radio-other-input" data-custom-error="@Flag(radioOther?.Validity.CustomError)" data-errors="@string.Join('|', radioOther?.Errors ?? [])">
+        <FieldRoot @ref="radioOtherField" ValidationMode="ValidationMode.OnBlur" Validate="ValidateCats">
+            <RadioGroup TValue="string" DefaultValue="@("cats")">
+                <RadioRoot TValue="string" @ref="radioCats" Value="@("cats")" data-testid="cats" />
+                <RadioRoot TValue="string" @ref="radioDogs" Value="@("dogs")" data-testid="dogs" />
+            </RadioGroup>
+            <FieldValidity Context="validity">@RecordRadio(validity)</FieldValidity>
+        </FieldRoot>
+        <button type="button" @onclick="() => radioOtherField!.ValidateAsync()">validate</button>
+    </div>
 </FixtureContainer>
 
 @code {
@@ -108,13 +121,17 @@
     private FieldControl? barredOwnControl;
     private FieldControl? reinstallsControl;
     private FieldValidityState? deferred;
+    private FieldRoot? radioOtherField;
+    private RadioRoot<string>? radioCats;
+    private RadioRoot<string>? radioDogs;
+    private FieldValidityState? radioOther;
     private int submittingSubmits;
     private int barredSubmits;
     private bool readOnly = true;
 
     /// <inheritdoc />
     protected override IEnumerable<object?> Parts =>
-        [submittingForm, submittingControl, onChangeControl, revalidatingControl, deferredControl, clearsOwnControl, restoresControl, withdrawnControl, barredForm, barredControl, barredOwnControl, reinstallsControl];
+        [submittingForm, submittingControl, onChangeControl, revalidatingControl, deferredControl, clearsOwnControl, restoresControl, withdrawnControl, barredForm, barredControl, barredOwnControl, reinstallsControl, radioCats, radioDogs];
 
     private static string Flag(bool? value) => value switch
     {
@@ -125,6 +142,20 @@
 
     private static ValueTask<FieldValidationResult?> ValidateBad(FieldValidationArguments arguments) =>
         new(arguments.Value as string == "bad" ? "custom error" : null);
+
+    private static ValueTask<FieldValidationResult?> ValidateCats(FieldValidationArguments arguments) =>
+        new(arguments.Value as string == "cats" ? "custom error" : null);
+
+    private RenderFragment RecordRadio(FieldValidityState state)
+    {
+        if (!ReferenceEquals(state, radioOther))
+        {
+            radioOther = state;
+            _ = InvokeAsync(StateHasChanged);
+        }
+
+        return static _ => { };
+    }
 
     // The argument is rendered by the container's attributes on the next render of the page.
     private RenderFragment Record(FieldValidityState state)

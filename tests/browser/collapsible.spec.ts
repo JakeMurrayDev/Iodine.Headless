@@ -466,12 +466,13 @@ test.describe('<Collapsible.Panel />', () => {
       const states = await container.evaluate((node) => {
         const records = (node as unknown as { transitionRecords: { target: Element; name: string | null; old: string | null }[] }).transitionRecords;
         const after = (index: number, name: string) => {
-          for (let next = index + 1; next < records.length; next += 1) {
-            if (records[next].target === records[index].target && records[next].name === name) {
-              return records[next].old;
+          const record = records[index]!;
+          for (const later of records.slice(index + 1)) {
+            if (later.target === record.target && later.name === name) {
+              return later.old;
             }
           }
-          return records[index].target.getAttribute(name);
+          return record.target.getAttribute(name);
         };
         return records.map((_, index) => `${after(index, 'data-starting-style') !== null}|${after(index, 'data-ending-style') !== null}`);
       });

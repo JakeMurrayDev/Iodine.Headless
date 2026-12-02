@@ -252,7 +252,7 @@ test.describe('<Slider.Control />', () => {
         await pressControl(fixture.getByTestId('toggle-disabled'));
         await expect(root).not.toHaveAttribute('data-disabled');
 
-        const dispatch = (target: 'control' | 'body' | 'elsewhere', type: string, init: PointerEventInit) =>
+        const dispatch = (target: 'control' | 'body' | 'elsewhere', type: string, init: { button?: number; buttons?: number; clientX?: number }) =>
           control.evaluate((element, args) => {
             const node = args.target === 'control' ? element : args.target === 'body' ? document.body : document.querySelector('[data-testid="elsewhere"]')!;
             node.dispatchEvent(new PointerEvent(args.type, { bubbles: true, cancelable: true, composed: true, pointerId: 7, pointerType: args.pointerType, clientY: args.y, ...args.init }));

@@ -215,9 +215,10 @@ public sealed class PreviewCardRoot<TPayload> : ComponentBase, IAsyncDisposable
     /// <summary>Ends the closing phase now, as Base UI's <c>actionsRef.unmount()</c> does.</summary>
     /// <remarks>
     /// Removes the popup (or hides it when its portal keeps it mounted) and calls <see cref="OnOpenChangeComplete"/> with
-    /// <see langword="false"/>. Called while open, it waits for the end of the current render.
+    /// <see langword="false"/>. Called while open, it waits for the end of the current render. An exception of
+    /// <see cref="OnOpenChangeComplete"/> reaches the root's error boundary.
     /// </remarks>
-    public void Unmount() => _ = behavior.Store.UnmountAsync();
+    public void Unmount() => ConsumerTasks.Observe(behavior.Store.UnmountAsync(), behavior.Store);
 
     private Task RouteAsync(OpenChangeRequest request)
     {

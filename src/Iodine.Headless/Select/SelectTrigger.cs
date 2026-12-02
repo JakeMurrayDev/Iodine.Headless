@@ -257,8 +257,9 @@ public sealed class SelectTrigger<TValue> : PartBase<SelectTriggerState<TValue>>
         reference = new CompositeRootBehavior(JSRuntime, IdGenerator, StateHasChanged, DispatchExceptionAsync, onKeyDown);
         module = new SelectModuleAttachment(JSRuntime);
         SelectStore<TValue> current = store;
-        module.Twin.OpenCanceled += snapshot => _ = InvokeAsync(() => current.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.CancelOpen, snapshot)));
-        module.Twin.TriggerBlurred += intoPopup => _ = InvokeAsync(() => current.Field?.HandleBlurAsync(intoPopup, current.BoxedValue?.Invoke()) ?? Task.CompletedTask);
+        // The sweep of 2026-12-02: a report's failure, the consumer's OnOpenChange or Validate among it, reaches the part.
+        module.Twin.OpenCanceled += snapshot => ConsumerTasks.Observe(InvokeAsync(() => current.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.CancelOpen, snapshot))), this);
+        module.Twin.TriggerBlurred += intoPopup => ConsumerTasks.Observe(InvokeAsync(() => current.Field?.HandleBlurAsync(intoPopup, current.BoxedValue?.Invoke()) ?? Task.CompletedTask), this);
         store.FieldStateChanged += fieldChanged;
         base.OnInitialized();
     }

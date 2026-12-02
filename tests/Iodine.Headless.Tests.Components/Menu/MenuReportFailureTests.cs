@@ -100,6 +100,64 @@ public sealed class MenuReportFailureTests : BunitContext
         Assert.Equal("The query change failed on purpose.", cut.Instance.Errors[0].Message);
     }
 
+    // The list's texts report filters the items again inside the report, so the consumer's Filter runs synchronously on the
+    // renderer's dispatcher, which runs the work inline: a throw escaped InvokeAsync to the module's interop call.
+    [Fact(DisplayName = "port: a FilterProvider Filter that throws on the list's texts report reaches the error boundary")]
+    [Trait("Requirement", "MNU-API-54")]
+    [Trait("Requirement", "ADR16-8")]
+    public async Task A_FilterProvider_Filter_that_throws_on_the_lists_texts_report_reaches_the_error_boundary()
+    {
+        IRenderedComponent<RecordingErrorBoundary> cut = Render<RecordingErrorBoundary>(p => p.AddChildContent(FilterableMenu((text, query) =>
+            text == "Boom" ? throw new InvalidOperationException("The filter failed on purpose.") : text.Contains(query, StringComparison.OrdinalIgnoreCase))));
+        string itemId = cut.Find("[role=menuitem]").Id!;
+        MenuFilterTwin twin = await cut.InvokeAsync(() => ((DotNetObjectReference<MenuFilterTwin>)filter.Invocations["attach"].Last(attach => attach.Arguments[1] is string json && json.Contains("\"part\":\"list\"", StringComparison.Ordinal)).Arguments[2]!).Value);
+
+        await cut.InvokeAsync(() => twin.OnTexts($$"""{"ids":["{{itemId}}"],"texts":["Boom"]}"""));
+
+        cut.WaitForAssertion(() => Assert.Single(cut.Instance.Errors), TimeSpan.FromSeconds(5));
+        Assert.Equal("The filter failed on purpose.", cut.Instance.Errors[0].Message);
+    }
+
+    private RenderFragment FilterableMenu(Func<string, string, bool> match) => builder =>
+    {
+        builder.OpenComponent<MenuFilterProvider>(0);
+        builder.AddComponentParameter(1, nameof(MenuFilterProvider.DefaultValue), "re");
+        builder.AddComponentParameter(2, nameof(MenuFilterProvider.Filter), match);
+        builder.AddComponentParameter(3, nameof(MenuFilterProvider.ChildContent), (RenderFragment)(provider =>
+        {
+            provider.OpenComponent<MenuRoot<NoPayload>>(0);
+            provider.AddComponentParameter(1, nameof(MenuRoot<NoPayload>.DefaultOpen), true);
+            provider.AddComponentParameter(2, nameof(MenuRoot<NoPayload>.ChildContent), (RenderFragment)(root =>
+            {
+                root.OpenComponent<MenuPortal>(0);
+                root.AddComponentParameter(1, nameof(MenuPortal.ChildContent), (RenderFragment)(portal =>
+                {
+                    portal.OpenComponent<MenuPositioner>(0);
+                    portal.AddComponentParameter(1, nameof(MenuPositioner.ChildContent), (RenderFragment)(positioner =>
+                    {
+                        positioner.OpenComponent<MenuPopup>(0);
+                        positioner.AddComponentParameter(1, nameof(MenuPopup.ChildContent), (RenderFragment)(popup =>
+                        {
+                            popup.OpenComponent<MenuList>(0);
+                            popup.AddComponentParameter(1, nameof(MenuList.ChildContent), (RenderFragment)(list =>
+                            {
+                                list.OpenComponent<MenuItem>(0);
+                                list.AddComponentParameter(1, nameof(MenuItem.ChildContent), (RenderFragment)(text => text.AddContent(0, "Rename")));
+                                list.CloseComponent();
+                            }));
+                            popup.CloseComponent();
+                        }));
+                        positioner.CloseComponent();
+                    }));
+                    portal.CloseComponent();
+                }));
+                root.CloseComponent();
+            }));
+            provider.CloseComponent();
+        }));
+        builder.CloseComponent();
+    };
+
     private CompositeTwin CompositeTwinWhere(string fragment) =>
         ((DotNetObjectReference<CompositeTwin>)composite.Invocations["attach"].Last(attach => attach.Arguments[1] is string json && json.Contains(fragment, StringComparison.Ordinal)).Arguments[2]!).Value;
 

@@ -1002,14 +1002,6 @@ test.describe('useLabel', () => {
       for (const outerMatchingId of [false, true]) {
         test(`focuses the trigger in its shadow root without opening the popup (outer matching ID: ${outerMatchingId})`, { tag: '@coverage' }, async ({ page, mode }) => {
           const fixture = await gotoPopupFixture(page, mode, fixtureName, label ? { label } : {});
-          // Base UI renders into the shadow root from the start; the move stands in for that. A part that mounts after
-          // the move cannot attach on Server, because Blazor looks element references up in the document, which no page
-          // Blazor renders meets. The Select mounts its closed popup when its trigger first takes focus, so the trigger
-          // takes focus once before the move and the popup's items attach first; the label's click then mounts nothing.
-          const trigger = page.getByRole('combobox');
-          await trigger.focus();
-          await settlePopup(fixture);
-          await trigger.blur();
           await settlePopup(fixture);
           const host = await moveIntoShadowRoot(fixture, outerMatchingId);
 
@@ -1034,14 +1026,17 @@ test.describe('useLabel', () => {
   // FFI-PTR-04, FFI-ALG-08 (2026-12-02): a Combobox without a Field (`?field=none`), its label moved into a shadow root.
   test('focuses a control in the light DOM from a label in a shadow root', { tag: '@coverage' }, async ({ page, mode }) => {
     const fixture = await gotoPopupFixture(page, mode, 'combobox-use-label', { field: 'none' });
-    // As above: every attach lands before the spec moves the parts.
+    // Every attach of the first render lands before the spec moves the parts.
     await settlePopup(fixture);
     await fixture.getByText('Country', { exact: true }).evaluate((label) => {
       const host = document.createElement('div');
       host.setAttribute('data-label-host', '');
       label.parentElement!.appendChild(host);
       const container = document.createElement('div');
-      host.attachShadow({ mode: 'open' }).appendChild(container);
+      const shadowRoot = host.attachShadow({ mode: 'open' });
+      shadowRoot.appendChild(container);
+      // Registered as the portal module registers a shadow root it moves nodes into (ADR 04 Amendments 2026-10-28).
+      (((globalThis as unknown as Record<symbol, Map<Node, number> | undefined>)[Symbol.for('iodine.shadowRoots')] ??= new Map()).set(shadowRoot, 1));
       container.appendChild(label);
     });
 
@@ -1052,7 +1047,7 @@ test.describe('useLabel', () => {
 
   test('focuses a control in an ancestor shadow root from a label in a nested shadow root', { tag: '@coverage' }, async ({ page, mode }) => {
     const fixture = await gotoPopupFixture(page, mode, 'combobox-use-label', { field: 'none' });
-    // As above: every attach lands before the spec moves the parts.
+    // Every attach of the first render lands before the spec moves the parts.
     await settlePopup(fixture);
     const trigger = page.getByRole('combobox');
     await fixture.getByText('Country', { exact: true }).evaluate((label, triggerId) => {
@@ -1063,8 +1058,13 @@ test.describe('useLabel', () => {
       const outerContainer = document.createElement('div');
       const innerHost = document.createElement('div');
       const innerContainer = document.createElement('div');
-      innerHost.attachShadow({ mode: 'open' }).appendChild(innerContainer);
+      const innerShadowRoot = innerHost.attachShadow({ mode: 'open' });
+      innerShadowRoot.appendChild(innerContainer);
       outerShadowRoot.append(outerContainer, innerHost);
+      // Registered as the portal module registers a shadow root it moves nodes into (ADR 04 Amendments 2026-10-28).
+      const roots = (globalThis as unknown as Record<symbol, Map<Node, number> | undefined>)[Symbol.for('iodine.shadowRoots')] ??= new Map();
+      roots.set(outerShadowRoot, 1);
+      roots.set(innerShadowRoot, 1);
       label.parentElement!.appendChild(outerHost);
       innerContainer.appendChild(label);
       outerContainer.appendChild(trigger);
@@ -1085,7 +1085,7 @@ test.describe('useLabel', () => {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     const fixture = await gotoPopupFixture(page, mode, 'select-use-label', { label: 'field' });
-    // As above: every attach lands before the spec moves the parts.
+    // Every attach of the first render lands before the spec moves the parts.
     await settlePopup(fixture);
 
     const windowErrors = await fixture.getByText('Country', { exact: true }).evaluate(async (label) => {
@@ -1137,7 +1137,13 @@ async function moveIntoShadowRoot(fixture: Locator, outerMatchingId: boolean): P
       host.parentElement!.insertBefore(input, host);
     }
     const container = document.createElement('div');
-    host.attachShadow({ mode: 'open' }).appendChild(container);
+    const shadowRoot = host.attachShadow({ mode: 'open' });
+    shadowRoot.appendChild(container);
+    // Blazor resolves an element reference in the document only; the port resolves one inside a shadow root the portal
+    // module registered (ADR 04 Amendments 2026-10-28), the one way it places parts in a shadow root. The spec's move
+    // stands in for Base UI's portal into the shadow root, so it registers the root the same way, and a part that mounts
+    // after the move (the Select's popup, on the trigger's first focus) attaches as it would there.
+    (((globalThis as unknown as Record<symbol, Map<Node, number> | undefined>)[Symbol.for('iodine.shadowRoots')] ??= new Map()).set(shadowRoot, 1));
     container.appendChild(root);
   }, outerMatchingId);
   return fixture.page().locator('[data-shadow-host-of="use-label"]');

@@ -103,6 +103,10 @@ internal sealed class ButtonBehavior : IDisposable
 
     private Extensions Extras => extras ??= new Extensions();
 
+    // MNU-EDGE-06: the rendered element is inspected for the development warning only, so a production app (the switch
+    // off) never asks for it; the switch is read only for a part that has a disabled-element owner.
+    private bool DisabledElementCheck => DisabledElementPart is not null && DevelopmentWarnings.IsEnabled;
+
     /// <summary>Gets or sets a value indicating whether the element ignores user interaction.</summary>
     /// <value>The part's effective disabled state.</value>
     public bool Disabled { get; set; }
@@ -467,7 +471,7 @@ internal sealed class ButtonBehavior : IDisposable
             ReadOnly = ReadOnly,
             SuppressEnter = SuppressEnter,
             InputItem = InputItem,
-            DisabledElementCheck = DisabledElementPart is not null,
+            DisabledElementCheck = DisabledElementCheck,
             PressAndHold = Hold is not { } repeater ? null : repeater.FocusTarget is null && repeater.Stop == 0 ? s_pressAndHold : new PressAndHoldOptions { FocusTarget = repeater.FocusTarget, Stop = repeater.Stop },
         };
     }
@@ -477,7 +481,7 @@ internal sealed class ButtonBehavior : IDisposable
     {
         if (sentOptions is { } sent && sent.Disabled == Disabled && sent.FocusableWhenDisabled == FocusableWhenDisabled && sent.Native == Native && sent.Composite == composite
             && sent.HiddenInput == HiddenInput && sent.ReadOnly == ReadOnly && sent.SuppressEnter == SuppressEnter && sent.InputItem == InputItem
-            && sent.DisabledElementCheck == (DisabledElementPart is not null)
+            && sent.DisabledElementCheck == DisabledElementCheck
             && (sent.PressAndHold is not null) == (Hold is not null)
             && (sent.PressAndHold is not { } hold || (string.Equals(hold.FocusTarget, Hold!.FocusTarget, StringComparison.Ordinal) && hold.Stop == Hold.Stop)))
         {

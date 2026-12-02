@@ -1,0 +1,39 @@
+@namespace Iodine.Headless.Tests.Components
+@*
+    TooltipRoot.detached-triggers.test.tsx "keeps an open root open when ownership moves to a trigger that has not
+    hydrated" (TIP-EDGE-13): a root with a controlled open state and trigger id, trigger A while it is the active id,
+    and trigger B once the test mounts it (Base UI hydrates it later; the row reads "not hydrated / not mounted").
+*@
+<button type="button" @onclick="() => ActiveTriggerId = TriggerB">Switch to B</button>
+<TooltipRoot Handle="Handle" Open="open" TriggerId="@ActiveTriggerId" OnOpenChange="HandleOpenChange" />
+@if (ActiveTriggerId == TriggerA)
+{
+    <TooltipTrigger Handle="Handle" id="trigger-a">Trigger A</TooltipTrigger>
+}
+@if (ShowTriggerB)
+{
+    <TooltipTrigger Handle="Handle" id="trigger-b">Trigger B</TooltipTrigger>
+}
+
+@code {
+    private const string TriggerA = "trigger-a";
+    private const string TriggerB = "trigger-b";
+
+    private bool open = true;
+
+    [Parameter]
+    public TooltipHandle<int> Handle { get; set; } = new();
+
+    [Parameter]
+    public bool ShowTriggerB { get; set; }
+
+    internal string ActiveTriggerId { get; private set; } = TriggerA;
+
+    internal List<bool> Calls { get; } = [];
+
+    private void HandleOpenChange(ValueChangeEventArgs<bool> args)
+    {
+        Calls.Add(args.Value);
+        open = args.Value;
+    }
+}

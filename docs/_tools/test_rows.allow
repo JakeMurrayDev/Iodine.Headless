@@ -3,56 +3,8 @@
 # `python3 docs/_tools/test_rows.py` (CI: docs-lint, build-and-test) fails on an unresolved title missing here and on a line
 # here that no longer matches one. Porting a gap removes its line; a new citation with no port test is ported, mapped with a
 # dated note (ADR 13 §3), or added here with a line in docs/_qa-notes.md saying why.
-docs/architecture/button-behavior.md	UBT-DOM-11	L2	should server-side render
-docs/architecture/button-behavior.md	UBT-PTR-01	L2	ignores a click on a disabled non-native button
-docs/architecture/button-behavior.md	UBT-EDGE-03	L2	does not inspect rendered disabled elements in production
-docs/architecture/composite-and-list-navigation.md	CMP-STA-17	L3	resolves an automatic index when the equivalent explicit index is removed
-docs/architecture/composite-and-list-navigation.md	CMP-KEY-05	L3	uniform 1x1 items
-docs/architecture/composite-and-list-navigation.md	CMP-KEY-10	L4	prevents default for grid navigation outside the configured orientation
-docs/architecture/composite-and-list-navigation.md	CMP-KEY-11	L4	stays on the current item when onLoop returns prevIndex
-docs/architecture/composite-and-list-navigation.md	CMP-KEY-12	L3	uniform 1x1 items
-docs/architecture/composite-and-list-navigation.md	CMP-KEY-12	L3	packs items into earlier gaps when dense
-docs/architecture/composite-and-list-navigation.md	CMP-KEY-12	L3	calls onLoop while navigating through grid cells
-docs/architecture/composite-and-list-navigation.md	CMP-KEY-12	L3	calls onLoop when looping vertically between rows
-docs/architecture/composite-and-list-navigation.md	CMP-KEY-12	L3	uses the forward edge when navigating from a spanning item
-docs/architecture/composite-and-list-navigation.md	CMP-KEY-13	L3	calls onLoop while navigating through grid cells
-docs/architecture/composite-and-list-navigation.md	CMP-KEY-13	L3	stays on the current item when onLoop returns prevIndex
-docs/architecture/composite-and-list-navigation.md	CMP-I18N-05	L3	uses the forward edge when navigating from a spanning item
-docs/architecture/composite-and-list-navigation.md	CMP-EVT-02	L3	calls onLoop when looping vertically between rows
-docs/architecture/composite-and-list-navigation.md	CMP-ALG-08	L3	uniform 1x1 items
-docs/architecture/composite-and-list-navigation.md	CMP-ALG-08	L3	calls onLoop when looping vertically between rows
-docs/architecture/composite-and-list-navigation.md	CMP-ALG-09	L3	packs items into earlier gaps when dense
-docs/architecture/composite-and-list-navigation.md	CMP-ALG-09	L3	uses the forward edge when navigating from a spanning item
-docs/architecture/composite-and-list-navigation.md	CMP-ALG-10	L3	uses the forward edge when navigating from a spanning item
-docs/architecture/composite-and-list-navigation.md	CMP-ALG-12	L3	uniform 1x1 items
-docs/architecture/composite-and-list-navigation.md	CMP-ALG-12	L3	packs items into earlier gaps when dense
-docs/architecture/composite-and-list-navigation.md	CMP-ALG-12	L3	calls onLoop while navigating through grid cells
-docs/architecture/composite-and-list-navigation.md	CMP-ALG-14	L3	stays on the current item when onLoop returns prevIndex
-docs/architecture/field-and-form-infrastructure.md	FFI-STR-03	L2	associates a Field.Item label with a parent checkbox
-docs/architecture/field-and-form-infrastructure.md	FFI-STR-07	L2	drops a pending validation when another field-aware control takes ownership
-docs/architecture/field-and-form-infrastructure.md	FFI-ARIA-04	L2	re-associates the label when a CheckboxGroup is replaced by another control
-docs/architecture/field-and-form-infrastructure.md	FFI-ARIA-09	L2	keeps the group label suppressed while its subtree is hidden
-docs/architecture/field-and-form-infrastructure.md	FFI-PTR-01	L4	does not throw when a label is clicked in a detached React root
-docs/architecture/field-and-form-infrastructure.md	FFI-PTR-04	L4	focuses the trigger in its shadow root without opening the popup (outer matching ID: %s)
-docs/architecture/field-and-form-infrastructure.md	FFI-PTR-04	L4	focuses a control in the light DOM from a label in a shadow root
-docs/architecture/field-and-form-infrastructure.md	FFI-PTR-04	L4	focuses a control in an ancestor shadow root from a label in a nested shadow root
-docs/architecture/field-and-form-infrastructure.md	FFI-FRM-02	L1	should debounce validation for field-aware controls
-docs/architecture/field-and-form-infrastructure.md	FFI-FRM-09	L4	keeps a message set outside the field on another input of the same field
-docs/architecture/field-and-form-infrastructure.md	FFI-FRM-15	L2	drops a pending validation when another field-aware control takes ownership
-docs/architecture/field-and-form-infrastructure.md	FFI-FRM-17	L4	excludes registration-gated controls from onFormSubmit when their field name is removed
-docs/architecture/field-and-form-infrastructure.md	FFI-FRM-35	L2	keeps the group label suppressed while its subtree is hidden
-docs/architecture/field-and-form-infrastructure.md	FFI-FRM-35	L2	preserves label association without looping when a control is unmounted and remounted
-docs/architecture/field-and-form-infrastructure.md	FFI-FRM-35	L2	preserves a non-native label association when a control is unmounted and remounted
-docs/architecture/field-and-form-infrastructure.md	FFI-ALG-07	L2	re-associates the label when a CheckboxGroup is replaced by another control
-docs/architecture/field-and-form-infrastructure.md	FFI-ALG-08	L4	focuses a control in an ancestor shadow root from a label in a nested shadow root
-docs/architecture/popup-store-and-handles.md	PSH-STA-26	L2	registers once the id resolves after the first commit
-docs/architecture/popup-store-and-handles.md	PSH-STA-42	L2	clears stored interaction props when unmounting
-docs/architecture/popup-store-and-handles.md	PSH-ALG-04	L2	registers once the id resolves after the first commit
-docs/architecture/popup-store-and-handles.md	PSH-EDGE-07	L1	does not throw in production when the same element is registered under multiple ids
 docs/architecture/rendering-and-composition.md	RND-API-08	L2	refs are handled as expected
 docs/architecture/rendering-and-composition.md	RND-API-08	L2	updates merged refs and event handlers when ref shape changes across rerenders
-docs/architecture/rendering-and-composition.md	RND-DOM-11	L4	emits the transition data attributes
-docs/architecture/rendering-and-composition.md	RND-DOM-11	L4	emits nothing outside a transition
 docs/architecture/rendering-and-composition.md	RND-DOM-19	L1	treats an undefined id on a render element as no id
 docs/architecture/rendering-and-composition.md	RND-DOM-21	L2	handles render element with existing ref
 docs/architecture/rendering-and-composition.md	RND-DOM-21	L2	attaches the render element ref
@@ -204,36 +156,3 @@ docs/architecture/shared-utilities.md	UTL-EDGE-18	L1	keeps the shared EMPTY_OBJE
 docs/architecture/shared-utilities.md	UTL-ALG-07	L1	classifies %s
 docs/architecture/shared-utilities.md	UTL-ALG-09	L3	keeps callback accounting correct when a frame is canceled more than once
 docs/architecture/shared-utilities.md	UTL-EDGE-26	L2	warns if useSyncedValues keys change between renders
-docs/architecture/transitions-and-mounting.md	TRN-STA-01	L2	emits nothing outside a transition
-docs/architecture/transitions-and-mounting.md	TRN-DOM-01	L4	emits the transition data attributes
-docs/architecture/transitions-and-mounting.md	TRN-DOM-02	L4	emits the transition data attributes
-docs/architecture/transitions-and-mounting.md	TRN-DOM-03	L2	emits nothing outside a transition
-docs/components/combobox.md	CMB-API-27	L2	derives an id only when the root has an id
-docs/components/field.md	FLD-STR-04	L2	associates a Field.Item label with a parent checkbox
-docs/components/field.md	FLD-API-06	L2	should debounce validation for field-aware controls
-docs/components/field.md	FLD-DOM-06	L2	re-associates the label when a CheckboxGroup is replaced by another control
-docs/components/field.md	FLD-DOM-06	L2	keeps the group label suppressed while its subtree is hidden
-docs/components/field.md	FLD-DOM-06	L2	associates a Field.Item label with a parent checkbox
-docs/components/field.md	FLD-DOM-07	L2	preserves a non-native label association when a control is unmounted and remounted
-docs/components/field.md	FLD-ARIA-01	-	preserves a non-native label association when a control is unmounted and remounted
-docs/components/field.md	FLD-PTR-02	-	associates a Field.Item label with a parent checkbox
-docs/components/field.md	FLD-FRM-04	L2	drops a pending validation when another field-aware control takes ownership
-docs/components/field.md	FLD-FRM-14	L2	drops a pending validation when another field-aware control takes ownership
-docs/components/field.md	FLD-FRM-15	L2	excludes registration-gated controls from onFormSubmit when their field name is removed
-docs/components/field.md	FLD-FRM-16	L2	preserves label association without looping when a control is unmounted and remounted
-docs/components/field.md	FLD-FRM-16	L2	preserves a non-native label association when a control is unmounted and remounted
-docs/components/field.md	FLD-FRM-16	L2	keeps the group label suppressed while its subtree is hidden
-docs/components/menu.md	MNU-DOM-21	L2	omits partial ids during SSR and wires relationships after hydration
-docs/components/menu.md	MNU-ARIA-03	L2	omits partial ids during SSR and wires relationships after hydration
-docs/components/menu.md	MNU-EDGE-02	L2	does not emit the nested modal warning in production
-docs/components/menu.md	MNU-EDGE-06	L2	does not inspect rendered disabled elements in production
-docs/components/popover.md	POP-EDGE-09	L2	does not re-render inactive triggers
-docs/components/slider.md	SLD-API-11	L2	renders the inline pre-hydration script for edge-aligned thumbs
-docs/components/slider.md	SLD-DOM-03	L2	renders the inline pre-hydration script for edge-aligned thumbs
-docs/components/slider.md	SLD-PTR-17	L4	ends a cancelled %s drag after disabling and re-enabling during a touch drag
-docs/components/slider.md	SLD-PTR-23	L4	ends a cancelled %s drag after disabling and re-enabling during a touch drag
-docs/components/slider.md	SLD-ANI-03	L4	renders the inline pre-hydration script for edge-aligned thumbs
-docs/components/slider.md	SLD-ANI-03	L4	renders a single pre-hydration script with the last thumb
-docs/components/slider.md	SLD-EDGE-15	L4	ends a cancelled %s drag after disabling and re-enabling during a touch drag
-docs/components/tabs.md	TAB-STA-11	L2	renders a panel that suspends when opened with the boundary outside the root
-docs/components/tooltip.md	TIP-EDGE-13	L2	keeps an open root open when ownership moves to a trigger that has not hydrated

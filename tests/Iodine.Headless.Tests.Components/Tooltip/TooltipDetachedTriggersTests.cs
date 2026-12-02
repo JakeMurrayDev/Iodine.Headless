@@ -219,6 +219,28 @@ public sealed class TooltipDetachedTriggersTests : IDisposable
         Assert.Empty(cut.Instance.Calls);
     }
 
+    // TIP-EDGE-13 (2026-12-02, untested citations): Base UI server-renders trigger B and hydrates it after the switch; a
+    // Blazor trigger that has not registered is one that has not rendered yet, so the test mounts it after the switch.
+    [Fact(DisplayName = "keeps an open root open when ownership moves to a trigger that has not hydrated")]
+    [Trait("Requirement", "TIP-EDGE-13")]
+    [Trait("Coverage", "citations-2026-12-02")]
+    public async Task Keeps_an_open_root_open_when_ownership_moves_to_a_trigger_that_has_not_hydrated()
+    {
+        TooltipHandle<int> handle = new();
+        IRenderedComponent<TooltipLateTriggerHost> cut = host.Context.Render<TooltipLateTriggerHost>(p => p.Add(x => x.Handle, handle));
+        cut.WaitForAssertion(() => Assert.True(handle.IsOpen));
+
+        await cut.Find("button").ClickAsync(new());
+
+        Assert.Empty(cut.Instance.Calls);
+        Assert.True(handle.IsOpen);
+
+        cut.Render(p => p.Add(x => x.Handle, handle).Add(x => x.ShowTriggerB, true));
+
+        cut.WaitForAssertion(() => Assert.True(cut.Find("#trigger-b").HasAttribute("data-popup-open")));
+        Assert.Empty(cut.Instance.Calls);
+    }
+
     [Theory(DisplayName = "port: does not re-render inactive triggers when $name")]
     [InlineData("opened and closed imperatively")]
     [InlineData("the popup moves to another trigger")]

@@ -68,6 +68,29 @@ public sealed class MenuFilterClearTests : BunitContext
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(ClearSelector)));
     }
 
+    // FilterDropdownClear.test.tsx (UBT-PTR-01; 2026-12-02, untested citations): Base UI's FilterDropdown.Clear is the
+    // port's MenuClear (conventions §1's dated note of 2026-11-03).
+    [Fact(DisplayName = "ignores a click on a disabled non-native button")]
+    [Trait("Requirement", "UBT-PTR-01")]
+    [Trait("Requirement", "MNU-API-60")]
+    [Trait("Coverage", "citations-2026-12-02")]
+    public void Ignores_a_click_on_a_disabled_non_native_button()
+    {
+        List<EventReason> requests = [];
+        IRenderedComponent<MenuFilterClearHost> cut = Render<MenuFilterClearHost>(p => p
+            .Add(x => x.DefaultQuery, "can")
+            .Add(x => x.ClearDisabled, true)
+            .Add(x => x.ClearNative, false)
+            .Add(x => x.OnValueChange, (ValueChangeEventArgs<string> args) => requests.Add(args.Details.Reason)));
+        IElement clear = cut.Find(ClearSelector);
+        Assert.Equal("div", clear.LocalName);
+
+        clear.Click();
+
+        Assert.Empty(requests);
+        Assert.Equal("can", cut.Find("input").GetAttribute("value"));
+    }
+
     [Theory(DisplayName = "disables filter controls when the root is disabled")]
     [InlineData(true, false)]
     [InlineData(false, true)]

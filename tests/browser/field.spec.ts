@@ -409,6 +409,26 @@ test.describe('Field', () => {
       await expect(scope).toHaveAttribute('data-form-submits', '1');
     });
 
+    // FFI-FRM-09 (2026-12-02): the field's own message moves off the first radio when another input of the field holds a
+    // message set outside it, and that message is the field's error.
+    test('keeps a message set outside the field on another input of the same field', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await gotoField(page, mode, 'field-custom-validity');
+      const scope = fixture.locator('[data-case="radio-other-input"]');
+      const cats = scope.locator('input[type="radio"]').nth(0);
+      const dogs = scope.locator('input[type="radio"]').nth(1);
+
+      await scope.getByRole('button', { name: 'validate' }).click();
+      await expect.poll(() => validationMessage(cats)).toBe('custom error');
+
+      await setCustomValidity(dogs, 'external error');
+      await scope.locator('[data-testid="dogs"]').click();
+
+      await expect.poll(() => validationMessage(cats)).toBe('');
+      expect(await validationMessage(dogs)).toBe('external error');
+      await expect(scope).toHaveAttribute('data-custom-error', 'true');
+      await expect(scope).toHaveAttribute('data-errors', 'external error');
+    });
+
     test('does not write its own message to a barred control', async ({ page, mode }) => {
       const fixture = await gotoField(page, mode, 'field-custom-validity');
       const scope = fixture.locator('[data-case="barred-own"]');
@@ -802,6 +822,24 @@ test.describe('Field', () => {
       await expect(scope).toHaveAttribute('data-submits', '2');
     });
 
+    // FFI-FRM-17 (2026-12-02): a CheckboxGroup's boxes register through their Field.Items; once the field's name is
+    // removed the group's value has no key, so the submission is empty. The clicks follow each other with no barrier.
+    test('excludes registration-gated controls from onFormSubmit when their field name is removed', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await gotoField(page, mode, 'field-form');
+      const scope = fixture.locator('[data-case="registration-gated"]');
+
+      await scope.getByRole('button', { name: 'submit' }).click();
+
+      await expect(scope).toHaveAttribute('data-submits', '1');
+      await expect(scope).toHaveAttribute('data-values', 'fruits=apple');
+
+      await scope.getByRole('button', { name: 'Clear name' }).click();
+      await scope.getByRole('button', { name: 'submit' }).click();
+
+      await expect(scope).toHaveAttribute('data-submits', '2');
+      await expect(scope).toHaveAttribute('data-values', '');
+    });
+
     test('uses the Field.Control name for form submission and form validation values', async ({ page, mode }) => {
       const fixture = await gotoField(page, mode, 'field-form');
       const scope = fixture.locator('[data-case="control-name"]');
@@ -957,9 +995,159 @@ test.describe('useLabel', () => {
         await settlePopup(fixture);
         expect(await openChanges(fixture)).toEqual([]);
       });
+
+      // FFI-PTR-04 (2026-12-02, untested citations): Blazor renders into the document, so the spec moves the field into an
+      // open shadow root first, as "preserves native label activation inside a shadow root" does; with an outer matching
+      // id an unrelated input in the document carries the trigger's id.
+      for (const outerMatchingId of [false, true]) {
+        test(`focuses the trigger in its shadow root without opening the popup (outer matching ID: ${outerMatchingId})`, { tag: '@coverage' }, async ({ page, mode }) => {
+          const fixture = await gotoPopupFixture(page, mode, fixtureName, label ? { label } : {});
+          await settlePopup(fixture);
+          const host = await moveIntoShadowRoot(fixture, outerMatchingId);
+
+          await host.getByText('Country', { exact: true }).click();
+
+          const state = await host.evaluate((element) => {
+            const trigger = element.shadowRoot!.querySelector('[role="combobox"]');
+            return {
+              shadowActive: element.shadowRoot!.activeElement === trigger,
+              documentActive: document.activeElement === element,
+              expanded: trigger?.getAttribute('aria-expanded') ?? null,
+            };
+          });
+          expect(state).toEqual({ shadowActive: true, documentActive: true, expanded: 'false' });
+          await settlePopup(fixture);
+          expect(await openChanges(fixture)).toEqual([]);
+        });
+      }
     });
   }
+
+  // FFI-PTR-04, FFI-ALG-08 (2026-12-02): a Combobox without a Field (`?field=none`), its label moved into a shadow root.
+  test('focuses a control in the light DOM from a label in a shadow root', { tag: '@coverage' }, async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'combobox-use-label', { field: 'none' });
+    // Every attach of the first render lands before the spec moves the parts.
+    await settlePopup(fixture);
+    await fixture.getByText('Country', { exact: true }).evaluate((label) => {
+      const host = document.createElement('div');
+      host.setAttribute('data-label-host', '');
+      label.parentElement!.appendChild(host);
+      const container = document.createElement('div');
+      const shadowRoot = host.attachShadow({ mode: 'open' });
+      shadowRoot.appendChild(container);
+      // Registered as the portal module registers a shadow root it moves nodes into (ADR 04 Amendments 2026-10-28).
+      (((globalThis as unknown as Record<symbol, Map<Node, number> | undefined>)[Symbol.for('iodine.shadowRoots')] ??= new Map()).set(shadowRoot, 1));
+      container.appendChild(label);
+    });
+
+    await page.locator('[data-label-host]').getByText('Country', { exact: true }).click();
+
+    await expect(page.getByRole('combobox')).toBeFocused();
+  });
+
+  test('focuses a control in an ancestor shadow root from a label in a nested shadow root', { tag: '@coverage' }, async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'combobox-use-label', { field: 'none' });
+    // Every attach of the first render lands before the spec moves the parts.
+    await settlePopup(fixture);
+    const trigger = page.getByRole('combobox');
+    await fixture.getByText('Country', { exact: true }).evaluate((label, triggerId) => {
+      const trigger = document.getElementById(triggerId)!;
+      const outerHost = document.createElement('div');
+      outerHost.setAttribute('data-outer-host', '');
+      const outerShadowRoot = outerHost.attachShadow({ mode: 'open' });
+      const outerContainer = document.createElement('div');
+      const innerHost = document.createElement('div');
+      const innerContainer = document.createElement('div');
+      const innerShadowRoot = innerHost.attachShadow({ mode: 'open' });
+      innerShadowRoot.appendChild(innerContainer);
+      outerShadowRoot.append(outerContainer, innerHost);
+      // Registered as the portal module registers a shadow root it moves nodes into (ADR 04 Amendments 2026-10-28).
+      const roots = (globalThis as unknown as Record<symbol, Map<Node, number> | undefined>)[Symbol.for('iodine.shadowRoots')] ??= new Map();
+      roots.set(outerShadowRoot, 1);
+      roots.set(innerShadowRoot, 1);
+      label.parentElement!.appendChild(outerHost);
+      innerContainer.appendChild(label);
+      outerContainer.appendChild(trigger);
+    }, await trigger.getAttribute('id') ?? 'country');
+
+    await page.locator('[data-outer-host]').getByText('Country', { exact: true }).click();
+
+    const focused = await page.locator('[data-outer-host]').evaluate((host) => {
+      const active = host.shadowRoot!.activeElement;
+      return active?.getAttribute('role') === 'combobox' && active === host.shadowRoot!.querySelector('[role="combobox"]');
+    });
+    expect(focused).toBe(true);
+  });
+
+  // FFI-PTR-01 (2026-12-02): Base UI renders into a container that is not in the document. A Blazor root renders into
+  // the document, so the spec takes the rendered field out of it before the label's click.
+  test('does not throw when a label is clicked in a detached React root', { tag: '@coverage' }, async ({ page, mode }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const fixture = await gotoPopupFixture(page, mode, 'select-use-label', { label: 'field' });
+    // Every attach of the first render lands before the spec moves the parts.
+    await settlePopup(fixture);
+
+    const windowErrors = await fixture.getByText('Country', { exact: true }).evaluate(async (label) => {
+      const trigger = document.querySelector('[role="combobox"]')!;
+      let root: Element = label;
+      while (!root.contains(trigger)) {
+        root = root.parentElement!;
+      }
+      root.remove();
+      const caught: string[] = [];
+      const handleError = (event: ErrorEvent) => {
+        event.preventDefault();
+        caught.push(event.message);
+      };
+      window.addEventListener('error', handleError);
+      try {
+        (label as HTMLElement).click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      } finally {
+        window.removeEventListener('error', handleError);
+      }
+      return caught;
+    });
+    await settlePopup(fixture);
+
+    expect(windowErrors).toEqual([]);
+    expect(errors).toEqual([]);
+  });
 });
+
+/**
+ * Moves the element that holds both the label "Country" and the trigger into an open shadow root whose host takes its
+ * place; with `outerMatchingId`, an unrelated input with the trigger's id goes before the host, in the document.
+ */
+async function moveIntoShadowRoot(fixture: Locator, outerMatchingId: boolean): Promise<Locator> {
+  await fixture.getByText('Country', { exact: true }).evaluate((label, outer) => {
+    const trigger = document.querySelector('[role="combobox"]')!;
+    let root: Element = label;
+    while (!root.contains(trigger)) {
+      root = root.parentElement!;
+    }
+    const host = document.createElement('div');
+    host.setAttribute('data-shadow-host-of', 'use-label');
+    root.parentElement!.insertBefore(host, root);
+    if (outer) {
+      const input = document.createElement('input');
+      input.id = trigger.id;
+      input.setAttribute('aria-label', 'Unrelated control');
+      host.parentElement!.insertBefore(input, host);
+    }
+    const container = document.createElement('div');
+    const shadowRoot = host.attachShadow({ mode: 'open' });
+    shadowRoot.appendChild(container);
+    // Blazor resolves an element reference in the document only; the port resolves one inside a shadow root the portal
+    // module registered (ADR 04 Amendments 2026-10-28), the one way it places parts in a shadow root. The spec's move
+    // stands in for Base UI's portal into the shadow root, so it registers the root the same way, and a part that mounts
+    // after the move (the Select's popup, on the trigger's first focus) attaches as it would there.
+    (((globalThis as unknown as Record<symbol, Map<Node, number> | undefined>)[Symbol.for('iodine.shadowRoots')] ??= new Map()).set(shadowRoot, 1));
+    container.appendChild(root);
+  }, outerMatchingId);
+  return fixture.page().locator('[data-shadow-host-of="use-label"]');
+}
 
 // FieldRoot.test.tsx's Select title (M5 track 9, final review B2), on the prerendered `field-select-prerender` fixture. Base
 // UI reads the server markup, hydrates and toggles; here the static response is the server markup and the page is the

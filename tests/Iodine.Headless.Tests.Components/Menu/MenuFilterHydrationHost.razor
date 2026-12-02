@@ -1,0 +1,18 @@
+@namespace Iodine.Headless.Tests.Components
+@* MenuFilterRoot.react17.test.tsx's tree (MNU-DOM-21, MNU-ARIA-03): a filter provider around an open menu whose kept-mounted
+   portal holds an input, a list and one item. *@
+<MenuFilterProvider>
+    <MenuRoot TPayload="NoPayload" DefaultOpen="true">
+        <MenuTrigger TPayload="NoPayload">Actions</MenuTrigger>
+        <MenuPortal KeepMounted="true">
+            <MenuPositioner>
+                <MenuPopup>
+                    <MenuInput aria-label="Filter actions" />
+                    <MenuList>
+                        <MenuItem>Rename</MenuItem>
+                    </MenuList>
+                </MenuPopup>
+            </MenuPositioner>
+        </MenuPortal>
+    </MenuRoot>
+</MenuFilterProvider>

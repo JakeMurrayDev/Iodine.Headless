@@ -21,16 +21,34 @@ export async function delayCircuit(page: Page, oneWayMs: number): Promise<void> 
  * Combobox input's `OnInputChange`), so the server handles them that much later while the rest of the circuit (render
  * acknowledgements, interop results) flows. The marked messages keep their order among themselves, as do the others. Call
  * it before the page's first navigation.
+ *
+ * `frameMs`, when given, delivers the server's binary frames that reach the route within `frameMs` of the first of them as
+ * one frame, which the page handles in one task: a busy server's writes, flushed together (CI's browser-server run of
+ * 2026-12-01 received a query's render batches, the composite updates and the Input's acknowledgement in one frame). Without
+ * it each frame the server sent reaches the page on its own, as on a quiet local server.
  */
-export async function delayCircuitMessages(page: Page, oneWayMs: number, marker: string, extraMs: number): Promise<void> {
+export async function delayCircuitMessages(page: Page, oneWayMs: number, marker: string, extraMs: number, frameMs?: number): Promise<void> {
   await page.routeWebSocket(/_blazor/, (socket) => {
     const server = socket.connectToServer();
     socket.onMessage((message) => {
       const text = typeof message === 'string' ? message : message.toString('latin1');
       setTimeout(() => server.send(message), oneWayMs + (text.includes(marker) ? extraMs : 0));
     });
+    let pending: Buffer[] = [];
+    let flush: ReturnType<typeof setTimeout> | null = null;
     server.onMessage((message) => {
-      setTimeout(() => socket.send(message), oneWayMs);
+      if (frameMs === undefined || typeof message === 'string') {
+        setTimeout(() => socket.send(message), oneWayMs);
+        return;
+      }
+      // SignalR's binary frames are length-prefixed messages, so frames joined end to end are one valid frame.
+      pending.push(message);
+      flush ??= setTimeout(() => {
+        const frame = Buffer.concat(pending);
+        pending = [];
+        flush = null;
+        socket.send(frame);
+      }, oneWayMs + frameMs);
     });
   });
 }

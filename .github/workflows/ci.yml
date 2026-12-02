@@ -70,6 +70,14 @@ jobs:
           python3 docs/_tools/check_docs.py > docs-lint.actual.txt || true
           mask() { sed -E '1s/^[0-9]+ docs, [0-9]+ requirements, [0-9]+ prefixes;/N docs, N requirements, N prefixes;/' "$1"; }
           diff -u <(mask .github/workflows/docs-lint.baseline.txt) <(mask docs-lint.actual.txt)
+      - name: Resolve the titles the Test rows cite
+        # ADR 11 Amendments 2026-12-02 (the untested citations triage). Every title a Test: row quotes names a port test, a
+        # shared suite or a dated note, or is a known gap listed in docs/_tools/test_rows.allow (docs/_qa-notes.md, "Untested
+        # citations triage"); a new unresolved title, or an allowlist line that no longer matches one, fails the step. The
+        # tool's own tests run first. build-and-test runs the check too, since a cited test can be renamed outside docs/.
+        run: |
+          python3 docs/_tools/test_rows_tests.py
+          python3 docs/_tools/test_rows.py
 
   # Build (the sample application too), L1, L2, L3 and the lints that are tests: the ownership lint (L1, Lints namespace), the module-graph lint
   # (L3, *.lint.test.ts), and the unit tests of the scripts in .github/scripts. The src/ lint is a step.
@@ -91,6 +99,10 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Lint src/ (specification references, boolean wording, US spelling)
         run: node .github/scripts/src-lint.mjs
+      - name: Resolve the titles the Test rows cite
+        # ADR 11 Amendments 2026-12-02: docs-lint runs it for a change under docs/; here it catches a cited test renamed or
+        # removed by a change outside docs/.
+        run: python3 docs/_tools/test_rows.py
       - name: Restore
         run: for project in $TEST_PROJECTS; do dotnet restore "$project"; done
       - name: Build

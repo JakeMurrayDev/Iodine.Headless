@@ -3,27 +3,6 @@
 # `python3 docs/_tools/test_rows.py` (CI: docs-lint, build-and-test) fails on an unresolved title missing here and on a line
 # here that no longer matches one. Porting a gap removes its line; a new citation with no port test is ported, mapped with a
 # dated note (ADR 13 §3), or added here with a line in docs/_qa-notes.md saying why.
-docs/architecture/composite-and-list-navigation.md	CMP-KEY-05	L3	uniform 1x1 items
-docs/architecture/composite-and-list-navigation.md	CMP-KEY-10	L4	prevents default for grid navigation outside the configured orientation
-docs/architecture/composite-and-list-navigation.md	CMP-KEY-11	L4	stays on the current item when onLoop returns prevIndex
-docs/architecture/composite-and-list-navigation.md	CMP-KEY-12	L3	uniform 1x1 items
-docs/architecture/composite-and-list-navigation.md	CMP-KEY-12	L3	packs items into earlier gaps when dense
-docs/architecture/composite-and-list-navigation.md	CMP-KEY-12	L3	calls onLoop while navigating through grid cells
-docs/architecture/composite-and-list-navigation.md	CMP-KEY-12	L3	calls onLoop when looping vertically between rows
-docs/architecture/composite-and-list-navigation.md	CMP-KEY-12	L3	uses the forward edge when navigating from a spanning item
-docs/architecture/composite-and-list-navigation.md	CMP-KEY-13	L3	calls onLoop while navigating through grid cells
-docs/architecture/composite-and-list-navigation.md	CMP-KEY-13	L3	stays on the current item when onLoop returns prevIndex
-docs/architecture/composite-and-list-navigation.md	CMP-I18N-05	L3	uses the forward edge when navigating from a spanning item
-docs/architecture/composite-and-list-navigation.md	CMP-EVT-02	L3	calls onLoop when looping vertically between rows
-docs/architecture/composite-and-list-navigation.md	CMP-ALG-08	L3	uniform 1x1 items
-docs/architecture/composite-and-list-navigation.md	CMP-ALG-08	L3	calls onLoop when looping vertically between rows
-docs/architecture/composite-and-list-navigation.md	CMP-ALG-09	L3	packs items into earlier gaps when dense
-docs/architecture/composite-and-list-navigation.md	CMP-ALG-09	L3	uses the forward edge when navigating from a spanning item
-docs/architecture/composite-and-list-navigation.md	CMP-ALG-10	L3	uses the forward edge when navigating from a spanning item
-docs/architecture/composite-and-list-navigation.md	CMP-ALG-12	L3	uniform 1x1 items
-docs/architecture/composite-and-list-navigation.md	CMP-ALG-12	L3	packs items into earlier gaps when dense
-docs/architecture/composite-and-list-navigation.md	CMP-ALG-12	L3	calls onLoop while navigating through grid cells
-docs/architecture/composite-and-list-navigation.md	CMP-ALG-14	L3	stays on the current item when onLoop returns prevIndex
 docs/architecture/rendering-and-composition.md	RND-API-08	L2	refs are handled as expected
 docs/architecture/rendering-and-composition.md	RND-API-08	L2	updates merged refs and event handlers when ref shape changes across rerenders
 docs/architecture/rendering-and-composition.md	RND-DOM-19	L1	treats an undefined id on a render element as no id

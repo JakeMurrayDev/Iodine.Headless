@@ -11,6 +11,7 @@ internal sealed class CheckboxGroupContext
 {
     private readonly List<Action> listeners = [];
     private readonly List<Member> members = [];
+    private long registrySlots;
 
     /// <summary>Initializes a new instance of the <see cref="CheckboxGroupContext"/> class.</summary>
     /// <param name="initialValue">The group's value at its first render.</param>
@@ -55,6 +56,12 @@ internal sealed class CheckboxGroupContext
     /// <value>The scope, or <see langword="null"/> outside a field; a box that shares it claims no control id.</value>
     public LabelableScope? Scope { get; set; }
 
+    // A deterministic measure of the registry's bookkeeping, which CheckboxGroupRegistryScalingTests reads instead of a wall
+    // time (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the member registry's bookkeeping has touched since the context was created.</summary>
+    /// <value>Every slot a lookup or a removal passes over or shifts, plus one per addition.</value>
+    internal long RegistrySlots => registrySlots;
+
     // CKG §8 (the validation registry keyed by identity): the members whose hidden inputs are the field's validation inputs,
     // in registration order, with the identity each registered for the form projection (CKG-FRM-03).
     /// <summary>Adds or updates a member whose hidden input is one of its field's validation inputs.</summary>
@@ -64,6 +71,7 @@ internal sealed class CheckboxGroupContext
     {
         for (int i = 0; i < members.Count; i++)
         {
+            registrySlots++;
             if (ReferenceEquals(members[i].Behavior, behavior))
             {
                 members[i] = new Member(behavior, identity);
@@ -71,6 +79,7 @@ internal sealed class CheckboxGroupContext
             }
         }
 
+        registrySlots++;
         members.Add(new Member(behavior, identity));
     }
 
@@ -78,6 +87,8 @@ internal sealed class CheckboxGroupContext
     /// <param name="behavior">The member's field behavior.</param>
     public void UnregisterMember(CheckableFieldBehavior behavior)
     {
+        // The scan up to the member and RemoveAt's shift of the ones after it: every slot.
+        registrySlots += members.Count;
         for (int i = 0; i < members.Count; i++)
         {
             if (ReferenceEquals(members[i].Behavior, behavior))

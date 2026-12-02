@@ -17,6 +17,7 @@ internal sealed class RadioGroupContext<TValue> : RadioGroupContext
 {
     private readonly List<Action> listeners = [];
     private readonly List<RadioRoot<TValue>> radios = [];
+    private long registrySlots;
 
     /// <summary>Initializes a new instance of the <see cref="RadioGroupContext{TValue}"/> class.</summary>
     /// <param name="request">Runs the group's half of a radio's request: its change callback, then its commit.</param>
@@ -76,6 +77,12 @@ internal sealed class RadioGroupContext<TValue> : RadioGroupContext
     /// <value>An action that runs the value reaction when the value changed since it last ran.</value>
     public Action RadioRendered { get; }
 
+    // A deterministic measure of the registry's bookkeeping, which RadioGroupRegistryScalingTests reads instead of a wall
+    // time (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the radio registry's bookkeeping has touched since the context was created.</summary>
+    /// <value>Every slot a removal passes over or shifts, plus one per registration.</value>
+    internal long RegistrySlots => registrySlots;
+
     // RAD-STA-01 with ADR 08 Amendments 2026-10-22: `null` selects nothing, so a null group value checks no radio, a null
     // radio value included (radio.md's dated note on `null === null`).
     /// <summary>Determines whether a radio with the given value is selected.</summary>
@@ -124,11 +131,20 @@ internal sealed class RadioGroupContext<TValue> : RadioGroupContext
 
     /// <summary>Adds a radio of the group, in render order.</summary>
     /// <param name="radio">The radio.</param>
-    public void Register(RadioRoot<TValue> radio) => radios.Add(radio);
+    public void Register(RadioRoot<TValue> radio)
+    {
+        registrySlots++;
+        radios.Add(radio);
+    }
 
     /// <summary>Removes a radio added with <see cref="Register"/>.</summary>
     /// <param name="radio">The radio.</param>
-    public void Unregister(RadioRoot<TValue> radio) => radios.Remove(radio);
+    public void Unregister(RadioRoot<TValue> radio)
+    {
+        // List.Remove scans up to the radio and shifts the ones after it: every slot.
+        registrySlots += radios.Count;
+        radios.Remove(radio);
+    }
 
     /// <summary>Finds the radio whose element has the given id.</summary>
     /// <param name="id">The element id, or <see langword="null"/>.</param>

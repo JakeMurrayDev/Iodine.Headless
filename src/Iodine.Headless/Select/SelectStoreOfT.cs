@@ -46,6 +46,7 @@ internal sealed class SelectStore<TValue> : SelectStore
     private string? firstTextId;
     private int? closingIndex;
     private bool closingTextsChanged;
+    private long registrySlots;
 
     /// <summary>Initializes a new instance of the <see cref="SelectStore{TValue}"/> class.</summary>
     /// <param name="floatingId">The generated id of the popup.</param>
@@ -114,6 +115,12 @@ internal sealed class SelectStore<TValue> : SelectStore
 
     /// <summary>Gets the item values in rendered order.</summary>
     public ReadOnlySpan<ItemSlot<TValue>> Slots => slots;
+
+    // A deterministic measure of the registration order's bookkeeping, which SelectRegistryScalingTests reads instead of a
+    // wall time (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the registration order's bookkeeping has touched since the store was created.</summary>
+    /// <value>Every slot a membership test or a removal passes over or shifts, plus one per addition.</value>
+    internal long RegistrySlots => registrySlots;
 
     /// <summary>Records whether the root's default value was supplied at its first parameter set.</summary>
     /// <param name="supplied">Whether <c>DefaultValue</c> was supplied.</param>
@@ -187,8 +194,11 @@ internal sealed class SelectStore<TValue> : SelectStore
     public void Register(SelectItemRegistration<TValue> registration)
     {
         items[registration.Id] = registration;
-        if (!registrationOrder.Contains(registration))
+        int index = registrationOrder.IndexOf(registration);
+        registrySlots += index < 0 ? registrationOrder.Count : index + 1;
+        if (index < 0)
         {
+            registrySlots++;
             registrationOrder.Add(registration);
         }
     }
@@ -202,6 +212,8 @@ internal sealed class SelectStore<TValue> : SelectStore
             items.Remove(registration.Id);
         }
 
+        // List.Remove scans up to the registration and shifts the ones after it: every slot.
+        registrySlots += registrationOrder.Count;
         registrationOrder.Remove(registration);
     }
 

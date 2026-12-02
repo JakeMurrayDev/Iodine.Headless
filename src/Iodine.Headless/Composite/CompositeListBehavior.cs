@@ -44,6 +44,7 @@ internal sealed class CompositeListBehavior : IDisposable
     private bool disposed;
     private string? lateId;
     private int nextGuess;
+    private long registrySlots;
 
     // The number of registered items behind an earlier registration of their id; while 0, a removal looks nothing up.
     private int shadowedItems;
@@ -74,6 +75,12 @@ internal sealed class CompositeListBehavior : IDisposable
     /// <summary>Gets a task that completes when the behavior is attached to the list element.</summary>
     /// <value>A task that completes after the first interactive render has attached the behavior.</value>
     public Task TwinAttached => attachedSource.Task;
+
+    // A deterministic measure of the registry's bookkeeping, which CompositeRegistryScalingTests reads instead of a wall
+    // time (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the item registry's bookkeeping has touched since the behavior was created.</summary>
+    /// <value>Every slot a removal passes over or shifts, plus one per registration.</value>
+    internal long RegistrySlots => registrySlots;
 
     /// <inheritdoc />
     public void Dispose()
@@ -185,6 +192,7 @@ internal sealed class CompositeListBehavior : IDisposable
     /// <param name="item">The item, whose id is set.</param>
     internal void Register(CompositeListItemBehavior item)
     {
+        registrySlots++;
         items.Add(item);
         if (firstById.TryAdd(item.Id, item))
         {
@@ -200,6 +208,8 @@ internal sealed class CompositeListBehavior : IDisposable
     /// <param name="item">The item.</param>
     internal void Unregister(CompositeListItemBehavior item)
     {
+        // List.Remove scans up to the item and shifts the ones after it: every slot.
+        registrySlots += items.Count;
         if (!items.Remove(item))
         {
             return;

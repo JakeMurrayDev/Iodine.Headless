@@ -12,6 +12,7 @@ internal sealed class TabsListContext
 {
     private readonly List<TabsTabEntry> tabs = [];
     private readonly Action handlersChanged;
+    private long registrySlots;
 
     /// <summary>Initializes a new instance of the <see cref="TabsListContext"/> class.</summary>
     /// <param name="handlersChanged">Called when a tab gained or lost a consumer click or focus handler.</param>
@@ -56,6 +57,12 @@ internal sealed class TabsListContext
         }
     }
 
+    // A deterministic measure of the registry's bookkeeping, which TabsRegistryScalingTests reads instead of a wall time
+    // (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the tab registry's bookkeeping has touched since the context was created.</summary>
+    /// <value>Every slot a removal passes over or shifts, plus one per registration.</value>
+    internal long RegistrySlots => registrySlots;
+
     /// <summary>Throws the error of a tab or indicator rendered outside a tab list.</summary>
     /// <param name="context">The cascaded context, or <see langword="null"/>.</param>
     /// <returns>The context.</returns>
@@ -71,6 +78,7 @@ internal sealed class TabsListContext
     /// <param name="tab">The tab's entry.</param>
     public void Register(TabsTabEntry tab)
     {
+        registrySlots++;
         tabs.Add(tab);
         if (tab.HasConsumerClick || tab.HasConsumerFocus)
         {
@@ -82,6 +90,8 @@ internal sealed class TabsListContext
     /// <param name="tab">The tab's entry.</param>
     public void Unregister(TabsTabEntry tab)
     {
+        // List.Remove scans up to the tab and shifts the ones after it: every slot.
+        registrySlots += tabs.Count;
         if (tabs.Remove(tab) && (tab.HasConsumerClick || tab.HasConsumerFocus))
         {
             handlersChanged();

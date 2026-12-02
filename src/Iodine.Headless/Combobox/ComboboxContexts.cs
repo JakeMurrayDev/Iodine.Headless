@@ -74,6 +74,7 @@ internal sealed class ComboboxChipsContext
     private readonly List<ComboboxChipContext> chips = [];
 
     private readonly Action changed;
+    private long registrySlots;
 
     /// <summary>Initializes a new instance of the <see cref="ComboboxChipsContext"/> class.</summary>
     /// <param name="list">The composite list the chips register in.</param>
@@ -87,10 +88,17 @@ internal sealed class ComboboxChipsContext
     /// <summary>Gets the composite list the chips register in.</summary>
     public CompositeListContext List { get; }
 
+    // A deterministic measure of the registry's bookkeeping, which ComboboxChipsRegistryScalingTests reads instead of a wall
+    // time (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the chip registry's bookkeeping has touched since the context was created.</summary>
+    /// <value>Every slot a removal passes over or shifts, plus one per addition.</value>
+    internal long RegistrySlots => registrySlots;
+
     /// <summary>Adds a chip.</summary>
     /// <param name="chip">The chip's context.</param>
     public void Add(ComboboxChipContext chip)
     {
+        registrySlots++;
         chips.Add(chip);
         changed();
     }
@@ -99,6 +107,8 @@ internal sealed class ComboboxChipsContext
     /// <param name="chip">The chip's context.</param>
     public void Remove(ComboboxChipContext chip)
     {
+        // List.Remove scans up to the chip and shifts the ones after it: every slot.
+        registrySlots += chips.Count;
         if (chips.Remove(chip))
         {
             changed();

@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/radio-group/page.mdx` |
 | Prefix | `RDG` |
 | Status | implemented |
-| Revised | 2026-11-26 |
+| Revised | 2026-12-02 |
 | Builds on | none (pairs with [radio](radio.md), which supplies the items) |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [composite-and-list-navigation](../architecture/composite-and-list-navigation.md), [field-and-form-infrastructure](../architecture/field-and-form-infrastructure.md), [button-behavior](../architecture/button-behavior.md) (via Radio), [shared-utilities](../architecture/shared-utilities.md) |
@@ -280,6 +280,7 @@ The group attaches no pointer handlers; clicking a radio (or its label) selects 
   Source: `radio/root/RadioRoot.tsx:79,87`, `internals/field-root-context/useSetFieldFocused.ts:22-43`; see FFI-STA-09. Test: [L4] `RadioGroup.test.tsx` "is removed when the focused group becomes disabled", "is removed when the focused group unmounts", "is removed when the focused radio unmounts but its group remains", "is kept when a previously focused radio unmounts after focus moves to a sibling".
 - **RDG-FOC-07** — MUST. The control the group registers for focus-on-invalid-submit (FFI-FOC-01/04) MUST resolve, at focus time, to the root element of the *representative* radio: the first eligible (FFI-FRM-23) radio whose input is natively invalid, else the first eligible radio in mount order; when no radio is eligible nothing is focused but submission stays blocked (FFI-FOC-02).
   Source: `radio-group/RadioGroup.tsx:94-102,169`, `field/root/useFieldValidation.ts:51-66,118-121`, `form/Form.tsx:41-69`. Test: [L4] `RadioGroup.test.tsx` "focuses the first enabled radio when all radios start disabled", "validates and focuses the first radio after its ancestor fieldset is enabled".
+  Port note (2026-12-02, the item registries; ADR 16): the group kept its radios, in mount order, in a `List` whose `Remove` scanned it, so unmounting n radios cost O(n²) registry work; the registry is now a `RegistrationOrder<T>` (O(1) amortized removal, the mount order unchanged). The group's listener list, one listener per radio, still removes by a scan: a different mechanism, left open in the QA notes of 2026-12-02. Test (added): [L1] `RadioGroupRegistryScalingTests` "port: registering and unregistering n radios with a group grows linearly with n" (2,000 radios in two removal orders: 4,006,000 slots before, 23,988 after).
 
 ### 6.4 Dismissal
 

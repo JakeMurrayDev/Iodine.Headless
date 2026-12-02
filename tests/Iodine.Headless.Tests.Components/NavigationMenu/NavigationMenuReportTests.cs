@@ -58,7 +58,11 @@ public sealed class NavigationMenuReportTests : IDisposable
         IRenderedComponent<NavigationMenuHarness> cut = test.Render();
         await test.PressAsync(cut, "trigger-item-1", open: true);
         string second = cut.Find("[data-testid=\"trigger-item-2\"]").Id!;
-        Assert.Contains("\"toggle\":false", test.LastTriggerOptions(second), StringComparison.Ordinal);
+        // ADR 04 Amendments 2026-12-02 (NAV-PTR-05, NAV-PTR-07): the toggle no longer crosses; the module reads whether the
+        // trigger is active as the click begins, so no option the activation could change reaches the click role early.
+        string before = test.LastTriggerOptions(second);
+        Assert.Contains("\"toggleActive\":true", before, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"toggle\":", before, StringComparison.Ordinal);
 
         await NavigationMenuTestContext.ActivateAsync(cut, "trigger-item-2", "trigger-press", eventJson: NavigationMenuTestContext.Click, dispatching: true);
         await cut.InvokeAsync(() => { });
@@ -66,13 +70,13 @@ public sealed class NavigationMenuReportTests : IDisposable
         await cut.InvokeAsync(() => { });
 
         Assert.Equal("true", cut.Find("[data-testid=\"trigger-item-2\"]").GetAttribute("aria-expanded"));
-        Assert.Contains("\"toggle\":false", test.LastTriggerOptions(second), StringComparison.Ordinal);
+        Assert.Equal(before, test.LastTriggerOptions(second));
 
         // The module's report that the click's dispatch ended, from its 0 ms timer, releases the hold.
         NavigationMenuTwin twin = NavigationMenuTestContext.TriggerOf(cut, "trigger-item-2").ModuleTwin;
         await cut.InvokeAsync(() => twin.OnDispatchEnd("{}"));
 
-        Assert.Contains("\"toggle\":true", test.LastTriggerOptions(second), StringComparison.Ordinal);
+        Assert.Equal(before, test.LastTriggerOptions(second));
     }
 
     // On Server the activation is a report C# runs after the click's whole dispatch: nothing is held.
@@ -84,9 +88,13 @@ public sealed class NavigationMenuReportTests : IDisposable
         await test.PressAsync(cut, "trigger-item-1", open: true);
         string second = cut.Find("[data-testid=\"trigger-item-2\"]").Id!;
 
+        string before = test.LastTriggerOptions(second);
+
         await NavigationMenuTestContext.ActivateAsync(cut, "trigger-item-2", "trigger-press", eventJson: NavigationMenuTestContext.Click);
 
-        Assert.Contains("\"toggle\":true", test.LastTriggerOptions(second), StringComparison.Ordinal);
+        Assert.Equal("true", cut.Find("[data-testid=\"trigger-item-2\"]").GetAttribute("aria-expanded"));
+        Assert.Contains("\"toggleActive\":true", test.LastTriggerOptions(second), StringComparison.Ordinal);
+        Assert.Equal(before, test.LastTriggerOptions(second));
     }
 
     // F8; NavigationMenuRoot.tsx:198-200: `viewportInert` resets on every value change, a switch between two items included.

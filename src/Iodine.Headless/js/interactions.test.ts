@@ -4857,6 +4857,56 @@ describe('port: a trigger request in flight (Server)', () => {
     expect(presses(popup)).toEqual([true, true]);
   });
 
+  // NAV-PTR-05, NAV-PTR-07 (ADR 04 Amendments 2026-12-02): NavigationMenu's `toggle: isActiveItem` (`toggleActive`) is read
+  // in the browser. Two triggers of one session, as a navigation menu's, with its click role.
+  const toggleActiveClick = { toggleActive: true, patientClick: true };
+
+  function navigationTriggers(options: Parameters<typeof harness>[0]) {
+    const popup = harness(options);
+    popup.attachSession();
+    const hover: HoverTestOptions = { move: false };
+    const first = element('button');
+    const second = element('button');
+    popup.attachTrigger(first, { trigger: { hover, click: toggleActiveClick } });
+    popup.attachTrigger(second, { trigger: { hover, click: toggleActiveClick } });
+    popup.setReference(first);
+    return { popup, first, second };
+  }
+
+  // Base UI's hover switch makes the trigger active and resets the open event in its own task (NavigationMenuTrigger.tsx:
+  // 537-541, 571-576), so a click on it right after toggles the menu closed (useClick.ts:112-123). Before C# answers the
+  // switch, the trigger is the session's pending anchor; the trigger it left is not active any more.
+  it('port: with toggleActive, a press on the trigger a hover switch C# has not answered names closes the popup, and one on the trigger it left switches back', { tags: ['coverage'] }, () => {
+    const onSwitched = navigationTriggers({ open: true, commit: false });
+    hoverMouse(onSwitched.second, 'mouseenter');
+    clearSessionOpenEvent(onSwitched.popup.token);
+    press(onSwitched.second);
+    expect(presses(onSwitched.popup)).toEqual([false]);
+
+    const onLeft = navigationTriggers({ open: true, commit: false });
+    hoverMouse(onLeft.second, 'mouseenter');
+    clearSessionOpenEvent(onLeft.popup.token);
+    press(onLeft.first);
+    expect(presses(onLeft.popup)).toEqual([true]);
+  });
+
+  // NavigationMenuTrigger.tsx:729-735: Base UI's click role reads `toggle` from the render before the click, after the
+  // activation (the trigger's capture listener) has switched the menu to it inside the same dispatch, as WebAssembly's
+  // synchronous activation does here. The role reads the trigger as it was when the click began: inactive, so the switched-
+  // to item stays open, and a second click then toggles it closed.
+  it('port: with toggleActive, a click whose own activation makes its trigger active inside the dispatch keeps the popup open, and the next click closes it', () => {
+    const { popup, first, second } = navigationTriggers({ synchronous: true });
+    popup.setOpen(true, 'trigger-press', first.id, 'click');
+    second.addEventListener('click', () => popup.setOpen(true, 'trigger-press', second.id, 'click'), true);
+
+    press(second);
+    expect(popup.open).toBe(true);
+    expect(popup.activeTriggerId).toBe(second.id);
+
+    press(second);
+    expect(popup.open).toBe(false);
+  });
+
   // Two answers that reach the session in one update: the earlier one, a canceled reopen's, must still remove its mark.
   it('port: answers that reach the session in one update end every request they answer, the collapsed reopen an earlier one marked included', () => {
     const popup = harness({ onOpenChange: (open, details) => (open ? details.cancel() : undefined) });

@@ -28,6 +28,10 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
 
     private static readonly InteractionsClickOptions s_clickInside = new() { Event = MouseDownOnly, Toggle = false, Reason = InputPress };
 
+    // The longest the input's acknowledgement waits for the List's render of a typed report's items (the store's
+    // ItemsRenderPending): a render waiting for earlier batches' acknowledgements on Server comes well within it.
+    private static readonly TimeSpan s_itemsRenderBoundTime = TimeSpan.FromSeconds(1);
+
     private readonly ComboboxPartServices services;
 
     private readonly InteractionsTriggerBehavior interactions;
@@ -82,6 +86,20 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
     private bool nonInputControl;
 
     private bool elementMounted;
+
+    // The F6 follow-up (the store's ItemsRenderPending): the committed text, its revision and the acknowledgement last sent,
+    // which the handle keeps while a list has not rendered the filtered items, and whether a sync waits for that render.
+    private string? sentValue;
+
+    private int sentValueRevision;
+
+    private int sentInputAck;
+
+    private bool syncAfterItems;
+
+    // The bound on that wait (the independent review of the F6 follow-up): a List that has not rendered the items by then no
+    // longer holds the acknowledgement, so held keys and a controlled write cannot stall behind a render that never comes.
+    private ITimer? itemsRenderBound;
 
     private bool disposed;
 
@@ -143,6 +161,9 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
         if (store is not null)
         {
             store.InputValueCommitted -= OnInputValueCommitted;
+            store.ItemsRendered -= OnItemsRendered;
+            itemsRenderBound?.Dispose();
+            itemsRenderBound = null;
         }
 
         // A focused input that unmounts takes the field's focus with it (no blur reaches it).
@@ -195,6 +216,7 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
 
         // ADR 04 Amendments 2026-11-03 (6): a committed text reaches the module's writer without a render of the input.
         store.InputValueCommitted += OnInputValueCommitted;
+        store.ItemsRendered += OnItemsRendered;
         twin.EnterCloseRequested += snapshot => _ = Observe(services.InvokeAsync(() => Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.None, snapshot))));
         twin.DismissPressed += snapshot => _ = Observe(services.InvokeAsync(
             () => Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.ClosePress, snapshot, new EventTrigger(Store.State.ElementIds.StartDismiss, null)))));
@@ -455,6 +477,22 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
 
         ComboboxStore root = Store;
         ComboboxStoreState state = root.State;
+
+        // The F6 follow-up: while a list has not rendered the filtered items, the module keeps the text, the revision and the
+        // acknowledgement it has, and the newer ones go once the list has rendered them.
+        bool holdAck = sync.Handle is not null && root.ItemsRenderPending;
+        if (holdAck)
+        {
+            syncAfterItems = true;
+            itemsRenderBound ??= (services.Clock ?? TimeProvider.System).CreateTimer(OnItemsRenderBound, null, s_itemsRenderBoundTime, Timeout.InfiniteTimeSpan);
+        }
+        else
+        {
+            sentValue = state.InputValue;
+            sentValueRevision = state.InputRevision;
+            sentInputAck = root.InputAck;
+        }
+
         ComboboxOptions options = new()
         {
             Part = ComboboxTwin.InputPart,
@@ -468,9 +506,9 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
             ChipsId = state.ElementIds.Chips,
             ListId = state.ElementIds.List,
             PopupId = state.ElementIds.Popup,
-            Value = state.InputValue,
-            ValueRevision = state.InputRevision,
-            InputAck = root.InputAck,
+            Value = sentValue,
+            ValueRevision = sentValueRevision,
+            InputAck = sentInputAck,
             Open = state.Lifecycle.EffectiveOpen,
             Mounted = state.Lifecycle.Mounted,
             Rtl = Rtl,
@@ -663,6 +701,31 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
             _ = Observe(SyncTwinAsync(lastElement));
         }
     }
+
+    // The F6 follow-up: the list rendered the filtered items a commit's acknowledgement waited for.
+    private void OnItemsRendered()
+    {
+        itemsRenderBound?.Dispose();
+        itemsRenderBound = null;
+        if (!disposed && syncAfterItems && sync.Handle is not null)
+        {
+            syncAfterItems = false;
+            _ = Observe(SyncTwinAsync(lastElement));
+        }
+    }
+
+    // The bound passed on the clock's thread: on the renderer, the store stops waiting, which raises ItemsRendered.
+    private void OnItemsRenderBound(object? state) => _ = Observe(services.InvokeAsync(() =>
+    {
+        itemsRenderBound?.Dispose();
+        itemsRenderBound = null;
+        if (!disposed && syncAfterItems)
+        {
+            Store.AbandonItemsRender();
+        }
+
+        return Task.CompletedTask;
+    }));
 
     private Task RouteAsync(OpenChangeRequest request)
     {

@@ -75,6 +75,7 @@ internal readonly record struct ComboboxValueNames(string? Value, string? Defaul
 /// <param name="RequestRender">Asks the part to render, its <c>StateHasChanged</c>.</param>
 /// <param name="InvokeAsync">Runs work on the part's renderer, its <c>InvokeAsync</c>.</param>
 /// <param name="DispatchException">Routes an exception to the part.</param>
+/// <param name="Clock">The application's clock, or <see langword="null"/> for the system's.</param>
 internal readonly record struct ComboboxPartServices(
     string Family,
     IJSRuntime JSRuntime,
@@ -82,4 +83,5 @@ internal readonly record struct ComboboxPartServices(
     PartIdGenerator Ids,
     Action RequestRender,
     Func<Func<Task>, Task> InvokeAsync,
-    Func<Exception, Task> DispatchException);
+    Func<Exception, Task> DispatchException,
+    TimeProvider? Clock = null);

@@ -2,6 +2,7 @@ using Iodine.Headless.Rendering;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 
@@ -128,6 +129,9 @@ public sealed class AutocompleteInput : PartBase<AutocompleteInputState>
     [Inject]
     private PartIdGenerator IdGenerator { get; set; } = null!;
 
+    [Inject]
+    private IServiceProvider Services { get; set; } = null!;
+
     [CascadingParameter]
     private ComboboxStore? Root { get; set; }
 
@@ -182,7 +186,9 @@ public sealed class AutocompleteInput : PartBase<AutocompleteInputState>
     /// <inheritdoc />
     protected override void OnInitialized()
     {
-        behavior = new ComboboxInputBehavior(new ComboboxPartServices("Autocomplete", JSRuntime, Logger, IdGenerator, StateHasChanged, InvokeAsync, DispatchExceptionAsync), onKeyDown, onClick, onMouseDown);
+        // The bound on the acknowledgement's wait for the List's render runs under the application's clock (ADR 06 §2 "Clocks").
+        TimeProvider? clock = Services.GetService<TimeProvider>();
+        behavior = new ComboboxInputBehavior(new ComboboxPartServices("Autocomplete", JSRuntime, Logger, IdGenerator, StateHasChanged, InvokeAsync, DispatchExceptionAsync, clock), onKeyDown, onClick, onMouseDown);
         base.OnInitialized();
     }
 

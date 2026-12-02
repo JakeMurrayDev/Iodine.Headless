@@ -41,6 +41,9 @@ internal sealed class ComboboxListBehavior<TValue> : IAsyncDisposable
 
     private ElementReference? lastElement;
 
+    // The membership revision of the list's last render (the store's ItemsRenderPending).
+    private int renderedMembership = -1;
+
     private bool disposed;
 
     /// <summary>Initializes a new instance of the <see cref="ComboboxListBehavior{TValue}"/> class.</summary>
@@ -81,6 +84,7 @@ internal sealed class ComboboxListBehavior<TValue> : IAsyncDisposable
         openSubscription?.Dispose();
         composite.ItemsChanged -= OnItemsChanged;
         store?.ClearRenderedList(composite);
+        store?.UnregisterListPart(this);
         composite.Dispose();
         if (store is not null && id is not null)
         {
@@ -100,7 +104,14 @@ internal sealed class ComboboxListBehavior<TValue> : IAsyncDisposable
     /// <param name="subscribe">The part's subscription factory over the store.</param>
     public void Subscribe(ComboboxStore? cascaded, PopupPortalContext? portalContext, Func<ComboboxStore, SelectorSubscription<ComboboxStoreState>> subscribe)
     {
-        store = ComboboxParts.RequireRoot<TValue>(cascaded, services.Family, "List");
+        ComboboxStore<TValue> cascadedRoot = ComboboxParts.RequireRoot<TValue>(cascaded, services.Family, "List");
+        if (store is not null && !ReferenceEquals(store, cascadedRoot))
+        {
+            store.UnregisterListPart(this);
+        }
+
+        store = cascadedRoot;
+        store.RegisterListPart(this);
         portal = portalContext;
         SelectorSubscription<ComboboxStoreState> subscription = subscribe(store);
 
@@ -158,6 +169,7 @@ internal sealed class ComboboxListBehavior<TValue> : IAsyncDisposable
     public void AddPartAttributes(AttributeList attributes)
     {
         ComboboxStoreState state = Store.State;
+        renderedMembership = state.MembershipRevision;
 
         // CMB-DOM-08, ARIA-08 (ComboboxList.tsx:94-111): no aria-orientation, aria-readonly only as a listbox.
         attributes.Set("tabindex", "-1");
@@ -241,6 +253,9 @@ internal sealed class ComboboxListBehavior<TValue> : IAsyncDisposable
         {
             return;
         }
+
+        // The render that carried these items is on the page (the store's ItemsRenderPending).
+        Store.NoteListRendered(this, renderedMembership);
 
         // A portaled part's sync.Handle attaches once the portal has moved its node (M4 track 1's design point 3): in place the
         // node is `display: none`, where every item is invisible.

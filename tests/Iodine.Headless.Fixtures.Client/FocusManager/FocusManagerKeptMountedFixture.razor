@@ -13,7 +13,8 @@
     popup through its close: the default's Disabled flip at a close travels in the `update` before the closing batch,
     which can land a frame earlier and release the marking there (M6 track 11, 2026-11-19; the orchestrator's grant).
     `?modal=false` makes it non-modal, so focus leaving it asks C# to close it (FLT-FOC-11): the initial focus held by a
-    focus-out close in flight (FLT-FOC-06's port note of 2026-12-03).
+    focus-out close in flight (FLT-FOC-06's port note of 2026-12-03). `?cancel=true` refuses every focus-out close, as a
+    consumer's `Cancel()` would.
 *@
 <FixtureContainer Name="focus-manager-kept-mounted" data-attached="@(Attached ? "true" : "false")" data-focus-out-closes="@FocusOutCloses" @onkeydown="OnKeyDown">
     <button type="button" id="fm-reference" data-reference @onclick="FromTrigger">Open</button>
@@ -42,11 +43,15 @@
     [SupplyParameterFromQuery(Name = "modal")]
     public bool? ModalQuery { get; set; }
 
+    [SupplyParameterFromQuery(Name = "cancel")]
+    public bool CancelQuery { get; set; }
+
     private bool enabled => (IsOpen || EnabledWhileClosed) && !hovered;
 
     protected override void OnInitialized()
     {
         pushBeforeRender = Push != "after";
+        CancelFocusOutCloses = CancelQuery;
     }
 
     private void HoverOpen()

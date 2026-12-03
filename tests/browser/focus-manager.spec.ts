@@ -479,6 +479,27 @@ test.describe('focus manager', () => {
       await expect(fixture.locator('[data-last]')).toBeFocused();
     });
 
+    // The canceled half: Base UI's popup stays open, so its frame moves the focus in. Here a held initial focus runs at C#'s
+    // answer (a round trip later on Server); before the fix the frame moved it, so the title guards the answer's path.
+    test("port: a focus-out close the consumer cancels before the initial focus's frame leaves the popup open with the initial focus", { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await gotoFocusManager(page, mode, 'focus-manager-kept-mounted', 'modal=false&cancel=true');
+      const popup = fixture.locator('[data-popup]');
+      await popup.evaluate((element) => {
+        const last = document.querySelector<HTMLElement>('[data-last]')!;
+        new MutationObserver(() => {
+          if (element.hasAttribute('data-open')) {
+            last.focus();
+          }
+        }).observe(element, { attributes: true, attributeFilter: ['data-open'] });
+      });
+
+      await fixture.locator('[data-reference]').click();
+
+      await expect(fixture).toHaveAttribute('data-focus-out-closes', '1');
+      await expect(fixture.locator('[data-one]')).toBeFocused();
+      await expect(popup).toHaveAttribute('data-open', '');
+    });
+
     test("port: this open's initial focus target is used", async ({ page, mode }) => {
       const fixture = await gotoFocusManager(page, mode, 'focus-manager-kept-mounted');
       await fixture.locator('[data-reference]').click();

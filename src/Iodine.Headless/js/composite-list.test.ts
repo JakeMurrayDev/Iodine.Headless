@@ -3485,6 +3485,99 @@ describe('highlightListEdge (port)', () => {
     expect(new Set(moves.map((move) => move.act)).size).toBe(keys.length);
   });
 
+  // A virtualized list (issue 261's case on Server): the window moved, so an item left the document before the registry
+  // learned it, and the keys move into slots the list has not registered. Base UI reports each move at its index, the
+  // value at that index whether or not its item is rendered (isListIndexDisabled reads an unrendered slot as enabled).
+  function windowedList(props: { escape?: boolean } = {}): ListHarness {
+    const harness = app({
+      reference: 'input',
+      items: ['0', '1', '2'],
+      // C# registers a virtualized item at its index in the whole list, which a window move does not change.
+      itemRegistration: (_index, _label, element) => ({ index: Number(element.textContent) }),
+      session: { open: true },
+      list: { virtual: true, itemCount: 6, loopFocus: props.escape === true, allowEscape: props.escape === true, highlight: { index: 2, revision: 1 } },
+    });
+    harness.reference.focus();
+    return harness;
+  }
+
+  function movesSince(harness: ListHarness, before: number): Array<[number | null, string | null, string | undefined]> {
+    return harness.reports
+      .slice(before)
+      .filter((report) => report.method === LIST_HIGHLIGHT_REPORT)
+      .flatMap((report) => (Array.isArray(report.payload) ? report.payload : [report.payload]))
+      .map((move) => {
+        const report = move as unknown as CompositeListHighlightReport;
+        return [report.index, report.itemId, report.event?.key];
+      });
+  }
+
+  it('port: moves into slots a virtualized list has not registered, committed against a stale registry, are each reported at their index', async () => {
+    const harness = windowedList();
+    await waitFor(() => {
+      expect(descendantOf(harness.reference)).toBe(harness.item(2).id);
+    });
+    harness.item(0).remove();
+    const before = harness.reports.length;
+    keyDown(harness.reference, 'ArrowDown');
+    keyDown(harness.reference, 'ArrowDown');
+    await nextTask();
+    expect(movesSince(harness, before)).toEqual([]);
+
+    harness.update({});
+    await nextTask();
+
+    expect(movesSince(harness, before)).toEqual([
+      [3, null, 'ArrowDown'],
+      [4, null, 'ArrowDown'],
+    ]);
+  });
+
+  it('port: a highlight cleared behind moves waiting for the registry is reported after them', async () => {
+    // Combobox's loopFocus: past the last item the highlight escapes to the input (allowEscape), which clears it.
+    const harness = windowedList({ escape: true });
+    await waitFor(() => {
+      expect(descendantOf(harness.reference)).toBe(harness.item(2).id);
+    });
+    harness.item(0).remove();
+    const before = harness.reports.length;
+    for (let count = 0; count < 4; count += 1) {
+      keyDown(harness.reference, 'ArrowDown');
+    }
+    await nextTask();
+
+    harness.update({});
+    await nextTask();
+
+    expect(movesSince(harness, before)).toEqual([
+      [3, null, 'ArrowDown'],
+      [4, null, 'ArrowDown'],
+      [5, null, 'ArrowDown'],
+      [null, null, 'ArrowDown'],
+    ]);
+  });
+
+  it('port: a move back to the item reported before the registry went stale is reported after the moves away from it', async () => {
+    const harness = windowedList();
+    const two = harness.item(2);
+    await waitFor(() => {
+      expect(descendantOf(harness.reference)).toBe(two.id);
+    });
+    harness.item(0).remove();
+    const before = harness.reports.length;
+    keyDown(harness.reference, 'ArrowDown');
+    keyDown(harness.reference, 'ArrowUp');
+    await nextTask();
+
+    harness.update({});
+    await nextTask();
+
+    expect(movesSince(harness, before)).toEqual([
+      [3, null, 'ArrowDown'],
+      [2, two.id, 'ArrowUp'],
+    ]);
+  });
+
   // MenuFilterSubmenuRoot.tsx:47-49 (the orchestrator's 2026-11-12 grant): leaving a filterable submenu highlights its
   // trigger in the parent list.
   it('port: highlightListItem highlights the given item of the list from its reference', async () => {

@@ -52,8 +52,8 @@ export interface ListHarnessOptions {
    * the items stay the host's children and reach their row only through their assigned slot.
    */
   slottedRows?: boolean;
-  /** The registration fields C# sends for an item beyond its id. */
-  itemRegistration?: (index: number, label: string) => Partial<CompositeItemRegistration>;
+  /** The registration fields C# sends for an item beyond its id; `element` is the rendered item, at `index` in the DOM. */
+  itemRegistration?: (index: number, label: string, element: HTMLElement) => Partial<CompositeItemRegistration>;
   /** The reference element: a button (the default) or an input. */
   reference?: 'button' | 'input';
   /** The floating element's role; `menu` by default. */
@@ -175,7 +175,7 @@ export function createListHarness(options: ListHarnessOptions = {}): ListHarness
       : Array.from(floating.querySelectorAll<HTMLElement>('[data-list-item]'), (element, index) => ({
           id: element.id,
           tabIndex: null,
-          ...options.itemRegistration?.(index, labels[index]!),
+          ...options.itemRegistration?.(index, labels[index]!, element),
         }));
 
   // C# sends the registrations with the attach and then only when they changed; an update that changes none sends the

@@ -607,13 +607,19 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
 
     // A commit of a consumer's value the input does not show yet (C# set it after the user's last edit): the value is
     // written, and its native state read, before the reaction and the commit; the refreshes are answered in request order.
-    // The second review, item 1b: a commit whose value the consumer changed meanwhile is dropped (Superseded).
+    // The second review, item 1b: a commit whose value the consumer changed meanwhile ends as Base UI's does (Superseded).
     private async Task CommitWhenShownAsync(string value)
     {
         int version = consumerValueVersion;
         await RefreshAsync().ConfigureAwait(true);
-        if (disposed || fieldScope is null || Superseded(version))
+        if (disposed || fieldScope is null)
         {
+            return;
+        }
+
+        if (Superseded(version))
+        {
+            RevalidateAfterSupersededCommit();
             return;
         }
 
@@ -643,8 +649,24 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
     // The second review of ADR 05 Amendments 2026-12-03, item 1b: a commit waiting for its input to show the consumer's value
     // is superseded when the consumer's value changed meanwhile (a refocus and an edit inside the wait). Base UI committed
     // the value before that change, whose reaction then revalidated (FFI-FRM-05); validated now, after that reaction, it
-    // would decide the verdict, so it is dropped and the later change's reaction stands.
+    // would decide the verdict for a value the user replaced.
     private bool Superseded(int version) => version != consumerValueVersion;
+
+    // Item 1b as the coordinator tightened it: a superseded commit keeps what its event set (touched; the blur's focus
+    // release), validates nothing for the superseded value, and ends where Base UI's sequence does: the later change's
+    // revalidate pass after a commit, run for the current value as for a field that commit left invalid, which publishes it
+    // valid unless it is missing (useFieldValidation.ts:244-276). Under change validation the later change's own commit
+    // already stands. Base UI differs only when the superseded value would have passed and the current one is missing: it
+    // keeps that pass, where the port shows the missing value.
+    private void RevalidateAfterSupersededCommit()
+    {
+        if (Serialized is not { } current || fieldScope!.ShouldValidateOnChange())
+        {
+            return;
+        }
+
+        fieldScope.Observe(fieldScope.Validation.CommitAsync(current, revalidate: true, invalidBeforeChange: true));
+    }
 
     private async Task AttachOrUpdateAsync(ElementReference? element)
     {
@@ -876,8 +898,15 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
             // The input does not show the consumer's value yet: it is written, and its native state read, first.
             int version = consumerValueVersion;
             await RefreshAsync().ConfigureAwait(true);
-            if (disposed || fieldScope is null || Superseded(version))
+            if (disposed || fieldScope is null)
             {
+                return;
+            }
+
+            if (Superseded(version))
+            {
+                blurPending = false;
+                RevalidateAfterSupersededCommit();
                 return;
             }
 

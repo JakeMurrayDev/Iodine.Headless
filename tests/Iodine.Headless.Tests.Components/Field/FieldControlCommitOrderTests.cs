@@ -349,6 +349,10 @@ public sealed class FieldControlCommitOrderTests : IDisposable
             Event = new EventSnapshot { Kind = EventKind.InputEvent, Type = "input", Target = new EventTargetInfo { TagName = "INPUT" } },
         });
         AfterRender(control);
+
+        // The refresh reaches the module after the clear, so "A" is not written: the module reports its state (required met)
+        // from a detached copy before the sync (ADR 04 Amendments 2026-12-03).
+        Report("commit", "A", NativeValidity.Default);
         Report(new FormControlReport { Type = "sync", Value = string.Empty, Validity = missing, Revision = LastRevision() });
 
         Assert.Equal(["A"], validated);

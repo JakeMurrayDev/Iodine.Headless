@@ -87,9 +87,9 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
     private int enterSubmitCount;
     private string? blurValue;
     private bool blurPending;
-    private int consumerValueVersion;
     private string? reactedSerialized;
     private WaitingCommit? waitingCommit;
+    private string? commitProbe;
     private RenderKey renderedKey;
     private bool rendered;
     private bool initialized;
@@ -198,11 +198,6 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
     public void SetParameters(ParameterView parameterView)
     {
         bool supplied = parameterView.TryGetValue(nameof(FieldControl.Value), out string? value);
-        if (supplied && !string.Equals(value, controlled.Value, StringComparison.Ordinal))
-        {
-            consumerValueVersion++;
-        }
-
         controlled.Update(supplied, value, false, null);
     }
 
@@ -422,10 +417,11 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         scope.RegisterControlId(this, next);
     }
 
-    // FLD-FRM-01, FFI-ALG-12 control side; enabled = !disabled.
+    // FLD-FRM-01, FFI-ALG-12 control side; enabled = !disabled. The final review of ADR 05 Amendments 2026-12-03, item 1: a
+    // control that no longer renders (Enabled false, or disposed) never registers, whatever work of it ends late.
     private void Register()
     {
-        if (fieldScope is null)
+        if (fieldScope is null || disposed || !parameters.Enabled)
         {
             return;
         }
@@ -532,10 +528,21 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
     {
         if (serialized is not null)
         {
-            // The second review, item 1b: a commit still waiting for an earlier value ran before this change in Base UI.
+            // The second review, item 1b: a commit still waiting for an earlier value ran before this change in Base UI. The
+            // final review, item 4: until that commit has its values' states, this reaction waits, and the commit reacts to
+            // the current value once it has run.
             if (waitingCommit is { } waiting && !string.Equals(serialized, waiting.Value, StringComparison.Ordinal))
             {
+                if (!waiting.Ready)
+                {
+                    return;
+                }
+
                 RunWaitingCommit();
+                if (string.Equals(reactedSerialized, serialized, StringComparison.Ordinal))
+                {
+                    return;
+                }
             }
 
             reactedSerialized = serialized;
@@ -625,23 +632,14 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
     // The second review, item 1b: a commit superseded while it waits runs as Base UI ran it, before the later change.
     private async Task CommitWhenShownAsync(string value)
     {
-        WaitingCommit waiting = new(value, null, validationInput.State, consumerValueVersion);
-        waitingCommit = waiting;
-        await RefreshAsync().ConfigureAwait(true);
+        WaitingCommit waiting = StartWaitingCommit(value, null, blur: false);
+        await waiting.Answered.ConfigureAwait(true);
         if (disposed || fieldScope is null || !ReferenceEquals(waitingCommit, waiting))
         {
             return;
         }
 
-        if (Superseded(waiting.Version))
-        {
-            RunSupersededCommit();
-            return;
-        }
-
-        waitingCommit = null;
-        FlushControlledReaction(value);
-        await fieldScope.Validation.CommitAsync(value).ConfigureAwait(true);
+        RunWaitingCommit();
     }
 
     // The value a commit validates (Base UI's input value): the consumer's value as C# holds it, else the element's.
@@ -664,20 +662,26 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         fieldScope!.Observe(fieldScope.Validation.CommitAsync(held));
     }
 
-    // The second review of ADR 05 Amendments 2026-12-03, item 1b: a commit waiting for its input to show the consumer's value
-    // is superseded when the consumer's value changed meanwhile (a refocus and an edit inside the wait). Base UI committed
-    // the value before that change, whose reaction then revalidated (FFI-FRM-05); validated now, after that reaction, it
-    // would decide the verdict for a value the user replaced.
-    private bool Superseded(int version) => version != consumerValueVersion;
+    // The reviews of ADR 05 Amendments 2026-12-03 (item 1b; the final review's items 2-5): Base UI ran a waiting commit at its
+    // event, against the input showing the consumer's value, after that value's change and before any later change or
+    // commit. The commit starts its refresh with the value it holds (CommitValue), and the module answers with the state of
+    // that value and of C#'s value at the refresh: the sync's own when the element shows it, else a `commit` report read from
+    // a detached copy of the input (ADR 04 Amendments 2026-12-03). It is ready once that answer arrived; until then a later
+    // value's reaction waits (RunControlledSequence), and so does a later commit (HandleReportAsync).
+    private WaitingCommit StartWaitingCommit(string value, string? normalized, bool blur)
+    {
+        commitProbe = value;
+        Task answered = RefreshAsync();
+        commitProbe = null;
+        WaitingCommit waiting = new(value, normalized, blur, answered, revision) { Ready = answered.IsCompleted };
+        waiting.Record(lastValue, validationInput.State);
+        waitingCommit = waiting;
+        return waiting;
+    }
 
-    // Item 1b, as the coordinator settled it: Base UI ran a waiting commit at its event, after its value's change and before
-    // any later change or commit, so the port runs it before them once it is superseded: when a later value's reaction or
-    // another commit starts (RunControlledSequence, CommitCurrent, HandleBlurAsync), or when its refresh answers after the
-    // consumer's value changed. It runs the change its value is still owed, then the commit of that value, which validates
-    // it against the native state its event reported (Base UI's input showed the consumer's value there, this one the
-    // user's edit: the same for any constraint the consumer's rewrite does not change), then the blur's normalization
-    // commit (FLD-FRM-17's microtask). The later change's own reaction then runs its revalidate pass (FFI-FRM-05), which
-    // acts only when this commit left the field invalid, exactly as useFieldValidation.ts:244-276 decides.
+    // The waiting commit runs as Base UI ran it: its value's owed change and its commit, against that value's state; then, for
+    // a blur, the handler's normalization (FLD-FRM-17): its change and its recommit against its own state. The current
+    // value's own reaction follows.
     private void RunWaitingCommit()
     {
         if (waitingCommit is not { } waiting)
@@ -686,29 +690,33 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         }
 
         waitingCommit = null;
-        if (disposed || fieldScope is null)
+        if (disposed || fieldScope is null || !parameters.Enabled)
         {
             return;
         }
 
-        if (!string.Equals(reactedSerialized, waiting.Value, StringComparison.Ordinal))
-        {
-            // The element shows a later value, which lastValue keeps.
-            string? shown = lastValue;
-            RunControlledSequence(waiting.Value);
-            lastValue = shown;
-        }
-
-        NativeValidity live = validationInput.Swap(waiting.Validity);
+        NativeValidity live = validationInput.State;
         try
         {
+            validationInput.Swap(waiting.ValueState ?? live);
+            ReactTo(waiting.Value);
             fieldScope.Observe(fieldScope.Validation.CommitAsync(waiting.Value));
-            if (waiting.Normalized is { } normalized)
+            if (waiting.Blur)
             {
                 blurPending = false;
-                if (!string.Equals(normalized, waiting.Value, StringComparison.Ordinal) && !Equals(normalized, fieldScope.ValidityData.InitialValue ?? string.Empty))
+                if (waiting.Normalized is { } normalized)
                 {
-                    fieldScope.Observe(fieldScope.Validation.CommitAsync(normalized));
+                    blurValue = normalized;
+                    blurPending = true;
+                    validationInput.Swap(waiting.NormalizedState ?? live);
+                    if (string.Equals(reactedSerialized, normalized, StringComparison.Ordinal))
+                    {
+                        RunBlurRecommit(normalized);
+                    }
+                    else
+                    {
+                        ReactTo(normalized);
+                    }
                 }
             }
         }
@@ -716,18 +724,53 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         {
             validationInput.Swap(live);
         }
+
+        ReactToCurrentValue();
     }
 
-    // A waiting commit found superseded when its refresh answers, before any reaction to the later value: it runs, and the
-    // later value reacts now unless a sync or an after-render still owes that reaction (the after-render samples the latest
-    // value, so a value that went back to the one it recorded is owed by nothing).
-    private void RunSupersededCommit()
+    // The change a value is owed: for the current value, recorded and registered as the after-render's reaction is; for a
+    // value a later one superseded, replayed while the element shows the later value, which lastValue keeps.
+    private void ReactTo(string value)
     {
-        RunWaitingCommit();
-        if (Serialized is { } current && !syncPending && string.Equals(syncedSerialized, current, StringComparison.Ordinal) && !string.Equals(reactedSerialized, current, StringComparison.Ordinal))
+        if (string.Equals(reactedSerialized, value, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (string.Equals(value, Serialized, StringComparison.Ordinal))
+        {
+            syncedSerialized = value;
+            syncPending = false;
+            using FieldRootContext.BatchScope batch = fieldScope!.Batch();
+            Register();
+            RunControlledSequence(value);
+            return;
+        }
+
+        string? shown = lastValue;
+        RunControlledSequence(value);
+        lastValue = shown;
+    }
+
+    // After a waiting commit, the current value's own change runs against its own state: now when the element shows it (a
+    // reaction that waited), else once the module answers for it, as the after-render asks; a pending sync already owes it.
+    private void ReactToCurrentValue()
+    {
+        if (Serialized is not { } current || string.Equals(reactedSerialized, current, StringComparison.Ordinal) || syncPending)
+        {
+            return;
+        }
+
+        syncedSerialized = current;
+        if (handle is null || string.Equals(lastValue, current, StringComparison.Ordinal))
         {
             RunControlledSequence(current);
+            return;
         }
+
+        syncPending = true;
+        revision++;
+        SendOptions();
     }
 
     private async Task AttachOrUpdateAsync(ElementReference? element)
@@ -794,14 +837,16 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
 
     // The review of the field and form audit, item 5: a rollback is sent once. The options kept as sent are those without
     // it, which the next render's options equal, so no update follows only to clear the flag.
+    // ADR 04 Amendments 2026-12-03: a waiting commit's value is sent once, with its refresh, the same way.
     private FormOptions KeptAsSent(FormOptions options)
     {
-        if (!rollback)
+        if (!rollback && commitProbe is null)
         {
             return options;
         }
 
         rollback = false;
+        commitProbe = null;
         return Options();
     }
 
@@ -816,6 +861,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
             ValueRevision = controlled.IsControlled ? valueRevision : 0,
             Rollback = rollback,
             DefaultValue = controlled.IsControlled ? null : parameters.DefaultValue,
+            CommitValue = commitProbe,
             Revision = revision,
             ReportKeys = consumerHandlers.Has(KeyDownEvent),
             Disabled = EffectiveDisabled,
@@ -831,6 +877,13 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
             return;
         }
 
+        if (string.Equals(report.Type, "commit", StringComparison.Ordinal))
+        {
+            // ADR 04 Amendments 2026-12-03: the state of a value a waiting commit validates, which the element does not show.
+            waitingCommit?.Record(report.Value, report.Validity);
+            return;
+        }
+
         if (report.Value is not null)
         {
             lastValue = report.Value;
@@ -839,6 +892,19 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         if (report.Validity is { } validity)
         {
             validationInput.Report(validity);
+        }
+
+        if (waitingCommit is { Ready: false } earlier && StartsCommit(report))
+        {
+            // The final review of ADR 05 Amendments 2026-12-03, item 4: Base UI ran the waiting commit first, so a later blur
+            // or Enter waits for its states, then reads the element as that answer left it.
+            await earlier.Answered.ConfigureAwait(true);
+            if (disposed)
+            {
+                return;
+            }
+
+            report = report with { Value = lastValue };
         }
 
         switch (report.Type)
@@ -958,25 +1024,16 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
                 fieldScope.SetFocused(this, false, EffectiveDisabled);
             }
 
-            // The input does not show the consumer's value yet: it is written, and its native state read, first.
-            WaitingCommit waiting = new(held, normalized, validationInput.State, consumerValueVersion);
-            waitingCommit = waiting;
-            await RefreshAsync().ConfigureAwait(true);
+            // The input does not show the consumer's value yet: the commit waits for that value's state (and its
+            // normalization's), which the module reports for its refresh.
+            WaitingCommit waiting = StartWaitingCommit(held, string.Equals(normalized, held, StringComparison.Ordinal) ? null : normalized, blur: true);
+            await waiting.Answered.ConfigureAwait(true);
             if (disposed || fieldScope is null || !ReferenceEquals(waitingCommit, waiting))
             {
                 return;
             }
 
-            if (Superseded(waiting.Version))
-            {
-                RunSupersededCommit();
-                return;
-            }
-
-            waitingCommit = null;
-            FlushControlledReaction(held);
-            using FieldRootContext.BatchScope shownBatch = fieldScope.Batch();
-            CommitBlur(held, normalized);
+            RunWaitingCommit();
             return;
         }
 
@@ -1060,8 +1117,25 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         }
     }
 
+    // A report whose handling starts a commit: a blur, Enter on the input, or the deferred Enter commit.
+    private static bool StartsCommit(FormControlReport report) => report.Type switch
+    {
+        "blur" or "enter" => true,
+        "keydown" => report.Event is { } snapshot
+            && string.Equals(snapshot.Key, "Enter", StringComparison.Ordinal)
+            && string.Equals(snapshot.Target?.TagName, "INPUT", StringComparison.OrdinalIgnoreCase),
+        _ => false,
+    };
+
     private void HandleSync(FormControlReport report)
     {
+        if (waitingCommit is { Ready: false } waiting)
+        {
+            // The answer to a waiting commit's refresh: the state of a value the element shows is the sync's own.
+            waiting.Record(report.Value, report.Validity);
+            waiting.Ready = report.Revision >= waiting.Revision;
+        }
+
         if (syncPending && report.Revision >= revision)
         {
             syncPending = false;
@@ -1091,9 +1165,11 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         stateHasChanged();
     }
 
-    // Unmounting (disposal, or Enabled set to false): unregister, release the claim and the focused flag.
+    // Unmounting (disposal, or Enabled set to false): unregister, release the claim and the focused flag. The final review of
+    // ADR 05 Amendments 2026-12-03, item 1: a commit still waiting for its states ends with the element it waits on.
     private void Unmount()
     {
+        waitingCommit = null;
         if (fieldScope is null)
         {
             return;
@@ -1154,12 +1230,49 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         }
     }
 
-    /// <summary>A commit waiting for its input to show the consumer's value (the second review of ADR 05 Amendments 2026-12-03, item 1b).</summary>
-    /// <param name="Value">The consumer's value the commit validates.</param>
-    /// <param name="Normalized">The value the consumer's blur handler left, for a blur; <see langword="null"/> for Enter.</param>
-    /// <param name="Validity">The native state the commit's event reported.</param>
-    /// <param name="Version">The consumer's value version when the commit started waiting.</param>
-    private sealed record WaitingCommit(string Value, string? Normalized, NativeValidity Validity, int Version);
+    /// <summary>A commit waiting for the states of the values it validates (the reviews of ADR 05 Amendments 2026-12-03).</summary>
+    /// <param name="value">The consumer's value the commit validates.</param>
+    /// <param name="normalized">The value the consumer's blur handler left, when it differs; otherwise <see langword="null"/>.</param>
+    /// <param name="blur">Whether a blur started the commit; otherwise Enter did.</param>
+    /// <param name="answered">The refresh that asks the module for the states.</param>
+    /// <param name="revision">The refresh's revision.</param>
+    private sealed class WaitingCommit(string value, string? normalized, bool blur, Task answered, int revision)
+    {
+        public string Value { get; } = value;
+
+        public string? Normalized { get; } = normalized;
+
+        public bool Blur { get; } = blur;
+
+        public Task Answered { get; } = answered;
+
+        public int Revision { get; } = revision;
+
+        public bool Ready { get; set; }
+
+        public NativeValidity? ValueState { get; private set; }
+
+        public NativeValidity? NormalizedState { get; private set; }
+
+        // A report of the element showing a value, or the module's `commit` report of one it does not show.
+        public void Record(string? shown, NativeValidity? state)
+        {
+            if (state is null || shown is null)
+            {
+                return;
+            }
+
+            if (ValueState is null && string.Equals(shown, Value, StringComparison.Ordinal))
+            {
+                ValueState = state;
+            }
+
+            if (NormalizedState is null && string.Equals(shown, Normalized, StringComparison.Ordinal))
+            {
+                NormalizedState = state;
+            }
+        }
+    }
 
     /// <summary>What a render of the control shows, compared to tell whether a change of the field needs another render.</summary>
     private readonly record struct RenderKey(FieldStateSnapshot State, string Id, string? Name, bool Disabled, string? LabelId, string? DescribedBy, bool AriaInvalid);

@@ -56,6 +56,11 @@ internal sealed record FormControlOptions
     // the 72 bytes every options record of a form-participation input costs (one more bool would round it to 80).
     private readonly int valueEcho;
 
+    // ADR 16 rule 7 as above: a consumer-owned control has no default value, so one slot carries the default value of a
+    // control that owns its value and the value of a consumer-owned control's waiting commit (ADR 04 Amendments
+    // 2026-12-03); each property reads it only for its own kind of control.
+    private readonly string? defaultOrCommitValue;
+
     /// <summary>Gets the token of the enclosing form.</summary>
     /// <value>
     /// The token the form's own attach registered its element under, which the module compares the input's form owner
@@ -104,7 +109,24 @@ internal sealed record FormControlOptions
 
     /// <summary>Gets the default value.</summary>
     /// <value>The element's default value when not <see cref="Controlled"/>; the live value follows it until the user edits.</value>
-    public string? DefaultValue { get; init; }
+    public string? DefaultValue
+    {
+        get => Controlled ? null : defaultOrCommitValue;
+        init => defaultOrCommitValue = value ?? defaultOrCommitValue;
+    }
+
+    // ADR 04 Amendments 2026-12-03 (the final review of the follow-up of the field and form audit's F11, item 4).
+    /// <summary>Gets the value a waiting commit of a consumer-owned control validates.</summary>
+    /// <value>
+    /// Set on that commit's refresh only (with a <see cref="Revision"/>): before the <c>sync</c> answering it, the module
+    /// reports as a <c>commit</c> the state of each of this value and <see cref="Value"/> that the element does not show, read
+    /// from a detached copy of the input. <see langword="null"/>, which is not sent, otherwise.
+    /// </value>
+    public string? CommitValue
+    {
+        get => Controlled ? defaultOrCommitValue : null;
+        init => defaultOrCommitValue = value ?? defaultOrCommitValue;
+    }
 
     /// <summary>Gets the refresh counter.</summary>
     /// <value>An increase asks the module to report the element's value and validity with this revision.</value>

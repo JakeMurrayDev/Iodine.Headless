@@ -33,6 +33,12 @@ export interface FormControlOptions {
   valueRevision?: number;
   /** Set on the update that answers an edit the consumer did not apply (FLD-API-15): its value is written whatever its revision. */
   rollback?: boolean;
+  /**
+   * Set on the refresh of a commit C# holds for a consumer's value (ADR 04 Amendments 2026-12-03): the value the commit
+   * validates. Before the `sync` that answers the update, the module reports, as a `commit`, the state of each of this value
+   * and `value` that the element does not show, read from a detached copy of the input.
+   */
+  commitValue?: string | null;
   defaultValue?: string | null;
   revision?: number;
   reportKeys?: boolean;
@@ -129,7 +135,8 @@ export interface NativeValidity {
 
 /** One report of a control; mirrors `FormControlReport` in C#. */
 export interface FormControlReport {
-  type: 'input' | 'blur' | 'keydown' | 'enter' | 'sync' | 'focus' | 'label';
+  /** `commit`: the state of a value a waiting commit validates, which the element does not show (`commitValue`). */
+  type: 'input' | 'blur' | 'keydown' | 'enter' | 'sync' | 'focus' | 'label' | 'commit';
   value: string | null;
   validity: NativeValidity | null;
   event: EventInfo | null;
@@ -298,6 +305,41 @@ export function readNativeValidity(element: Element, formElement: HTMLFormElemen
     input.setCustomValidity(record!.owned!);
   }
 
+  return result;
+}
+
+// ADR 04 Amendments 2026-12-03 (the final review of the follow-up of the field and form audit's F11, item 4): the state of
+// a value the element does not show, as Base UI's input had it when React wrote that value. A shallow copy keeps every
+// attribute that drives constraint validation (type, required, pattern, the length and range limits); the value is assigned
+// from script, as React assigns it, so the length limits read as they would; a custom message someone else set is carried
+// over, and the field's own message is read out as `readNativeValidity` reads it. The copy is detached, so the element's
+// eligibility and `willValidate` (a disabled fieldset) are the element's.
+/**
+ * Reads the native validity an input would have with another value.
+ * @param element The input.
+ * @param value The value.
+ * @param formElement The enclosing form's element, or `null`.
+ * @returns The validity of a detached copy of the input holding the value; for an element without the constraint
+ * validation API, its own validity.
+ */
+export function readDetachedValidity(element: Element, value: string, formElement: HTMLFormElement | null): NativeValidity {
+  const live = readNativeValidity(element, formElement);
+  if (!('validity' in element) || !('cloneNode' in element)) {
+    return live;
+  }
+
+  const copy = (element as HTMLInputElement).cloneNode(false) as HTMLInputElement;
+  copy.value = value;
+  if (live.customError) {
+    copy.setCustomValidity(live.validationMessage);
+  }
+
+  const result = { ...emptyValidity(), eligible: live.eligible, ownMessageInstalled: live.ownMessageInstalled } as NativeValidity;
+  for (const key of VALIDITY_KEYS) {
+    result[key] = copy.validity[key];
+  }
+  result.validationMessage = copy.validationMessage;
+  result.willValidate = live.willValidate;
   return result;
 }
 
@@ -699,6 +741,22 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
     report('blur', event);
   }
 
+  // ADR 04 Amendments 2026-12-03: the states of the values a waiting commit validates that the element does not show, before
+  // the sync that answers its refresh. Only the refresh of such a commit carries `commitValue`.
+  function reportCommitStates(next: FormControlOptions): void {
+    if (!next.controlled || next.commitValue == null || checkable) {
+      return;
+    }
+
+    const shown = valueOf(element);
+    const formElement = formById(element, next.formId);
+    for (const value of next.value != null && next.value !== next.commitValue ? [next.commitValue, next.value] : [next.commitValue]) {
+      if (value !== shown) {
+        report('commit', undefined, { value, validity: readDetachedValidity(element, value, formElement) });
+      }
+    }
+  }
+
   function onKeyDown(event: KeyboardEvent): void {
     const enterOnInput = event.key === 'Enter' && element.tagName === 'INPUT';
     if (!enterOnInput && !options.reportKeys) {
@@ -886,6 +944,7 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
         listen(options.reportEvents !== false);
       }
       if ((options.revision ?? 0) > (previous.revision ?? 0)) {
+        reportCommitStates(options);
         report('sync', undefined);
       }
       if (reports && previous.disabled && !options.disabled) {

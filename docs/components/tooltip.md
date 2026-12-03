@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/tooltip/page.mdx` |
 | Prefix | `TIP` |
 | Status | implemented |
-| Revised | 2026-12-02 |
+| Revised | 2026-12-03 |
 | Builds on | none |
 | Derived by | none ([preview-card](preview-card.md) shares most of the mechanisms but is a separate component) |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [popup-store-and-handles](../architecture/popup-store-and-handles.md), [floating-and-positioning](../architecture/floating-and-positioning.md), [transitions-and-mounting](../architecture/transitions-and-mounting.md), [shared-utilities](../architecture/shared-utilities.md) |
@@ -36,6 +36,7 @@ Detached form (`handle`): `<Tooltip.Trigger handle={h}>` may be rendered anywher
 
 - **TIP-STR-01** — MUST. `Tooltip.Provider` renders no element of its own; it only supplies a shared open delay and a delay group to every `Tooltip.Root` below it. It is optional and may enclose any number of Roots.
   Source: `tooltip/provider/TooltipProvider.tsx:12-24`. Test: [L2] `TooltipProvider.test.tsx` "opens an adjacent tooltip instantly while the group is active".
+  Port note (2026-12-03, the listener lists; ADR 16): the provider tells its triggers of a change of its delays through a listener list, one listener per trigger, kept in a `List` whose `Remove` scanned it and moved the listeners after the removed one, so mounting or unmounting n triggers cost O(n²); the list is now a `ListenerList<T>` (`Utilities/`; O(1) amortized removal, nothing allocated per trigger). The pass is unchanged: the listeners added before it began, the last added first, a listener added during it waiting for the next change and one removed before its turn not notified. The one edge the old index shift showed, a listener that removed an earlier-added one running a second time, no longer does; no part removes an earlier-added sibling's listener, so no render changes. Test (added): [L1] `TooltipProviderListenerTests` "port: a tooltip provider adds and removes n listeners in time linear in n" (2,000 listeners in two removal orders: 4,006,000 slots before, 24,008 after; 16,000: 256,048,000 and 192,008), "port: a tooltip provider notifies its listeners last-added first", "port: a tooltip provider listener that unsubscribes itself while notified leaves the others notified", "port: a tooltip provider listener subscribed while the tooltip provider notifies waits for the next change", "port: a tooltip provider listener unsubscribed while the tooltip provider notifies, before its turn, is not notified".
 - **TIP-STR-02** — MUST. `Tooltip.Root` renders no element of its own; it owns the popup store and renders its children (or, for a function child, the result of calling it with `{ payload }`).
   Source: `tooltip/root/TooltipRoot.tsx:139-147`. Test: [L2] `TooltipRoot.test.tsx` popupConformanceTests "opens the popup with the `open` prop".
 - **TIP-STR-03** — MUST. `Tooltip.Trigger` renders a `<button>` by default. It MUST either be a descendant of a `Tooltip.Root` or receive a `handle`; otherwise rendering throws TIP-EDGE-01. A `handle` takes precedence over an enclosing Root (PSH-STR-02).

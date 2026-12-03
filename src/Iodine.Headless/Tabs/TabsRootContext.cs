@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Iodine.Headless.Store;
 using Iodine.Headless.Utilities;
 using Microsoft.AspNetCore.Components;
@@ -13,8 +14,9 @@ namespace Iodine.Headless;
 /// <summary>The state a tabs root shares with every part in its subtree, independent of the type of its value.</summary>
 internal abstract class TabsRootContext
 {
-    private readonly List<Action> listeners = [];
-    private readonly List<Action<bool>> tabListeners = [];
+    private readonly ListenerList<Action> listeners = new();
+    private readonly ListenerList<Action<bool>> tabListeners = new();
+    private long listenerCalls;
 
     /// <summary>Initializes a new instance of the <see cref="TabsRootContext"/> class.</summary>
     /// <param name="controlled">Whether the consumer owns the root's value.</param>
@@ -40,6 +42,23 @@ internal abstract class TabsRootContext
     /// <summary>Gets a value indicating whether the root holds a value that is not <see langword="null"/>.</summary>
     /// <value><see langword="true"/> while some value is selected, whether or not a tab has it.</value>
     public abstract bool HasValue { get; }
+
+    // Deterministic measures of the root's per-item work, which TabsListenerTests and TabsPanelScalingTests read instead of a
+    // wall time (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the listener lists' bookkeeping has touched since the context was created.</summary>
+    /// <value>One per listener added, looked up or removed, plus every slot a scan for a listener, a compaction or a re-indexing passes over.</value>
+    internal long ListenerSlots => listeners.TouchedSlots + tabListeners.TouchedSlots;
+
+    /// <summary>Gets the number of listener calls the root's notifications have made since the context was created.</summary>
+    /// <value>One per listener a notification runs; a tab's listener counts once per pass.</value>
+    internal long ListenerCalls => listenerCalls;
+
+    /// <summary>Gets the number of entries the root's lookups of panels and tabs have read since the context was created.</summary>
+    /// <value>One per lookup of a panel or a tab by value, plus every reported tab an index of the reported tabs reads.</value>
+    internal long LookupSlots => LookupSlotsCore;
+
+    /// <summary>Gets or sets the count behind <see cref="LookupSlots"/>, which the generic half's lookups add to.</summary>
+    private protected long LookupSlotsCore { get; set; }
 
     // TAB-STA-04: the List reads the non-generic root, so its report reaches the generic registry through this.
     /// <summary>Takes the tabs of the root's list in document order, notifies the parts and runs the root's re-validation.</summary>
@@ -110,32 +129,29 @@ internal abstract class TabsRootContext
     /// <summary>Runs every listener: the tabs' first pass, then their second, then the other listeners.</summary>
     protected void Notify()
     {
-        // A listener may remove itself or another (a part disposed by the render it triggers): iterating backwards with a
-        // bounds check never skips a listener that is still registered.
-        for (int i = tabListeners.Count - 1; i >= 0; i--)
+        // A listener may remove itself or another (a part disposed by the render it triggers), or add one: each pass runs,
+        // last added first, the listeners added before it began, and skips one removed before its turn (ListenerList, ADR 16).
+        foreach (Action<bool> listener in tabListeners.InReverse())
         {
-            if (i < tabListeners.Count)
-            {
-                tabListeners[i](true);
-            }
+            listenerCalls++;
+            listener(true);
         }
 
-        for (int i = tabListeners.Count - 1; i >= 0; i--)
+        foreach (Action<bool> listener in tabListeners.InReverse())
         {
-            if (i < tabListeners.Count)
-            {
-                tabListeners[i](false);
-            }
+            listenerCalls++;
+            listener(false);
         }
 
-        for (int i = listeners.Count - 1; i >= 0; i--)
+        foreach (Action listener in listeners.InReverse())
         {
-            if (i < listeners.Count)
-            {
-                listeners[i]();
-            }
+            listenerCalls++;
+            listener();
         }
     }
+
+    /// <summary>Counts a listener call a targeted notification makes.</summary>
+    private protected void CountListenerCall() => listenerCalls++;
 }
 
 // TAB-STA-01..03, TAB-STA-21, TAB-API-07, TAB-EDGE-07; tabs/root/TabsRoot.tsx:137-167 (the mounted-panel registry). ADR 08
@@ -145,9 +161,17 @@ internal abstract class TabsRootContext
 /// <typeparam name="TValue">The type of the root's value.</typeparam>
 internal sealed class TabsRootContext<TValue> : TabsRootContext
 {
-    private readonly List<PanelRegistration> panels = [];
+    // ADR 16 (the Tabs root's lookups, 2026-12-03): Base UI's registry is a Map, so the panels are keyed by value as its
+    // keys compare (SameValueZero), with the panel of the null value beside them, which a Dictionary cannot hold.
+    private readonly Dictionary<SameValueZeroKey<TValue>, string> panels = new(SameValueZeroComparer<TValue>.Instance);
+    private readonly Dictionary<SameValueZeroKey<TValue>, TabsTabEntry<TValue>> tabsByValue = new(SameValueZeroComparer<TValue>.Instance);
     private readonly Func<Task> tabsChanged;
     private IReadOnlyList<TabsTabEntry<TValue>> tabs = [];
+    private string? nullPanelId;
+    private TabsTabEntry<TValue>? nullValueTabs;
+    private Dictionary<SameValueZeroKey<TValue>, TabsTabEntry<TValue>>? firstTabs;
+    private TabsTabEntry<TValue>? firstNullTab;
+    private bool firstTabsStale = true;
 
     /// <summary>Initializes a new instance of the <see cref="TabsRootContext{TValue}"/> class.</summary>
     /// <param name="controlled">Whether the consumer owns the root's value.</param>
@@ -237,6 +261,7 @@ internal sealed class TabsRootContext<TValue> : TabsRootContext
         }
 
         tabs = next;
+        firstTabsStale = true;
         Notify();
         return tabsChanged();
     }
@@ -246,26 +271,90 @@ internal sealed class TabsRootContext<TValue> : TabsRootContext
     /// <returns>A task that completes when the root has re-validated its value.</returns>
     public Task TabChangedAsync()
     {
+        firstTabsStale = true;
         Notify();
         return tabsChanged();
     }
 
-    // TAB-STA-05 (c), TAB-ARIA-08: the first registered tab with the panel's value, compared as `===`.
+    // ADR 16 (the Tabs root's panel registry, 2026-12-03): only a tab with a panel's value reads that panel's registration
+    // (TAB-ARIA-05), so a registration notifies those tabs rather than every listener; the tabs are indexed by the value they
+    // render, each linked to the others with the same value.
+    /// <summary>Indexes a tab under its current value, once it registers and again whenever its value changes.</summary>
+    /// <param name="tab">The tab.</param>
+    public void TrackTab(TabsTabEntry<TValue> tab)
+    {
+        TValue value = tab.Value;
+        if (tab.Tracked)
+        {
+            if (Equality.Is(tab.TrackedValue, value))
+            {
+                return;
+            }
+
+            // TAB-ARIA-08: the first reported tab with a value is read live, so a reported tab's new value counts at once.
+            Unlink(tab);
+            firstTabsStale = true;
+        }
+
+        tab.Tracked = true;
+        tab.TrackedValue = value;
+        tab.PreviousWithValue = null;
+        if (ValueNull.IsNull(value))
+        {
+            tab.NextWithValue = nullValueTabs;
+            nullValueTabs = tab;
+        }
+        else
+        {
+            ref TabsTabEntry<TValue>? head = ref CollectionsMarshal.GetValueRefOrAddDefault(tabsByValue, new SameValueZeroKey<TValue>(value), out _);
+            tab.NextWithValue = head;
+            head = tab;
+        }
+
+        if (tab.NextWithValue is { } next)
+        {
+            next.PreviousWithValue = tab;
+        }
+    }
+
+    /// <summary>Removes a tab from the index of tabs by value.</summary>
+    /// <param name="tab">The tab.</param>
+    public void UntrackTab(TabsTabEntry<TValue> tab)
+    {
+        if (tab.Tracked)
+        {
+            Unlink(tab);
+        }
+    }
+
+    // TAB-STA-05 (c), TAB-ARIA-08: the first registered tab with the panel's value, compared as `===`. ADR 16 (2026-12-03):
+    // every panel looked its tab up with a scan of the reported tabs, O(n²) per change; the first reported tab of each value
+    // is indexed once per report, per change of a tab's metadata and per change of a tab's value.
     /// <summary>Gets the element id of the first tab, in document order, whose value is a panel's.</summary>
     /// <param name="value">The panel's value.</param>
     /// <returns>The tab's element id, or <see langword="null"/> when no registered tab has the value.</returns>
     public string? TabIdFor(TValue value)
     {
-        for (int i = 0; i < tabs.Count; i++)
+        // `NaN === NaN` is false, so a NaN finds no tab; for every other value `===` is SameValueZero, the index's comparison.
+        if (!Equality.StrictEquals(value, value))
         {
-            if (Equality.StrictEquals(tabs[i].Value, value))
-            {
-                string id = tabs[i].ElementId;
-                return id.Length == 0 ? null : id;
-            }
+            return null;
         }
 
-        return null;
+        if (firstTabsStale)
+        {
+            IndexFirstTabs();
+        }
+
+        LookupSlotsCore++;
+        TabsTabEntry<TValue>? tab = ValueNull.IsNull(value) ? firstNullTab : firstTabs!.GetValueOrDefault(new SameValueZeroKey<TValue>(value));
+        if (tab is null)
+        {
+            return null;
+        }
+
+        string id = tab.ElementId;
+        return id.Length == 0 ? null : id;
     }
 
     // TAB-STA-21: a later registration for the same value replaces the earlier; an unregistration removes the entry only if
@@ -275,22 +364,28 @@ internal sealed class TabsRootContext<TValue> : TabsRootContext
     /// <param name="panelId">The id the panel generated.</param>
     public void RegisterPanel(TValue value, string panelId)
     {
-        int index = FindPanel(value);
-        if (index >= 0)
+        LookupSlotsCore++;
+        if (ValueNull.IsNull(value))
         {
-            if (string.Equals(panels[index].Id, panelId, StringComparison.Ordinal))
+            if (string.Equals(nullPanelId, panelId, StringComparison.Ordinal))
             {
                 return;
             }
 
-            panels[index] = new PanelRegistration(value, panelId);
+            nullPanelId = panelId;
         }
         else
         {
-            panels.Add(new PanelRegistration(value, panelId));
+            ref string? held = ref CollectionsMarshal.GetValueRefOrAddDefault(panels, new SameValueZeroKey<TValue>(value), out _);
+            if (string.Equals(held, panelId, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            held = panelId;
         }
 
-        Notify();
+        NotifyTabsWithValue(value);
     }
 
     /// <summary>Removes a panel's registration, unless another panel with the same value took it over.</summary>
@@ -298,14 +393,27 @@ internal sealed class TabsRootContext<TValue> : TabsRootContext
     /// <param name="panelId">The id the panel registered.</param>
     public void UnregisterPanel(TValue value, string panelId)
     {
-        int index = FindPanel(value);
-        if (index < 0 || !string.Equals(panels[index].Id, panelId, StringComparison.Ordinal))
+        LookupSlotsCore++;
+        if (ValueNull.IsNull(value))
         {
-            return;
+            if (!string.Equals(nullPanelId, panelId, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            nullPanelId = null;
+        }
+        else
+        {
+            if (!panels.TryGetValue(new SameValueZeroKey<TValue>(value), out string? held) || !string.Equals(held, panelId, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            panels.Remove(new SameValueZeroKey<TValue>(value));
         }
 
-        panels.RemoveAt(index);
-        Notify();
+        NotifyTabsWithValue(value);
     }
 
     // TAB-ARIA-05: the id a tab's aria-controls references.
@@ -314,8 +422,8 @@ internal sealed class TabsRootContext<TValue> : TabsRootContext
     /// <returns>The panel's id, or <see langword="null"/> when no panel with that value is registered.</returns>
     public string? PanelIdFor(TValue value)
     {
-        int index = FindPanel(value);
-        return index < 0 ? null : panels[index].Id;
+        LookupSlotsCore++;
+        return ValueNull.IsNull(value) ? nullPanelId : panels.GetValueOrDefault(new SameValueZeroKey<TValue>(value));
     }
 
     /// <summary>Gets the fragment that cascades this context to <paramref name="content"/>.</summary>
@@ -330,19 +438,71 @@ internal sealed class TabsRootContext<TValue> : TabsRootContext
         builder.CloseComponent();
     };
 
-    private int FindPanel(TValue value)
+    // A tab's notification may render it outside a batch; a tab its render disposes unlinks itself, so the next is read first.
+    private void NotifyTabsWithValue(TValue value)
     {
-        for (int i = 0; i < panels.Count; i++)
+        TabsTabEntry<TValue>? tab = ValueNull.IsNull(value) ? nullValueTabs : tabsByValue.GetValueOrDefault(new SameValueZeroKey<TValue>(value));
+        while (tab is not null)
         {
-            TValue key = panels[i].Value;
-            if (Equality.Is(key, value) || Equality.StrictEquals(key, value))
-            {
-                return i;
-            }
+            TabsTabEntry<TValue>? next = tab.NextWithValue;
+            CountListenerCall();
+            tab.PanelChanged();
+            tab = next;
         }
-
-        return -1;
     }
 
-    private readonly record struct PanelRegistration(TValue Value, string Id);
+    private void Unlink(TabsTabEntry<TValue> tab)
+    {
+        TabsTabEntry<TValue>? previous = tab.PreviousWithValue;
+        TabsTabEntry<TValue>? next = tab.NextWithValue;
+        if (previous is not null)
+        {
+            previous.NextWithValue = next;
+        }
+        else if (ValueNull.IsNull(tab.TrackedValue))
+        {
+            nullValueTabs = next;
+        }
+        else if (next is null)
+        {
+            tabsByValue.Remove(new SameValueZeroKey<TValue>(tab.TrackedValue));
+        }
+        else
+        {
+            tabsByValue[new SameValueZeroKey<TValue>(tab.TrackedValue)] = next;
+        }
+
+        if (next is not null)
+        {
+            next.PreviousWithValue = previous;
+        }
+
+        tab.PreviousWithValue = null;
+        tab.NextWithValue = null;
+        tab.TrackedValue = default!;
+        tab.Tracked = false;
+    }
+
+    // The first reported tab of each value, as the scan found it: the reported order, each tab's current value.
+    private void IndexFirstTabs()
+    {
+        firstTabsStale = false;
+        firstNullTab = null;
+        Dictionary<SameValueZeroKey<TValue>, TabsTabEntry<TValue>> index = firstTabs ??= new(SameValueZeroComparer<TValue>.Instance);
+        index.Clear();
+        for (int i = 0; i < tabs.Count; i++)
+        {
+            LookupSlotsCore++;
+            TabsTabEntry<TValue> tab = tabs[i];
+            TValue value = tab.Value;
+            if (ValueNull.IsNull(value))
+            {
+                firstNullTab ??= tab;
+            }
+            else
+            {
+                index.TryAdd(new SameValueZeroKey<TValue>(value), tab);
+            }
+        }
+    }
 }

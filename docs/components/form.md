@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/form/page.mdx` |
 | Prefix | `FRM` |
 | Status | implemented |
-| Revised | 2026-12-01 |
+| Revised | 2026-12-03 |
 | Builds on | none |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [field-and-form-infrastructure](../architecture/field-and-form-infrastructure.md), [shared-utilities](../architecture/shared-utilities.md) |
@@ -30,6 +30,7 @@ Form has a single part. Fields are discovered by *registration* through the form
 
 - **FRM-STR-01** — MUST. `Form` MUST render exactly one element (default `<form>`) and MUST make a *form scope* — the field registry, the current error map, `clearErrors`, the resolved `validationMode`, the submission counter and a handle to the form element — available to every descendant, including descendants rendered through a portal (FFI-STR-04).
   Source: `form/Form.tsx:104-141,157-169`, `internals/form-context/FormContext.ts:9-31`. Test: [L2] `Form.test.tsx` "keeps the registration-order focus fallback stable across disconnected trees" (portaled fields register and are focused).
+  Port note (2026-12-03, the listener lists; ADR 16): the form scope tells its fields of a change of its errors or mode through `ChangeListeners`, one listener per field, with the cost and the change of FST-STR-01's note of this date. Test (added): [L1] `FormListenerTests` "port: a form adds and removes n listeners in time linear in n" (2,000 listeners in two removal orders: 4,006,000 slots before, 24,008 after; 16,000: 256,048,000 and 192,008), "port: a form notifies its listeners in the order they were added", "port: a form listener that unsubscribes itself while notified leaves the others notified", "port: a form listener subscribed while the form notifies runs in the same pass", "port: a form listener unsubscribed while the form notifies, before its turn, is not notified".
 - **FRM-STR-02** — MUST. A `Form` MAY contain any number of fields, including zero; with no registered field a submission passes validation immediately (FRM-EVT-01 step 3 finds nothing).
   Source: `form/Form.tsx:113-120`. Test: [L2] `Form.test.tsx` "should disable native validation if set to true (default)" (empty form renders).
 

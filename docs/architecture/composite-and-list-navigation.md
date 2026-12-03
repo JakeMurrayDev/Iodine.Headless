@@ -7,7 +7,7 @@
 | Tests | `internals/composite/composite.test.ts`, `internals/composite/root/CompositeRoot.test.tsx`, `internals/composite/list/CompositeList.test.tsx`, `internals/useItemRegistry.test.tsx`, `floating-ui-react/utils/composite.test.ts`, `floating-ui-react/hooks/useListNavigation.test.tsx`, `floating-ui-react/hooks/useListNavigation.webkit.test.tsx`, `floating-ui-react/hooks/useTypeahead.test.tsx`, `packages/react/test/popupListConformanceTests.tsx` |
 | Prefix | `CMP` |
 | Status | approved |
-| Revised | 2026-12-02 |
+| Revised | 2026-12-03 |
 | Used by | accordion (item registration), autocomplete, combobox (list navigation, typeahead on trigger, chips/items registration, highlight reason), menu (list navigation, typeahead, items registration, trigger as composite item, keyboard relay from menubar), menubar (roving group), navigation-menu (roving group, links/triggers as items), radio-group / radio (roving group, active item marker), select (list navigation, typeahead, items registration), tabs (roving group, active item marker, panels registration), toggle-group / toggle (roving group), toolbar (roving group: buttons, links, inputs), otp-field (input registration), slider (thumb registration), button-behavior (`useButton` infers "composite item" mode from the roving-group context) |
 
 ## 1. Purpose
@@ -205,6 +205,7 @@ Explanatory: the registry keeps a map from element to registration `{ metadata, 
   - `Register(key, item)` returns an `IDisposable`, and `LiveItems` is the live map.
   - A registration asks the owner, once per render batch, to call `Publish()` at its batch boundary. That copies the live map into `Items`, a snapshot that is never mutated after.
   - Green at L2: `KeyedItemRegistryTests` "publishes one immutable snapshot for all registrations in a commit". Menu's filter is the consumer.
+  Port note (2026-12-03, ADR 16): the live map was an `OrderedDictionary`, whose `Remove` moves every entry after the removed one, so unmounting n items cost O(n²); its entries now keep their order in a list whose removed entries are tombstones, compacted in order once they are half of it, each key knowing its entry's slot, and the live values are rebuilt in order at the first read after a removal (`LiveItems` became `LiveCount`, the only use). Test (added): [L1] `MenuFilterScalingTests` "port: registering and unregistering n filter items grows linearly with n" (2,000 items in two removal orders: 2,007,000 entries before, 15,988 after; 16,000: 128,056,000 and 127,988).
 - **CMP-STA-20** — MUST. The registry tolerates register → unregister → register sequences of the same key within one render batch: the published snapshot contains every registered key with its latest value, and the update latch MUST NOT get stuck. `attach` and `dispose` of the part's JavaScript twin are idempotent; a repeated `attach` of the same element is a no-op.
   Source: `internals/useItemRegistry.ts:19-30,49-51`. Test: [L2] twin contract (repeated `attach`, `dispose` twice); `useItemRegistry.test.tsx` "publishes every registration under StrictMode double effects".
   Port note (2026-11-11, M5 track 12, [issue 197](https://github.com/JakeMurrayDev/Iodine.Headless/issues/197); design point 3 (a), settled by the orchestrator 2026-11-11): the registry clause is green at L2.

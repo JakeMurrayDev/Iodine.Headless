@@ -162,6 +162,11 @@ public sealed class TabsRoot<TValue> : PartBase<TabsRootState>
     /// <inheritdoc />
     protected override TabsRootState State => state!;
 
+    // For TabsPanelScalingTests: the context whose listener calls and lookups the test counts.
+    /// <summary>Gets the context the root cascades to its parts.</summary>
+    /// <value>Set when the root initializes.</value>
+    internal TabsRootContext<TValue> SharedContext => context!;
+
     /// <inheritdoc />
     public override Task SetParametersAsync(ParameterView parameters)
     {

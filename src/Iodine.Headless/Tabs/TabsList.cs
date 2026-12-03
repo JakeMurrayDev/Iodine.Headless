@@ -126,6 +126,11 @@ public sealed class TabsList : PartBase<TabsListState>
     /// <value>A task that completes after the first interactive render has attached them.</value>
     internal Task TwinAttached => Task.WhenAll(composite!.TwinAttached, tabsAttachedSource.Task);
 
+    // For TabsReportScalingTests: the registry whose lookups by element id the test counts.
+    /// <summary>Gets the registry the list shares with its tabs.</summary>
+    /// <value>Set when the list initializes.</value>
+    internal TabsListContext Registry => listContext!;
+
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The list is not placed within a <see cref="TabsRoot{TValue}"/>.</exception>
     protected override void OnInitialized()
@@ -233,13 +238,7 @@ public sealed class TabsList : PartBase<TabsListState>
 
         IReadOnlyList<CompositeItemBehavior> items = composite!.OrderedItems;
         List<TabsTabEntry> ordered = new(items.Count);
-        for (int i = 0; i < items.Count; i++)
-        {
-            if (listContext!.Find(items[i].Registration.Id) is { } tab)
-            {
-                ordered.Add(tab);
-            }
-        }
+        listContext!.FindAll(items, ordered);
 
         try
         {

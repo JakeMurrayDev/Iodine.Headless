@@ -13,6 +13,8 @@ internal sealed class TabsListContext
 {
     private readonly RegistrationOrder<TabsTabEntry> tabs = new();
     private readonly Action handlersChanged;
+    private Dictionary<string, TabsTabEntry>? byId;
+    private long lookupSlots;
 
     /// <summary>Initializes a new instance of the <see cref="TabsListContext"/> class.</summary>
     /// <param name="handlersChanged">Called when a tab gained or lost a consumer click or focus handler.</param>
@@ -63,6 +65,11 @@ internal sealed class TabsListContext
     /// <value>One per membership test, registration and removal, plus every slot a compaction passes over.</value>
     internal long RegistrySlots => tabs.TouchedSlots;
 
+    // The same measure for the lookups by element id, which TabsReportScalingTests reads.
+    /// <summary>Gets the number of registered tabs the lookups by element id have read since the context was created.</summary>
+    /// <value>One per registered tab a lookup compares or a report's index reads, and one per reported item a report joins.</value>
+    internal long LookupSlots => lookupSlots;
+
     /// <summary>Throws the error of a tab or indicator rendered outside a tab list.</summary>
     /// <param name="context">The cascaded context, or <see langword="null"/>.</param>
     /// <returns>The context.</returns>
@@ -98,6 +105,37 @@ internal sealed class TabsListContext
     /// <summary>Records that a registered tab gained or lost a consumer click or focus handler.</summary>
     public void HandlersChanged() => handlersChanged();
 
+    // TAB-STA-04, ADR 16 (the Tabs List's report, 2026-12-03): a report joined each reported item to its tab with a scan of
+    // the registry, O(n²) per report; the registry is indexed by element id once per report, the first registered tab of an
+    // id first, as the scan found it, and the index is emptied after, so it holds no disposed tab.
+    /// <summary>Adds the tab of each reported item, in the report's order, to a list.</summary>
+    /// <param name="items">The items the composite module reported, in document order.</param>
+    /// <param name="found">The list that receives the tabs; an item whose id names no registered tab adds nothing.</param>
+    public void FindAll(IReadOnlyList<CompositeItemBehavior> items, List<TabsTabEntry> found)
+    {
+        Dictionary<string, TabsTabEntry> index = byId ??= new(StringComparer.Ordinal);
+        foreach (TabsTabEntry tab in tabs)
+        {
+            lookupSlots++;
+            string id = tab.ElementId;
+            if (id.Length > 0)
+            {
+                index.TryAdd(id, tab);
+            }
+        }
+
+        for (int i = 0; i < items.Count; i++)
+        {
+            lookupSlots++;
+            if (items[i].Registration.Id is { Length: > 0 } id && index.TryGetValue(id, out TabsTabEntry? tab))
+            {
+                found.Add(tab);
+            }
+        }
+
+        index.Clear();
+    }
+
     /// <summary>Finds the tab whose element has the given id.</summary>
     /// <param name="id">The element id, or <see langword="null"/>.</param>
     /// <returns>The tab's entry, or <see langword="null"/>.</returns>
@@ -110,6 +148,7 @@ internal sealed class TabsListContext
 
         foreach (TabsTabEntry tab in tabs)
         {
+            lookupSlots++;
             if (string.Equals(tab.ElementId, id, StringComparison.Ordinal))
             {
                 return tab;
@@ -181,4 +220,26 @@ internal abstract class TabsTabEntry<TValue> : TabsTabEntry
     /// <summary>Gets the tab's value.</summary>
     /// <value>The tab's <c>Value</c> parameter.</value>
     public abstract TValue Value { get; }
+
+    // ADR 16 (the Tabs root's panel registry, 2026-12-03): the root's index of its tabs by value, which a panel's registration
+    // notifies (TabsRootContext<TValue>.TrackTab); the tabs with one value are linked to each other.
+    /// <summary>Gets or sets a value indicating whether the root's index of tabs by value holds the tab.</summary>
+    /// <value><see langword="true"/> from the tab's first parameter set until it is disposed.</value>
+    internal bool Tracked { get; set; }
+
+    /// <summary>Gets or sets the value the root indexed the tab under.</summary>
+    /// <value>The tab's value when it was last indexed.</value>
+    internal TValue TrackedValue { get; set; } = default!;
+
+    /// <summary>Gets or sets the tab indexed under the same value before this one.</summary>
+    /// <value>The tab, or <see langword="null"/> when this one heads the value's tabs.</value>
+    internal TabsTabEntry<TValue>? PreviousWithValue { get; set; }
+
+    /// <summary>Gets or sets the tab indexed under the same value after this one.</summary>
+    /// <value>The tab, or <see langword="null"/> when this one is the value's last.</value>
+    internal TabsTabEntry<TValue>? NextWithValue { get; set; }
+
+    // TAB-ARIA-05: the tab's aria-controls names the panel registered for its value.
+    /// <summary>Runs the tab's listener after the registration of the panel for its value changed.</summary>
+    public abstract void PanelChanged();
 }

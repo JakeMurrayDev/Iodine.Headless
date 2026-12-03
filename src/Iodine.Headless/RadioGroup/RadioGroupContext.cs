@@ -15,7 +15,7 @@ namespace Iodine.Headless;
 /// <typeparam name="TValue">The type of the group's value.</typeparam>
 internal sealed class RadioGroupContext<TValue> : RadioGroupContext
 {
-    private readonly List<Action> listeners = [];
+    private readonly ListenerList<Action> listeners = new();
     private readonly RegistrationOrder<RadioRoot<TValue>> radios = new();
 
     /// <summary>Initializes a new instance of the <see cref="RadioGroupContext{TValue}"/> class.</summary>
@@ -81,6 +81,12 @@ internal sealed class RadioGroupContext<TValue> : RadioGroupContext
     /// <summary>Gets the number of list slots the radio registry's bookkeeping has touched since the context was created.</summary>
     /// <value>One per membership test, registration and removal, plus every slot a compaction passes over.</value>
     internal long RegistrySlots => radios.TouchedSlots;
+
+    // A deterministic measure of the listener list's bookkeeping, which RadioGroupListenerTests reads instead of a wall time
+    // (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the listener list's bookkeeping has touched since the context was created.</summary>
+    /// <value>One per listener added, looked up or removed, plus every slot a scan for a listener, a compaction or a re-indexing passes over.</value>
+    internal long ListenerSlots => listeners.TouchedSlots;
 
     // RAD-STA-01 with ADR 08 Amendments 2026-10-22: `null` selects nothing, so a null group value checks no radio, a null
     // radio value included (radio.md's dated note on `null === null`).
@@ -250,14 +256,12 @@ internal sealed class RadioGroupContext<TValue> : RadioGroupContext
 
     private void Notify()
     {
-        // A listener may remove itself or another (a radio disposed by the render it triggers): iterating backwards with a
-        // bounds check never skips a listener that is still registered.
-        for (int i = listeners.Count - 1; i >= 0; i--)
+        // A listener may remove itself or another (a radio disposed by the render it triggers), or add one: the pass
+        // runs, last added first, the listeners added before it began, and skips one removed before its turn
+        // (ListenerList, ADR 16).
+        foreach (Action listener in listeners.InReverse())
         {
-            if (i < listeners.Count)
-            {
-                listeners[i]();
-            }
+            listener();
         }
     }
 }

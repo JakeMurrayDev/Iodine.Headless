@@ -208,6 +208,7 @@ public sealed class TabsTab<TValue> : PartBase<TabsTabState>
         {
             registered = true;
             list!.Register(entry);
+            root!.TrackTab(entry);
         }
         else
         {
@@ -218,6 +219,9 @@ public sealed class TabsTab<TValue> : PartBase<TabsTabState>
 
             // TAB-STA-04: the metadata is re-published when the value or `disabled` changes; the order is the List's report.
             metadataChanged |= publishedDisabled != Disabled || !Equality.Is(publishedValue, Value);
+
+            // TAB-ARIA-05: the root notifies the tab when the panel of its new value registers.
+            root!.TrackTab(entry);
         }
 
         publishedValue = Value;
@@ -252,6 +256,7 @@ public sealed class TabsTab<TValue> : PartBase<TabsTabState>
         {
             disposed = true;
             root?.RemoveTabListener(rootChanged);
+            root?.UntrackTab(entry);
             behavior?.Dispose();
             item?.Dispose();
             if (registered)
@@ -523,5 +528,8 @@ public sealed class TabsTab<TValue> : PartBase<TabsTabState>
 
         /// <inheritdoc />
         public override Task RunConsumerHandlerAsync(EventSnapshot snapshot) => tab.RunConsumerHandlerAsync(snapshot);
+
+        /// <inheritdoc />
+        public override void PanelChanged() => tab.OnRootChanged(activationPass: false);
     }
 }

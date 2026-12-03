@@ -1,3 +1,4 @@
+using Iodine.Headless.Utilities;
 using Microsoft.AspNetCore.Components;
 
 namespace Iodine.Headless;
@@ -10,7 +11,7 @@ namespace Iodine.Headless;
 /// <summary>The state a toggle group shares with the toggles in its subtree.</summary>
 internal sealed class ToggleGroupContext
 {
-    private readonly List<Action> listeners = [];
+    private readonly ListenerList<Action> listeners = new();
     private readonly Func<string, bool, ChangeEventDetails, Task> request;
 
     /// <summary>Initializes a new instance of the <see cref="ToggleGroupContext"/> class.</summary>
@@ -34,6 +35,12 @@ internal sealed class ToggleGroupContext
     /// <summary>Gets a value indicating whether the consumer supplied the group's value or its default.</summary>
     /// <value><see langword="true"/> when <c>Value</c> or <c>DefaultValue</c> is supplied and not <see langword="null"/> in the current parameter set.</value>
     public bool IsValueInitialized { get; private set; }
+
+    // A deterministic measure of the listener list's bookkeeping, which ToggleGroupListenerTests reads instead of a wall time
+    // (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the listener list's bookkeeping has touched since the context was created.</summary>
+    /// <value>One per listener added, looked up or removed, plus every slot a scan for a listener, a compaction or a re-indexing passes over.</value>
+    internal long ListenerSlots => listeners.TouchedSlots;
 
     // TGL-STA-04: membership by ordinal string equality (`indexOf`), against the list as given (TGG-API-01: never copied).
     /// <summary>Determines whether the group's value holds an identity.</summary>
@@ -100,14 +107,12 @@ internal sealed class ToggleGroupContext
 
     private void Notify()
     {
-        // A listener may remove itself or another (a toggle disposed by the render it triggers): iterating backwards with a
-        // bounds check never skips a listener that is still registered.
-        for (int i = listeners.Count - 1; i >= 0; i--)
+        // A listener may remove itself or another (a toggle disposed by the render it triggers), or add one: the pass
+        // runs, last added first, the listeners added before it began, and skips one removed before its turn
+        // (ListenerList, ADR 16).
+        foreach (Action listener in listeners.InReverse())
         {
-            if (i < listeners.Count)
-            {
-                listeners[i]();
-            }
+            listener();
         }
     }
 }

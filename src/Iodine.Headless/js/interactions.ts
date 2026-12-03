@@ -791,6 +791,8 @@ interface SessionRecord extends InteractionSession {
   nodeView: SessionNode | undefined;
   /** Called after the session applied a commit, or gained or lost its floating element or a trigger (`onSessionChange`). */
   changeListeners: Set<() => void>;
+  /** Called once a claimed close in flight is no longer, after its answer's state is applied (`subscribeCloseSettled`). */
+  closeSettledListeners: Set<() => void>;
   treeEvents: SessionEvents;
   context: SessionFloatingContext;
 }
@@ -897,6 +899,7 @@ function createSessionRecord(token: string): SessionRecord {
     slots: new Map(),
     nodeView: undefined,
     changeListeners: new Set(),
+    closeSettledListeners: new Set(),
     treeEvents: createEventEmitter(),
     dataRef,
     events,
@@ -1195,6 +1198,9 @@ function applySessionOptions(record: SessionRecord, options: InteractionsOptions
     notifyPositionListeners(record);
   }
   notifySessionChange(record);
+  if (closeWasInFlight && record.closeInFlight === null) {
+    notifyCloseSettled(record);
+  }
 }
 
 // PR 400's verifier nits (issue 372): an open's commit spends or settles the collapsed-reopen mark, so it never outlives the
@@ -1580,8 +1586,15 @@ export function claimSessionClose(session: InteractionSession): (() => void) | n
   return () => {
     if (record.closeInFlight === mark) {
       record.closeInFlight = null;
+      notifyCloseSettled(record);
     }
   };
+}
+
+function notifyCloseSettled(record: SessionRecord): void {
+  for (const listener of [...record.closeSettledListeners]) {
+    listener();
+  }
 }
 
 /**
@@ -1595,14 +1608,19 @@ export function isSessionCloseInFlight(session: InteractionSession): boolean {
 }
 
 /**
- * Subscribes to a session's applied changes: each update from C# once its state is applied (a commit's relay, an answered
- * request), and a floating element or trigger attaching or detaching.
+ * Subscribes to the end of the session's claimed close in flight: C#'s update that answered it, once its state is applied
+ * (a committed close's relay, or the answered counter of a canceled one), or the release of the module that claimed it
+ * (its own answer, such as the focus manager's or the trigger guards').
  * @param session The session.
- * @param listener Called after each change.
+ * @param listener Called each time a claimed close stops being in flight.
  * @returns The unsubscribe function.
  */
-export function subscribeSessionChange(session: InteractionSession, listener: () => void): () => void {
-  return onSessionChange(session as SessionRecord, listener);
+export function subscribeCloseSettled(session: InteractionSession, listener: () => void): () => void {
+  const record = session as SessionRecord;
+  record.closeSettledListeners.add(listener);
+  return () => {
+    record.closeSettledListeners.delete(listener);
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

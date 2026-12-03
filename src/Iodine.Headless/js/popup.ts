@@ -27,7 +27,7 @@
 import { cutoutPolygon, getCssDimensions, isShadowRoot, observeBackdropInsertions, ownerDocument, ownerWindow, stopCompositeKeyAt, styleWriter, type Dimensions, type StyleLayer } from './dom';
 import { eventInfo, type EventInfo } from './event-info';
 import { getTabbableNearElement, isOutsideEvent } from './focus-manager';
-import { acquireSession, getSession, nameRelayTrigger, releaseSession, type InteractionSession } from './interactions';
+import { acquireSession, claimSessionClose, getSession, nameRelayTrigger, releaseSession, type InteractionSession } from './interactions';
 import { platform } from './platform';
 import { readPlacement } from './positioning';
 import { acquireScrollLock } from './scroll-lock';
@@ -88,6 +88,8 @@ export interface PopupTriggerOptions {
   guards?: boolean;
   /** The popup's id; its parent is the positioner the guards' destinations skip. */
   popupId?: string | null;
+  /** How many guard closes C# has answered, canceled or not; the role releases the session close it claimed when it moves. */
+  answered?: number;
 }
 
 /** The options of a `popup` handle; mirrors `PopupOptions` in C#. Exactly one role is set. */
@@ -991,6 +993,12 @@ function attachTrigger(trigger: HTMLElement, initial: PopupOptions, channel: Twi
   let options: PopupTriggerOptions = initial.trigger ?? {};
   let sessionToken = initial.sessionToken ?? null;
   let guards: (HTMLElement | null)[] = [null, null];
+  // The review of 2026-12-03 (ADR 04 Amendments 2026-12-03): Base UI's guard close commits in `flushSync`, before the popup's
+  // initial focus runs. On Server it is a report, so it claims the session's close until C# answers: the session's relay
+  // of a committed close clears the claim, and the trigger's `answered` releases it for one the consumer canceled. The
+  // focus manager holds its initial focus while the claim stands.
+  let answered = options.answered ?? 0;
+  let releaseClaim: (() => void) | null = null;
   const swapped = new WeakSet<Element>();
 
   const guardAt = (node: Element | null): HTMLElement | null => (node instanceof HTMLElement && node.hasAttribute(FOCUS_GUARD) ? node : null);
@@ -1052,6 +1060,10 @@ function attachTrigger(trigger: HTMLElement, initial: PopupOptions, channel: Twi
       }
     }
     destination?.focus();
+    if (session) {
+      releaseClaim?.();
+      releaseClaim = claimSessionClose(session);
+    }
     channel.report(GUARD_REPORT, { guard: name, event: eventInfo(event) } satisfies PopupGuardFocus);
   };
 
@@ -1095,10 +1107,17 @@ function attachTrigger(trigger: HTMLElement, initial: PopupOptions, channel: Twi
     update(next) {
       options = next.trigger ?? {};
       sessionToken = next.sessionToken ?? null;
+      if ((options.answered ?? 0) !== answered) {
+        answered = options.answered ?? 0;
+        releaseClaim?.();
+        releaseClaim = null;
+      }
       sync();
     },
     dispose() {
       release();
+      releaseClaim?.();
+      releaseClaim = null;
       guards = [null, null];
     },
   };

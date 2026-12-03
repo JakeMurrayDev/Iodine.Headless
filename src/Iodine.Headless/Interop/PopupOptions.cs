@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Iodine.Headless.Interop;
 
 // ADR 04 Amendments 2026-10-27 (the `popup` row, chosen by the user 2026-10-27); design point 5 of M4 track 5 (one role
@@ -91,6 +93,14 @@ internal sealed record PopupTriggerOptions
     /// <summary>Gets the popup's id, whose parent is the positioner the guards' destinations skip.</summary>
     /// <value>The id, or <see langword="null"/>.</value>
     public string? PopupId { get; init; }
+
+    /// <summary>Gets how many guard closes C# has answered, canceled or not.</summary>
+    /// <value>
+    /// The count; the default is 0, not sent. The module releases the session's close it claimed for a guard close when it
+    /// moves (ADR 04 Amendments 2026-12-03).
+    /// </value>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int Answered { get; init; }
 }
 
 // POP-KEY-12, DLG-KEY-09.

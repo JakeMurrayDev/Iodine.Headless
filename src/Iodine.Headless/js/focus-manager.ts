@@ -24,7 +24,7 @@ import {
   manageReferenceFocusOut,
   noteInitialFocusArmed,
   releaseSession,
-  subscribeSessionChange,
+  subscribeCloseSettled,
   takeReferenceFocusOut,
   type InteractionSession,
   type ListOpenFocus,
@@ -1056,7 +1056,7 @@ export function attach(
           sync();
         }
       });
-      stopSessionChange = subscribeSessionChange(joined, () => onSessionChanged());
+      stopSessionChange = subscribeCloseSettled(joined, () => onSessionChanged());
     }
   };
   joinSession();

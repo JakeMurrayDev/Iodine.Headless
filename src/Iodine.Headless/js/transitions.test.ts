@@ -503,17 +503,17 @@ describe('the synchronous path', () => {
   it('completes a close in the closing pass, so data-ending-style is present for one commit only', () => {
     const fake = createFakeTwin();
     const element = createElement();
-    const handle = attachTo(element, fake, { open: true, mounted: true, keepMounted: true, hiddenWhenUnmounted: true });
+    const handle = attachTo(element, fake, { open: true, mounted: true, keepMounted: true, hiddenWhenUnmounted: true, openRevision: 1 });
     const seen: boolean[] = [];
     new MutationObserver(() => seen.push(element.hasAttribute(ENDING_STYLE))).observe(element, { attributes: true });
 
-    update(handle, { open: false, keepMounted: true, hiddenWhenUnmounted: true });
+    update(handle, { open: false, keepMounted: true, hiddenWhenUnmounted: true, openRevision: 2 });
 
     expect(element.hasAttribute(ENDING_STYLE)).toBe(false);
     expect(element.hasAttribute('hidden')).toBe(true);
     expect(fake.reports.map((r) => r.method)).toEqual(['OnStatusChange', 'OnTransitionComplete']);
     expect(fake.reported('OnStatusChange')).toEqual([{ status: 'ending', mounted: true }]);
-    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 1 }]);
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
   });
 });
 
@@ -782,9 +782,9 @@ describe('attach', () => {
     const exit = createAnimation();
     const fake = createFakeTwin();
     const element = createElement(() => [exit.animation]);
-    const handle = attachTo(element, fake, { open: true, mounted: true, keepMounted: true, hiddenWhenUnmounted: true });
+    const handle = attachTo(element, fake, { open: true, mounted: true, keepMounted: true, hiddenWhenUnmounted: true, openRevision: 1 });
 
-    update(handle, { open: false, keepMounted: true, hiddenWhenUnmounted: true });
+    update(handle, { open: false, keepMounted: true, hiddenWhenUnmounted: true, openRevision: 2 });
     runFrame();
     await flushTasks();
     expect(element.hasAttribute(ENDING_STYLE)).toBe(true);
@@ -795,7 +795,7 @@ describe('attach', () => {
 
     expect(element.hasAttribute(ENDING_STYLE)).toBe(false);
     expect(element.getAttribute('hidden')).toBe('');
-    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 1 }]);
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
     expect(fake.reported('OnStatusChange')).toEqual([{ status: 'ending', mounted: true }]);
   });
 
@@ -825,13 +825,13 @@ describe('attach', () => {
     let animations = [firstExit.animation];
     const fake = createFakeTwin();
     const element = createElement(() => animations);
-    const handle = attachTo(element, fake, { open: true, mounted: true });
+    const handle = attachTo(element, fake, { open: true, mounted: true, openRevision: 1 });
 
-    update(handle, { open: false });
+    update(handle, { open: false, openRevision: 2 });
     runFrame();
-    update(handle, { open: true });
+    update(handle, { open: true, openRevision: 3 });
     animations = [secondExit.animation];
-    update(handle, { open: false });
+    update(handle, { open: false, openRevision: 4 });
     runFrame();
 
     firstExit.finish();
@@ -840,7 +840,7 @@ describe('attach', () => {
 
     secondExit.finish();
     await flushTasks();
-    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 1 }]);
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 4 }]);
   });
 
   it('removes the hidden it wrote at exit end when the element opens again', () => {
@@ -861,9 +861,9 @@ describe('attach', () => {
     const exit = createAnimation();
     const fake = createFakeTwin();
     const element = createElement(() => [exit.animation]);
-    const handle = attachTo(element, fake, { open: true, mounted: true, keepMounted: true, suppressEndingStyle: true });
+    const handle = attachTo(element, fake, { open: true, mounted: true, keepMounted: true, suppressEndingStyle: true, openRevision: 1 });
 
-    update(handle, { open: false, keepMounted: true, suppressEndingStyle: true });
+    update(handle, { open: false, keepMounted: true, suppressEndingStyle: true, openRevision: 2 });
     runFrame();
     expect(element.hasAttribute(ENDING_STYLE)).toBe(false);
 
@@ -872,7 +872,7 @@ describe('attach', () => {
 
     expect(element.hasAttribute('hidden')).toBe(false);
     expect(fake.reported('OnStatusChange')).toEqual([]);
-    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 1 }]);
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
   });
 
   it('never inspects the animations of an open element unless the open completion is asked for', async () => {
@@ -1322,22 +1322,22 @@ describe('the completion revision', () => {
     const fake = createFakeTwin();
     const element = createElement();
     renderOpen(element, true);
-    const handle = attachTo(element, fake, { ...popup, open: true, mounted: true, reportOpenComplete: true, openRevision: 4 });
+    const handle = attachTo(element, fake, { ...popup, open: true, mounted: true, reportOpenComplete: true, openRevision: 5 });
 
     // Three batches C# rendered before any options followed them: a close, a reopen, a close.
     renderOpen(element, false);
     await Promise.resolve();
     renderOpen(element, true);
     await Promise.resolve();
-    update(handle, { ...popup, open: true, reportOpenComplete: true, openRevision: 6 });
+    update(handle, { ...popup, open: true, reportOpenComplete: true, openRevision: 7 });
     renderOpen(element, false);
     await Promise.resolve();
 
     expect(fake.reported('OnTransitionComplete')).toEqual([
-      { open: true, revision: 4 },
-      { open: false, revision: 5 },
-      { open: true, revision: 6 },
-      { open: false, revision: 7 },
+      { open: true, revision: 5 },
+      { open: false, revision: 6 },
+      { open: true, revision: 7 },
+      { open: false, revision: 8 },
     ]);
   });
 

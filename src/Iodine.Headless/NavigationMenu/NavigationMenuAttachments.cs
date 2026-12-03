@@ -43,6 +43,11 @@ internal sealed class NavigationMenuModule : IAsyncDisposable
         await Twin.DisposeAsync();
     }
 
+    /// <summary>Determines whether the handle is attached to an element, so that the next sync sends an update rather than an attach.</summary>
+    /// <param name="element">The part's element.</param>
+    /// <returns><see langword="true"/> when the handle is attached to <paramref name="element"/>.</returns>
+    public bool IsAttachedTo(ElementReference element) => handle is not null && string.Equals(handle.Key, element.Id, StringComparison.Ordinal);
+
     /// <summary>Attaches the handle, or sends the options when they changed.</summary>
     /// <param name="element">The part's element.</param>
     /// <param name="options">The options; the root reference is filled in for every part but the root.</param>

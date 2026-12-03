@@ -117,15 +117,15 @@ public sealed class PopupTransitionsTests : IDisposable
         await cut.Instance.SetAsync("open", false);
 
         // The first close's end, stamped when one open change had been applied.
-        await cut.InvokeAsync(() => Popup(cut).Transitions!.OnTransitionComplete("""{"open":false,"revision":1}"""));
+        await cut.InvokeAsync(() => Popup(cut).Transitions!.OnTransitionComplete("""{"open":false,"revision":2}"""));
 
         Assert.True(root!.Store.Popup.Mounted);
         Assert.NotEmpty(cut.FindAll(PopupSelector));
         Assert.Equal([true], calls);
-        cut.WaitForAssertion(() => Assert.Contains(handle.Invocations["resync"], invocation => Equals(invocation.Arguments[0], 3)));
+        cut.WaitForAssertion(() => Assert.Contains(handle.Invocations["resync"], invocation => Equals(invocation.Arguments[0], 4)));
 
         // The second close's own end, under the count C# holds, unmounts.
-        await cut.InvokeAsync(() => Popup(cut).Transitions!.OnTransitionComplete("""{"open":false,"revision":3}"""));
+        await cut.InvokeAsync(() => Popup(cut).Transitions!.OnTransitionComplete("""{"open":false,"revision":4}"""));
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(PopupSelector)));
         Assert.Equal([true, false], calls);
     }

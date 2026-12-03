@@ -91,7 +91,7 @@ public sealed class AccordionPortTests : IDisposable
         string panelId = cut.Find("[data-testid=panel1]").Id!;
 
         Assert.Equal(
-            $$"""{"open":true,"mounted":true,"status":"idle","keepMounted":false,"hiddenUntilFound":false,"suppressOpenAnimation":true,"panelId":"{{panelId}}","openSelector":"[data-open]","heightVariable":"--accordion-panel-height","widthVariable":"--accordion-panel-width","reportStatus":true,"style":"color: red"}""",
+            $$"""{"open":true,"mounted":true,"status":"idle","keepMounted":false,"hiddenUntilFound":false,"suppressOpenAnimation":true,"panelId":"{{panelId}}","openSelector":"[data-open]","heightVariable":"--accordion-panel-height","widthVariable":"--accordion-panel-width","reportStatus":true,"openRevision":1,"style":"color: red"}""",
             Assert.Single(host.AttachOptions(host.CollapsibleModule)));
         Assert.Equal("--accordion-panel-height: auto; --accordion-panel-width: auto; color: red; animation-name: none;", cut.Find("[data-testid=panel1]").GetAttribute("style"));
     }

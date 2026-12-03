@@ -146,26 +146,26 @@ describe('<Collapsible.Panel />', () => {
     it('ends a no-motion close at once and hides a kept panel ahead of the render', async () => {
       const fake = createFakeTwin();
       const panel = createPanel({ open: true });
-      attachTo(panel, fake, { open: true, mounted: true, status: 'idle', keepMounted: true });
+      attachTo(panel, fake, { open: true, mounted: true, status: 'idle', openRevision: 1, keepMounted: true });
 
       await renderOpen(panel, false);
 
       expect(panel.hasAttribute('hidden')).toBe(true);
       expect(panel.hasAttribute(ENDING_STYLE)).toBe(false);
-      expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 1 }]);
+      expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
     });
 
     it('holds the measured size for the close and ends a zero-size exit on the ending frame', async () => {
       const fake = createFakeTwin();
       const panel = createPanel({ open: true, style: 'transition-duration: 10s', size: 0 });
-      attachTo(panel, fake, { open: true, mounted: true, status: 'idle', style: 'transition-duration: 10s' });
+      attachTo(panel, fake, { open: true, mounted: true, status: 'idle', openRevision: 1, style: 'transition-duration: 10s' });
 
       await renderOpen(panel, false);
       expect(panel.style.getPropertyValue(PANEL_HEIGHT)).toBe('0px');
       expect(fake.reported('OnTransitionComplete')).toEqual([]);
 
       runFrame();
-      expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 1 }]);
+      expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
     });
 
     it('renders the cached size when a keyframe panel closes from auto', async () => {
@@ -317,13 +317,13 @@ describe('<Collapsible.Panel />', () => {
       globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
       const fake = createFakeTwin();
       const panel = createPanel({ open: true });
-      const handle = attachTo(panel, fake, { open: true, mounted: true, status: 'idle' });
+      const handle = attachTo(panel, fake, { open: true, mounted: true, status: 'idle', openRevision: 1 });
 
       panel.remove();
-      update(handle, { open: false, mounted: true, status: 'idle' });
+      update(handle, { open: false, mounted: true, status: 'idle', openRevision: 2 });
       expect(fake.reported('OnTransitionComplete')).toEqual([]);
-      update(handle, { open: false, mounted: true, status: 'ending' });
-      expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 1 }]);
+      update(handle, { open: false, mounted: true, status: 'ending', openRevision: 2 });
+      expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
 
       const replacement = createPanel({ open: true });
       update(handle, { open: true, mounted: true, status: 'starting' });
@@ -390,15 +390,15 @@ describe('the completion revision', () => {
   it('port: stamps the exit with the open revision it last received plus the open changes it applied since', async () => {
     const fake = createFakeTwin();
     const panel = createPanel({ open: true });
-    attachTo(panel, fake, { open: true, mounted: true, status: 'idle', keepMounted: true, openRevision: 4 });
+    attachTo(panel, fake, { open: true, mounted: true, status: 'idle', keepMounted: true, openRevision: 5 });
 
     await renderOpen(panel, false);
     await renderOpen(panel, true);
     await renderOpen(panel, false);
 
     expect(fake.reported('OnTransitionComplete')).toEqual([
-      { open: false, revision: 5 },
-      { open: false, revision: 7 },
+      { open: false, revision: 6 },
+      { open: false, revision: 8 },
     ]);
   });
 

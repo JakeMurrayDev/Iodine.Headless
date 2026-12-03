@@ -132,11 +132,11 @@ public sealed class TabsPanelTests : IDisposable
         await test.SelectAsync(cut, Tabs(cut)[0].Id!, "left");
         await test.SelectAsync(cut, Tabs(cut)[1].Id!, "right");
 
-        // The first deactivation's end: panel 0 attached at count 0, one change applied since.
-        await cut.InvokeAsync(() => test.TransitionsTwin(0).OnTransitionComplete("""{"open":false,"revision":1}"""));
+        // The first deactivation's end: panel 0 attached at count 1, the open state it was first shown in, one change applied since.
+        await cut.InvokeAsync(() => test.TransitionsTwin(0).OnTransitionComplete("""{"open":false,"revision":2}"""));
         Assert.Single(cut.FindAll("[data-testid=panel-0]"));
 
-        await cut.InvokeAsync(() => test.TransitionsTwin(0).OnTransitionComplete("""{"open":false,"revision":3}"""));
+        await cut.InvokeAsync(() => test.TransitionsTwin(0).OnTransitionComplete("""{"open":false,"revision":4}"""));
         Assert.Empty(cut.FindAll("[data-testid=panel-0]"));
     }
 

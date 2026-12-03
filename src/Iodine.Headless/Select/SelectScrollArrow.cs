@@ -156,7 +156,7 @@ internal sealed class SelectScrollArrowBehavior : IDisposable
         }
 
         Visible = visible;
-        openRevision++;
+        openRevision = OpenRevisions.Next(openRevision, visible);
         if (visible && !mounted)
         {
             // An arrow that becomes visible is created in its starting phase (TRN-ALG-01).

@@ -98,6 +98,7 @@ internal sealed class CollapsibleRootContext : ComponentStore<CollapsibleRootSto
         {
             // TRN-STA-02/13: an initially open root is mounted and idle, with no enter transition (animateInitialOpen false).
             (bool mounted, TransitionStatus? status) = TransitionStatusRules.Initial(open.Value, enableIdleState: true, animateInitialOpen: false);
+            openRevision = OpenRevisions.Next(openRevision, open.Value);
             SetState(State with { Open = open.Value, Disabled = disabled, Mounted = mounted, TransitionStatus = status });
             return;
         }
@@ -214,7 +215,7 @@ internal sealed class CollapsibleRootContext : ComponentStore<CollapsibleRootSto
     {
         if (State.Open != value)
         {
-            openRevision++;
+            openRevision = OpenRevisions.Next(openRevision, value);
         }
     }
 

@@ -457,10 +457,7 @@ public sealed class ToastRoot<TData> : PartBase<ToastRootState>
     {
         ToastObject<TData> toast = Current;
         bool open = toast.TransitionStatus != TransitionStatus.Ending;
-        if (open != countedOpen && initialized)
-        {
-            openRevision++;
-        }
+        openRevision = OpenRevisions.Next(openRevision, open);
 
         countedOpen = open;
         if (!initialized)

@@ -839,18 +839,23 @@ export function observeOpenInput(element: HTMLElement, selector: string, onChang
  * completion carries the last count of C#'s the module took (attach, `update`, `resync`) plus the changes of the open input
  * it applied since; C# drops one whose revision is not its count and sends the count back (`resync`).
  *
- * The count is a count of flips of the value the part renders, so its parity from the last count taken names C#'s open
- * state at any later count. A count travels in a message that can run ahead of the render batch of its last change (an
- * update the part sends from an after-render while another part's commit is still to render, or a `resync` sent at the
- * drop), or behind it (an input the options carry learns of a change from the update a round trip after its render), so
+ * The count is a count of flips of the value the part renders that starts at the part's first open state: it is odd while
+ * C# shows the part open and even while closed (the final review of 2026-12-03), so every count names C#'s open state on
+ * its own and no state the page showed is ever taken for C#'s. A count travels in a message that can run ahead of the
+ * render batch of its last change (an update the part sends from an after-render while another part's commit is still to
+ * render, or a `resync` sent at the drop), or behind it (an input the options carry learns of a change from the update a
+ * round trip after its render, or options built before the module's import, which the page's later batches overtook), so
  * the module takes a count only when its input shows the state the count names: until then the batches or the options
- * still to come move the input, and their changes count from the count already taken.
+ * still to come move the input, and their changes count from the count already taken. The attach's count is taken as it
+ * comes when the page shows its state and as the next count when it does not; a stamp that guess makes wrong is dropped,
+ * and the `resync` that answers the drop is taken once the page shows C#'s state, so no wrong count lasts.
  */
 export interface CompletionRevision {
   /** Counts a change of the open input since the last count taken. */
   openChanged(): void;
   /**
-   * Takes the attach's count and runs `apply`, which applies the open input of the render the element was attached in.
+   * Runs `apply`, which applies the open input of the render the element was attached in, and takes the attach's count:
+   * as it comes when the input shows the state the count names, and as the next count when it does not.
    */
   applyAt(revision: number, apply: () => void): void;
   /**
@@ -864,12 +869,19 @@ export interface CompletionRevision {
   /** Records a completion of one side and returns the revision it carries. */
   stamp(open: boolean): number;
   /**
-   * After a resync's {@link applyAt}: whether the last completion of the side, which C# dropped, stands under `revision`
+   * After a resync's {@link takeAt}: whether the last completion of the side, which C# dropped, stands under `revision`
    * because no open change was applied since; records the new revision when it does. The caller checks that the side
    * still holds and reports it again.
    */
   restamp(open: boolean, revision: number): boolean;
 }
+
+/**
+ * Whether C# shows the part open at a count: an odd count is open (the final review of 2026-12-03).
+ * @param revision C#'s count.
+ * @returns Whether the count names the open state.
+ */
+export const namesOpen = (revision: number): boolean => (revision & 1) === 1;
 
 /**
  * Creates the completion revision of one handle.
@@ -879,8 +891,6 @@ export interface CompletionRevision {
  */
 export function createCompletionRevision(initial: number, isOpen: () => boolean): CompletionRevision {
   let seen = initial;
-  // The open input when the count was taken: C#'s open state at that count.
-  let seenOpen = false;
   let since = 0;
   let changes = 0;
   // The revision of the last exit and enter completion reported, and the open changes counted then.
@@ -895,19 +905,18 @@ export function createCompletionRevision(initial: number, isOpen: () => boolean)
     },
     applyAt(revision, apply) {
       apply();
-      seen = revision;
+      // A page that shows the other state is one change from the count: past it (options built before a change the page
+      // already shows), or short of it (a commit whose batch follows), which the resync of the first drop corrects.
+      seen = isOpen() === namesOpen(revision) ? revision : revision + 1;
       since = 0;
-      seenOpen = isOpen();
     },
     takeAt(revision, apply) {
       apply();
-      const open = seenOpen !== ((revision - seen) % 2 !== 0);
-      if (isOpen() !== open) {
+      if (isOpen() !== namesOpen(revision)) {
         return false;
       }
       seen = revision;
       since = 0;
-      seenOpen = open;
       return true;
     },
     stamp(open) {

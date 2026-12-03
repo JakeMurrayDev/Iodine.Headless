@@ -150,6 +150,7 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>, IConsumerTa
             seeded = true;
             bool initialOpen = PopupLifecycleState.IsEffectivelyOpen(current.Disabled, openProp, defaultOpen);
             (bool mounted, TransitionStatus? status) = TransitionStatusRules.Initial(initialOpen, enableIdleState: false, animateInitialOpen: false);
+            SeedOpenRevision(initialOpen);
             SetState(TState.WithLifecycle(State, current with { Open = defaultOpen, OpenProp = openProp, Mounted = mounted, TransitionStatus = status }));
             return;
         }
@@ -457,7 +458,7 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>, IConsumerTa
 
         if (current.Lifecycle.EffectiveOpen != next.Lifecycle.EffectiveOpen)
         {
-            openRevision++;
+            openRevision = OpenRevisions.Next(openRevision, next.Lifecycle.EffectiveOpen);
             closedSinceBoundary |= current.Lifecycle.EffectiveOpen;
         }
 
@@ -466,6 +467,12 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>, IConsumerTa
 
     /// <summary>Asks the root for a render-batch boundary that no part's render will bring.</summary>
     protected void RequestBoundary() => BoundaryRequested?.Invoke();
+
+    // ADR 04 Amendments 2026-12-03 (the final review of the same day): the seeding writes the first open state without a
+    // write, so the count starts at that state's parity here.
+    /// <summary>Starts the count of open changes at the open state the store is seeded with.</summary>
+    /// <param name="open">The effective open state of the seeded record.</param>
+    private protected void SeedOpenRevision(bool open) => openRevision = OpenRevisions.Next(openRevision, open);
 
     /// <summary>Builds the record a committed open change writes, from the record the family's step returned.</summary>
     /// <param name="state">The record before the change.</param>

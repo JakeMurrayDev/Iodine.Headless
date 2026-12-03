@@ -15,7 +15,7 @@ public sealed class RadioIndicatorTests : IDisposable
     private const string IndicatorSelector = "[data-testid=indicator]";
 
     private static readonly string s_checkedAttach =
-        """{"open":true,"mounted":true,"enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false,"openSelector":"[data-checked]"}""";
+        """{"open":true,"mounted":true,"enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false,"openSelector":"[data-checked]","openRevision":1}""";
 
     private readonly RadioTestContext test = new();
 
@@ -107,11 +107,11 @@ public sealed class RadioIndicatorTests : IDisposable
         await test.ToggleAsync(cut, 0);
         await test.ToggleAsync(cut, 1);
 
-        // The first deselection's end: attached at count 0, one change applied since.
-        await cut.InvokeAsync(() => test.TransitionsTwin().OnTransitionComplete("""{"open":false,"revision":1}"""));
+        // The first deselection's end: attached at count 1, the open state it was first shown in, one change applied since.
+        await cut.InvokeAsync(() => test.TransitionsTwin().OnTransitionComplete("""{"open":false,"revision":2}"""));
         Assert.Single(cut.FindAll(IndicatorSelector));
 
-        await cut.InvokeAsync(() => test.TransitionsTwin().OnTransitionComplete("""{"open":false,"revision":3}"""));
+        await cut.InvokeAsync(() => test.TransitionsTwin().OnTransitionComplete("""{"open":false,"revision":4}"""));
         Assert.Empty(cut.FindAll(IndicatorSelector));
     }
 

@@ -149,11 +149,11 @@ public sealed class ItemIndicatorTests : IDisposable
         cut.Render(p => p.Add(x => x.Selected, false));
         TransitionsTwin twin = ((DotNetObjectReference<TransitionsTwin>)transitions.Invocations["attach"][^1].Arguments[2]!).Value;
 
-        // The first deselection's end: attached at count 0, one change applied since.
-        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":1}"""));
+        // The first deselection's end: attached at count 1, the open state it was first shown in, one change applied since.
+        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":2}"""));
         Assert.Single(cut.FindAll("span"));
 
-        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":3}"""));
+        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":4}"""));
         Assert.Empty(cut.FindAll("span"));
     }
 

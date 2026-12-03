@@ -177,6 +177,7 @@ public sealed class RadioIndicator : PartBase<RadioIndicatorState>
 
         // TRN-STA-13: checked at mount means mounted, without a 'starting' phase.
         countedOpen = Rendered;
+        openRevision = OpenRevisions.Next(openRevision, Rendered);
         (mounted, transitionStatus) = TransitionStatusRules.Initial(Rendered, enableIdleState: false, animateInitialOpen: false);
     }
 
@@ -271,7 +272,7 @@ public sealed class RadioIndicator : PartBase<RadioIndicatorState>
         if (open != countedOpen)
         {
             countedOpen = open;
-            openRevision++;
+            openRevision = OpenRevisions.Next(openRevision, open);
         }
 
         bool creating = open && !mounted && (!KeepMounted || transitionsHandle is null);

@@ -185,6 +185,7 @@ public sealed class CheckboxIndicator : PartBase<CheckboxIndicatorState>
 
         // CHK-ANI-02: open at mount means mounted, without a 'starting' phase.
         countedOpen = Rendered;
+        openRevision = OpenRevisions.Next(openRevision, Rendered);
         (mounted, transitionStatus) = TransitionStatusRules.Initial(Rendered, enableIdleState: false, animateInitialOpen: false);
     }
 
@@ -280,7 +281,7 @@ public sealed class CheckboxIndicator : PartBase<CheckboxIndicatorState>
         if (open != countedOpen)
         {
             countedOpen = open;
-            openRevision++;
+            openRevision = OpenRevisions.Next(openRevision, open);
         }
 
         bool creating = open && !mounted && (!KeepMounted || transitionsHandle is null);

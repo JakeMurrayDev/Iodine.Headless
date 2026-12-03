@@ -116,7 +116,7 @@ public sealed class CollapsibleTwinWiringTests : IDisposable
         string renderedStyle = cut.Find("#panel").GetAttribute("style")!;
 
         Assert.Equal(
-            """{"open":true,"mounted":true,"status":"idle","keepMounted":false,"hiddenUntilFound":false,"suppressOpenAnimation":true,"panelId":"panel","openSelector":"[data-open]","style":"color: red"}""",
+            """{"open":true,"mounted":true,"status":"idle","keepMounted":false,"hiddenUntilFound":false,"suppressOpenAnimation":true,"panelId":"panel","openSelector":"[data-open]","openRevision":1,"style":"color: red"}""",
             Assert.Single(host.AttachOptions(host.CollapsibleModule)));
         Assert.Equal("--collapsible-panel-height: auto; --collapsible-panel-width: auto; color: red; animation-name: none;", renderedStyle);
 
@@ -124,7 +124,7 @@ public sealed class CollapsibleTwinWiringTests : IDisposable
         cut.Find("button").Click();
         Assert.Equal(renderedStyle, cut.Find("#panel").GetAttribute("style"));
         Assert.Equal(
-            """{"open":false,"mounted":true,"status":"idle","keepMounted":false,"hiddenUntilFound":false,"suppressOpenAnimation":false,"panelId":"panel","openSelector":"[data-open]","openRevision":1,"style":"color: blue"}""",
+            """{"open":false,"mounted":true,"status":"idle","keepMounted":false,"hiddenUntilFound":false,"suppressOpenAnimation":false,"panelId":"panel","openSelector":"[data-open]","openRevision":2,"style":"color: blue"}""",
             host.UpdateOptions(host.CollapsibleHandle)[^1]);
     }
 
@@ -208,12 +208,12 @@ public sealed class CollapsibleTwinWiringTests : IDisposable
         cut.Find("button").Click();
         cut.Find("button").Click();
 
-        // The first close's end: attached at count 0, one change applied since.
-        cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":1}"""));
+        // The first close's end: attached at count 1, the open state it was first shown in, one change applied since.
+        cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":2}"""));
         Assert.True(cut.Instance.Context.State.Mounted);
         Assert.Single(cut.FindAll("[data-testid=panel]"));
 
-        cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":3}"""));
+        cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":4}"""));
         Assert.False(cut.Instance.Context.State.Mounted);
         Assert.Empty(cut.FindAll("[data-testid=panel]"));
     }

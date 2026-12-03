@@ -178,6 +178,7 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
 
         // TAB-ANI-02, TRN-STA-13: open at mount means mounted, without a 'starting' phase.
         open = root.IsActive(Value);
+        openRevision = OpenRevisions.Next(openRevision, open);
         (mounted, transitionStatus) = TransitionStatusRules.Initial(open, enableIdleState: false, animateInitialOpen: false);
     }
 
@@ -314,7 +315,7 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
 
         if (nextOpen != open)
         {
-            openRevision++;
+            openRevision = OpenRevisions.Next(openRevision, nextOpen);
         }
 
         open = nextOpen;

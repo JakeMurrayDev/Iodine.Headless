@@ -778,7 +778,7 @@ export function attach(
     current.dispose();
   };
 
-  // The options' open input is the state their count describes.
+  // Applies the options' open input, or the element's, which a count is taken against: its parity names C#'s open state.
   const apply = () => {
     const current = session.element;
     if (current !== null && current.isConnected) {

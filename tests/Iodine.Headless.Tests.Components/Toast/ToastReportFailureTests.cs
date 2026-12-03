@@ -50,10 +50,10 @@ public sealed class ToastReportFailureTests : IDisposable
         TransitionsTwin twin = await cut.InvokeAsync(() => ((DotNetObjectReference<TransitionsTwin>)transitions.Invocations["attach"][^1].Arguments[2]!).Value);
 
         // The first close's end: the update of that close carried count 1.
-        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":1}"""));
+        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":2}"""));
         Assert.Single(cut.FindComponents<ToastRoot<NoPayload>>());
 
-        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":3}"""));
+        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":4}"""));
         cut.WaitForAssertion(() => Assert.Empty(cut.FindComponents<ToastRoot<NoPayload>>()));
     }
 

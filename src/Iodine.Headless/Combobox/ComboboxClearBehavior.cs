@@ -176,6 +176,7 @@ internal sealed class ComboboxClearBehavior : IAsyncDisposable
         {
             initialized = true;
             visible = next;
+            openRevision = OpenRevisions.Next(openRevision, next);
             (mounted, status) = TransitionStatusRules.Initial(next, enableIdleState: false, animateInitialOpen: false);
             return;
         }
@@ -183,7 +184,7 @@ internal sealed class ComboboxClearBehavior : IAsyncDisposable
         if (next != visible)
         {
             visible = next;
-            openRevision++;
+            openRevision = OpenRevisions.Next(openRevision, next);
             ApplyVisibility();
         }
     }

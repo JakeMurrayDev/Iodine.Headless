@@ -1719,7 +1719,8 @@ function attachViewport(element: HTMLElement, initial: NavigationMenuOptions, me
   let wasOpen = isOpen(menu);
   // ADR 04 Amendments 2026-12-03 (the pre-release audit's popup F3): the revision the exit report carries.
   const revision = createCompletionRevision(options.openRevision ?? 0, () => wasOpen);
-  // The attach's count names the Root's open state the page shows now.
+  // The attach's count names the menu's open state by its parity; a page that shows the other state takes it as the next
+  // count, which a resync corrects (the final review of 2026-12-03).
   revision.applyAt(options.openRevision ?? 0, () => {});
   const onRootChange = () => {
     const open = isOpen(menu);

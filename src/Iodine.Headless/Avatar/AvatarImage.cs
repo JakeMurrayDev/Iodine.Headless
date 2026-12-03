@@ -443,7 +443,7 @@ public sealed class AvatarImage : PartBase<AvatarImageState>
         if (open != countedOpen)
         {
             countedOpen = open;
-            openRevision++;
+            openRevision = OpenRevisions.Next(openRevision, open);
         }
 
         if (KeepMounted)

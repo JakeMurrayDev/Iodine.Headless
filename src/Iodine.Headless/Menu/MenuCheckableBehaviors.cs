@@ -491,12 +491,13 @@ internal sealed class MenuItemIndicatorBehavior : IAsyncDisposable
         this.item = item ?? throw (radio ? MenuParts.MissingRadioItem(familyName) : MenuParts.MissingCheckboxItem(familyName));
         mounted = item.Checked;
         countedOpen = item.Checked;
+        openRevision = OpenRevisions.Next(openRevision, item.Checked);
         subscription = item.Subscribe(() =>
         {
             if (this.item.Checked != countedOpen)
             {
                 countedOpen = this.item.Checked;
-                openRevision++;
+                openRevision = OpenRevisions.Next(openRevision, countedOpen);
             }
 
             mounted |= this.item.Checked;

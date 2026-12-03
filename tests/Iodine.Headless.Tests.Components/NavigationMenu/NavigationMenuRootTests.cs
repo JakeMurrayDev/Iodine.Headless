@@ -358,15 +358,15 @@ public sealed class NavigationMenuRootTests : IDisposable
         TransitionsTwin popup = await cut.InvokeAsync(() => TransitionsProbes.TwinOf(transitions, cut.FindComponent<NavigationMenuPopup>().Instance.Element!.Value));
         TransitionsTwin content = await cut.InvokeAsync(() => TransitionsProbes.TwinOf(transitions, ContentOf(cut, "content-item-1").Element!.Value));
 
-        // The first close's end: each attached at count 0 (open at mount), one change applied since.
-        await cut.InvokeAsync(() => content.OnTransitionComplete("""{"open":false,"revision":1}"""));
-        await cut.InvokeAsync(() => popup.OnTransitionComplete("""{"open":false,"revision":1}"""));
+        // The first close's end: each attached at count 1, the open state it was first shown in (open at mount), one change applied since.
+        await cut.InvokeAsync(() => content.OnTransitionComplete("""{"open":false,"revision":2}"""));
+        await cut.InvokeAsync(() => popup.OnTransitionComplete("""{"open":false,"revision":2}"""));
         Assert.True(cut.Instance.Root!.Store.State.Mounted);
         Assert.NotEmpty(cut.FindAll("[data-testid=\"content-item-1\"]"));
         Assert.DoesNotContain(false, cut.Instance.Completions);
 
-        await cut.InvokeAsync(() => content.OnTransitionComplete("""{"open":false,"revision":3}"""));
-        await cut.InvokeAsync(() => popup.OnTransitionComplete("""{"open":false,"revision":3}"""));
+        await cut.InvokeAsync(() => content.OnTransitionComplete("""{"open":false,"revision":4}"""));
+        await cut.InvokeAsync(() => popup.OnTransitionComplete("""{"open":false,"revision":4}"""));
         cut.WaitForAssertion(() => Assert.False(cut.Instance.Root!.Store.State.Mounted));
     }
 
@@ -389,12 +389,12 @@ public sealed class NavigationMenuRootTests : IDisposable
         await cut.Instance.SetValueAsync(null);
         NavigationMenuTwin twin = cut.FindComponent<NavigationMenuViewport>().Instance.ModuleTwin;
 
-        // The first close's end: attached at count 0 (open at mount), one change applied since.
-        await cut.InvokeAsync(() => twin.OnExitComplete("""{"revision":1}"""));
+        // The first close's end: attached at count 1, the open state it was first shown in (open at mount), one change applied since.
+        await cut.InvokeAsync(() => twin.OnExitComplete("""{"revision":2}"""));
         Assert.True(cut.Instance.Root!.Store.State.Mounted);
         Assert.DoesNotContain(false, cut.Instance.Completions);
 
-        await cut.InvokeAsync(() => twin.OnExitComplete("""{"revision":3}"""));
+        await cut.InvokeAsync(() => twin.OnExitComplete("""{"revision":4}"""));
         cut.WaitForAssertion(() => Assert.False(cut.Instance.Root!.Store.State.Mounted));
         Assert.Equal([false], cut.Instance.Completions);
     }

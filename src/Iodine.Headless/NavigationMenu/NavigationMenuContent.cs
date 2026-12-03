@@ -199,6 +199,7 @@ public sealed class NavigationMenuContent : PartBase<NavigationMenuContentState>
         base.OnInitialized();
         mounted = IsOpen;
         renderedOpen = mounted;
+        openRevision = OpenRevisions.Next(openRevision, renderedOpen);
         status = mounted ? TransitionStatus.Starting : null;
     }
 
@@ -225,7 +226,7 @@ public sealed class NavigationMenuContent : PartBase<NavigationMenuContentState>
         if (open != renderedOpen)
         {
             renderedOpen = open;
-            openRevision++;
+            openRevision = OpenRevisions.Next(openRevision, open);
         }
 
         // NAV-STA-12: an open Content mounts and starts, whichever of the Item and the popup changed last.

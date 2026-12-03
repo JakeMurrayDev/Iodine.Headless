@@ -337,13 +337,14 @@ public sealed class FieldError : PartBase<FieldErrorState>
             // FLD-ANI-05: a message rendered in the part's first render mounts without 'starting'.
             evaluated = true;
             rendered = nextRendered;
+            openRevision = OpenRevisions.Next(openRevision, rendered);
             (mounted, transitionStatus) = TransitionStatusRules.Initial(rendered, enableIdleState: false, animateInitialOpen: false);
             changed = true;
         }
         else if (nextRendered != rendered)
         {
             rendered = nextRendered;
-            openRevision++;
+            openRevision = OpenRevisions.Next(openRevision, rendered);
             ApplyOpenState();
             changed = true;
         }

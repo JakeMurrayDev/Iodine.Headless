@@ -130,6 +130,7 @@ internal class PopupStore<TState, TPayload> : PopupLifecycleStore<TState>, IPopu
             // transition (PSH-ANI-02, TRN-STA-02); a root disabled from its first render is not (TIP-STA-02, TIP-EDGE-10).
             bool initialOpen = PopupStoreState<TPayload>.IsEffectivelyOpen(current.Disabled, openProp, defaultOpen);
             (bool mounted, TransitionStatus? status) = TransitionStatusRules.Initial(initialOpen, enableIdleState: false, animateInitialOpen: false);
+            SeedOpenRevision(initialOpen);
             SetState(TState.WithPopup(State, current with
             {
                 Lifecycle = current.Lifecycle with { Open = defaultOpen, OpenProp = openProp, Mounted = mounted, TransitionStatus = status },

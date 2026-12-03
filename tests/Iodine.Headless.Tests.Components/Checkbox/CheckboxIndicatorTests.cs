@@ -52,7 +52,7 @@ public sealed class CheckboxIndicatorTests : IDisposable
         IElement indicator = cut.Find(IndicatorSelector);
         Assert.False(indicator.HasAttribute("data-starting-style"));
         Assert.Equal(
-            $$"""{"open":true,"mounted":true,"enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false,"openSelector":"{{OpenSelector}}"}""",
+            $$"""{"open":true,"mounted":true,"enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false,"openSelector":"{{OpenSelector}}","openRevision":1}""",
             Assert.Single(test.TransitionsAttaches));
     }
 
@@ -183,11 +183,11 @@ public sealed class CheckboxIndicatorTests : IDisposable
         await test.ToggleAsync(cut, true);
         await test.ToggleAsync(cut, false);
 
-        // The first uncheck's end: attached at count 0, one change applied since.
-        await cut.InvokeAsync(() => test.TransitionsTwin().OnTransitionComplete("""{"open":false,"revision":1}"""));
+        // The first uncheck's end: attached at count 1, the open state it was first shown in, one change applied since.
+        await cut.InvokeAsync(() => test.TransitionsTwin().OnTransitionComplete("""{"open":false,"revision":2}"""));
         Assert.Single(cut.FindAll(IndicatorSelector));
 
-        await cut.InvokeAsync(() => test.TransitionsTwin().OnTransitionComplete("""{"open":false,"revision":3}"""));
+        await cut.InvokeAsync(() => test.TransitionsTwin().OnTransitionComplete("""{"open":false,"revision":4}"""));
         Assert.Empty(cut.FindAll(IndicatorSelector));
     }
 

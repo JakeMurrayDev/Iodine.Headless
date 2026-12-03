@@ -391,10 +391,10 @@ public sealed class FieldErrorTests : IDisposable
 
         // The first close's end: the update of that close carried count 1.
         TransitionsTwin twin = Assert.Single(host.LiveTransitionsTwins());
-        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":1}"""));
+        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":2}"""));
         Assert.Single(cut.FindAll("[data-testid=error]"));
 
-        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":3}"""));
+        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":4}"""));
         Assert.Empty(cut.FindAll("[data-testid=error]"));
     }
 

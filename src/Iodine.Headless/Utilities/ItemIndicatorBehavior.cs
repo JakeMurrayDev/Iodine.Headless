@@ -92,6 +92,7 @@ internal sealed class ItemIndicatorBehavior
     {
         Selected = selected;
         KeepMounted = keepMounted;
+        openRevision = OpenRevisions.Next(openRevision, selected);
         (mounted, status) = TransitionStatusRules.Initial(selected, enableIdleState: false, animateInitialOpen: false);
     }
 
@@ -107,7 +108,7 @@ internal sealed class ItemIndicatorBehavior
         KeepMounted = keepMounted;
         if (selectionChanged)
         {
-            openRevision++;
+            openRevision = OpenRevisions.Next(openRevision, selected);
             ApplyOpenState();
         }
 

@@ -9,8 +9,11 @@ namespace Iodine.Headless.Tests.Events;
 /// request sequence of ADR 05 §2 (EVD-ALG-03, EVD-STA-04/08, EVD-EVT-04..09, ADR 05 Amendments 2026-10-18 item 2).
 /// <c>TestComponent</c> is a fake part that hands its <see cref="ParameterView"/> to <see cref="Controlled{T}"/> as its
 /// <c>SetParametersAsync</c> would; <c>setProps</c> is a second parameter set. Base UI prefixes its messages with
-/// <c>Base UI: </c>; the port logs the text alone through the part's logger.
+/// <c>Base UI: </c>; the port logs the text alone through the part's logger. One title turns the process-wide development
+/// warnings switch off, so the class runs in the non-parallel <see cref="DevelopmentWarningsOffCollection"/>, where no other
+/// test can write a warning meanwhile.
 /// </summary>
+[Collection(DevelopmentWarningsOffCollection.Name)]
 public sealed class ControlledTests
 {
     private const string UncontrolledToControlled =

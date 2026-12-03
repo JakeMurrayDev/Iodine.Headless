@@ -436,3 +436,23 @@ describe('the completion revision', () => {
     ]);
   });
 });
+
+// The review of 2026-12-03: while no element is left (a render function withheld it), the open input is the options, and
+// the update that carries a reopen follows its render a round trip later, after a `resync` that names it.
+describe('the completion revision without an element', () => {
+  type ResyncHandle = TwinHandle & { resync(revision: number): void };
+
+  it('port: a resync that names a reopen still on its way reports nothing while no element is left', async () => {
+    const fake = createFakeTwin();
+    const panel = createPanel({ open: true });
+    const handle = attachTo(panel, fake, { open: true, mounted: true, status: 'idle', openRevision: 1 }) as ResyncHandle;
+    panel.remove();
+    update(handle, { open: false, mounted: true, status: 'ending', openRevision: 2 });
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
+
+    handle.resync(3);
+    await flushTasks();
+
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
+  });
+});

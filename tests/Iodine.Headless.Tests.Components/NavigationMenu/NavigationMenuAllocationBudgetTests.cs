@@ -85,6 +85,25 @@ public sealed class NavigationMenuAllocationBudgetTests : IDisposable
         AllocationSampler.AssertWithinBudget(allocated, RerenderBudgetBytes, "a re-render");
     }
 
+    // The review of 2026-12-03 (ADR 04 Amendments 2026-12-03): the inline Viewport target's exit report carries its open
+    // revision, read from the payload without a record per report, as the report allocated nothing before it carried one.
+    [Fact(DisplayName = "port: the inline Viewport target's exit report allocates nothing")]
+    [Trait("Requirement", "ADR16-7")]
+    [Trait("Requirement", "NAV-EVT-07")]
+    public void The_inline_viewport_targets_exit_report_allocates_nothing()
+    {
+        NavigationMenuTwin twin = new(test.Context.JSInterop.JSRuntime) { OpenRevision = static () => 3 };
+        int completed = 0;
+        twin.ExitCompleted += () => completed++;
+        const string Payload = """{"revision":3}""";
+        twin.OnExitComplete(Payload);
+
+        long allocated = AllocationSampler.LeastOfFive(() => twin.OnExitComplete(Payload));
+
+        Assert.Equal(6, completed);
+        AllocationSampler.AssertWithinBudget(allocated, 0, "an exit report");
+    }
+
     private static NavigationMenuTrigger TriggerOf(IRenderedComponent<NavigationMenuRoot<string>> cut, string testId) =>
         cut.FindComponents<NavigationMenuTrigger>()
             .Single(trigger => (string?)trigger.Instance.AdditionalAttributes?["data-testid"] == testId)

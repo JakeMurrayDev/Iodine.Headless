@@ -1401,6 +1401,90 @@ describe('the completion revision', () => {
   });
 });
 
+// The review of 2026-12-03 (ADR 04 Amendments 2026-12-03). A part whose open input is the options (Avatar's preload image,
+// Field.Error, the Toast root) learns of a reopen from the update that follows the reopen's render a round trip later, while
+// C#'s `resync` for a dropped exit leaves at the drop: it can arrive first. The count is a count of flips, so its parity from
+// the last count the module applied names C#'s open state; a dropped report stands only when the page shows that state.
+describe('the completion revision of an options input', () => {
+  it('port: a resync that names a reopen still on its way reports nothing, and the reopen then opens', async () => {
+    const fake = createFakeTwin();
+    const element = createElement();
+    const handle = attachTo(element, fake, { open: true, mounted: true, openRevision: 1 }) as TransitionsTwinHandle;
+    update(handle, { open: false, openRevision: 2 });
+    await flushTasks();
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
+
+    // C# committed the reopen (count 3) before the exit report arrived: it dropped the report and sent resync(3) at once;
+    // the update that carries the reopen is still on its way.
+    handle.resync(3);
+    await flushTasks();
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
+
+    update(handle, { open: true, openRevision: 3 });
+    await flushTasks();
+    expect(element.hasAttribute('hidden')).toBe(false);
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
+  });
+
+  it('port: a resync that names the state the options show reports the dropped exit again at once', async () => {
+    const fake = createFakeTwin();
+    const element = createElement();
+    const handle = attachTo(element, fake, { open: true, mounted: true, openRevision: 1 }) as TransitionsTwinHandle;
+    update(handle, { open: false, openRevision: 2 });
+    await flushTasks();
+
+    // C# counted a reopen and a close the options never carried (count 4, closed): no update follows.
+    handle.resync(4);
+    await flushTasks();
+
+    expect(fake.reported('OnTransitionComplete')).toEqual([
+      { open: false, revision: 2 },
+      { open: false, revision: 4 },
+    ]);
+  });
+});
+
+// The review of 2026-12-03. On WebAssembly C# runs inside the exit report: a consumer that reopens from
+// OnOpenChangeComplete(false) commits, renders and sends the reopen's update before the report returns, while the machine is
+// still in the pass that reported. That open belongs to the update's count, and the enter completes once, as Base UI's does.
+describe('a reopen inside the exit report', () => {
+  it('port: a reopen C# commits inside the exit report counts within its update and completes the enter once', async () => {
+    const fake = createFakeTwin();
+    const element = createElement();
+    element.toggleAttribute('data-open', true);
+    const options: Partial<TransitionsOptions> = { openSelector: '[data-open]', reportOpenComplete: true };
+    let handle: TwinHandle | null = null;
+    const original = fake.twin.invokeMethodAsync.bind(fake.twin);
+    let reopened = false;
+    fake.twin.invokeMethodAsync = <T,>(method: string, ...args: unknown[]): Promise<T> => {
+      const result = original<T>(method, ...args);
+      const payload = JSON.parse(args[0] as string) as { open?: boolean };
+      if (method === 'OnTransitionComplete' && payload.open === false && !reopened) {
+        // C# accepts the exit (count 2), the consumer reopens (count 3), and the render and its update run inside the report.
+        reopened = true;
+        element.toggleAttribute('data-open', true);
+        update(handle!, { ...options, open: true, mounted: false, openRevision: 3 });
+      }
+      return result;
+    };
+    handle = attachTo(element, fake, { ...options, open: true, mounted: true, openRevision: 1 });
+    await flushTasks();
+    element.toggleAttribute('data-open', false);
+    await flushTasks();
+    await flushTasks();
+
+    expect(fake.reported('OnTransitionComplete')).toEqual([
+      { open: true, revision: 1 },
+      { open: false, revision: 2 },
+      { open: true, revision: 3 },
+    ]);
+
+    (handle as TransitionsTwinHandle).resync(3);
+    await flushTasks();
+    expect(fake.reported('OnTransitionComplete')).toHaveLength(3);
+  });
+});
+
 describe('hidden until found', () => {
   const untilFound: Partial<TransitionsOptions> = { keepMounted: true, hiddenUntilFound: true, revealOnBeforeMatch: true };
 

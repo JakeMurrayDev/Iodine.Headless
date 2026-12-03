@@ -11,6 +11,9 @@ internal sealed record PopoverSpec
 
     public bool DefaultOpen { get; init; }
 
+    // The review of the open markers (2026-12-03): attributes the consumer passes the Positioner.
+    public IReadOnlyDictionary<string, object>? PositionerAttributes { get; init; }
+
     public ModalValue? Modal { get; init; }
 
     public bool TriggerIdSupplied { get; init; }
@@ -207,6 +210,7 @@ internal static class PopoverTree
 
             b.OpenComponent<PopoverPositioner>(0);
             b.AddComponentParameter(1, "data-testid", "positioner");
+            b.AddMultipleAttributes(3, spec.PositionerAttributes);
             b.AddComponentParameter(2, nameof(PopoverPositioner.ChildContent), (RenderFragment)(p =>
             {
                 p.OpenComponent<PopoverPopup>(0);

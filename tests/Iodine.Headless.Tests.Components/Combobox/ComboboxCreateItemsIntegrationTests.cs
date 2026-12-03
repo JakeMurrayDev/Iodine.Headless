@@ -967,6 +967,41 @@ public sealed class ComboboxCreateItemsIntegrationTests : IDisposable
         Assert.Equal([1, 2, 3], cut.Instance.Highlighted.Skip(before));
     }
 
+    // The review of the move queue (2026-12-03), item 1: the composite module reports a move made before it had C#'s close
+    // clear under the revision it was made under (decision 6), and the list's mirror rejects a report older than its
+    // request, so a closed Combobox raises no OnItemHighlighted for keys the module could not report before the close.
+    [Fact(DisplayName = "port: a highlight report of moves made before the close's clear raises no OnItemHighlighted on the closed Combobox")]
+    [Trait("Requirement", "CMB-EVT-05")]
+    [Trait("Requirement", "CMP-STA-32")]
+    [Trait("Requirement", "CMP-EVT-04")]
+    public async Task A_highlight_report_of_moves_made_before_the_close_raises_no_OnItemHighlighted()
+    {
+        IRenderedComponent<ComboboxTypedHarness<int>> cut = Render<int>(new() { ["Items"] = UserItems(s_users), ["Virtualized"] = true, ["DefaultOpen"] = true }, p => p
+            .Add(x => x.ItemText, UserName)
+            .Add(x => x.Window, 1)
+            .Add(x => x.WithTrigger, true));
+        await cut.HighlightAsync(test, 0, "Alice");
+        Assert.Equal(1, cut.Instance.Highlighted[^1]);
+        string triggerId = cut.Find("[data-testid=trigger]").Id!;
+        JSRuntimeInvocation trigger = test.Snap(test.Interactions, "attach").Last(invocation => invocation.Arguments[1] is string json && json.Contains("\"triggerId\":\"" + triggerId + "\"", StringComparison.Ordinal));
+        InteractionsTwin interactions = ((DotNetObjectReference<InteractionsTwin>)trigger.Arguments[2]!).Value;
+        await cut.InvokeAsync(() => interactions.OnRequest($$"""{"open":false,"reason":"trigger-press","event":{{ComboboxTestContext.Click}},"triggerId":"{{triggerId}}"}"""));
+        await cut.InvokeAsync(() => cut.Instance.Root!.Store.CompleteTransitionAsync(false));
+        Assert.False(cut.Instance.Root!.Store.IsOpen);
+        // The close's clear: a request with no index (null is not written).
+        Assert.Contains(test.Snap(test.CompositeHandle, "update"), update => update.Arguments[0] is string json && json.Contains("\"highlight\":{\"revision\":", StringComparison.Ordinal));
+        int before = cut.Instance.Highlighted.Count;
+        string key = ComboboxTestContext.Key("ArrowDown");
+        string json = $$"""[{"index":1,"itemId":null,"event":{{key}},"revision":0,"act":2},{"index":2,"itemId":null,"event":{{key}},"revision":0,"act":3}]""";
+        // The list unmounted with the close, so the report comes through the input's handle of the list.
+        JSRuntimeInvocation attach = test.Snap(test.Composite, "attach").Last(invocation => invocation.Arguments[1] is string options && options.Contains("\"virtual\":true", StringComparison.Ordinal) && !options.Contains("\"floating\":{", StringComparison.Ordinal));
+        CompositeTwin twin = ((DotNetObjectReference<CompositeTwin>)attach.Arguments[2]!).Value;
+
+        await cut.InvokeAsync(() => twin.OnListHighlight(json));
+
+        Assert.Equal(before, cut.Instance.Highlighted.Count);
+    }
+
     private static ComboboxItemCollection<User, int> UserItems(User[] users) => ComboboxItems.Create<User, int>(users, user => user.Id, user => user.Name);
 
     private static ComboboxItemCollection<ApiUser, string> ApiUserItems(ApiUser[] users) => ComboboxItems.Create<ApiUser, string>(users, user => user.Id, user => user.Name);

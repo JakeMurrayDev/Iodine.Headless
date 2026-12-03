@@ -3502,14 +3502,14 @@ describe('highlightListEdge (port)', () => {
   }
 
   function movesSince(harness: ListHarness, before: number): Array<[number | null, string | null, string | undefined]> {
+    return reportsSince(harness, before).map((report) => [report.index, report.itemId, report.event?.key ?? undefined]);
+  }
+
+  function reportsSince(harness: ListHarness, before: number): CompositeListHighlightReport[] {
     return harness.reports
       .slice(before)
       .filter((report) => report.method === LIST_HIGHLIGHT_REPORT)
-      .flatMap((report) => (Array.isArray(report.payload) ? report.payload : [report.payload]))
-      .map((move) => {
-        const report = move as unknown as CompositeListHighlightReport;
-        return [report.index, report.itemId, report.event?.key];
-      });
+      .flatMap((report) => (Array.isArray(report.payload) ? report.payload : [report.payload])) as unknown as CompositeListHighlightReport[];
   }
 
   it('port: moves into slots a virtualized list has not registered, committed against a stale registry, are each reported at their index', async () => {
@@ -3576,6 +3576,126 @@ describe('highlightListEdge (port)', () => {
       [3, null, 'ArrowDown'],
       [2, two.id, 'ArrowUp'],
     ]);
+  });
+
+  // The review of the move queue (2026-12-03), item 1: Base UI reported the keys while the list was open; the module can no
+  // longer report them before the close, and reported after it, C# would raise OnItemHighlighted on a closed list.
+  it('port: a close drops the moves waiting for the registry, and the close reports its clear at once', async () => {
+    const harness = windowedList();
+    await waitFor(() => {
+      expect(descendantOf(harness.reference)).toBe(harness.item(2).id);
+    });
+    harness.item(0).remove();
+    const before = harness.reports.length;
+    keyDown(harness.reference, 'ArrowDown');
+    keyDown(harness.reference, 'ArrowDown');
+    await nextTask();
+
+    harness.setOpen(false);
+    await nextTask();
+    expect(movesSince(harness, before)).toEqual([[null, null, undefined]]);
+
+    harness.update({});
+    await nextTask();
+    expect(movesSince(harness, before)).toEqual([[null, null, undefined]]);
+  });
+
+  // Item 1: decision 6's revision rule. A move made before the module had C#'s request answers the older request; C#
+  // rejects it, as it rejects every report made before the module had its request, and the module's act rule then reports
+  // the highlight it keeps under the request's revision.
+  it('port: a move made before a C# highlight request reports the revision it was made under', async () => {
+    const harness = windowedList();
+    await waitFor(() => {
+      expect(descendantOf(harness.reference)).toBe(harness.item(2).id);
+    });
+    harness.item(0).remove();
+    const before = harness.reports.length;
+    keyDown(harness.reference, 'ArrowDown');
+    await nextTask();
+
+    harness.update({ highlight: { index: null, revision: 2, act: 0 } });
+    await nextTask();
+
+    expect(reportsSince(harness, before).map((report) => [report.index, report.event?.key ?? undefined, report.revision])).toEqual([
+      [3, 'ArrowDown', 1],
+      [3, undefined, 2],
+    ]);
+  });
+
+  // Item 1: one move per item of the list at most; more in one stale window went round the whole list.
+  it('port: the moves waiting for the registry are at most one per item of the list, the oldest dropped', async () => {
+    const harness = windowedList();
+    const two = harness.item(2);
+    await waitFor(() => {
+      expect(descendantOf(harness.reference)).toBe(two.id);
+    });
+    harness.item(0).remove();
+    const before = harness.reports.length;
+    for (let count = 0; count < 4; count += 1) {
+      keyDown(harness.reference, 'ArrowDown');
+      keyDown(harness.reference, 'ArrowUp');
+    }
+    await nextTask();
+
+    harness.update({});
+    await nextTask();
+
+    expect(movesSince(harness, before)).toEqual([
+      [3, null, 'ArrowDown'],
+      [2, two.id, 'ArrowUp'],
+      [3, null, 'ArrowDown'],
+      [2, two.id, 'ArrowUp'],
+      [3, null, 'ArrowDown'],
+      [2, two.id, 'ArrowUp'],
+    ]);
+  });
+
+  // Item 4: a slot the list has rendered by the time its registry catches up names its item, so C#'s mirror does not see
+  // the highlight leave every item meanwhile.
+  it('port: a move into a slot the list renders before its registry catches up is reported with the slot\'s item', async () => {
+    const harness = windowedList();
+    await waitFor(() => {
+      expect(descendantOf(harness.reference)).toBe(harness.item(2).id);
+    });
+    harness.item(0).remove();
+    const before = harness.reports.length;
+    keyDown(harness.reference, 'ArrowDown');
+    keyDown(harness.reference, 'ArrowDown');
+    await nextTask();
+
+    harness.setItems(['1', '2', '3']);
+    await nextTask();
+
+    const three = harness.item(2);
+    expect(three.textContent).toBe('3');
+    expect(movesSince(harness, before)).toEqual([
+      [3, three.id, 'ArrowDown'],
+      [4, null, 'ArrowDown'],
+    ]);
+  });
+
+  // Item 5: Base UI's key never reached an item that had left its committed list; its item change then reports the item at
+  // the index with no event (AriaCombobox.tsx:1198-1227).
+  it('port: a move to an item that leaves the list before its registry catches up is dropped, and the item now at its index is reported with no event', async () => {
+    const harness = app({ reference: 'input', items: ['one', 'two', 'three', 'four'], list: { virtual: true }, session: { open: true } });
+    harness.reference.focus();
+    keyDown(harness.reference, 'ArrowDown');
+    await waitFor(() => {
+      expect(descendantOf(harness.reference)).toBe(harness.item(0).id);
+    });
+    const [two, three, four] = [harness.item(1), harness.item(2), harness.item(3)];
+    four.remove();
+    const before = harness.reports.length;
+    keyDown(harness.reference, 'ArrowDown');
+    await waitFor(() => {
+      expect(descendantOf(harness.reference)).toBe(two.id);
+    });
+    two.remove();
+
+    harness.update({});
+    await nextTask();
+
+    expect(movesSince(harness, before)).toEqual([[1, three.id, undefined]]);
   });
 
   // MenuFilterSubmenuRoot.tsx:47-49 (the orchestrator's 2026-11-12 grant): leaving a filterable submenu highlights its

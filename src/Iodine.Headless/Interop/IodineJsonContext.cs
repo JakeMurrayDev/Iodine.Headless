@@ -49,6 +49,7 @@ namespace Iodine.Headless.Interop;
 [JsonSerializable(typeof(CompositeKeyHandled))]
 [JsonSerializable(typeof(CompositeItemsChange))]
 [JsonSerializable(typeof(CompositeListHighlight))]
+[JsonSerializable(typeof(CompositeListHighlight[]))]
 [JsonSerializable(typeof(CompositeListOpenRequest))]
 [JsonSerializable(typeof(CompositeListMatch))]
 [JsonSerializable(typeof(CompositeListLabels))]

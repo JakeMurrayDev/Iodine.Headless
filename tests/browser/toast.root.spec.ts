@@ -1,4 +1,4 @@
-import { test, expect, holdCircuit } from './helpers';
+import { test, expect, exitCompletion, holdCircuit, watchCircuit } from './helpers';
 import { addToast, centreOf, mouseSwipe, openToast, recorded } from './toast.helpers';
 
 // Toast.Root's [L4] rows (docs/components/toast.md §5.2, §6.1, §6.2, §9; issue 280, M6 track 9b): the swipe with the real
@@ -368,5 +368,40 @@ test.describe('Toast.Root', () => {
     await expect(page.locator('[data-toast-id]')).toHaveCount(0);
     expect(await recorded(fixture, 'data-closed')).toEqual(['save', 'save']);
     expect(await recorded(fixture, 'data-removed')).toEqual(['save']);
+  });
+
+  // The review of 2026-12-03 (ADR 04 Amendments 2026-12-03): the title above with the re-add and the second close
+  // committed before the page acknowledges their batches, so on Server both reach the Root's after-render together, its
+  // open input as the `transitions` module last received it and its open revision two ahead. The after-render's fast path
+  // compared the input alone and sent nothing; the module stamped the exit with the count of the first close, which C#
+  // dropped and answered with `resync`, a message down and a second exit report up. The page's render acknowledgements are
+  // held from the re-add to the second close, and the circuit's messages are counted. Before the completion revision no
+  // report was dropped, so against such a base the title is a coverage run (`@coverage-server`).
+  test('port: a re-add and a second close that reach the after-render together cost no dropped exit report', { tag: '@coverage-server' }, async ({ page, mode }) => {
+    test.skip(mode === 'wasm', 'WebAssembly has no circuit to hold or count: each after-render runs inside its dispatch.');
+    const circuit = await watchCircuit(page);
+    const fixture = await openToast(page, mode, { id: 'save', animated: '1', animations: '1', toastTimeout: '0' });
+    const root = await addToast(page);
+    await expect(root).not.toHaveAttribute('data-starting-style');
+    await page.getByTestId('close-newest').click();
+    await expect(root).toHaveAttribute('data-ending-style', '');
+
+    circuit.holdAcknowledgements();
+    await page.getByTestId('add').click();
+    await page.getByTestId('close-newest').click();
+    await page.locator('[data-sync-button]').dispatchEvent('click');
+    await expect(fixture).toHaveAttribute('data-sync', '1');
+    expect(circuit.release()).toBeGreaterThanOrEqual(3);
+    // The after-renders the acknowledgements let run send what they send before the next batch reaches the page.
+    await page.locator('[data-sync-button]').dispatchEvent('click');
+    await expect(fixture).toHaveAttribute('data-sync', '2');
+    await expect(root).toHaveAttribute('data-ending-style', '');
+
+    await root.evaluate((element) => element.getAnimations().forEach((animation) => animation.finish()));
+    await expect(page.locator('[data-toast-id]')).toHaveCount(0);
+    expect(await recorded(fixture, 'data-closed')).toEqual(['save', 'save']);
+    expect(await recorded(fixture, 'data-removed')).toEqual(['save']);
+    expect(circuit.received((text) => text.includes('resync'))).toBe(0);
+    expect(circuit.sent(exitCompletion)).toBe(1);
   });
 });

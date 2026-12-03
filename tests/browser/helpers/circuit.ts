@@ -120,6 +120,66 @@ function splitMessages(frame: Buffer): Buffer[] {
 }
 
 
+/** A count of the Server circuit's messages each way, with a hold on the page's render acknowledgements (`watchCircuit`). */
+export interface CircuitWatch {
+  /** The page's messages to the circuit that `matches` accepts, from the navigation on, held ones included. */
+  sent(matches: (text: string) => boolean): number;
+  /** The circuit's messages to the page that `matches` accepts, from the navigation on; each SignalR message of a frame counts once. */
+  received(matches: (text: string) => boolean): number;
+  /** Holds the page's render acknowledgements (`OnRenderCompleted`) from now on, so C#'s after-renders wait for `release()`. */
+  holdAcknowledgements(): void;
+  /** Sends the held acknowledgements in their order and holds no more; returns how many were held. */
+  release(): number;
+}
+
+/**
+ * Counts the Server circuit's messages each way and, once armed, holds the page's render acknowledgements: on Server a
+ * part's after-render runs when the page acknowledges the batch, so the renders C# commits while they are held reach their
+ * after-renders together, as on a busy circuit (the review of 2026-12-03, ADR 04 Amendments 2026-12-03). Call it before the
+ * page's first navigation; on WebAssembly there is no circuit, nothing is counted and nothing is held.
+ */
+export async function watchCircuit(page: Page): Promise<CircuitWatch> {
+  const up: string[] = [];
+  const down: string[] = [];
+  let holding = false;
+  const held: (string | Buffer)[] = [];
+  let send: ((message: string | Buffer) => void) | null = null;
+  await page.routeWebSocket(/_blazor/, (socket) => {
+    const server = socket.connectToServer();
+    send = (message) => server.send(message);
+    socket.onMessage((message) => {
+      const text = textOf(message);
+      up.push(text);
+      if (holding && text.includes('OnRenderCompleted')) {
+        held.push(message);
+        return;
+      }
+      server.send(message);
+    });
+    server.onMessage((frame) => {
+      for (const message of typeof frame === 'string' ? [frame] : splitMessages(frame)) {
+        down.push(textOf(message));
+      }
+      socket.send(frame);
+    });
+  });
+  return {
+    sent: (matches) => up.filter(matches).length,
+    received: (matches) => down.filter(matches).length,
+    holdAcknowledgements: () => {
+      holding = true;
+    },
+    release: () => {
+      holding = false;
+      const count = held.length;
+      for (const message of held.splice(0)) {
+        send?.(message);
+      }
+      return count;
+    },
+  };
+}
+
 /** A hold on the Server circuit's messages to the page (`holdCircuit`). */
 export interface CircuitHold {
   /** Arms the gate: the next message `from` matches (after `armOn`'s, when given) opens it. */

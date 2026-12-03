@@ -1,5 +1,5 @@
 import { type Locator } from '@playwright/test';
-import { test, expect, fixtureUrl, Fixture, readDiagnostics, type Page, type RenderMode } from './helpers';
+import { test, expect, exitCompletion, fixtureUrl, Fixture, holdReports, readDiagnostics, type Page, type RenderMode } from './helpers';
 
 // The [L4] rows of docs/components/collapsible.md on the Collapsible parts over the `transitions` module (Root, Trigger)
 // and the `collapsible` component module (Panel). Titles are Base UI's (collapsible/root/CollapsibleRoot.test.tsx,
@@ -660,6 +660,37 @@ test.describe('<Collapsible.Panel />', () => {
   });
 
   test.describe('CSS animations', () => {
+    // The pre-release audit's popup F3, extended to the panel's own module (ADR 04 Amendments 2026-12-03): on Server the end of a first
+    // close reached C# after C# committed a reopen and a second close, and removed the panel in the middle of the second exit. The page's exit ends wait on their way to
+    // the circuit until the title releases them; on WebAssembly C# runs inside the report.
+    test('port: an exit end that a reopen and a second close overtook leaves the second exit to finish', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+      const hold = await holdReports(page, exitCompletion);
+      const fixture = await gotoCollapsible(page, mode, 'collapsible-css-animation', { animations: true });
+      const { trigger, panel } = collapsibleCase(fixture, 'closing-keyframe');
+
+      await trigger.click();
+      await expect(panel).toBeHidden();
+      if (mode === 'server') {
+        await expect.poll(() => hold.held()).toBeGreaterThan(0);
+      }
+
+      // The second exit outlasts the title.
+      await page.addStyleTag({ content: '.closing-animation-panel { animation-duration: 60s !important; }' });
+      await trigger.click();
+      await expect(panel).toHaveAttribute('data-open', '');
+      await expect(panel).not.toHaveAttribute('hidden');
+      await trigger.click();
+      await expect(panel).toHaveAttribute('data-ending-style', '');
+
+      hold.release();
+      await settle(fixture);
+      await expect(panel).toHaveAttribute('data-ending-style', '');
+
+      // The second exit's own end removes the panel.
+      await panel.evaluate((element) => element.getAnimations().forEach((animation) => animation.finish()));
+      await expect(panel).toHaveCount(0);
+    });
+
     test('does not run the mount animation when initially open', async ({ page, mode }) => {
       const fixture = await gotoCollapsible(page, mode, 'collapsible-css-animation', { animations: true });
       const { panel } = collapsibleCase(fixture, 'initially-open');

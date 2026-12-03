@@ -375,6 +375,30 @@ public sealed class NavigationMenuRootTests : IDisposable
             .First(part => part.Instance.AdditionalAttributes is { } attributes && attributes.TryGetValue("data-testid", out object? id) && (string?)id == testId)
             .Instance;
 
+    // The pre-release audit's popup F3, extended to the inline Viewport's target (ADR 04 Amendments 2026-12-03): on Server the end of a first
+    // close can reach C# after C# committed a reopen and a second close the page had not applied when it reported. The
+    // revisions are the store's count of effective open changes: the module stamps the last count it received plus the open changes it applied since.
+    [Fact(DisplayName = "port: an inline viewport's exit completion that a reopen and a second close overtook keeps the menu mounted until the second exit ends")]
+    [Trait("Requirement", "NAV-EVT-05")]
+    [Trait("Requirement", "TRN-ANI-18")]
+    public async Task An_inline_viewports_exit_completion_that_a_reopen_and_a_second_close_overtook_keeps_the_menu_mounted()
+    {
+        IRenderedComponent<NavigationMenuHarness> cut = test.Render(p => p.Add(x => x.Controlled, true).Add(x => x.Value, "item-1").Add(x => x.Inline, true));
+        await cut.Instance.SetValueAsync(null);
+        await cut.Instance.SetValueAsync("item-1");
+        await cut.Instance.SetValueAsync(null);
+        NavigationMenuTwin twin = cut.FindComponent<NavigationMenuViewport>().Instance.ModuleTwin;
+
+        // The first close's end: attached at count 0 (open at mount), one change applied since.
+        await cut.InvokeAsync(() => twin.OnExitComplete("""{"revision":1}"""));
+        Assert.True(cut.Instance.Root!.Store.State.Mounted);
+        Assert.DoesNotContain(false, cut.Instance.Completions);
+
+        await cut.InvokeAsync(() => twin.OnExitComplete("""{"revision":3}"""));
+        cut.WaitForAssertion(() => Assert.False(cut.Instance.Root!.Store.State.Mounted));
+        Assert.Equal([false], cut.Instance.Completions);
+    }
+
     [Fact(DisplayName = "keeps content mounted inside the popup when closed if the portal is kept mounted")]
     [Trait("Requirement", "NAV-API-15")]
     [Trait("Requirement", "NAV-DOM-16")]

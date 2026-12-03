@@ -1,5 +1,7 @@
 import type { Page } from '@playwright/test';
 
+const textOf = (message: string | Buffer): string => (typeof message === 'string' ? message : message.toString('latin1'));
+
 /**
  * Adds a one-way delay to the Blazor Server circuit's WebSocket in each direction (ADR 06 §2: CDP network emulation
  * does not delay it). Messages keep their order in each direction.
@@ -53,6 +55,50 @@ export async function delayCircuitMessages(page: Page, oneWayMs: number, marker:
   });
 }
 
+/** A hold on some of the page's reports to the Server circuit (`holdReports`). */
+export interface ReportHold {
+  /** The number of reports held so far. */
+  held(): number;
+  /** Sends the held reports in their order and holds no more. */
+  release(): void;
+}
+
+/**
+ * Holds the page's messages to the Server circuit that `matches` accepts, from the first one, until the title releases them;
+ * every other message flows. The pre-release audit's popup F3 (ADR 04 Amendments 2026-12-03): a completion held so reaches C#
+ * after the page's later presses, the order of a page whose presses left before its exit ended. Call it before the page's
+ * first navigation; on WebAssembly there is no circuit and nothing is held.
+ */
+export async function holdReports(page: Page, matches: (text: string) => boolean): Promise<ReportHold> {
+  let held: (string | Buffer)[] | null = [];
+  let count = 0;
+  let release = (): void => {
+    held = null;
+  };
+  await page.routeWebSocket(/_blazor/, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      if (held !== null && matches(textOf(message))) {
+        held.push(message);
+        count += 1;
+        return;
+      }
+      server.send(message);
+    });
+    server.onMessage((message) => socket.send(message));
+    release = () => {
+      for (const message of held ?? []) {
+        server.send(message);
+      }
+      held = null;
+    };
+  });
+  return { held: () => count, release: () => release() };
+}
+
+/** The exit end the `transitions` and `collapsible` modules report (`OnTransitionComplete` with `open: false`). */
+export const exitCompletion = (text: string): boolean => text.includes('OnTransitionComplete') && /open\\?":false/.test(text);
+
 /** The SignalR messages of one binary WebSocket frame, each with its VarInt length prefix. */
 function splitMessages(frame: Buffer): Buffer[] {
   const messages: Buffer[] = [];
@@ -73,7 +119,6 @@ function splitMessages(frame: Buffer): Buffer[] {
   return messages;
 }
 
-const textOf = (message: string | Buffer): string => (typeof message === 'string' ? message : message.toString('latin1'));
 
 /** A hold on the Server circuit's messages to the page (`holdCircuit`). */
 export interface CircuitHold {

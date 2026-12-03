@@ -379,3 +379,60 @@ describe('<Collapsible.Panel />', () => {
     });
   });
 });
+
+// The pre-release audit's popup F3, extended to the panel's own module (ADR 04 Amendments 2026-12-03): on Server the end of a
+// first close can reach C# after C# committed a reopen and a second close. The exit report carries the open revision of the
+// state it finished, C#'s count as the module last heard it plus the open changes the applied batches brought since, and
+// the handle answers C#'s `resync` after a drop.
+describe('the completion revision', () => {
+  type ResyncHandle = TwinHandle & { resync(revision: number): void };
+
+  it('port: stamps the exit with the open revision it last received plus the open changes it applied since', async () => {
+    const fake = createFakeTwin();
+    const panel = createPanel({ open: true });
+    attachTo(panel, fake, { open: true, mounted: true, status: 'idle', keepMounted: true, openRevision: 4 });
+
+    await renderOpen(panel, false);
+    await renderOpen(panel, true);
+    await renderOpen(panel, false);
+
+    expect(fake.reported('OnTransitionComplete')).toEqual([
+      { open: false, revision: 5 },
+      { open: false, revision: 7 },
+    ]);
+  });
+
+  it('port: a resync reports a dropped exit again under the count C# sent, once, when nothing changed the open input since', async () => {
+    const fake = createFakeTwin();
+    const panel = createPanel({ open: true });
+    const handle = attachTo(panel, fake, { open: true, mounted: true, status: 'idle', keepMounted: true, openRevision: 1 }) as ResyncHandle;
+    await renderOpen(panel, false);
+
+    handle.resync(4);
+    await flushTasks();
+    handle.resync(4);
+    await flushTasks();
+
+    expect(fake.reported('OnTransitionComplete')).toEqual([
+      { open: false, revision: 2 },
+      { open: false, revision: 4 },
+    ]);
+  });
+
+  it('port: a resync after the open input changed since the dropped exit reports nothing, and the next exit carries its count', async () => {
+    const fake = createFakeTwin();
+    const panel = createPanel({ open: true });
+    const handle = attachTo(panel, fake, { open: true, mounted: true, status: 'idle', keepMounted: true, openRevision: 1 }) as ResyncHandle;
+    await renderOpen(panel, false);
+    await renderOpen(panel, true);
+
+    handle.resync(5);
+    await flushTasks();
+    await renderOpen(panel, false);
+
+    expect(fake.reported('OnTransitionComplete')).toEqual([
+      { open: false, revision: 2 },
+      { open: false, revision: 6 },
+    ]);
+  });
+});

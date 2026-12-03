@@ -1,5 +1,5 @@
 import { type Locator } from '@playwright/test';
-import { test, expect, delayCircuit, fixtureUrl, Fixture, readDiagnostics, type Page, type RenderMode } from './helpers';
+import { test, expect, delayCircuit, exitCompletion, fixtureUrl, Fixture, holdReports, readDiagnostics, type Page, type RenderMode } from './helpers';
 
 // The [L4] rows of docs/components/accordion.md, and the L4 clauses of four [L2] rows (ACC-DOM-15, ACC-EDGE-04/05: the
 // `hidden="until-found"` literal; ACC-EVT-05: keyboard activation), on the Accordion parts over the `button` and
@@ -302,6 +302,40 @@ test.describe('<Accordion.Panel />', () => {
   });
 
   test.describe('CSS transitions', () => {
+    // The pre-release audit's popup F3, extended to the Accordion panel (ADR 04 Amendments 2026-12-03): on Server the end of a first
+    // close reached C# after C# committed a reopen and a second close, and removed the item's panel in the middle of the second exit. The page's exit ends wait on their way to
+    // the circuit until the title releases them; on WebAssembly C# runs inside the report.
+    test('port: an exit end that a reopen and a second close overtook leaves the second exit to finish', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+      const hold = await holdReports(page, exitCompletion);
+      const fixture = await gotoAccordion(page, mode, 'accordion-css-transition', { animations: true });
+      const { container } = accordionCase(fixture, 'unkept');
+      const trigger = container.getByRole('button', { name: 'Trigger 1' });
+      const panel = container.getByTestId('panel-1');
+      await expect.poll(() => panel.evaluate((node) => node.style.getPropertyValue('--accordion-panel-height'))).toBe('auto');
+
+      await trigger.click();
+      await expect(panel).toBeHidden();
+      if (mode === 'server') {
+        await expect.poll(() => hold.held()).toBeGreaterThan(0);
+      }
+
+      // The reopen's enter and the second exit outlast the title.
+      await page.addStyleTag({ content: '.transition-test-panel { transition-duration: 60s !important; }' });
+      await trigger.click();
+      await expect(panel).toHaveAttribute('data-open', '');
+      await expect(panel).not.toHaveAttribute('hidden');
+      await trigger.click();
+      await expect(panel).toHaveAttribute('data-ending-style', '');
+
+      hold.release();
+      await settle(fixture);
+      await expect(panel).toHaveAttribute('data-ending-style', '');
+
+      // The second exit's own end removes the panel.
+      await panel.evaluate((element) => element.getAnimations().forEach((animation) => animation.finish()));
+      await expect(panel).toHaveCount(0);
+    });
+
     test('keeps the closing panel visible until its exit transition completes when switching items', async ({ page, mode }) => {
       const fixture = await gotoAccordion(page, mode, 'accordion-css-transition', { animations: true });
       const { container } = accordionCase(fixture, 'switching');

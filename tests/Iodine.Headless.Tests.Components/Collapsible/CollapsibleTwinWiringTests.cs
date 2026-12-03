@@ -191,6 +191,33 @@ public sealed class CollapsibleTwinWiringTests : IDisposable
         Assert.Equal(1, cut.Instance.Context.State.UnmountRequests);
     }
 
+    // The pre-release audit's popup F3, extended to the panel's own module (ADR 04 Amendments 2026-12-03): on Server the end of a first
+    // close can reach C# after C# committed a reopen and a second close the page had not applied when it reported. The
+    // revisions are the root's count of open changes: the module stamps the last count it received plus the open changes it applied since.
+    [Fact(DisplayName = "port: an exit completion that a reopen and a second close overtook keeps the panel until the second exit ends")]
+    [Trait("Requirement", "COL-STA-04")]
+    [Trait("Requirement", "COL-ANI-16")]
+    public void An_exit_completion_that_a_reopen_and_a_second_close_overtook_keeps_the_panel()
+    {
+        IRenderedComponent<CollapsibleRoot> cut = Context.Render<CollapsibleRoot>(p => p
+            .Add(x => x.DefaultOpen, true)
+            .AddChildContent<CollapsibleTrigger>()
+            .AddChildContent<CollapsiblePanel>(panel => panel.AddUnmatched("data-testid", "panel")));
+        CollapsibleTwin twin = host.PanelTwin();
+        cut.Find("button").Click();
+        cut.Find("button").Click();
+        cut.Find("button").Click();
+
+        // The first close's end: attached at count 0, one change applied since.
+        cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":1}"""));
+        Assert.True(cut.Instance.Context.State.Mounted);
+        Assert.Single(cut.FindAll("[data-testid=panel]"));
+
+        cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":3}"""));
+        Assert.False(cut.Instance.Context.State.Mounted);
+        Assert.Empty(cut.FindAll("[data-testid=panel]"));
+    }
+
     [Fact(DisplayName = "both detected motions log the warning once per session")]
     [Trait("Requirement", "COL-EDGE-03")]
     [Trait("Requirement", "COL-ANI-02")]

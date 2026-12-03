@@ -191,6 +191,8 @@ interface RenderOptions {
   inlineGuards?: boolean;
   /** Runs on each Trigger before its handle attaches, for a listener that must precede the handle's. */
   beforeTriggerAttach?: (trigger: HTMLElement) => void;
+  /** The count of the menu's open changes the Viewport's attach carries (ADR 04 Amendments 2026-12-03). */
+  viewportRevision?: number;
 }
 
 interface Rendered {
@@ -414,7 +416,7 @@ function renderMenu(options: RenderOptions = {}): Rendered {
     handles.push(attach(popup, part('popup'), rendered.dotnet, [root]));
   }
   if (options.popupHandles !== false) {
-    handles.push(attach(viewport, part('viewport', { hasPositioner }), rendered.dotnet, [root]));
+    handles.push(attach(viewport, part('viewport', { hasPositioner, openRevision: options.viewportRevision }), rendered.dotnet, [root]));
   }
 
   if (options.open != null) {
@@ -1534,6 +1536,59 @@ describe('the inline Viewport target', () => {
     animations.finish(interrupted);
     await settle();
     expect(rendered.twin.reported(VIEWPORT_EXIT_REPORT)).toHaveLength(1);
+  });
+});
+
+// The pre-release audit's popup F3, extended to the inline target's exit (ADR 04 Amendments 2026-12-03): on Server the end of a
+// first close can reach C# after C# committed a reopen and a second close. The report carries the open revision of the state
+// it finished, C#'s count as the Viewport's handle last heard it plus the open changes the root's batches brought since, and
+// the handle answers C#'s `resync` after a drop.
+describe('the inline Viewport target revision', () => {
+  type ResyncHandle = TwinHandle & { resync(revision: number): void };
+  const viewportHandle = () => handles[handles.length - 1] as ResyncHandle;
+
+  it("port: stamps the target's exit with the open revision it last received plus the open changes it applied since", async () => {
+    const rendered = renderMenu({ positioner: false, open: 'item-1', viewportRevision: 4 });
+    await settle();
+
+    rendered.commit(null);
+    await settle();
+    rendered.commit('item-1');
+    await settle();
+    rendered.commit(null);
+    await settle();
+
+    expect(rendered.twin.reported(VIEWPORT_EXIT_REPORT)).toEqual([{ revision: 6 }, { revision: 8 }]);
+  });
+
+  it('port: a resync reports a dropped exit again under the count C# sent, once, while the menu stays closed', async () => {
+    const rendered = renderMenu({ positioner: false, open: 'item-1', viewportRevision: 4 });
+    await settle();
+    rendered.commit(null);
+    await settle();
+
+    viewportHandle().resync(9);
+    await settle();
+    viewportHandle().resync(9);
+    await settle();
+
+    expect(rendered.twin.reported(VIEWPORT_EXIT_REPORT)).toEqual([{ revision: 6 }, { revision: 9 }]);
+  });
+
+  it('port: a resync after the menu reopened reports nothing, and the next exit carries its count', async () => {
+    const rendered = renderMenu({ positioner: false, open: 'item-1', viewportRevision: 4 });
+    await settle();
+    rendered.commit(null);
+    await settle();
+    rendered.commit('item-1');
+    await settle();
+
+    viewportHandle().resync(10);
+    await settle();
+    rendered.commit(null);
+    await settle();
+
+    expect(rendered.twin.reported(VIEWPORT_EXIT_REPORT)).toEqual([{ revision: 6 }, { revision: 11 }]);
   });
 });
 

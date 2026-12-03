@@ -1,5 +1,5 @@
 import { type Locator, type Page } from '@playwright/test';
-import { expect, test, type RenderMode } from '../helpers';
+import { exitCompletion, expect, holdReports, test, type RenderMode } from '../helpers';
 import { animationStarts, gotoPopupFixture, openChangeCompletes, openChanges, recordAnimationStarts, setRootOpen, settle, type PopupFixtureOptions } from './popupFixture';
 
 // Base UI's popupConformanceTests (packages/react/test/popupConformanceTests.tsx at v1.9.0), titles verbatim, as a
@@ -72,37 +72,6 @@ export function popupConformanceTests(config: PopupConformanceConfig): void {
     });
   }
 
-  // The pre-release audit's popup F3 (ADR 04 Amendments 2026-12-03): holds the page's exit completions on their way to the
-  // Server circuit until the title releases them, so the first close's end reaches C# after C# committed a reopen and a
-  // second close, as a slow circuit delivers it. Only the completions wait: C# then receives them after the page's later
-  // presses, the order of a page whose presses left before its exit ended. On WebAssembly there is no circuit to hold.
-  async function holdExitCompletions(page: Page): Promise<{ held: () => number; release: () => void }> {
-    let held: (string | Buffer)[] | null = [];
-    let count = 0;
-    let release = (): void => {
-      held = null;
-    };
-    await page.routeWebSocket(/_blazor/, (socket) => {
-      const server = socket.connectToServer();
-      socket.onMessage((message) => {
-        const text = typeof message === 'string' ? message : message.toString('latin1');
-        if (held !== null && text.includes('OnTransitionComplete') && /open\\?":false/.test(text)) {
-          held.push(message);
-          count += 1;
-          return;
-        }
-        server.send(message);
-      });
-      server.onMessage((message) => socket.send(message));
-      release = () => {
-        for (const message of held ?? []) {
-          server.send(message);
-        }
-        held = null;
-      };
-    });
-    return { held: () => count, release: () => release() };
-  }
 
   test.describe('Popup conformance', () => {
     test.describe('controlled mode', () => {
@@ -260,7 +229,8 @@ export function popupConformanceTests(config: PopupConformanceConfig): void {
         it(
           'port: an exit completion that a reopen and a second close overtook leaves the second exit to finish',
           async ({ page, mode }) => {
-            const hold = await holdExitCompletions(page);
+            // The page's exit completions wait on their way to the Server circuit until the title releases them.
+            const hold = await holdReports(page, exitCompletion);
             const fixture = await render(page, mode, { open: true, animated: true, animations: 1 });
             await expect(fixture).toHaveAttribute('data-open-change-completes', 'true');
 

@@ -1,5 +1,5 @@
 import { type Locator, type Route } from '@playwright/test';
-import { delayCircuit, expect, waitForPositioned, Fixture, fixtureUrl, test, type Page, type RenderMode } from './helpers';
+import { delayCircuit, expect, holdReports, waitForPositioned, Fixture, fixtureUrl, test, type Page, type RenderMode } from './helpers';
 import { gotoPopupFixture, openChangeCompletes, pressControl, settle, type PopupFixtureOptions } from './suites/popupFixture';
 
 // The [L4] rows of docs/components/navigation-menu.md (M5 track 5, issue 163) on the `navigation-menu-*` fixtures, every
@@ -2623,3 +2623,44 @@ test.describe('attach order', () => {
   });
 });
 
+test.describe('<NavigationMenu.Viewport /> inline', () => {
+    // The pre-release audit's popup F3, extended to the inline Viewport's target (ADR 04 Amendments 2026-12-03): on Server the end of a first
+    // close reached C# after C# committed a reopen and a second close, and unmounted the menu in the middle of the second exit, calling onOpenChangeComplete(false) early. The page's exit ends wait on their way to
+    // the circuit until the title releases them; on WebAssembly C# runs inside the report.
+  test('port: a target exit end that a reopen and a second close overtook leaves the second exit to finish', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    const hold = await holdReports(page, (text) => text.includes('OnExitComplete'));
+    const fixture = await gotoMenu(page, mode, { value: 'item-1', inline: true, animations: 1 });
+    const root = page.getByTestId('root');
+    const target = page.locator('[data-testid="viewport"] > div');
+    await expect(content(page, 1)).toBeVisible();
+
+    // The first exit ends at once (the target does not animate yet); on Server its report is held.
+    await pressControl(fixture.locator('[data-set-value="none"]'));
+    await expect(root).not.toHaveAttribute('data-open');
+    if (mode === 'server') {
+      await expect.poll(() => hold.held()).toBeGreaterThan(0);
+    } else {
+      await expect.poll(() => openChangeCompletes(fixture)).toEqual(['false']);
+    }
+
+    // The second exit outlasts the title: the target animates while the menu is closed.
+    await page.addStyleTag({
+      content: '@keyframes nav-target-out { to { opacity: 0.5; } } [data-testid="root"]:not([data-open]) [data-testid="viewport"] > div { animation: nav-target-out 60s; }',
+    });
+    await pressControl(fixture.locator('[data-set-value="item-1"]'));
+    await expect(root).toHaveAttribute('data-open', '');
+    await expect(content(page, 1)).toBeVisible();
+    const before = await openChangeCompletes(fixture);
+    await pressControl(fixture.locator('[data-set-value="none"]'));
+    await expect(root).not.toHaveAttribute('data-open');
+    await expect.poll(() => target.evaluate((element) => element.getAnimations().length)).toBeGreaterThan(0);
+
+    hold.release();
+    await settle(fixture);
+    expect(await openChangeCompletes(fixture)).toEqual(before);
+
+    // The second exit's own end completes the close.
+    await target.evaluate((element) => element.getAnimations().forEach((animation) => animation.finish()));
+    await expect.poll(() => openChangeCompletes(fixture)).toEqual([...before, 'false']);
+  });
+});

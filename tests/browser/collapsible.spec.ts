@@ -841,6 +841,43 @@ test.describe('<Collapsible.Panel />', () => {
       await expect(container).toHaveAttribute('data-transition-runs', '0');
     });
 
+    // The 2026-12-03 investigation of the title above's intermittent Server failure: the closed kept-mounted panel already
+    // renders `--collapsible-panel-height: auto`, so the wait for `auto` right after the press passes before the open batch
+    // lands, and the wait for `data-open` returns as soon as it does. The opening transition starts with that batch, but its
+    // `transitionrun` is dispatched at the page's next rendering step, which a loaded page can reach after the title has
+    // reset its count. Here the page resets the count the moment `data-open` lands, the earliest a wait can return, which
+    // makes that order certain.
+    test('port: does not replay open transitions when revealing a panel opened by the user, counting from the moment it opens', async ({ page, mode }) => {
+      const fixture = await gotoCollapsible(page, mode, 'collapsible-reattach', { animations: true });
+      const { container, trigger, panel, external: toggle } = collapsibleCase(fixture, 'transition-user-opened');
+      await container.evaluate((node) => {
+        node.dataset.transitionRuns = '0';
+        node.addEventListener('transitionrun', () => {
+          node.dataset.transitionRuns = String(Number(node.dataset.transitionRuns) + 1);
+        });
+        const element = node.querySelector('[data-panel]')!;
+        const observer = new MutationObserver(() => {
+          if (element.hasAttribute('data-open')) {
+            observer.disconnect();
+            node.dataset.transitionRuns = '0';
+          }
+        });
+        observer.observe(element, { attributes: true, attributeFilter: ['data-open'] });
+      });
+
+      await trigger.click();
+      await expect.poll(() => panel.evaluate((element) => element.style.getPropertyValue('--collapsible-panel-height'))).toBe('auto');
+      await expect(panel).toHaveAttribute('data-open');
+
+      await toggle.click();
+      await expect(panel).toHaveCount(0);
+      await toggle.click();
+      await expect(panel).toHaveAttribute('data-open');
+      await settle(fixture);
+
+      await expect(container).toHaveAttribute('data-transition-runs', '0');
+    });
+
     for (const [title, name, userOpened] of [
       ['does not replay open keyframe animations when revealing an initially open panel', 'keyframes-initially-open', false],
       ['does not replay open keyframe animations when revealing a panel opened by the user', 'keyframes-user-opened', true],

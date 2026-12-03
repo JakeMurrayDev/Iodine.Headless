@@ -25,9 +25,9 @@ function delaysFor(mode: RenderMode): readonly number[] {
 }
 
 /** One title per delay; a WebAssembly project runs the 0 ms title only. */
-function perDelay(title: string, body: (args: { page: Page; mode: RenderMode; delay: number }) => Promise<void>): void {
+function perDelay(title: string, body: (args: { page: Page; mode: RenderMode; delay: number }) => Promise<void>, tag?: string): void {
   for (const delay of SERVER_DELAYS) {
-    test(`${title} (${delay} ms added on Server)`, async ({ page, mode }) => {
+    test(`${title} (${delay} ms added on Server)`, { tag: tag ? [tag] : [] }, async ({ page, mode }) => {
       test.skip(!delaysFor(mode).includes(delay), 'WebAssembly has no circuit to delay; its title runs once.');
       if (mode === 'server' && delay > 0) {
         await delayCircuit(page, delay);
@@ -486,6 +486,8 @@ test.describe('Slider: ADR 01 relaxation rows', () => {
     /** The step the probe's ArrowRight takes once the module has the new value (the Step's 10, the direction's -1). */
     probe?: number;
     check?: (fixture: Locator) => Promise<void>;
+    /** The module acts in the task of the render that carries the value, read by the witness's first read of it. */
+    withRender?: boolean;
   }> = [
     {
       name: 'Min',
@@ -506,12 +508,16 @@ test.describe('Slider: ADR 01 relaxation rows', () => {
       probe: 10,
     },
     {
-      // SLD-FOC-05: the module blurs the focused thumb input when the update disables the slider.
+      // SLD-FOC-05 (SliderRoot.tsx:256-272, a layout effect): the module blurs the focused thumb input in the task of the
+      // render that writes the root's `data-disabled` (issue 328, 2026-11-24), not from the update, and before any frame. So
+      // the focus has left by the witness's first read of that render (`withRender`), where Chromium's own focus fixup of the
+      // disabled input would come at a later frame and Firefox and Safari keep the focus (ADR 01 Amendments 2026-12-03).
       name: 'Disabled (with its blur)',
       button: 'toggle-disabled',
       focus: true,
       rendered: { name: 'rendered', selector: ROOT, attribute: 'data-disabled' },
       module: { name: 'behavior', selector: INPUT, blurred: true },
+      withRender: true,
     },
     {
       name: 'Orientation',
@@ -573,9 +579,43 @@ test.describe('Slider: ADR 01 relaxation rows', () => {
         expect(t.behavior! - t.input!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
         expectWithinLegs(t.behavior! - t.input!, delay, 2);
       }
+      if (update.withRender) {
+        expect(t.behavior, 'the module acted in the task of the render that carries the value').toBe(t.rendered);
+      }
       await update.check?.(fixture);
     });
   }
+
+  // SLD-FOC-05 for an element the render does not disable (SliderRoot.tsx:256-272 blurs whatever element inside the root has
+  // the focus): a consumer's button inside the Root keeps its own enabled state, so no browser's focus fixup moves the focus
+  // and only the module's explicit blur does, in the render's own task. A coverage title (ADR 11 Amendments 2026-11-19): the
+  // base blurs it as well; it fails when the module's blur is removed (ADR 01 Amendments 2026-12-03).
+  perDelay('port: disabling the slider blurs a focused element inside the root that the render does not disable', async ({ page, mode, delay }) => {
+    const fixture = await open(page, mode, { inner: '1' });
+    const inner = fixture.getByTestId('inner');
+    await inner.focus();
+    await expect(inner).toBeFocused();
+    await startWitness(page, [
+      { name: 'rendered', selector: ROOT, attribute: 'data-disabled' },
+      { name: 'blurred', selector: '[data-testid="inner"]', blurred: true },
+    ]);
+    await clickInPage(fixture, 'toggle-disabled');
+    await waitForMarkers(page, ['rendered', 'blurred']);
+    const t = await times(page);
+    const k = await inTask(page);
+    logFigure(`inner element blur, ${mode} +${delay} ms`, { ...sinceInput(t), inTask: k });
+    await expect(inner).toBeEnabled();
+    await expect(inner).not.toBeFocused();
+    expect(t.blurred, 'the module blurred it in the task of the render that disabled the slider').toBe(t.rendered);
+    if (mode === 'wasm') {
+      expect(k.blurred).toBe(true);
+    } else {
+      expect(k.blurred).toBe(false);
+      // Two legs: the click and the render that disables the slider.
+      expect(t.blurred! - t.input!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+      expectWithinLegs(t.blurred! - t.input!, delay, 2);
+    }
+  }, '@coverage');
 
   // SLD-FRM-02, SLD-FRM-04, SLD-STA-21: the field registration's dirty write follows the change's commit.
   perDelay('port: data-dirty lands within the keydown on WebAssembly, and after the commit on Server', async ({ page, mode, delay }) => {

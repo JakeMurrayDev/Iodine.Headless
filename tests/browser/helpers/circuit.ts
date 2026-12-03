@@ -97,13 +97,20 @@ export interface CircuitHold {
    */
   opened(): Promise<void>;
   /**
-   * Lets the held messages through one at a time, in order, until `shown` holds in the page, and keeps holding the rest:
-   * the server's work a title lets land before its input, such as a render Blazor sent in more than one batch, without
-   * releasing what comes after it. `shown` is read before each message and after the page has run the task the message
-   * queued; with nothing held it waits for the next message, never on a timer. Fails when the gate never opened, or when
+   * Lets the held messages `deliverable` matches through one at a time, in order, until `shown` holds in the page, and
+   * keeps holding every other message where it is: the server's work a title lets land before its input, such as a render
+   * Blazor sent in more than one batch, without releasing what the title holds the hold for, wherever the server put it
+   * among those batches. `shown` is read before each message and after the page has run the task the message queued; with
+   * no deliverable message held it waits for the next message, never on a timer. Fails when the gate never opened, or when
    * the hold ended (its `maxMs` ceiling, `until`) before `shown` held.
    */
-  releaseUntil(shown: () => Promise<boolean>): Promise<void>;
+  releaseUntil(shown: () => Promise<boolean>, deliverable: (text: string) => boolean): Promise<void>;
+  /**
+   * Waits until a held message matches `match`: the server has sent it and the hold keeps it from the page. A title whose
+   * input must race that message waits for it, so the race is set up before the input, and fails loudly when it never comes.
+   * Fails when the hold ended (its `maxMs` ceiling, `until`, `release()`) first.
+   */
+  holding(match: (text: string) => boolean): Promise<void>;
 }
 
 /**
@@ -239,7 +246,7 @@ export async function holdCircuit(
       await released();
     },
     released,
-    releaseUntil: async (shown) => {
+    releaseUntil: async (shown, deliverable) => {
       if (!opened) {
         throw new Error('holdCircuit: the gate never opened (no message to the page matched `from` after `arm()`)');
       }
@@ -252,14 +259,29 @@ export async function holdCircuit(
         if (!holding) {
           throw failure ?? new Error('holdCircuit: the hold ended before the page showed the state `releaseUntil` waits for');
         }
-        if (held.length === 0) {
+        const next = held.findIndex((message) => deliverable(textOf(message)));
+        if (next === -1) {
           await new Promise<void>((resolve) => {
             wake = resolve;
           });
           wake = null;
           continue;
         }
-        deliver(held.shift()!);
+        deliver(held.splice(next, 1)[0]!);
+      }
+    },
+    holding: async (match) => {
+      for (;;) {
+        if (held.some((message) => match(textOf(message)))) {
+          return;
+        }
+        if (!holding) {
+          throw failure ?? new Error('holdCircuit: the hold ended before it held the message `holding` waits for');
+        }
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+        });
+        wake = null;
       }
     },
     opened: async () => {

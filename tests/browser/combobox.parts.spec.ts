@@ -313,9 +313,13 @@ test.describe('<Combobox.Item />', () => {
     const filtered = async (): Promise<boolean> =>
       JSON.stringify(await page.getByRole('option').allTextContents()) === JSON.stringify(shown);
     if (hold !== undefined && mode === 'server') {
-      // The query's render, whatever the batches Blazor sends it in, then nothing after it (the hold's purpose below).
+      // The query's render, whatever the batches Blazor sends it in, and only render batches: every other message stays held
+      // where the server put it. Then the race the hold is for must be set up: the list's registry update for the query's
+      // items (the `composite` handle's `update` with their count) is held, so the key the title presses next meets the
+      // registry of the previous items; a title whose server sent that update earlier fails here instead of passing.
       await hold.opened();
-      await hold.releaseUntil(filtered);
+      await hold.releaseUntil(filtered, (text) => text.includes('JS.RenderBatch'));
+      await hold.holding((text) => text.includes('JS.BeginInvokeJS') && text.includes(`\\u0022itemCount\\u0022:${shown.length}`));
     }
     await expect(page.getByRole('option')).toHaveText([...shown]);
     return field;
@@ -324,9 +328,9 @@ test.describe('<Combobox.Item />', () => {
   // Issue 261: on Server the list's registry update for the filtered items leaves C# after the render that filtered them,
   // so a key typed meanwhile meets the registry of the previous items, and the title proves that the arrow still moves
   // through the filtered items and Enter selects the one it reached. The gate opens at the first render batch after the
-  // typed report; the title lets the held messages through one by one until the page shows the query's items (Blazor may
-  // send one render in several batches: 2026-12-03, one run on a loaded host held the second and timed out), so the
-  // registry update that follows that render is still held when the arrow is pressed, and released after it is checked.
+  // typed report; the title lets the held render batches through one by one until the page shows the query's items (Blazor
+  // may send one render in several batches: 2026-12-03, one run on a loaded host held the second and timed out), checks
+  // that the registry update is held, presses the arrow, and releases the rest after the arrow is checked.
   const holdAfterFilter = (page: Page) =>
     holdCircuit(page, { armOn: (text) => text.includes('OnInputChange'), from: (text) => text.includes('RenderBatch'), holdMatch: false });
 

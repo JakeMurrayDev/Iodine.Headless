@@ -172,7 +172,10 @@ public sealed class ComboboxClearTests : IDisposable
         await cut.InvokeAsync(() => cut.Find("[data-testid=clear]").Click());
         await cut.InvokeAsync(() => cut.Find("[data-testid=item-banana]").Click());
         await cut.InvokeAsync(() => cut.Find("[data-testid=clear]").Click());
-        TransitionsTwin twin = await cut.InvokeAsync(() => TransitionsProbes.TwinWhere(transitions, json => json.Contains("\"openSelector\":\"[data-visible]\"", StringComparison.Ordinal)));
+        // The clear button's own handle: the popup reads the same open marker, and reports its open completion.
+        TransitionsTwin twin = await cut.InvokeAsync(() => TransitionsProbes.TwinWhere(
+            transitions,
+            json => json.Contains("\"openSelector\":\"[data-iodine-open]\"", StringComparison.Ordinal) && json.Contains("\"reportOpenComplete\":false", StringComparison.Ordinal)));
 
         // The first clear's end: attached at count 1, the open state it was first shown in, one change applied since.
         await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":2}"""));

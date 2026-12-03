@@ -176,6 +176,9 @@ public sealed class CheckboxIndicator : PartBase<CheckboxIndicatorState>
     internal Task TwinAttached => attachedSource.Task;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataCheckedOrIndeterminate;
+
+    /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The indicator is not placed within a <see cref="CheckboxRoot"/>.</exception>
     protected override void OnInitialized()
     {
@@ -376,7 +379,7 @@ public sealed class CheckboxIndicator : PartBase<CheckboxIndicatorState>
             Mounted = mounted,
             Status = renderedTransition,
             KeepMounted = KeepMounted,
-            OpenSelector = RenderedSelector,
+            OpenSelector = TransitionsOpenMarker.Selector,
             OpenRevision = openRevision,
         };
         transitionsHandle = await transitionsTwin.AttachAsync(element.Value, sentOptions);

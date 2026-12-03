@@ -16,7 +16,7 @@ internal sealed class MenuBackdropBehavior : IAsyncDisposable
 {
     private const string BaseStyle = "user-select: none; -webkit-user-select: none";
     private const string HoverStyle = "user-select: none; -webkit-user-select: none; pointer-events: none";
-    private const string OpenSelector = "[data-open]";
+    private const string OpenSelector = TransitionsOpenMarker.Selector;
 
     private readonly string familyName;
     private readonly IJSRuntime jsRuntime;

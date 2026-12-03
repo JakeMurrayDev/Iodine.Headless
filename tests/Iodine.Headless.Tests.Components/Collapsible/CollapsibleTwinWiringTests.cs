@@ -61,8 +61,8 @@ public sealed class CollapsibleTwinWiringTests : IDisposable
 
         Assert.Equal(
             [
-                """{"open":true,"mounted":true,"status":"idle","enableIdleState":true,"deferEndingState":true,"keepMounted":true,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":true,"openSelector":"[data-open]"}""",
-                """{"open":true,"mounted":true,"status":"idle","enableIdleState":true,"deferEndingState":true,"keepMounted":true,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":true,"openSelector":"[data-panel-open]"}""",
+                """{"open":true,"mounted":true,"status":"idle","enableIdleState":true,"deferEndingState":true,"keepMounted":true,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":true,"openSelector":"[data-iodine-open]"}""",
+                """{"open":true,"mounted":true,"status":"idle","enableIdleState":true,"deferEndingState":true,"keepMounted":true,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":true,"openSelector":"[data-iodine-open]"}""",
             ],
             host.AttachOptions(host.TransitionsModule).Order(StringComparer.Ordinal));
 
@@ -116,7 +116,7 @@ public sealed class CollapsibleTwinWiringTests : IDisposable
         string renderedStyle = cut.Find("#panel").GetAttribute("style")!;
 
         Assert.Equal(
-            """{"open":true,"mounted":true,"status":"idle","keepMounted":false,"hiddenUntilFound":false,"suppressOpenAnimation":true,"panelId":"panel","openSelector":"[data-open]","openRevision":1,"style":"color: red"}""",
+            """{"open":true,"mounted":true,"status":"idle","keepMounted":false,"hiddenUntilFound":false,"suppressOpenAnimation":true,"panelId":"panel","openSelector":"[data-iodine-open]","openRevision":1,"style":"color: red"}""",
             Assert.Single(host.AttachOptions(host.CollapsibleModule)));
         Assert.Equal("--collapsible-panel-height: auto; --collapsible-panel-width: auto; color: red; animation-name: none;", renderedStyle);
 
@@ -124,7 +124,7 @@ public sealed class CollapsibleTwinWiringTests : IDisposable
         cut.Find("button").Click();
         Assert.Equal(renderedStyle, cut.Find("#panel").GetAttribute("style"));
         Assert.Equal(
-            """{"open":false,"mounted":true,"status":"idle","keepMounted":false,"hiddenUntilFound":false,"suppressOpenAnimation":false,"panelId":"panel","openSelector":"[data-open]","openRevision":2,"style":"color: blue"}""",
+            """{"open":false,"mounted":true,"status":"idle","keepMounted":false,"hiddenUntilFound":false,"suppressOpenAnimation":false,"panelId":"panel","openSelector":"[data-iodine-open]","openRevision":2,"style":"color: blue"}""",
             host.UpdateOptions(host.CollapsibleHandle)[^1]);
     }
 

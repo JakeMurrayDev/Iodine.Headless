@@ -208,7 +208,7 @@ internal sealed class ComboboxBackdropBehavior : IAsyncDisposable
         }
 
         PopupLifecycleState lifecycle = Store.Lifecycle;
-        TransitionsOptions options = new() { Open = lifecycle.EffectiveOpen, Mounted = lifecycle.Mounted, Status = lifecycle.DerivedTransitionStatus, OpenSelector = "[data-open]" };
+        TransitionsOptions options = new() { Open = lifecycle.EffectiveOpen, Mounted = lifecycle.Mounted, Status = lifecycle.DerivedTransitionStatus, OpenSelector = TransitionsOpenMarker.Selector };
         if (transitions is null)
         {
             transitions = new TransitionsTwin(services.JSRuntime);
@@ -705,6 +705,7 @@ internal sealed class ComboboxPopupBehavior : IAsyncDisposable
 
         return new FocusManagerInputs
         {
+            OpenSelector = TransitionsOpenMarker.Selector,
             Open = lifecycle.EffectiveOpen,
             Modal = modal,
             Disabled = !lifecycle.Mounted,
@@ -797,7 +798,7 @@ internal sealed class ComboboxPopupBehavior : IAsyncDisposable
             Mounted = lifecycle.Mounted,
             Status = lifecycle.DerivedTransitionStatus,
             ReportOpenComplete = true,
-            OpenSelector = "[data-open]",
+            OpenSelector = TransitionsOpenMarker.Selector,
             UnmountRequests = lifecycle.UnmountRequests,
             OpenRevision = Store.OpenRevision,
             DisableTransitionWhileStarting = true,

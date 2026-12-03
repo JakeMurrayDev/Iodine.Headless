@@ -87,6 +87,9 @@ public sealed class AutocompleteBackdrop : PartBase<AutocompleteBackdropState>
     protected override StateAttributesMapping<AutocompleteBackdropState>? StateAttributesMapping => s_mapping;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
+
+    /// <inheritdoc />
     protected override void OnInitialized()
     {
         behavior = new ComboboxBackdropBehavior(new ComboboxPartServices("Autocomplete", JSRuntime, Logger, IdGenerator, StateHasChanged, InvokeAsync, DispatchExceptionAsync));

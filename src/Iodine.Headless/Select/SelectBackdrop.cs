@@ -40,7 +40,7 @@ public static class SelectBackdropDataAttributes
 public sealed class SelectBackdrop : PartBase<SelectBackdropState>
 {
     private const string BaseStyle = "user-select: none; -webkit-user-select: none";
-    private const string OpenSelector = "[data-open]";
+    private const string OpenSelector = TransitionsOpenMarker.Selector;
 
     private static readonly StateAttributesMapping<SelectBackdropState> s_mapping = PopupStateMapping.CreateOpen<SelectBackdropState>();
 
@@ -94,6 +94,9 @@ public sealed class SelectBackdrop : PartBase<SelectBackdropState>
 
     /// <summary>Gets a task that completes once the backdrop's transitions handle has attached the first time.</summary>
     internal Task TwinAttached => attached.Task;
+
+    /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
 
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The backdrop is not inside a <see cref="SelectRoot{TValue}"/>.</exception>

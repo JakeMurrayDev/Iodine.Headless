@@ -168,6 +168,9 @@ public sealed class RadioIndicator : PartBase<RadioIndicatorState>
     internal Task TwinAttached => attachedSource.Task;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataChecked;
+
+    /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The indicator is not placed within a <see cref="RadioRoot{TValue}"/>.</exception>
     protected override void OnInitialized()
     {
@@ -367,7 +370,7 @@ public sealed class RadioIndicator : PartBase<RadioIndicatorState>
             Mounted = mounted,
             Status = renderedTransition,
             KeepMounted = KeepMounted,
-            OpenSelector = RenderedSelector,
+            OpenSelector = TransitionsOpenMarker.Selector,
             OpenRevision = openRevision,
         };
         transitionsHandle = await transitionsTwin.AttachAsync(element.Value, sentOptions);

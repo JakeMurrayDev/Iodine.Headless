@@ -183,6 +183,13 @@ public abstract class PartBase<TState> : ComponentBase, IComponent, IPartHost, I
     /// <inheritdoc />
     ILogger? IConsumerTaskOwner.ConsumerFailureLogger => IdGenerator.ConsumerFailureLogger;
 
+    // ADR 04 Amendments 2026-12-03 (the review of the same day): a part whose `transitions`, `collapsible` or focus-manager
+    // handle reads its open state from the applied batch names the attribute it renders that state with; the pipeline
+    // mirrors it into `TransitionsOpenMarker.Attribute`, which no consumer attribute overrides, and the handle reads that.
+    /// <summary>Gets the predicate that reads the part's own open state from its attributes before the consumer's are merged.</summary>
+    /// <value>One of the predicates of <see cref="TransitionsOpenMarker"/>, or <see langword="null"/>, the default, to write no marker.</value>
+    private protected virtual Func<AttributeList, bool>? TransitionsOpen => null;
+
     // RND-DOM-27
     /// <inheritdoc />
     /// <remarks>Draws the generated id when <see cref="UsesGeneratedId"/> is <see langword="true"/> (drawn in render order) and calls <see cref="SubscribeSelectors"/>; a part that overrides this calls the base.</remarks>
@@ -234,6 +241,7 @@ public abstract class PartBase<TState> : ComponentBase, IComponent, IPartHost, I
             DefaultTagName = DefaultTagName,
             Enabled = Enabled,
             RequiresContent = RequiresContent,
+            OpenMarker = TransitionsOpen,
         });
     }
 

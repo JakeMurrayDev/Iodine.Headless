@@ -153,6 +153,9 @@ public sealed class DialogPopup : PartBase<DialogPopupState>
     internal Task TwinAttached => behavior?.TwinAttached ?? Task.CompletedTask;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
+
+    /// <inheritdoc />
     protected override void OnInitialized()
     {
         if (Context is null)

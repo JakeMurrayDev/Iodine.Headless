@@ -15,7 +15,7 @@ namespace Iodine.Headless;
 /// <summary>The behavior of a combobox-family clear button: its visibility, its transitions and its clear request.</summary>
 internal sealed class ComboboxClearBehavior : IAsyncDisposable
 {
-    private const string OpenSelector = "[data-visible]";
+    private const string OpenSelector = TransitionsOpenMarker.Selector;
 
     private readonly ComboboxPartServices services;
 

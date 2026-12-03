@@ -15,7 +15,7 @@ public sealed class RadioIndicatorTests : IDisposable
     private const string IndicatorSelector = "[data-testid=indicator]";
 
     private static readonly string s_checkedAttach =
-        """{"open":true,"mounted":true,"enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false,"openSelector":"[data-checked]","openRevision":1}""";
+        """{"open":true,"mounted":true,"enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false,"openSelector":"[data-iodine-open]","openRevision":1}""";
 
     private readonly RadioTestContext test = new();
 
@@ -56,7 +56,7 @@ public sealed class RadioIndicatorTests : IDisposable
         IElement indicator = Assert.Single(cut.FindAll(IndicatorSelector));
         Assert.Equal(string.Empty, indicator.GetAttribute("data-starting-style"));
         Assert.Equal(
-            """{"open":true,"mounted":true,"status":"starting","enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false,"openSelector":"[data-checked]","openRevision":1}""",
+            """{"open":true,"mounted":true,"status":"starting","enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false,"openSelector":"[data-iodine-open]","openRevision":1}""",
             Assert.Single(test.TransitionsAttaches));
         Assert.Equal(TransitionStatus.Starting, statuses[^1]);
 
@@ -162,7 +162,8 @@ public sealed class RadioIndicatorTests : IDisposable
 
         IElement indicator = cut.Find(IndicatorSelector);
         string[] names = [.. indicator.Attributes.Select(a => a.Name).Where(n => !n.StartsWith("blazor:", StringComparison.Ordinal)).Order(StringComparer.Ordinal)];
-        Assert.Equal(["data-checked", "data-disabled", "data-testid"], names);
+        // The open marker its `transitions` handle reads is the port's (ADR 04 Amendments 2026-12-03, the review of the same day).
+        Assert.Equal(["data-checked", "data-disabled", "data-iodine-open", "data-testid"], names);
     }
 
     private IRenderedComponent<RadioGroup<string>> RenderGroup(string? defaultValue = null, bool keepMounted = false, bool disabled = false, Func<RadioIndicatorState, string?>? classValue = null)

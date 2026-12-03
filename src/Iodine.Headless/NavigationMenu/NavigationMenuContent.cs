@@ -66,7 +66,7 @@ public static class NavigationMenuContentDataAttributes
 /// </summary>
 public sealed class NavigationMenuContent : PartBase<NavigationMenuContentState>
 {
-    private const string OpenSelector = "[data-open]";
+    private const string OpenSelector = TransitionsOpenMarker.Selector;
     private const string ExitingStyle = "position: absolute; top: 0; left: 0";
 
     private static readonly StateDataAttribute[] s_left = [new(PopupViewportDataAttributes.ActivationDirection, "left")];
@@ -166,6 +166,9 @@ public sealed class NavigationMenuContent : PartBase<NavigationMenuContentState>
 
     /// <summary>Gets a task that completes once the content's handles have attached.</summary>
     internal Task TwinsAttached => Task.WhenAll(composite!.TwinAttached, transitions!.Attached, module!.Attached);
+
+    /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
 
     /// <inheritdoc />
     public override Task SetParametersAsync(ParameterView parameters)

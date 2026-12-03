@@ -19,7 +19,7 @@ namespace Iodine.Headless;
 /// <summary>The <c>transitions</c> handle of one dialog part.</summary>
 internal sealed class DialogTransitions : IAsyncDisposable
 {
-    private const string OpenSelector = "[data-open]";
+    private const string OpenSelector = TransitionsOpenMarker.Selector;
     private const string StartingStyle = "data-starting-style";
     private const string EndingStyle = "data-ending-style";
 

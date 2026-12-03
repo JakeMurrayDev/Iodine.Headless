@@ -56,7 +56,8 @@ public static class TabsPanelDataAttributes
 // - The default machine (TRN-ALG-01 with no idle state, no deferred ending, no initial-open animation): the handover of
 //   the Checkbox and Radio indicators (ADR 04 Amendments 2026-10-18) for an element C# creates open; from attach the
 //   `transitions` module writes the two transition attributes, reads the open input from the applied batch through
-//   OpenSelector (design point 1 of the Tabs track, ":not([inert])", settled by the orchestrator 2026-10-26) and
+//   OpenSelector (design point 1 of the Tabs track, ":not([inert])", settled by the orchestrator 2026-10-26; from
+//   2026-12-03 the part's open marker, which mirrors its own `inert` and no consumer attribute overrides) and
 //   reports its status, which C# mirrors; its completion message unmounts the element (ADR 01's TRN-ANI-03/09/10 row,
 //   with the convergent `hidden`).
 // - The Root's mounted-panel registry holds the generated id for every render that renders the element (TAB-STA-21,
@@ -71,9 +72,9 @@ public static class TabsPanelDataAttributes
 /// </summary>
 /// <typeparam name="TValue">The type of the panel's value, which is the type of its root's value.</typeparam>
 /// <remarks>
-/// The part must be placed within a <see cref="TabsRoot{TValue}"/>. The panel's own <c>inert</c> attribute, present while
-/// its tab is not active, also tells the browser-side behavior when to play the enter and exit transitions, so an
-/// <c>inert</c> attribute supplied by the consumer replaces it for both.
+/// The part must be placed within a <see cref="TabsRoot{TValue}"/>. The panel renders <c>inert</c> while its tab is not
+/// active; an <c>inert</c> attribute supplied by the consumer replaces it on the element, while the browser-side behavior
+/// still plays the enter and exit transitions from the panel's own open state.
 /// </remarks>
 public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
 {
@@ -81,8 +82,9 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
     private const string UnpublishedIndex = "-1";
 
     // Design point 1 of the Tabs track (settled by the orchestrator 2026-10-26): the panel renders `inert` exactly
-    // while it is not open.
-    private const string OpenSelector = ":not([inert])";
+    // while it is not open. ADR 04 Amendments 2026-12-03: the module reads the open marker the pipeline mirrors from that
+    // `inert` before a consumer's `inert` can override it.
+    private const string OpenSelector = TransitionsOpenMarker.Selector;
 
     private readonly Action rootChanged;
     private readonly Action<TransitionStatusChange> onTransitionStatus;
@@ -156,6 +158,9 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
     /// <summary>Gets a task that completes when the panel's transitions behavior is first attached to its element.</summary>
     /// <value>A task that completes after the first interactive render that showed the element.</value>
     internal Task TwinAttached => attachedSource.Task;
+
+    /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.NotInert;
 
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">

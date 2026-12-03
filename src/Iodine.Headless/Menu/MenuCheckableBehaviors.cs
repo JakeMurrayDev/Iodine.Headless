@@ -384,7 +384,7 @@ internal sealed class MenuCheckableItemContext
 /// <summary>The behavior of a menu item indicator.</summary>
 internal sealed class MenuItemIndicatorBehavior : IAsyncDisposable
 {
-    private const string OpenSelector = "[data-checked]";
+    private const string OpenSelector = TransitionsOpenMarker.Selector;
 
     private readonly string familyName;
     private readonly IJSRuntime jsRuntime;

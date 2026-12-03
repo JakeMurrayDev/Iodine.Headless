@@ -16,7 +16,7 @@ namespace Iodine.Headless.Utilities;
 internal sealed class ItemIndicatorBehavior
 {
     /// <summary>Represents the selector the transitions module reads the indicator's open state from.</summary>
-    public const string OpenSelector = "[data-selected]";
+    public const string OpenSelector = TransitionsOpenMarker.Selector;
 
     /// <summary>Represents the default content, a heavy check mark.</summary>
     public static readonly RenderFragment DefaultContent = builder => builder.AddContent(0, "✔️");

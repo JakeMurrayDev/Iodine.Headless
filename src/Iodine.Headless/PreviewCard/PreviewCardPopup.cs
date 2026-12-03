@@ -135,6 +135,9 @@ public sealed class PreviewCardPopup : PartBase<PreviewCardPopupState>
     protected override bool UsesGeneratedId => RenderFunction is not null;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
+
+    /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The popup is placed outside a <see cref="PreviewCardRoot{TPayload}"/> or a <see cref="PreviewCardPositioner"/>.</exception>
     protected override void OnInitialized()
     {
@@ -286,7 +289,7 @@ public sealed class PreviewCardPopup : PartBase<PreviewCardPopupState>
         Status = current.TransitionStatus,
         KeepMounted = portalContext?.KeepMounted ?? false,
         ReportOpenComplete = true,
-        OpenSelector = "[data-open]",
+        OpenSelector = TransitionsOpenMarker.Selector,
         UnmountRequests = current.UnmountRequests,
         RetainExit = current.PreventUnmountingOnClose,
         OpenRevision = current.OpenRevision,

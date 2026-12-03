@@ -128,6 +128,9 @@ public sealed class ComboboxClear : PartBase<ComboboxClearState>
     internal Task TwinAttached => behavior?.TwinAttached ?? Task.CompletedTask;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataVisible;
+
+    /// <inheritdoc />
     protected override void OnInitialized()
     {
         behavior = new ComboboxClearBehavior(new ComboboxPartServices("Combobox", JSRuntime, Logger, IdGenerator, StateHasChanged, InvokeAsync, DispatchExceptionAsync), DevelopmentLog, onKeyDown, onKeyUp);

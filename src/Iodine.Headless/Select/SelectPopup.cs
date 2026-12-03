@@ -62,7 +62,7 @@ public static class SelectPopupDataAttributes
 /// <summary>Represents the container of a select's list, Base UI's <c>Select.Popup</c>, rendered as a <c>div</c>.</summary>
 public sealed class SelectPopup : PartBase<SelectPopupState>
 {
-    private const string OpenSelector = "[data-open]";
+    private const string OpenSelector = TransitionsOpenMarker.Selector;
     private const string StartingStyle = "transition: none";
 
     private static readonly StateAttributesMapping<SelectPopupState> s_mapping = PopupStateMapping.CreateOpen<SelectPopupState>();
@@ -185,6 +185,9 @@ public sealed class SelectPopup : PartBase<SelectPopupState>
 
     /// <summary>Gets a task that completes once the popup's list handle has attached the first time.</summary>
     internal Task ListAttached => list!.TwinAttached;
+
+    /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
 
     /// <inheritdoc />
     public override Task SetParametersAsync(ParameterView parameters)
@@ -534,6 +537,7 @@ public sealed class SelectPopup : PartBase<SelectPopupState>
         bool isOpen = open!.Value;
         return new FocusManagerInputs
         {
+            OpenSelector = TransitionsOpenMarker.Selector,
             Open = isOpen,
             Modal = false,
             Disabled = !mounted!.Value,

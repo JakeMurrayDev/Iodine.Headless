@@ -135,6 +135,9 @@ public sealed class TooltipPopup : PartBase<TooltipPopupState>
     protected override bool UsesGeneratedId => RenderFunction is not null;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
+
+    /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The popup is placed outside a <see cref="TooltipRoot{TPayload}"/> or a <see cref="TooltipPositioner"/>.</exception>
     protected override void OnInitialized()
     {
@@ -287,7 +290,7 @@ public sealed class TooltipPopup : PartBase<TooltipPopupState>
         Status = current.TransitionStatus,
         KeepMounted = portalContext?.KeepMounted ?? false,
         ReportOpenComplete = true,
-        OpenSelector = "[data-open]",
+        OpenSelector = TransitionsOpenMarker.Selector,
         UnmountRequests = current.UnmountRequests,
         RetainExit = current.PreventUnmountingOnClose,
         OpenRevision = current.OpenRevision,

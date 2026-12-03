@@ -186,6 +186,9 @@ public sealed class AccordionPanel<TValue> : PartBase<AccordionPanelState<TValue
     internal Task TwinAttached => behavior!.TwinAttached;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
+
+    /// <inheritdoc />
     /// <exception cref="InvalidOperationException">
     /// The panel is not inside an <see cref="AccordionRoot{TValue}"/>, an <see cref="AccordionItem{TValue}"/>, or an item of its value type.
     /// </exception>

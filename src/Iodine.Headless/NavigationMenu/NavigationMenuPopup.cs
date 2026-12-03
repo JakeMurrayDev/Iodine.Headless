@@ -75,7 +75,7 @@ public static class NavigationMenuPopupCssVars
 /// </summary>
 public sealed class NavigationMenuPopup : PartBase<NavigationMenuPopupState>
 {
-    private const string OpenSelector = "[data-open]";
+    private const string OpenSelector = TransitionsOpenMarker.Selector;
     private const string StartingStyle = "transition: none";
 
     private static readonly StateAttributesMapping<NavigationMenuPopupState> s_mapping = PopupStateMapping.CreatePopup<NavigationMenuPopupState>();
@@ -148,6 +148,9 @@ public sealed class NavigationMenuPopup : PartBase<NavigationMenuPopupState>
 
     /// <summary>Gets a task that completes once the popup's handles have attached.</summary>
     internal Task TwinsAttached => Task.WhenAll(transitions!.Attached, module!.Attached);
+
+    /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
 
     /// <inheritdoc />
     protected override void OnInitialized()
@@ -339,7 +342,7 @@ public static class NavigationMenuBackdropDataAttributes
 /// </summary>
 public sealed class NavigationMenuBackdrop : PartBase<NavigationMenuBackdropState>
 {
-    private const string OpenSelector = "[data-open]";
+    private const string OpenSelector = TransitionsOpenMarker.Selector;
     private const string BaseStyle = "user-select: none; -webkit-user-select: none";
 
     private static readonly StateAttributesMapping<NavigationMenuBackdropState> s_mapping = PopupStateMapping.CreateOpen<NavigationMenuBackdropState>();
@@ -391,6 +394,9 @@ public sealed class NavigationMenuBackdrop : PartBase<NavigationMenuBackdropStat
 
     /// <summary>Gets a task that completes once the backdrop's handle has attached.</summary>
     internal Task TwinAttached => transitions!.Attached;
+
+    /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
 
     /// <inheritdoc />
     protected override void OnInitialized()

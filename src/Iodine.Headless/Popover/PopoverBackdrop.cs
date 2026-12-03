@@ -42,7 +42,7 @@ public sealed class PopoverBackdrop : PartBase<PopoverBackdropState>
 {
     private const string BaseStyle = "user-select: none; -webkit-user-select: none";
     private const string HoverStyle = "user-select: none; -webkit-user-select: none; pointer-events: none";
-    private const string OpenSelector = "[data-open]";
+    private const string OpenSelector = TransitionsOpenMarker.Selector;
 
     private static readonly StateAttributesMapping<PopoverBackdropState> s_mapping = PopupStateMapping.CreateOpen<PopoverBackdropState>();
 
@@ -101,6 +101,9 @@ public sealed class PopoverBackdrop : PartBase<PopoverBackdropState>
 
     /// <summary>Gets a task that completes once the backdrop's transitions handle has attached the first time.</summary>
     internal Task TwinAttached => attached.Task;
+
+    /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
 
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The backdrop is not inside a <see cref="PopoverRoot{TPayload}"/>.</exception>

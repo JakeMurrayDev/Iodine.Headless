@@ -117,7 +117,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         validationInput = new FieldValidationInput(input => SendOptions(input.Reinstalling));
         participation = new EditContextParticipation(OnEditContextMessages);
         getValue = () => lastValue;
-        refresh = RefreshAsync;
+        refresh = RefreshSharedAsync;
         applyState = ApplyState;
         fieldChanged = OnFieldChanged;
         reported = report => _ = invoke(() => Observe(HandleReportAsync(report)));
@@ -180,7 +180,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
 
         disposed = true;
         DropWaitingCommit();
-        refreshes.AnswerAll();
+        refreshes.Release();
         Unmount();
         participation.Dispose();
         fieldScope?.RemoveListener(fieldChanged);
@@ -362,7 +362,12 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
 
     // DP6 (settled by the orchestrator 2026-10-22 under ADR 04 §3's one-way contract): a commit no event started reads the control's state from a fresh report.
     // Audit F11: each request is answered in request order (RefreshRequests).
-    private Task RefreshAsync()
+    private Task RefreshAsync() => RefreshAsync(shared: false);
+
+    // The registration's refresh: a form's submission or FieldRoot.ValidateAsync waits on it (RefreshRequests.Release).
+    private Task RefreshSharedAsync() => RefreshAsync(shared: true);
+
+    private Task RefreshAsync(bool shared)
     {
         if (handle is null)
         {
@@ -370,7 +375,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         }
 
         revision++;
-        Task answered = refreshes.Add(revision);
+        Task answered = shared ? refreshes.AddShared(revision) : refreshes.Add(revision);
         SendOptions();
         return answered;
     }

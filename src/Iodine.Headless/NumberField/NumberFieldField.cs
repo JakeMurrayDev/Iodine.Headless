@@ -75,7 +75,7 @@ internal sealed class NumberFieldField : IDisposable
         this.dispatchException = dispatchException;
         validationInput = new FieldValidationInput(_ => SendOptions());
         participation = new EditContextParticipation(OnEditContextMessages);
-        refresh = RefreshAsync;
+        refresh = RefreshSharedAsync;
         fieldChanged = OnFieldChanged;
         reported = report => _ = invoke(() => HandleReport(report));
     }
@@ -118,7 +118,7 @@ internal sealed class NumberFieldField : IDisposable
         }
 
         disposed = true;
-        refreshes.AnswerAll();
+        refreshes.Release();
         Unmount();
         participation.Dispose();
         fieldScope?.RemoveListener(fieldChanged);
@@ -392,7 +392,12 @@ internal sealed class NumberFieldField : IDisposable
 
     // A commit reads the hidden input's native state from a fresh report (the CheckableFieldBehavior refresh); audit F11: each
     // request is answered in request order (RefreshRequests).
-    private Task RefreshAsync()
+    private Task RefreshAsync() => RefreshAsync(shared: false);
+
+    // The registration's refresh: a form's submission or FieldRoot.ValidateAsync waits on it (RefreshRequests.Release).
+    private Task RefreshSharedAsync() => RefreshAsync(shared: true);
+
+    private Task RefreshAsync(bool shared)
     {
         if (inputHandle is null)
         {
@@ -400,7 +405,7 @@ internal sealed class NumberFieldField : IDisposable
         }
 
         revision++;
-        Task answered = refreshes.Add(revision);
+        Task answered = shared ? refreshes.AddShared(revision) : refreshes.Add(revision);
         SendOptions();
         return answered;
     }

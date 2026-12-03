@@ -102,7 +102,7 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
         validationInput = new FieldValidationInput(input => SendInputOptions(input.Reinstalling));
         participation = new EditContextParticipation(OnEditContextMessages);
         getValue = () => Box(parameters.Checked);
-        refresh = RefreshAsync;
+        refresh = RefreshSharedAsync;
         fieldChanged = OnFieldChanged;
         reported = report => _ = invoke(() => Observe(HandleReportAsync(report)));
     }
@@ -216,7 +216,7 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
         }
 
         disposed = true;
-        refreshes.AnswerAll();
+        refreshes.Release();
         Unmount();
         participation.Dispose();
         fieldScope?.RemoveListener(fieldChanged);
@@ -237,7 +237,7 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
 
     /// <summary>Brings the hidden input's native state up to date from the browser.</summary>
     /// <returns>A task that completes when the input has reported, or at once before it is attached.</returns>
-    public Task RefreshInputAsync() => RefreshAsync();
+    public Task RefreshInputAsync() => RefreshSharedAsync();
 
     /// <summary>Takes the cascaded scopes; called once, when the part initializes.</summary>
     /// <param name="fieldContext">The nearest field, or <see langword="null"/>.</param>
@@ -355,7 +355,12 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
 
     // DP6 (settled by the orchestrator 2026-10-22 under ADR 04 §3's one-way contract): a commit reads the hidden input's
     // native state from a fresh report. Audit F11: each request is answered in request order (RefreshRequests).
-    private Task RefreshAsync()
+    private Task RefreshAsync() => RefreshAsync(shared: false);
+
+    // The registration's refresh: a form's submission or FieldRoot.ValidateAsync waits on it (RefreshRequests.Release).
+    private Task RefreshSharedAsync() => RefreshAsync(shared: true);
+
+    private Task RefreshAsync(bool shared)
     {
         if (inputHandle is null)
         {
@@ -363,7 +368,7 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
         }
 
         revision++;
-        Task answered = refreshes.Add(revision);
+        Task answered = shared ? refreshes.AddShared(revision) : refreshes.Add(revision);
         SendInputOptions();
         return answered;
     }

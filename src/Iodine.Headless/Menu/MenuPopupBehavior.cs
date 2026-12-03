@@ -543,6 +543,8 @@ internal sealed class MenuPopupBehavior : IAsyncDisposable
             transitions.StatusChanged += change => root?.MirrorStatus(change.Status);
             // The sweep of 2026-12-02: an OnOpenChangeComplete that fails reaches the part (ADR 05 Amendments 2026-12-02).
             transitions.TransitionCompleted += opened => ConsumerTasks.Observe(invokeAsync, () => root!.CompleteTransitionAsync(opened), dispatchException);
+            // ADR 04 Amendments 2026-12-03: a completion of an open state the popup has left is dropped.
+            transitions.OpenRevision = () => root!.OpenRevision;
         }
 
         if (transitionsHandle is null)
@@ -568,6 +570,7 @@ internal sealed class MenuPopupBehavior : IAsyncDisposable
         OpenSelector = OpenSelector,
         UnmountRequests = unmountRequests!.Value,
         RetainExit = retainExit!.Value,
+        OpenRevision = root!.OpenRevision,
         DisableTransitionWhileStarting = true,
         Style = consumerStyle ?? string.Empty,
     };

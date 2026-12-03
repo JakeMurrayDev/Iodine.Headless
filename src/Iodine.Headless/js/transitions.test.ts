@@ -513,7 +513,7 @@ describe('the synchronous path', () => {
     expect(element.hasAttribute('hidden')).toBe(true);
     expect(fake.reports.map((r) => r.method)).toEqual(['OnStatusChange', 'OnTransitionComplete']);
     expect(fake.reported('OnStatusChange')).toEqual([{ status: 'ending', mounted: true }]);
-    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false }]);
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 0 }]);
   });
 });
 
@@ -795,7 +795,7 @@ describe('attach', () => {
 
     expect(element.hasAttribute(ENDING_STYLE)).toBe(false);
     expect(element.getAttribute('hidden')).toBe('');
-    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false }]);
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 0 }]);
     expect(fake.reported('OnStatusChange')).toEqual([{ status: 'ending', mounted: true }]);
   });
 
@@ -840,7 +840,7 @@ describe('attach', () => {
 
     secondExit.finish();
     await flushTasks();
-    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false }]);
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 0 }]);
   });
 
   it('removes the hidden it wrote at exit end when the element opens again', () => {
@@ -872,7 +872,7 @@ describe('attach', () => {
 
     expect(element.hasAttribute('hidden')).toBe(false);
     expect(fake.reported('OnStatusChange')).toEqual([]);
-    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false }]);
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 0 }]);
   });
 
   it('never inspects the animations of an open element unless the open completion is asked for', async () => {
@@ -904,7 +904,7 @@ describe('attach', () => {
 
     enter.finish();
     await flushTasks();
-    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: true }]);
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: true, revision: 0 }]);
   });
 
   it('an unmount request from C# clears the status while closed and is dropped after a reopen', () => {

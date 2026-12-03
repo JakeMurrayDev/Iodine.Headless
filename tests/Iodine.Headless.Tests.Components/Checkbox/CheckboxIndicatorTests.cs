@@ -117,7 +117,7 @@ public sealed class CheckboxIndicatorTests : IDisposable
 
         Assert.Equal(string.Empty, cut.Find(IndicatorSelector).GetAttribute("data-starting-style"));
         Assert.Equal(
-            $$"""{"open":true,"mounted":true,"status":"starting","enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false,"openSelector":"{{OpenSelector}}"}""",
+            $$"""{"open":true,"mounted":true,"status":"starting","enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false,"openSelector":"{{OpenSelector}}","openRevision":1}""",
             Assert.Single(test.TransitionsAttaches));
         Assert.Equal(TransitionStatus.Starting, statuses[^1]);
 

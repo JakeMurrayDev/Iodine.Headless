@@ -151,12 +151,14 @@ public sealed class FixturePopupPopup<TPayload> : PartBase<FixturePopupPopupStat
             ReportOpenComplete = true,
             OpenSelector = "[data-open]",
             UnmountRequests = popup.UnmountRequests,
+            OpenRevision = Store.OpenRevision,
         };
         if (transitions is null)
         {
             transitions = new TransitionsTwin(JSRuntime);
             transitions.StatusChanged += change => Store.MirrorStatus(change.Status);
             transitions.TransitionCompleted += opened => _ = InvokeAsync(() => Store.CompleteTransitionAsync(opened));
+            transitions.OpenRevision = () => Store.OpenRevision;
         }
 
         if (transitionsHandle is null)

@@ -28,6 +28,7 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>, IConsumerTa
     private readonly List<Action<bool>> unmountPreventionListeners = [];
     private readonly Action announceUnmountPrevention;
     private int openChangeRevision;
+    private int openRevision;
     private int boundaryRevision;
     private bool lastChangeClosed;
     private bool unmountPending;
@@ -96,6 +97,11 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>, IConsumerTa
 
     /// <summary>Gets the revision of the last committed open change.</summary>
     public int OpenChangeRevision => openChangeRevision;
+
+    // ADR 04 Amendments 2026-12-03 (the pre-release audit's popup F3): the popup parts send it as their transitions handles'
+    // OpenRevision and judge each completion against it, so one that answers an open state the popup has left is dropped.
+    /// <summary>Gets the number of times the effective open state has changed since the store was seeded.</summary>
+    public int OpenRevision => openRevision;
 
     /// <inheritdoc />
     ILogger? IConsumerTaskOwner.ConsumerFailureLogger => Logger;
@@ -449,9 +455,10 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>, IConsumerTa
             RaiseUnmountPreventionChanging(next.Lifecycle.PreventUnmountingOnClose);
         }
 
-        if (current.Lifecycle.EffectiveOpen && !next.Lifecycle.EffectiveOpen)
+        if (current.Lifecycle.EffectiveOpen != next.Lifecycle.EffectiveOpen)
         {
-            closedSinceBoundary = true;
+            openRevision++;
+            closedSinceBoundary |= current.Lifecycle.EffectiveOpen;
         }
 
         PublishWrite(current, next);

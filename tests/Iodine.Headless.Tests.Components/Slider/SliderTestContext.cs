@@ -185,7 +185,7 @@ public sealed class SliderTestContext : IDisposable
         where TComponent : IComponent
     {
         TransitionsTwin twin = ((DotNetObjectReference<TransitionsTwin>)TransitionsModule.Invocations["attach"][^1].Arguments[2]!).Value;
-        return cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false}"""));
+        return cut.InvokeAsync(() => twin.ReportCompletion(open: false));
     }
 
     /// <summary>The rendered thumb inputs, in document order.</summary>

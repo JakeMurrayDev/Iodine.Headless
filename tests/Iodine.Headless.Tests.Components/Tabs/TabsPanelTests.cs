@@ -158,7 +158,7 @@ public sealed class TabsPanelTests : IDisposable
 
         Assert.Equal(string.Empty, cut.Find("[data-testid=panel-two]").GetAttribute(TabsPanelDataAttributes.StartingStyle));
         Assert.Equal(
-            """{"open":true,"mounted":true,"status":"starting","enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":true,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false,"openSelector":":not([inert])"}""",
+            """{"open":true,"mounted":true,"status":"starting","enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":true,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false,"openSelector":":not([inert])","openRevision":1}""",
             test.TransitionsAttaches[^1]);
     }
 

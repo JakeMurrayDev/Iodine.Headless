@@ -72,7 +72,7 @@ internal static class SelectRootFieldSupport
     /// <param name="cut">The rendered host.</param>
     /// <param name="twin">The twin of the element.</param>
     public static Task CompleteExitAsync(this SelectTestBase test, IRenderedComponent<SelectHost> cut, TransitionsTwin twin) =>
-        cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false}"""));
+        cut.InvokeAsync(() => twin.ReportCompletion(open: false));
 
     /// <summary>Focuses the trigger, as the browser's <c>focus</c> event reaches the part.</summary>
     public static Task FocusTriggerAsync(this SelectTestBase test, IRenderedComponent<SelectHost> cut) =>

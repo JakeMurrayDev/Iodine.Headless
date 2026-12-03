@@ -85,6 +85,9 @@ internal sealed class SelectScrollArrowBehavior : IDisposable
     private bool handedOver;
     private bool disposed;
 
+    // ADR 04 Amendments 2026-12-03: how many times the visibility changed.
+    private int openRevision;
+
     /// <summary>Initializes a new instance of the <see cref="SelectScrollArrowBehavior"/> class.</summary>
     /// <param name="jsRuntime">The runtime of the part's circuit or WebAssembly application.</param>
     /// <param name="invokeAsync">The part's dispatcher.</param>
@@ -153,6 +156,7 @@ internal sealed class SelectScrollArrowBehavior : IDisposable
         }
 
         Visible = visible;
+        openRevision++;
         if (visible && !mounted)
         {
             // An arrow that becomes visible is created in its starting phase (TRN-ALG-01).
@@ -213,6 +217,7 @@ internal sealed class SelectScrollArrowBehavior : IDisposable
             transitions = new TransitionsTwin(jsRuntime);
             transitions.StatusChanged += onStatus;
             transitions.TransitionCompleted += onCompleted;
+            transitions.OpenRevision = () => openRevision;
             transitionsHandle = await transitions.AttachAsync(rendered, new TransitionsOptions
             {
                 Open = Visible,
@@ -220,6 +225,7 @@ internal sealed class SelectScrollArrowBehavior : IDisposable
                 Status = status,
                 KeepMounted = KeepMounted,
                 OpenSelector = OpenSelector,
+                OpenRevision = openRevision,
             });
             handedOver = true;
         }

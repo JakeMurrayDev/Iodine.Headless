@@ -764,6 +764,8 @@ internal sealed class ComboboxPopupBehavior : IAsyncDisposable
             transitions = new TransitionsTwin(services.JSRuntime);
             transitions.StatusChanged += change => Store.MirrorStatus(change.Status);
             transitions.TransitionCompleted += opened => ConsumerTasks.Observe(services.InvokeAsync, () => Store.CompleteTransitionAsync(opened), services.DispatchException);
+            // ADR 04 Amendments 2026-12-03: a completion of an open state the popup has left is dropped.
+            transitions.OpenRevision = () => Store.OpenRevision;
             sentTransitions = options;
             transitionsHandle = await transitions.AttachAsync(element, options);
 
@@ -797,6 +799,7 @@ internal sealed class ComboboxPopupBehavior : IAsyncDisposable
             ReportOpenComplete = true,
             OpenSelector = "[data-open]",
             UnmountRequests = lifecycle.UnmountRequests,
+            OpenRevision = Store.OpenRevision,
             DisableTransitionWhileStarting = true,
         };
     }

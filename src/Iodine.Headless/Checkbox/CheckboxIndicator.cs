@@ -130,6 +130,10 @@ public sealed class CheckboxIndicator : PartBase<CheckboxIndicatorState>
     private TransitionsOptions? sentOptions;
     private bool disposed;
 
+    // ADR 04 Amendments 2026-12-03: the open state last evaluated, and how many times it changed.
+    private bool countedOpen;
+    private int openRevision;
+
     /// <summary>Initializes a new instance of the <see cref="CheckboxIndicator"/> class.</summary>
     public CheckboxIndicator()
     {
@@ -180,6 +184,7 @@ public sealed class CheckboxIndicator : PartBase<CheckboxIndicatorState>
         base.OnInitialized();
 
         // CHK-ANI-02: open at mount means mounted, without a 'starting' phase.
+        countedOpen = Rendered;
         (mounted, transitionStatus) = TransitionStatusRules.Initial(Rendered, enableIdleState: false, animateInitialOpen: false);
     }
 
@@ -272,6 +277,12 @@ public sealed class CheckboxIndicator : PartBase<CheckboxIndicatorState>
     private void ApplyOpenState()
     {
         bool open = Rendered;
+        if (open != countedOpen)
+        {
+            countedOpen = open;
+            openRevision++;
+        }
+
         bool creating = open && !mounted && (!KeepMounted || transitionsHandle is null);
         (bool nextMounted, TransitionStatus? nextStatus) = TransitionStatusRules.Evaluate(open, mounted, transitionStatus, deferEndingState: false);
         if (creating)
@@ -341,7 +352,7 @@ public sealed class CheckboxIndicator : PartBase<CheckboxIndicatorState>
             // With OpenSelector the module reads the open state from the applied batch; only KeepMounted is sent again.
             if (sentOptions!.KeepMounted != KeepMounted)
             {
-                sentOptions = sentOptions with { KeepMounted = KeepMounted };
+                sentOptions = sentOptions with { KeepMounted = KeepMounted, OpenRevision = openRevision };
                 await transitionsHandle.UpdateAsync(sentOptions);
             }
 
@@ -353,6 +364,7 @@ public sealed class CheckboxIndicator : PartBase<CheckboxIndicatorState>
             transitionsTwin = new TransitionsTwin(JSRuntime);
             transitionsTwin.StatusChanged += onTransitionStatus;
             transitionsTwin.TransitionCompleted += onTransitionCompleted;
+            transitionsTwin.OpenRevision = () => openRevision;
         }
 
         // TRN §6.1, CHK-ANI-02/06/07: the default machine; Mounted and Status are what the element was rendered with, read
@@ -364,6 +376,7 @@ public sealed class CheckboxIndicator : PartBase<CheckboxIndicatorState>
             Status = renderedTransition,
             KeepMounted = KeepMounted,
             OpenSelector = RenderedSelector,
+            OpenRevision = openRevision,
         };
         transitionsHandle = await transitionsTwin.AttachAsync(element.Value, sentOptions);
         attachedSource.TrySetResult();

@@ -56,7 +56,7 @@ public sealed class RadioIndicatorTests : IDisposable
         IElement indicator = Assert.Single(cut.FindAll(IndicatorSelector));
         Assert.Equal(string.Empty, indicator.GetAttribute("data-starting-style"));
         Assert.Equal(
-            """{"open":true,"mounted":true,"status":"starting","enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false,"openSelector":"[data-checked]"}""",
+            """{"open":true,"mounted":true,"status":"starting","enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false,"openSelector":"[data-checked]","openRevision":1}""",
             Assert.Single(test.TransitionsAttaches));
         Assert.Equal(TransitionStatus.Starting, statuses[^1]);
 

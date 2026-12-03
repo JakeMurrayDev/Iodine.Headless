@@ -115,12 +115,14 @@ internal sealed class TestLifecyclePopup : PartBase<TestPopupPopupState>
             ReportOpenComplete = true,
             OpenSelector = "[data-open]",
             UnmountRequests = lifecycle.UnmountRequests,
+            OpenRevision = Store.OpenRevision,
         };
         if (transitions is null)
         {
             transitions = new TransitionsTwin(JSRuntime);
             transitions.StatusChanged += change => Store.MirrorStatus(change.Status);
             transitions.TransitionCompleted += opened => _ = Store.CompleteTransitionAsync(opened);
+            transitions.OpenRevision = () => Store.OpenRevision;
         }
 
         if (transitionsHandle is null)

@@ -99,6 +99,10 @@ public sealed class AvatarImage : PartBase<AvatarImageState>
     private TransitionsOptions? sentTransitionsOptions;
     private bool disposed;
 
+    // ADR 04 Amendments 2026-12-03: the open state last evaluated, and how many times it changed.
+    private bool countedOpen;
+    private int openRevision;
+
     /// <summary>Initializes a new instance of the <see cref="AvatarImage"/> class.</summary>
     public AvatarImage()
     {
@@ -436,6 +440,12 @@ public sealed class AvatarImage : PartBase<AvatarImageState>
     private void ApplyOpenState(bool initial)
     {
         bool open = status == ImageLoadingStatus.Loaded;
+        if (open != countedOpen)
+        {
+            countedOpen = open;
+            openRevision++;
+        }
+
         if (KeepMounted)
         {
             if (open && !mounted && (initial || transitionsHandle is null))
@@ -624,6 +634,7 @@ public sealed class AvatarImage : PartBase<AvatarImageState>
             transitionsTwin = new TransitionsTwin(JSRuntime);
             transitionsTwin.StatusChanged += onTransitionStatus;
             transitionsTwin.TransitionCompleted += onTransitionCompleted;
+            transitionsTwin.OpenRevision = () => openRevision;
         }
 
         options ??= sentTransitionsOptions!;
@@ -637,6 +648,7 @@ public sealed class AvatarImage : PartBase<AvatarImageState>
         string? selector = KeepMounted && !ConsumerHidesImage() ? KeptMountedOpenSelector : null;
         if (sentTransitionsOptions is { } sent
             && sent.Open == open
+            && sent.OpenRevision == openRevision
             && sent.KeepMounted == KeepMounted
             && string.Equals(sent.OpenSelector, selector, StringComparison.Ordinal))
         {
@@ -653,6 +665,7 @@ public sealed class AvatarImage : PartBase<AvatarImageState>
             KeepMounted = KeepMounted,
             SuppressEndingStyle = KeepMounted,
             OpenSelector = selector,
+            OpenRevision = openRevision,
         };
     }
 }

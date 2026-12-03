@@ -40,7 +40,7 @@
         </RecordingErrorBoundary>);
         TransitionsTwin twin = OnRenderer(() => ReportFailureProbes.PopupTransitions(transitions));
 
-        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":true}"""));
+        await cut.InvokeAsync(() => twin.ReportCompletion(open: true));
 
         AssertOneError(cut, "The open change completion failed on purpose.");
     }

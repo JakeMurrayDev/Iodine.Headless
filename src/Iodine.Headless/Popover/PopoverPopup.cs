@@ -460,6 +460,8 @@ public sealed class PopoverPopup : PartBase<PopoverPopupState>
             transitions.StatusChanged += change => RootContext?.MirrorStatus(change.Status);
             // The sweep of 2026-12-02: an OnOpenChangeComplete that fails reaches the part (ADR 05 Amendments 2026-12-02).
             transitions.TransitionCompleted += opened => InvokeObserved(() => RootContext!.CompleteTransitionAsync(opened));
+            // ADR 04 Amendments 2026-12-03: a completion of an open state the popup has left is dropped.
+            transitions.OpenRevision = () => RootContext!.OpenRevision;
         }
 
         if (transitionsHandle is null)
@@ -486,6 +488,7 @@ public sealed class PopoverPopup : PartBase<PopoverPopupState>
         OpenSelector = OpenSelector,
         UnmountRequests = unmountRequests!.Value,
         RetainExit = retainExit!.Value,
+        OpenRevision = RootContext!.OpenRevision,
 
         // TRN-DOM-05, POP-DOM-29 (ADR 04 Amendments 2026-10-28): the module writes transition: none on the starting frame
         // from the handover on, under the consumer's style, which it applies as its writer's consumer band.

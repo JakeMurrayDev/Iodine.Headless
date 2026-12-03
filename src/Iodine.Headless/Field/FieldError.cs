@@ -124,6 +124,9 @@ public sealed class FieldError : PartBase<FieldErrorState>
     private TransitionsOptions? sentOptions;
     private bool disposed;
 
+    // ADR 04 Amendments 2026-12-03: how many times the rendered state changed.
+    private int openRevision;
+
     /// <summary>Initializes a new instance of the <see cref="FieldError"/> class.</summary>
     public FieldError()
     {
@@ -340,6 +343,7 @@ public sealed class FieldError : PartBase<FieldErrorState>
         else if (nextRendered != rendered)
         {
             rendered = nextRendered;
+            openRevision++;
             ApplyOpenState();
             changed = true;
         }
@@ -461,6 +465,7 @@ public sealed class FieldError : PartBase<FieldErrorState>
             transitionsTwin = new TransitionsTwin(JSRuntime);
             transitionsTwin.StatusChanged += onTransitionStatus;
             transitionsTwin.TransitionCompleted += onTransitionCompleted;
+            transitionsTwin.OpenRevision = () => openRevision;
         }
 
         sentOptions = NewOptions();
@@ -475,6 +480,7 @@ public sealed class FieldError : PartBase<FieldErrorState>
         Open = rendered,
         Mounted = mounted,
         Status = renderedTransition,
+        OpenRevision = openRevision,
     };
 
     private void RenderContent(RenderTreeBuilder builder)

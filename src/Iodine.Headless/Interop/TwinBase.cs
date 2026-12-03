@@ -39,6 +39,10 @@ internal abstract class TwinBase<[DynamicallyAccessedMembers(DynamicallyAccessed
         this.optionsTypeInfo = optionsTypeInfo;
     }
 
+    /// <summary>Gets the twin's live handles, by key.</summary>
+    /// <value>The handles attached and not yet disposed, an attach in flight included.</value>
+    private protected Dictionary<string, TwinHandle<TOptions>>.ValueCollection Handles => handles.Values;
+
     /// <inheritdoc />
     /// <remarks>
     /// Disposes every live handle, the .NET object reference and, where the twin imported the module for itself, the module

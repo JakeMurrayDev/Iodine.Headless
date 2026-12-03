@@ -43,11 +43,12 @@ The TypeScript side of the library: one module per row of ADR 04 §1, the JS ini
     - With `openSelector` set, the open input is read from the DOM after every batch. A late `update` cannot reopen a part a newer batch closed. Without it, the input is `update`'s `open`.
     - Reports:
       - `OnStatusChange`: status literal and mounted, once per change;
-      - `OnTransitionComplete`: `open: false` when an exit finished, standing for the mounted and status change; `open: true` for an enter when `reportOpenComplete`;
+      - `OnTransitionComplete`: `open: false` when an exit finished, standing for the mounted and status change; `open: true` for an enter when `reportOpenComplete`; each with `revision`, the `openRevision` the module last received (attach, `update`, `resync`) plus the open changes it applied since (2026-12-03, ADR 04 Amendments 2026-12-03);
       - the invocation `OnRevealRequest`: when no C# chain ran inside the dispatch; it resolves with whether the part is open after the request.
     - Exit end, in the completion pass: it removes `data-ending-style` and sets `hidden` on an element C# is about to remove or hide, which is the convergent write.
     - `hidden="until-found"` while hidden, the persisted `data-starting-style` while hidden, a `MutationObserver` that turns a boolean `hidden` C# renders into the literal before paint, and no `hidden` while open.
     - `unmountRequests` lets C# end an exit it learned of elsewhere; a request that arrives after a reopen is dropped. With `externalExit` no exit watcher is armed, so only such a request ends the exit.
+    - The handle's `resync(revision)` is C#'s answer to a completion it dropped: the module takes the count and, when no open change was applied since that completion and its side still holds, reports it again under the count, once (queued to a microtask, as WebAssembly answers inside the report).
     - The consumer style is applied only when `options.style` is set.
     - A repeated `attach` of the same element returns the live handle (a symbol on the element, not a registry); `dispose` is idempotent.
   - 2026-11-19 (M6 track 8b, [issue 279](https://github.com/JakeMurrayDev/Iodine.Headless/issues/279); ADR 04 Amendments 2026-11-18, decision 21 (a), chosen by the user; granted to session D): `forceEnding(element, forced = true)` shows `data-ending-style` on an attached element ahead of its status (DRW-PTR-12's swipe release). A call with `false` takes it off (Base UI's `clearSwipeRelease`), and a written ending status giving way to another clears it. It does nothing on an element the module has not attached. The `drawer` module calls it and never writes the attribute.

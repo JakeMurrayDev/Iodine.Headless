@@ -24,6 +24,10 @@ internal abstract class PopoverRootContext
     /// <summary>Gets a value indicating whether the root was given a handle.</summary>
     public abstract bool HasHandle { get; }
 
+    // ADR 04 Amendments 2026-12-03: the popup's transitions handle stamps its completions with it.
+    /// <summary>Gets the number of times the popup's effective open state has changed.</summary>
+    public abstract int OpenRevision { get; }
+
     /// <summary>Throws the error of a popover part rendered outside a popover root.</summary>
     /// <param name="context">The cascaded context, or <see langword="null"/>.</param>
     /// <returns>The context.</returns>
@@ -159,6 +163,9 @@ internal sealed class PopoverRootContext<TPayload>(PopoverStore<TPayload> store)
 
     /// <inheritdoc />
     public override bool HasHandle => Handled;
+
+    /// <inheritdoc />
+    public override int OpenRevision => store.OpenRevision;
 
     /// <inheritdoc />
     public override PopoverSubscription Subscribe(Action changed) => new Subscription(store, changed);

@@ -31,3 +31,18 @@ internal static class TransitionsProbes
             .Arguments[2]!).Value;
 }
 
+/// <summary>
+/// The <c>transitions</c> module's completion report as the module sends it when it is in step with C#: under the part's
+/// current open revision (ADR 04 Amendments 2026-12-03).
+/// </summary>
+internal static class TransitionsReports
+{
+    /// <summary>Reports that one side of the cycle finished, under the part's current open revision.</summary>
+    /// <param name="twin">The part's twin.</param>
+    /// <param name="open"><see langword="true"/> for the enter; <see langword="false"/> for the exit.</param>
+    public static void ReportCompletion(this TransitionsTwin twin, bool open)
+    {
+        int revision = twin.OpenRevision?.Invoke() ?? 0;
+        twin.OnTransitionComplete(open ? $$"""{"open":true,"revision":{{revision}}}""" : $$"""{"open":false,"revision":{{revision}}}""");
+    }
+}

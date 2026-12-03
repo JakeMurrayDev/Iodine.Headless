@@ -96,6 +96,10 @@ public sealed class NavigationMenuContent : PartBase<NavigationMenuContentState>
     private TransitionStatus? status;
     private bool mounted;
     private bool latched;
+
+    // ADR 04 Amendments 2026-12-03: the open state each render showed, and how many times it changed.
+    private bool renderedOpen;
+    private int openRevision;
     private bool inPortal;
     private bool disposed;
 
@@ -186,6 +190,7 @@ public sealed class NavigationMenuContent : PartBase<NavigationMenuContentState>
         transitions = new NavigationMenuTransitions(JSRuntime);
         transitions.Twin.StatusChanged += change => NavigationMenuReports.Observe(InvokeAsync(() => MirrorStatus(change.Status)), DispatchExceptionAsync);
         transitions.Twin.TransitionCompleted += opened => NavigationMenuReports.Observe(InvokeAsync(() => CompleteTransition(opened)), DispatchExceptionAsync);
+        transitions.Twin.OpenRevision = () => openRevision;
         module = new NavigationMenuModule(JSRuntime);
         node = new FloatingNodeContext(root.SessionToken);
         scope = new NavigationMenuContentScope(root);
@@ -193,6 +198,7 @@ public sealed class NavigationMenuContent : PartBase<NavigationMenuContentState>
         root.AddTargetListener(targetChanged);
         base.OnInitialized();
         mounted = IsOpen;
+        renderedOpen = mounted;
         status = mounted ? TransitionStatus.Starting : null;
     }
 
@@ -215,8 +221,15 @@ public sealed class NavigationMenuContent : PartBase<NavigationMenuContentState>
             status = null;
         }
 
+        bool open = IsOpen;
+        if (open != renderedOpen)
+        {
+            renderedOpen = open;
+            openRevision++;
+        }
+
         // NAV-STA-12: an open Content mounts and starts, whichever of the Item and the popup changed last.
-        if (IsOpen && !mounted)
+        if (open && !mounted)
         {
             mounted = true;
             status = TransitionStatus.Starting;
@@ -346,6 +359,7 @@ public sealed class NavigationMenuContent : PartBase<NavigationMenuContentState>
         Status = status,
         KeepMounted = KeepMounted,
         OpenSelector = OpenSelector,
+        OpenRevision = openRevision,
     };
 
     // The cascades the Content renders to its subtree: the family-agnostic node, the content marker, the consumer's content.

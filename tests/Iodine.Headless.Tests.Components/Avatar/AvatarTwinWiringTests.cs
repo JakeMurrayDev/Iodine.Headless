@@ -111,7 +111,7 @@ public sealed class AvatarTwinWiringTests : IDisposable
         // The status the element was rendered with travels on every message; the module reads it on attach only.
         interop.ReportImage(cut, "error");
         Assert.Equal(
-            """{"open":false,"mounted":true,"status":"starting","enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false}""",
+            """{"open":false,"mounted":true,"status":"starting","enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false,"openRevision":2}""",
             Assert.Single(interop.TransitionsUpdates).Arguments[0]);
 
         interop.CompleteExit(cut);

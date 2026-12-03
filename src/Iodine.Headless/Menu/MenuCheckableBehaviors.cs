@@ -400,6 +400,10 @@ internal sealed class MenuItemIndicatorBehavior : IAsyncDisposable
     private bool mounted;
     private bool disposed;
 
+    // ADR 04 Amendments 2026-12-03: the checked state last seen, and how many times it changed.
+    private bool countedOpen;
+    private int openRevision;
+
     /// <summary>Initializes a new instance of the <see cref="MenuItemIndicatorBehavior"/> class.</summary>
     /// <param name="familyName">The indicator's family, such as <c>Menu</c>.</param>
     /// <param name="jsRuntime">The runtime the twin imports its module through.</param>
@@ -450,6 +454,7 @@ internal sealed class MenuItemIndicatorBehavior : IAsyncDisposable
 
                 return Task.CompletedTask;
             });
+            transitions.OpenRevision = () => openRevision;
         }
 
         if (handle is null)
@@ -485,8 +490,15 @@ internal sealed class MenuItemIndicatorBehavior : IAsyncDisposable
     {
         this.item = item ?? throw (radio ? MenuParts.MissingRadioItem(familyName) : MenuParts.MissingCheckboxItem(familyName));
         mounted = item.Checked;
+        countedOpen = item.Checked;
         subscription = item.Subscribe(() =>
         {
+            if (this.item.Checked != countedOpen)
+            {
+                countedOpen = this.item.Checked;
+                openRevision++;
+            }
+
             mounted |= this.item.Checked;
             requestRender();
         });
@@ -508,6 +520,7 @@ internal sealed class MenuItemIndicatorBehavior : IAsyncDisposable
         KeepMounted = keepMounted,
         ReportOpenComplete = true,
         OpenSelector = OpenSelector,
+        OpenRevision = openRevision,
     };
 
     private async Task AttachAsync(ElementReference target, TransitionsTwin twin)

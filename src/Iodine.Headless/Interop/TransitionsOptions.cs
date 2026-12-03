@@ -114,4 +114,15 @@ internal sealed record TransitionsOptions : TwinOptions
     /// </value>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RetainExit { get; init; }
+
+    // ADR 04 Amendments 2026-12-03 (the pre-release audit's popup F3): written only when set, so the record of a part that
+    // counts nothing is unchanged.
+    /// <summary>Gets the number of times the part's open input has changed, as the part counts it when it builds the options.</summary>
+    /// <value>
+    /// The count <see cref="TransitionsTwin.OpenRevision"/> returns. The module stamps each completion with the last count it
+    /// received plus the open changes it applied since, and the twin drops a completion whose count is not the part's current
+    /// one. The default is 0.
+    /// </value>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int OpenRevision { get; init; }
 }

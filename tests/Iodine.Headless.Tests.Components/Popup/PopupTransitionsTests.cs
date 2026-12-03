@@ -156,7 +156,7 @@ public sealed class PopupTransitionsTests : IDisposable
     private static Task ReportCompletionAsync(IRenderedComponent<PopupTestHost> cut, bool open)
     {
         cut.WaitForAssertion(() => Assert.NotNull(Popup(cut).Transitions));
-        return cut.InvokeAsync(() => Popup(cut).Transitions!.OnTransitionComplete(open ? """{"open":true}""" : """{"open":false}"""));
+        return cut.InvokeAsync(() => Popup(cut).Transitions!.ReportCompletion(open));
     }
 
     private IRenderedComponent<PopupTestHost> RenderTree(Dictionary<string, object?> values) => test.Render(

@@ -160,6 +160,6 @@ public sealed class ItemIndicatorTests : IDisposable
     private Task CompleteExitAsync(IRenderedComponent<TestItemIndicator> cut)
     {
         TransitionsTwin twin = ((DotNetObjectReference<TransitionsTwin>)transitions.Invocations["attach"][^1].Arguments[2]!).Value;
-        return cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false}"""));
+        return cut.InvokeAsync(() => twin.ReportCompletion(open: false));
     }
 }

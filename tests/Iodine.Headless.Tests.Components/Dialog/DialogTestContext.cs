@@ -137,7 +137,7 @@ public sealed class DialogTestContext : IDisposable
             if (attaches[i].Arguments[1] is string options && options.Contains("\"reportOpenComplete\":true", StringComparison.Ordinal))
             {
                 TransitionsTwin twin = ((DotNetObjectReference<TransitionsTwin>)attaches[i].Arguments[2]!).Value;
-                return cut.InvokeAsync(() => twin.OnTransitionComplete(open ? """{"open":true}""" : """{"open":false}"""));
+                return cut.InvokeAsync(() => twin.ReportCompletion(open));
             }
         }
 

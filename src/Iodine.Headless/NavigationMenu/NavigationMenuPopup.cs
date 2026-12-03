@@ -158,6 +158,8 @@ public sealed class NavigationMenuPopup : PartBase<NavigationMenuPopupState>
         transitions = new NavigationMenuTransitions(JSRuntime);
         transitions.Twin.StatusChanged += change => NavigationMenuReports.Observe(InvokeAsync(() => root.Store.MirrorStatus(change.Status)), DispatchExceptionAsync);
         transitions.Twin.TransitionCompleted += opened => NavigationMenuReports.Observe(InvokeAsync(() => root.Store.CompleteTransitionAsync(opened)), DispatchExceptionAsync);
+        // ADR 04 Amendments 2026-12-03: a completion of an open state the menu has left is dropped.
+        transitions.Twin.OpenRevision = () => root.Store.OpenRevision;
         module = new NavigationMenuModule(JSRuntime);
 
         // Issue 147 ((B1)): the opt-out is announced through the transitions module's export ahead of any render of the close.
@@ -287,6 +289,7 @@ public sealed class NavigationMenuPopup : PartBase<NavigationMenuPopupState>
         OpenSelector = OpenSelector,
         UnmountRequests = unmountRequests!.Value,
         RetainExit = retainExit!.Value,
+        OpenRevision = root!.Store.OpenRevision,
         DisableTransitionWhileStarting = true,
         Style = consumerStyle ?? string.Empty,
     };

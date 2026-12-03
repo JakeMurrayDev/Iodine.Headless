@@ -135,6 +135,38 @@ internal sealed class TwinHandle<TOptions> : IAsyncDisposable
         }
     }
 
+    // ADR 04 Amendments 2026-12-03: the `transitions` handle's `resync`, sent only when the twin dropped a completion.
+    /// <summary>Calls a method of the module's handle that takes one number and answers nothing.</summary>
+    /// <param name="identifier">The name of the handle's method.</param>
+    /// <param name="argument">The number to pass.</param>
+    /// <returns>A task that completes when the call has been made; a no-op once disposed, once the circuit is gone, or when a dispose overtakes it.</returns>
+    public async Task InvokeVoidAsync(string identifier, int argument)
+    {
+        if (disposed)
+        {
+            return;
+        }
+
+        IJSObjectReference? handle = await reference;
+        if (handle is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await handle.InvokeVoidAsync(identifier, argument);
+        }
+        catch (JSDisconnectedException)
+        {
+            // The circuit is gone; the browser has already discarded the module and its handles.
+        }
+        catch (Exception exception) when (disposed && exception is JSException or ObjectDisposedException)
+        {
+            // A dispose overtook the call; the module's handle or the reference is gone.
+        }
+    }
+
     /// <summary>Sends new options to the module's <c>update</c>. A no-op once disposed, once the circuit is gone, or when a dispose overtakes it.</summary>
     /// <param name="options">The options record to serialize and send.</param>
     /// <param name="references">

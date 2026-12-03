@@ -94,7 +94,7 @@ public sealed class FieldTestContext : IDisposable
         List<Task> dispatches = [];
         foreach (TransitionsTwin twin in LiveTransitionsTwins())
         {
-            dispatches.Add(cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false}""")));
+            dispatches.Add(cut.InvokeAsync(() => twin.ReportCompletion(open: false)));
         }
 
         Task.WhenAll(dispatches).GetAwaiter().GetResult();

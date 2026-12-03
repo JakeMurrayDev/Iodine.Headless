@@ -182,7 +182,7 @@ public sealed class SwitchTestContext : IDisposable
                 continue;
             }
 
-            await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false}"""));
+            await cut.InvokeAsync(() => twin.ReportCompletion(open: false));
         }
     }
 

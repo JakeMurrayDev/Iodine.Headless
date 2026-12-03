@@ -31,7 +31,7 @@ public sealed class PopoverReportFailureTests : IDisposable
         });
         TransitionsTwin twin = await cut.InvokeAsync(() => ReportFailureProbes.PopupTransitions(transitions));
 
-        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":true}"""));
+        await cut.InvokeAsync(() => twin.ReportCompletion(open: true));
 
         cut.WaitForAssertion(() => Assert.Single(cut.Instance.Errors), TimeSpan.FromSeconds(5));
         Assert.Equal("The open change completion failed on purpose.", cut.Instance.Errors[0].Message);
@@ -53,7 +53,7 @@ public sealed class PopoverReportFailureTests : IDisposable
         });
         TransitionsTwin twin = await cut.InvokeAsync(() => ReportFailureProbes.PopupTransitions(transitions));
 
-        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":true}"""));
+        await cut.InvokeAsync(() => twin.ReportCompletion(open: true));
 
         cut.WaitForAssertion(() => Assert.Single(cut.Instance.Errors), TimeSpan.FromSeconds(5));
         Assert.Equal("The open change completion threw on purpose.", cut.Instance.Errors[0].Message);

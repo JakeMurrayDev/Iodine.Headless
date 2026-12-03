@@ -68,7 +68,7 @@ public sealed class ToastReportFailureTests : IDisposable
         test.Run(cut, () => test.Manager.Close("a"));
         TransitionsTwin twin = await cut.InvokeAsync(() => ((DotNetObjectReference<TransitionsTwin>)transitions.Invocations["attach"][^1].Arguments[2]!).Value);
 
-        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false}"""));
+        await cut.InvokeAsync(() => twin.ReportCompletion(open: false));
 
         cut.WaitForAssertion(() => Assert.Single(cut.Instance.Errors), TimeSpan.FromSeconds(5));
         Assert.Equal("OnRemove failed on purpose.", cut.Instance.Errors[0].Message);

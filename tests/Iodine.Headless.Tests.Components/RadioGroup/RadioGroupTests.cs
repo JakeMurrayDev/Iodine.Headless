@@ -378,7 +378,7 @@ public sealed class RadioGroupTests : IDisposable
             .Select(i => ((Microsoft.JSInterop.DotNetObjectReference<Iodine.Headless.Interop.TransitionsTwin>)i.Arguments[2]!).Value)
             .ToArray())
         {
-            await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false}"""));
+            await cut.InvokeAsync(() => twin.ReportCompletion(open: false));
         }
 
         Assert.Empty(cut.FindAll("[data-indicator]"));

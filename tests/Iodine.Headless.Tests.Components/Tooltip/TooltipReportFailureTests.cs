@@ -28,7 +28,7 @@ public sealed class TooltipReportFailureTests : IDisposable
                 .Add(x => x.OnOpenChangeComplete, EventCallback.Factory.Create<bool>(this, (bool _) => ReportFailureProbes.FailAfterAwait("The open change completion failed on purpose.")))));
         TransitionsTwin twin = await cut.InvokeAsync(() => ReportFailureProbes.PopupTransitions(transitions));
 
-        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":true}"""));
+        await cut.InvokeAsync(() => twin.ReportCompletion(open: true));
 
         cut.WaitForAssertion(() => Assert.Single(cut.Instance.Errors), TimeSpan.FromSeconds(5));
         Assert.Equal("The open change completion failed on purpose.", cut.Instance.Errors[0].Message);

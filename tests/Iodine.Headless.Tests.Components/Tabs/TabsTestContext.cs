@@ -252,7 +252,7 @@ public sealed class TabsTestContext : IDisposable
         where TComponent : IComponent
     {
         TransitionsTwin twin = TransitionsTwin(panel);
-        return cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false}"""));
+        return cut.InvokeAsync(() => twin.ReportCompletion(open: false));
     }
 
     /// <summary>Reports that the exit of every panel a transitions twin attached to finished, as the module does.</summary>
@@ -272,7 +272,7 @@ public sealed class TabsTestContext : IDisposable
                 continue;
             }
 
-            await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false}"""));
+            await cut.InvokeAsync(() => twin.ReportCompletion(open: false));
         }
     }
 

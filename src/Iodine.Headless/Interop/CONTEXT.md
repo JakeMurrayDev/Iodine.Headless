@@ -30,10 +30,11 @@ The twins: the C# half of each JavaScript module (ADR 04 §3). Internal to the l
     - `OpenSelector`, the selector the element matches while rendered open (`[data-open]`, `[data-panel-open]`, `:not([aria-hidden])`): when set, the module reads the open input from the DOM after every render, before paint;
     - `Style`, applied only when set, as the consumer band of `dom`'s layered writer (2026-10-29, ADR 04 Amendments 2026-10-28), so another module's layers on the element stay;
     - `DisableTransitionWhileStarting` (written only when `true`; 2026-10-29, ADR 04 Amendments 2026-10-28, gap 13 of M4 track 5): the module writes `transition: none` into its `transitions` band while the status is starting and removes it on the clearing frame (TRN-DOM-05); Popover's Popup sets it.
+    - `OpenRevision` (written only when not 0; 2026-12-03, ADR 04 Amendments 2026-12-03, the pre-release audit's popup F3): the part's count of the changes of its open input when it built the options; a popup part sends its store's `PopupLifecycleStore.OpenRevision` (effective open flips), every other consumer its own count.
   - There is no `AnimateInitialOpen` field: C# renders the initial status and sends it as `Status`.
   - Events, each raised once per message:
     - `StatusChanged` (`TransitionStatusChange(TransitionStatus? Status, bool Mounted)`);
-    - `TransitionCompleted` (`false` for an exit, after which the element is unmounted and its status unset; `true` for an enter).
+    - `TransitionCompleted` (`false` for an exit, after which the element is unmounted and its status unset; `true` for an enter). The payload `TransitionCompletion(bool Open, int Revision)` carries the open revision the module stamped; with `OpenRevision` (`Func<int>`) set, a completion whose revision is not the part's current count is dropped and each handle is sent `resync(count)` (2026-12-03, ADR 04 Amendments 2026-12-03).
   - The reveal:
     - `RevealDecider` (`Func<EventSnapshot, DecisionPolicy>`) is the C# chain of the decision point `reveal`: it requests the open and returns `Stop` when the request was canceled. It runs on WebAssembly only, inside the dispatch.
     - Elsewhere the module applies `run` and invokes `OnRevealRequest`, which returns `Task<bool>`: the answer of `RevealRequestHandler` (`Func<EventSnapshot, ValueTask<bool>>`), whether the part is open once the request ran. The module re-collapses the element a frame after a `false` answer.

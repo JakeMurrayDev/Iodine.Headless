@@ -370,7 +370,7 @@ public sealed class ComboboxFieldTests : IDisposable
             .Select(invocation => ((DotNetObjectReference<TransitionsTwin>)invocation.Arguments[2]!).Value)];
         foreach (TransitionsTwin exit in exits)
         {
-            await cut.InvokeAsync(() => exit.OnTransitionComplete("""{"open":false}"""));
+            await cut.InvokeAsync(() => exit.ReportCompletion(open: false));
         }
 
         Assert.Empty(cut.FindAll("[data-testid=error]"));

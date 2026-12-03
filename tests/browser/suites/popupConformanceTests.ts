@@ -268,7 +268,7 @@ export function popupConformanceTests(config: PopupConformanceConfig): void {
             await setRootOpen(fixture, false);
             await expect(getPopup(page)).toBeHidden();
             if (mode === 'server') {
-              expect(hold.held()).toBeGreaterThan(0);
+              await expect.poll(() => hold.held()).toBeGreaterThan(0);
             }
 
             // The reopen's enter and the second exit outlast the title.

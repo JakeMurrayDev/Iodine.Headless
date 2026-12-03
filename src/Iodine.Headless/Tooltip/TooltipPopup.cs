@@ -261,6 +261,8 @@ public sealed class TooltipPopup : PartBase<TooltipPopupState>
             transitions.StatusChanged += change => view?.MirrorStatus(change.Status);
             // The sweep of 2026-12-02: an OnOpenChangeComplete that fails reaches the part (ADR 05 Amendments 2026-12-02).
             transitions.TransitionCompleted += opened => InvokeObserved(() => view?.CompleteTransitionAsync(opened) ?? Task.CompletedTask);
+            // ADR 04 Amendments 2026-12-03: a completion of an open state the popup has left is dropped.
+            transitions.OpenRevision = () => view?.OpenRevision ?? 0;
         }
 
         if (transitionsHandle is null)
@@ -288,6 +290,7 @@ public sealed class TooltipPopup : PartBase<TooltipPopupState>
         OpenSelector = "[data-open]",
         UnmountRequests = current.UnmountRequests,
         RetainExit = current.PreventUnmountingOnClose,
+        OpenRevision = current.OpenRevision,
         DisableTransitionWhileStarting = true,
         Style = consumerStyle ?? string.Empty,
     };

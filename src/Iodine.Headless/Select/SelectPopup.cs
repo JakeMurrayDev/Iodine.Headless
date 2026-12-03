@@ -452,6 +452,8 @@ public sealed class SelectPopup : PartBase<SelectPopupState>
             transitions.StatusChanged += change => store?.MirrorStatus(change.Status);
             // The sweep of 2026-12-02: an OnOpenChangeComplete that fails reaches the part (ADR 05 Amendments 2026-12-02).
             transitions.TransitionCompleted += opened => InvokeObserved(() => store!.CompleteTransitionAsync(opened));
+            // ADR 04 Amendments 2026-12-03: a completion of an open state the popup has left is dropped.
+            transitions.OpenRevision = () => store!.OpenRevision;
         }
 
         if (transitionsHandle is null)
@@ -477,6 +479,7 @@ public sealed class SelectPopup : PartBase<SelectPopupState>
         OpenSelector = OpenSelector,
         UnmountRequests = unmountRequests!.Value,
         RetainExit = retainExit!.Value,
+        OpenRevision = store!.OpenRevision,
         DisableTransitionWhileStarting = true,
         Style = consumerStyle ?? string.Empty,
     };

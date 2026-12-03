@@ -176,6 +176,7 @@ internal sealed class DialogTransitions : IAsyncDisposable
         UnmountRequests = context.UnmountRequests,
         OpenSelector = OpenSelector,
         RetainExit = !externalExit && context.PreventUnmountingOnClose,
+        OpenRevision = context.OpenRevision,
     };
 
     private async Task AttachAsync(ElementReference element, IDialogRootContext context, bool keepMounted, Task ready)
@@ -204,6 +205,8 @@ internal sealed class DialogTransitions : IAsyncDisposable
             {
                 // The sweep of 2026-12-02: an OnOpenChangeComplete that fails reaches the part (ADR 05 Amendments 2026-12-02).
                 twin.TransitionCompleted += opened => ConsumerTasks.Observe(invokeAsync, () => completed(opened), dispatchException!);
+                // ADR 04 Amendments 2026-12-03: a completion of an open state the dialog has left is dropped.
+                twin.OpenRevision = () => context.OpenRevision;
             }
         }
 

@@ -11,13 +11,17 @@ internal sealed record TransitionStatusChange(
     [property: JsonConverter(typeof(TransitionStatusJsonConverter))] TransitionStatus? Status,
     bool Mounted);
 
-// TRN-ANI-03, TRN-ALG-04/05 (the completion notification)
-/// <summary>The payload of the completion report: which side of the cycle finished its animations.</summary>
+// TRN-ANI-03, TRN-ALG-04/05 (the completion notification); the revision: ADR 04 Amendments 2026-12-03
+/// <summary>The payload of the completion report: which side of the cycle finished its animations, and for which open state.</summary>
 /// <param name="Open">
 /// <see langword="false"/> when the exit finished, after which the element is not mounted and its status is unset;
 /// <see langword="true"/> when the enter finished.
 /// </param>
-internal sealed record TransitionCompletion(bool Open);
+/// <param name="Revision">
+/// The part's count of open changes that the finished side belongs to: the last <see cref="TransitionsOptions.OpenRevision"/>
+/// the module received, plus the open changes it applied since. The Collapsible panel's module sends none, and reads 0.
+/// </param>
+internal sealed record TransitionCompletion(bool Open, int Revision = 0);
 
 // TRN-ANI-32, TRN-EVT-09 (the reveal requests an open with reason none and the beforematch event)
 /// <summary>The payload of the reveal request: a <c>beforematch</c> that no C# handler could see inside the dispatch.</summary>

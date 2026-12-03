@@ -104,6 +104,9 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
     private TransitionsOptions? sentOptions;
     private bool disposed;
 
+    // ADR 04 Amendments 2026-12-03: how many times the panel's open state changed.
+    private int openRevision;
+
     /// <summary>Initializes a new instance of the <see cref="TabsPanel{TValue}"/> class.</summary>
     public TabsPanel()
     {
@@ -309,6 +312,11 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
             return false;
         }
 
+        if (nextOpen != open)
+        {
+            openRevision++;
+        }
+
         open = nextOpen;
         bool creating = open && !mounted && (!KeepMounted || transitionsHandle is null);
         (bool nextMounted, TransitionStatus? nextStatus) = TransitionStatusRules.Evaluate(open, mounted, transitionStatus, deferEndingState: false);
@@ -412,7 +420,7 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
             // With OpenSelector the module reads the open state from the applied batch; only KeepMounted is sent again.
             if (sentOptions!.KeepMounted != KeepMounted)
             {
-                sentOptions = sentOptions with { KeepMounted = KeepMounted };
+                sentOptions = sentOptions with { KeepMounted = KeepMounted, OpenRevision = openRevision };
                 await transitionsHandle.UpdateAsync(sentOptions);
             }
 
@@ -424,6 +432,7 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
             transitionsTwin = new TransitionsTwin(JSRuntime);
             transitionsTwin.StatusChanged += onTransitionStatus;
             transitionsTwin.TransitionCompleted += onTransitionCompleted;
+            transitionsTwin.OpenRevision = () => openRevision;
         }
 
         // TAB §9, TRN §6.1: the default machine; Mounted and Status are what the element was rendered with, read on attach
@@ -436,6 +445,7 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
             KeepMounted = KeepMounted,
             HiddenWhenUnmounted = true,
             OpenSelector = OpenSelector,
+            OpenRevision = openRevision,
         };
         transitionsHandle = await transitionsTwin.AttachAsync(element.Value, sentOptions);
         attachedSource.TrySetResult();

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using Bunit;
+using Iodine.Headless.Interop;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.Web;
@@ -8,6 +9,7 @@ using Microsoft.AspNetCore.Components.Web.HtmlRendering;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.JSInterop;
 
 // Family tests use the project's root namespace.
 namespace Iodine.Headless.Tests.Components;
@@ -939,6 +941,30 @@ public sealed class ComboboxCreateItemsIntegrationTests : IDisposable
         await cut.EnterAsync(test, "Bob");
 
         Assert.Equal(2, cut.Instance.ValueChanges[^1].Value);
+    }
+
+    // ADR 04 Amendments 2026-12-03: the composite module reports the moves its keys made while the virtualized window had not
+    // caught up as one message, their array in order; Base UI calls onItemHighlighted on every keyboard move (useCombobox's
+    // onNavigate per keydown), with the value at the move's index whether or not its item is rendered.
+    [Fact(DisplayName = "port: a highlight report of several moves calls OnItemHighlighted for each in order, items the virtualized list has not rendered included")]
+    [Trait("Requirement", "CMB-API-37")]
+    [Trait("Requirement", "CMB-EVT-05")]
+    [Trait("Requirement", "CMP-EVT-04")]
+    public async Task A_highlight_report_of_several_moves_calls_OnItemHighlighted_for_each_in_order()
+    {
+        IRenderedComponent<ComboboxTypedHarness<int>> cut = Render<int>(new() { ["Items"] = UserItems(s_users), ["Virtualized"] = true, ["DefaultOpen"] = true }, p => p
+            .Add(x => x.ItemText, UserName)
+            .Add(x => x.Window, 1));
+        Assert.Single(cut.FindAll("[role=option]"));
+        int before = cut.Instance.Highlighted.Count;
+        string key = ComboboxTestContext.Key("ArrowDown");
+        string json = $$"""[{"index":0,"itemId":"{{cut.Option("Alice").Id}}","event":{{key}},"revision":1000,"act":1},{"index":1,"itemId":null,"event":{{key}},"revision":1000,"act":2},{"index":2,"itemId":null,"event":{{key}},"revision":1000,"act":3}]""";
+        JSRuntimeInvocation attach = test.Snap(test.Composite, "attach").Last(invocation => invocation.Arguments[1] is string options && options.Contains("\"virtual\":true", StringComparison.Ordinal));
+        CompositeTwin twin = ((DotNetObjectReference<CompositeTwin>)attach.Arguments[2]!).Value;
+
+        await cut.InvokeAsync(() => twin.OnListHighlight(json));
+
+        Assert.Equal([1, 2, 3], cut.Instance.Highlighted.Skip(before));
     }
 
     private static ComboboxItemCollection<User, int> UserItems(User[] users) => ComboboxItems.Create<User, int>(users, user => user.Id, user => user.Name);

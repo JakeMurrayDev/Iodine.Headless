@@ -76,4 +76,14 @@ internal sealed record CollapsibleOptions : TwinOptions
     /// <see langword="null"/>, the default and omitted from the JSON, reports nothing.
     /// </value>
     public bool? ReportStatus { get; init; }
+
+    // ADR 04 Amendments 2026-12-03 (the pre-release audit's popup F3): written only when set.
+    /// <summary>Gets the number of times the panel's open state has changed, as the root counts it when the options are built.</summary>
+    /// <value>
+    /// The count <see cref="CollapsibleTwin.OpenRevision"/> returns. The module stamps each exit report with the last count it
+    /// received plus the open changes it applied since, and the twin drops one whose count is not the root's current one.
+    /// The default is 0.
+    /// </value>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int OpenRevision { get; init; }
 }

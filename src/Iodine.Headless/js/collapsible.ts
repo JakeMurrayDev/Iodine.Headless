@@ -25,6 +25,7 @@ import { ownerWindow } from './dom';
 import { eventInfo } from './event-info';
 import {
   createAnimationsWatcher,
+  createCompletionRevision,
   createFrameSlot,
   createHiddenController,
   createRevealController,
@@ -96,6 +97,22 @@ export interface CollapsibleOptions extends TwinOptions {
   widthVariable?: string | null;
   /** Whether the machine's status is reported (`OnPanelStatusChange`); set by a panel whose shared state has no root twin. */
   reportStatus?: boolean | null;
+  /**
+   * C#'s count of the panel's open changes when it sent these options (0 when absent). The exit report carries it plus the
+   * open changes the module applied since, and C# drops one whose count is not its own (ADR 04 Amendments 2026-12-03).
+   */
+  openRevision?: number;
+}
+
+/** The handle `attach` returns: the twin handle and the answer to an exit report C# dropped (ADR 04 Amendments 2026-12-03). */
+export interface CollapsibleTwinHandle extends TwinHandle {
+  /**
+   * Takes C#'s count of the panel's open changes after C# dropped an exit report whose count was not its own, and reports the
+   * exit again under it, once, when no open change was applied since and the panel is still closed. Queued to a microtask:
+   * on WebAssembly C# answers inside the report it drops.
+   * @param revision C#'s current count of the panel's open changes.
+   */
+  resync(revision: number): void;
 }
 
 /**
@@ -252,6 +269,8 @@ function createPanelStyle(element: HTMLElement): PanelStyle {
 
 interface Session {
   readonly element: HTMLElement | null;
+  /** Whether the panel's exit has ended and it has not opened since. */
+  readonly exited: boolean;
   /** Applies new options to the same element. */
   update(options: CollapsibleOptions): void;
   dispose(): void;
@@ -262,6 +281,8 @@ interface SessionHost {
   readonly twinReference: DotNetTwin;
   /** Reports the end of an exit once per unmount. */
   completeExit(): void;
+  /** Counts an open change the element's machine applied (ADR 04 Amendments 2026-12-03). */
+  openChanged(): void;
   /** Reports the forced idle when it changes. */
   reportForcedIdle(forcedIdle: boolean): void;
   /** Reports the detected type when it changes. */
@@ -535,6 +556,9 @@ function createElementSession(element: HTMLElement, initialOptions: CollapsibleO
       if (!ready || disposed) {
         return;
       }
+      if (state.open !== previous.open) {
+        host.openChanged();
+      }
       pass(state);
       reportStatus(state, previous);
       // The end of an exit, whichever pass ended it: Base UI's setMounted(false), once per close (COL-STA-04).
@@ -584,6 +608,9 @@ function createElementSession(element: HTMLElement, initialOptions: CollapsibleO
 
   return {
     element,
+    get exited() {
+      return !machine.open && !machine.mounted;
+    },
     update(next) {
       if (disposed) {
         return;
@@ -639,6 +666,9 @@ function createMissingSession(initialOptions: CollapsibleOptions, host: SessionH
 
   return {
     element: null,
+    get exited() {
+      return completed;
+    },
     update: check,
     dispose() {},
   };
@@ -652,7 +682,7 @@ function createMissingSession(initialOptions: CollapsibleOptions, host: SessionH
 const attachedHandle = Symbol('iodine.collapsible.handle');
 
 interface AttachedElement extends HTMLElement {
-  [attachedHandle]?: TwinHandle;
+  [attachedHandle]?: CollapsibleTwinHandle;
 }
 
 function findElement(id: string): HTMLElement | null {
@@ -670,7 +700,8 @@ function findElement(id: string): HTMLElement | null {
  * @param twinReference The twin's object reference.
  * @param _references The references, which this module names none of.
  * @param captures The capture ids C# sends beside the element and the references, which find them inside a shadow root.
- * @returns The handle with `update(optionsJson)` and `dispose()`; the live handle when the element is already attached.
+ * @returns The handle with `update(optionsJson)`, `resync(revision)` and `dispose()`; the live handle when the element is
+ * already attached.
  */
 export function attach(
   elementOrId: Element | string | null,
@@ -678,7 +709,7 @@ export function attach(
   twinReference: DotNetTwin,
   _references?: TwinReferences,
   captures?: TwinCaptures,
-): TwinHandle {
+): CollapsibleTwinHandle {
   const first = resolveElement(elementOrId, captures?.[0]) as AttachedElement;
   const existing = first[attachedHandle];
   if (existing) {
@@ -690,12 +721,18 @@ export function attach(
   let disposed = false;
   let reportedForcedIdle = false;
   let reportedType: string | null = null;
+  // ADR 04 Amendments 2026-12-03 (the pre-release audit's popup F3): the revision each exit report carries, kept across the
+  // sessions of the elements the handle follows.
+  const revision = createCompletionRevision(options.openRevision ?? 0);
 
   const host: SessionHost = {
     twin,
     twinReference,
     completeExit() {
-      twin.report('OnTransitionComplete', { open: false });
+      twin.report('OnTransitionComplete', { open: false, revision: revision.stamp(false) });
+    },
+    openChanged() {
+      revision.openChanged();
     },
     reportForcedIdle(forcedIdle) {
       if (forcedIdle !== reportedForcedIdle) {
@@ -730,25 +767,43 @@ export function attach(
     current.dispose();
   };
 
-  const handle: TwinHandle = {
+  // The options' open input is the state their count describes.
+  const apply = () => {
+    const current = session.element;
+    if (current !== null && current.isConnected) {
+      session.update(options);
+      return;
+    }
+    // The element was withheld or replaced by a render function: find the one C# rendered now, by the panel's id.
+    const found = findElement(options.panelId);
+    if (found === null && current === null) {
+      session.update(options);
+      return;
+    }
+    unbind(session);
+    session = bind(found);
+  };
+
+  const handle: CollapsibleTwinHandle = {
     update(nextOptionsJson: string) {
       if (disposed) {
         return;
       }
       options = parseOptions<CollapsibleOptions>(nextOptionsJson);
-      const current = session.element;
-      if (current !== null && current.isConnected) {
-        session.update(options);
-        return;
-      }
-      // The element was withheld or replaced by a render function: find the one C# rendered now, by the panel's id.
-      const found = findElement(options.panelId);
-      if (found === null && current === null) {
-        session.update(options);
-        return;
-      }
-      unbind(session);
-      session = bind(found);
+      revision.applyAt(options.openRevision ?? 0, apply);
+    },
+    resync(count: number) {
+      queueMicrotask(() => {
+        if (disposed) {
+          return;
+        }
+        revision.applyAt(count, apply);
+        // A report C# dropped stands when no open change was applied since and the panel is still closed: C# counted a
+        // change the page never showed.
+        if (session.exited && revision.restamp(false, count)) {
+          twin.report('OnTransitionComplete', { open: false, revision: count });
+        }
+      });
     },
     dispose() {
       if (disposed) {
@@ -759,6 +814,9 @@ export function attach(
     },
   };
 
-  let session: Session = bind(first);
+  let session = null as unknown as Session;
+  revision.applyAt(options.openRevision ?? 0, () => {
+    session = bind(first);
+  });
   return disposeOnLost(twin, handle);
 }

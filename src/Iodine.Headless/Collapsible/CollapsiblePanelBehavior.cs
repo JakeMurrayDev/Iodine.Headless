@@ -360,6 +360,7 @@ internal sealed class CollapsiblePanelBehavior : IDisposable
             HeightVariable = variables.IsCollapsible ? null : variables.Height,
             WidthVariable = variables.IsCollapsible ? null : variables.Width,
             ReportStatus = root.PanelReportsStatus ? true : null,
+            OpenRevision = root.OpenRevision,
             Style = consumerStyle,
         };
     }
@@ -414,6 +415,7 @@ internal sealed class CollapsiblePanelBehavior : IDisposable
         };
         created.ForcedIdleChanged += OnForcedIdleChanged;
         created.ExitCompleted += root.CompleteExit;
+        created.OpenRevision = () => root.OpenRevision;
         created.AnimationTypeChanged += OnAnimationTypeChanged;
         created.StatusChanged += root.MirrorStatus;
         return created;

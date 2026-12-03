@@ -45,4 +45,13 @@ internal static class TransitionsReports
         int revision = twin.OpenRevision?.Invoke() ?? 0;
         twin.OnTransitionComplete(open ? $$"""{"open":true,"revision":{{revision}}}""" : $$"""{"open":false,"revision":{{revision}}}""");
     }
+
+    /// <summary>Reports that the panel's exit finished, as the <c>collapsible</c> module does, under the root's current open revision.</summary>
+    /// <param name="twin">The panel's twin.</param>
+    /// <param name="open">Always <see langword="false"/> from the module, which reports only the exit.</param>
+    public static void ReportCompletion(this CollapsibleTwin twin, bool open)
+    {
+        int revision = twin.OpenRevision?.Invoke() ?? 0;
+        twin.OnTransitionComplete(open ? $$"""{"open":true,"revision":{{revision}}}""" : $$"""{"open":false,"revision":{{revision}}}""");
+    }
 }

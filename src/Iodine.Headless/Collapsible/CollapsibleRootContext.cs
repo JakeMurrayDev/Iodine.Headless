@@ -45,6 +45,7 @@ internal sealed class CollapsibleRootContext : ComponentStore<CollapsibleRootSto
     private readonly Controlled<bool> open;
     private string? registeredPanelId;
     private bool panelUnregistered;
+    private int openRevision;
 
     /// <summary>Initializes a new instance of the <see cref="CollapsibleRootContext"/> class.</summary>
     /// <param name="defaultPanelId">The generated id a panel without an id of its own renders.</param>
@@ -79,6 +80,11 @@ internal sealed class CollapsibleRootContext : ComponentStore<CollapsibleRootSto
     /// </value>
     public bool PanelReportsStatus { get; set; }
 
+    // ADR 04 Amendments 2026-12-03 (the pre-release audit's popup F3): the panel sends it with its options and judges each
+    // exit report against it.
+    /// <summary>Gets the number of times the open state has changed since the first parameter set.</summary>
+    public int OpenRevision => openRevision;
+
     /// <summary>Gets or sets the binding callback that an accepted request runs.</summary>
     /// <value>The <c>OpenChanged</c> callback.</value>
     public EventCallback<bool> OpenChanged { get; set; }
@@ -96,6 +102,7 @@ internal sealed class CollapsibleRootContext : ComponentStore<CollapsibleRootSto
             return;
         }
 
+        CountOpenChange(open.Value);
         Update(static (state, values) => Evaluated(state, values.Open) with { Disabled = values.Disabled }, (Open: open.Value, Disabled: disabled));
     }
 
@@ -118,6 +125,7 @@ internal sealed class CollapsibleRootContext : ComponentStore<CollapsibleRootSto
     /// <param name="value">The open state to show.</param>
     public void ApplyOpen(bool value)
     {
+        CountOpenChange(value);
         Update(static (state, value) => Evaluated(state, value), value);
     }
 
@@ -200,6 +208,14 @@ internal sealed class CollapsibleRootContext : ComponentStore<CollapsibleRootSto
 
         (bool mounted, TransitionStatus? status) = TransitionStatusRules.Evaluate(value, state.Mounted, state.TransitionStatus, deferEndingState: true);
         return state with { Open = value, Mounted = mounted, TransitionStatus = status };
+    }
+
+    private void CountOpenChange(bool value)
+    {
+        if (State.Open != value)
+        {
+            openRevision++;
+        }
     }
 
     // useCollapsibleRoot.ts:29: registered === null ? undefined : (registered ?? defaultPanelId).

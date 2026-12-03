@@ -126,7 +126,7 @@ public sealed class AccordionPanelBehaviorTests : IDisposable
         root.OpenState.Update(true, false, false, false);
         root.ApplyOpen(false);
         twin.OnPanelStatusChange("""{"status":"ending"}""");
-        twin.OnTransitionComplete("""{"open":false}""");
+        twin.ReportCompletion(open: false);
         Assert.False(root.State.Mounted);
         Assert.Null(root.State.TransitionStatus);
     }

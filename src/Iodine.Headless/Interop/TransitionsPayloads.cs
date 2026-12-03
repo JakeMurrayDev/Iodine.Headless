@@ -19,7 +19,7 @@ internal sealed record TransitionStatusChange(
 /// </param>
 /// <param name="Revision">
 /// The part's count of open changes that the finished side belongs to: the last <see cref="TransitionsOptions.OpenRevision"/>
-/// the module received, plus the open changes it applied since. The Collapsible panel's module sends none, and reads 0.
+/// the module received, plus the open changes it applied since; the <c>collapsible</c> module's exit report carries it too.
 /// </param>
 internal sealed record TransitionCompletion(bool Open, int Revision = 0);
 

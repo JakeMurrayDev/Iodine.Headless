@@ -152,7 +152,7 @@ describe('<Collapsible.Panel />', () => {
 
       expect(panel.hasAttribute('hidden')).toBe(true);
       expect(panel.hasAttribute(ENDING_STYLE)).toBe(false);
-      expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false }]);
+      expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 1 }]);
     });
 
     it('holds the measured size for the close and ends a zero-size exit on the ending frame', async () => {
@@ -165,7 +165,7 @@ describe('<Collapsible.Panel />', () => {
       expect(fake.reported('OnTransitionComplete')).toEqual([]);
 
       runFrame();
-      expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false }]);
+      expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 1 }]);
     });
 
     it('renders the cached size when a keyframe panel closes from auto', async () => {
@@ -292,9 +292,9 @@ describe('<Collapsible.Panel />', () => {
       await openCloseOpen(panel);
 
       expect(fake.reported('OnPanelStatusChange')).toEqual([{ status: 'idle' }, { status: 'ending' }, { status: 'idle' }]);
-      expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false }]);
+      expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
       expect(quiet.reported('OnPanelStatusChange')).toEqual([]);
-      expect(quiet.reported('OnTransitionComplete')).toEqual([{ open: false }]);
+      expect(quiet.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
     });
 
     it('reports the starting status of a reopen during the exit', async () => {
@@ -323,7 +323,7 @@ describe('<Collapsible.Panel />', () => {
       update(handle, { open: false, mounted: true, status: 'idle' });
       expect(fake.reported('OnTransitionComplete')).toEqual([]);
       update(handle, { open: false, mounted: true, status: 'ending' });
-      expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false }]);
+      expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 0 }]);
 
       const replacement = createPanel({ open: true });
       update(handle, { open: true, mounted: true, status: 'starting' });

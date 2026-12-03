@@ -41,4 +41,12 @@ internal sealed record NavigationMenuOptions : TwinOptions
 
     /// <summary>Gets a value indicating whether the Viewport is inside a positioner; the Viewport's.</summary>
     public bool? HasPositioner { get; init; }
+
+    // ADR 04 Amendments 2026-12-03 (the pre-release audit's popup F3): the inline Viewport target's exit report carries it.
+    /// <summary>Gets the number of times the menu's effective open state had changed when the Viewport built the options; the Viewport's.</summary>
+    /// <value>
+    /// The count <see cref="NavigationMenuTwin.OpenRevision"/> returns, sent with the Viewport's attach and with an options
+    /// change only, so an open change costs no message; the module counts the open changes the Root's batches bring since.
+    /// </value>
+    public int? OpenRevision { get; init; }
 }

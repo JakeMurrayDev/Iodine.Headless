@@ -113,6 +113,7 @@ namespace Iodine.Headless.Interop;
 [JsonSerializable(typeof(NavigationMenuActivation))]
 [JsonSerializable(typeof(NavigationMenuFocusOut))]
 [JsonSerializable(typeof(NavigationMenuViewportInertChange))]
+[JsonSerializable(typeof(NavigationMenuExitCompletion))]
 [JsonSerializable(typeof(MenuFilterOptions))]
 [JsonSerializable(typeof(MenuFilterValueChange))]
 [JsonSerializable(typeof(MenuFilterTexts))]

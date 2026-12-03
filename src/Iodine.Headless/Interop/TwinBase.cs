@@ -39,10 +39,6 @@ internal abstract class TwinBase<[DynamicallyAccessedMembers(DynamicallyAccessed
         this.optionsTypeInfo = optionsTypeInfo;
     }
 
-    /// <summary>Gets the twin's live handles, by key.</summary>
-    /// <value>The handles attached and not yet disposed, an attach in flight included.</value>
-    private protected Dictionary<string, TwinHandle<TOptions>>.ValueCollection Handles => handles.Values;
-
     /// <inheritdoc />
     /// <remarks>
     /// Disposes every live handle, the .NET object reference and, where the twin imported the module for itself, the module
@@ -277,6 +273,35 @@ internal abstract class TwinBase<[DynamicallyAccessedMembers(DynamicallyAccessed
     protected static TPayload Deserialize<TPayload>(string json, JsonTypeInfo<TPayload> typeInfo)
     {
         return JsonSerializer.Deserialize(json, typeInfo) ?? throw new JsonException($"The payload '{typeof(TPayload).Name}' deserialised to null.");
+    }
+
+    // ADR 04 Amendments 2026-12-03 (the pre-release audit's popup F3): a completion of an open state the part has left, which
+    // on Server reaches C# after a reopen and a close the page had not applied, is dropped, and the count goes back to the
+    // module, which reports the completion again under it when nothing changed since. The only message is sent for a drop;
+    // each call is sent before the loop moves on and none is awaited in it, so a disposal cannot change the handles mid-loop.
+    /// <summary>Determines whether a completion answers an open state the part has left; when it does, sends each handle the part's count.</summary>
+    /// <param name="openRevision">The part's live count of the changes of its open input, or <see langword="null"/> to judge nothing.</param>
+    /// <param name="revision">The open revision the module stamped on the completion.</param>
+    /// <returns><see langword="true"/> when the completion is to be dropped; each handle was then sent <c>resync(count)</c>.</returns>
+    private protected bool DropsCompletion(Func<int>? openRevision, int revision)
+    {
+        if (openRevision is null)
+        {
+            return false;
+        }
+
+        int current = openRevision();
+        if (revision == current)
+        {
+            return false;
+        }
+
+        foreach (TwinHandle<TOptions> handle in handles.Values)
+        {
+            _ = handle.InvokeVoidAsync("resync", current);
+        }
+
+        return true;
     }
 
     // Generic over the target so an ElementReference reaches the interop argument array unboxed until that call.

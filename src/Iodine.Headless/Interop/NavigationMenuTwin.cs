@@ -62,6 +62,15 @@ internal sealed class NavigationMenuTwin(IJSRuntime jsRuntime)
     /// <summary>Occurs when the dispatch of a click whose activation was invoked inside it has ended.</summary>
     public event Action? DispatchEnded;
 
+    // ADR 04 Amendments 2026-12-03 (the pre-release audit's popup F3): as TransitionsTwin.OpenRevision; the Viewport's.
+    /// <summary>Gets or sets the menu's count of the changes of its effective open state, against which each exit report is judged.</summary>
+    /// <value>
+    /// A function that returns the count the Viewport sends as <see cref="NavigationMenuOptions.OpenRevision"/>, read when an
+    /// exit report arrives: one whose revision differs is dropped, and the module is asked to report it again under the
+    /// current count if nothing changed since. <see langword="null"/>, the default, judges no report.
+    /// </value>
+    public Func<int>? OpenRevision { get; set; }
+
     /// <summary>Gets or sets the chain the <c>navigate</c> decision runs on WebAssembly: the consumer's key handler.</summary>
     public Func<EventSnapshot, DecisionPolicy>? NavigationDecider { get; set; }
 
@@ -102,12 +111,17 @@ internal sealed class NavigationMenuTwin(IJSRuntime jsRuntime)
     }
 
     /// <summary>Receives the inline viewport target's finished exit.</summary>
-    /// <param name="payloadJson">An empty object; the report carries nothing.</param>
+    /// <param name="payloadJson">The JSON of a <see cref="NavigationMenuExitCompletion"/>.</param>
+    /// <remarks>A report whose revision is not the menu's current <see cref="OpenRevision"/> is dropped, and the handle is sent the count.</remarks>
+    /// <exception cref="System.Text.Json.JsonException">The payload is not valid.</exception>
     [JSInvokable]
     public void OnExitComplete(string payloadJson)
     {
-        _ = payloadJson;
-        ExitCompleted?.Invoke();
+        NavigationMenuExitCompletion completion = Deserialize(payloadJson, IodineJsonContext.Default.NavigationMenuExitCompletion);
+        if (!DropsCompletion(OpenRevision, completion.Revision))
+        {
+            ExitCompleted?.Invoke();
+        }
     }
 
     // The audit's F5 (2026-12-01): WebAssembly only, from a 0 ms timer the module's click listener set after a click

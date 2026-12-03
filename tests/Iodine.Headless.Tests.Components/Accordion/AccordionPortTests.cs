@@ -133,7 +133,7 @@ public sealed class AccordionPortTests : IDisposable
         cut.Find("button").Click();
         cut.InvokeAsync(() => twin.OnPanelStatusChange("""{"status":"ending"}"""));
         Assert.Equal(TransitionStatus.Ending, seen!.TransitionStatus);
-        cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false}"""));
+        cut.InvokeAsync(() => twin.ReportCompletion(open: false));
         Assert.Empty(cut.FindAll("[data-testid=panel1]"));
         Assert.Null(cut.FindComponent<AccordionItem<int>>().Instance.Context.Collapsible.State.TransitionStatus);
     }

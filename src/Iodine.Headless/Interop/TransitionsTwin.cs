@@ -80,17 +80,10 @@ internal sealed class TransitionsTwin(IJSRuntime jsRuntime)
     public void OnTransitionComplete(string payloadJson)
     {
         TransitionCompletion completion = Deserialize(payloadJson, IodineJsonContext.Default.TransitionCompletion);
-        if (OpenRevision is { } openRevision)
+        if (!DropsCompletion(OpenRevision, completion.Revision))
         {
-            int current = openRevision();
-            if (completion.Revision != current)
-            {
-                Resync(current);
-                return;
-            }
+            TransitionCompleted?.Invoke(completion.Open);
         }
-
-        TransitionCompleted?.Invoke(completion.Open);
     }
 
     /// <summary>Receives a reveal that no C# handler saw inside the dispatch and answers whether the part is open after it.</summary>
@@ -118,15 +111,5 @@ internal sealed class TransitionsTwin(IJSRuntime jsRuntime)
     protected override DecisionPolicy OnDecide(string point, EventSnapshot snapshot)
     {
         return point == RevealPoint && RevealDecider is { } decider ? decider(snapshot) : DecisionPolicy.Run;
-    }
-
-    // A dropped completion's answer: the module reports it again under this count when its open input has not changed since.
-    // Each call is sent before the loop moves on and none is awaited in it, so a disposal cannot change the handles mid-loop.
-    private void Resync(int revision)
-    {
-        foreach (TwinHandle<TransitionsOptions> handle in Handles)
-        {
-            _ = handle.InvokeVoidAsync("resync", revision);
-        }
     }
 }

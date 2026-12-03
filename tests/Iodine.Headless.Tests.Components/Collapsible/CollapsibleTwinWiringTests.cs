@@ -124,7 +124,7 @@ public sealed class CollapsibleTwinWiringTests : IDisposable
         cut.Find("button").Click();
         Assert.Equal(renderedStyle, cut.Find("#panel").GetAttribute("style"));
         Assert.Equal(
-            """{"open":false,"mounted":true,"status":"idle","keepMounted":false,"hiddenUntilFound":false,"suppressOpenAnimation":false,"panelId":"panel","openSelector":"[data-open]","style":"color: blue"}""",
+            """{"open":false,"mounted":true,"status":"idle","keepMounted":false,"hiddenUntilFound":false,"suppressOpenAnimation":false,"panelId":"panel","openSelector":"[data-open]","openRevision":1,"style":"color: blue"}""",
             host.UpdateOptions(host.CollapsibleHandle)[^1]);
     }
 
@@ -180,12 +180,12 @@ public sealed class CollapsibleTwinWiringTests : IDisposable
 
         cut.Find("button").Click();
         cut.Find("button").Click();
-        cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false}"""));
+        cut.InvokeAsync(() => twin.ReportCompletion(open: false));
         Assert.True(cut.Instance.Context.State.Mounted);
         Assert.Single(cut.FindAll("[data-testid=panel]"));
 
         cut.Find("button").Click();
-        cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false}"""));
+        cut.InvokeAsync(() => twin.ReportCompletion(open: false));
         Assert.False(cut.Instance.Context.State.Mounted);
         Assert.Empty(cut.FindAll("[data-testid=panel]"));
         Assert.Equal(1, cut.Instance.Context.State.UnmountRequests);

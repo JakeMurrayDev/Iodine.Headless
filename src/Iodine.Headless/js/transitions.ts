@@ -830,6 +830,93 @@ export function observeOpenInput(element: HTMLElement, selector: string, onChang
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// The completion revision (ADR 04 Amendments 2026-12-03)
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * The open revision a module stamps on its completions, and its side of C#'s `resync`. The pre-release audit's popup F3:
+ * on Server a completion can reach C# after C# committed open changes the page had not applied when it reported. A
+ * completion carries C#'s count of the part's open changes as the module last heard it (attach, `update`, `resync`) plus
+ * the open changes the element's machine applied since, which the applied render batches show it ahead of any options;
+ * C# drops one whose revision is not its count and sends the count back (`resync`).
+ */
+export interface CompletionRevision {
+  /** Counts an open change the machine applied; one applied inside {@link applyAt} belongs to the count it takes. */
+  openChanged(): void;
+  /**
+   * Takes C#'s count and runs `apply`, which applies the open input that count describes: C# sent it after the render
+   * batches of every change it counted, and before those of every later one.
+   */
+  applyAt(revision: number, apply: () => void): void;
+  /** Records a completion of one side and returns the revision it carries. */
+  stamp(open: boolean): number;
+  /**
+   * After a resync's {@link applyAt}: whether the last completion of the side, which C# dropped, stands under `revision`
+   * because no open change was applied since; records the new revision when it does. The caller checks that the side
+   * still holds and reports it again.
+   */
+  restamp(open: boolean, revision: number): boolean;
+}
+
+/**
+ * Creates the completion revision of one handle.
+ * @param initial The count C# sent with the attach.
+ * @returns The revision.
+ */
+export function createCompletionRevision(initial: number): CompletionRevision {
+  let seen = initial;
+  let since = 0;
+  let changes = 0;
+  let applying = false;
+  // The revision of the last exit and enter completion reported, and the open changes counted then.
+  let exitRevision: number | null = null;
+  let exitChanges = 0;
+  let enterRevision: number | null = null;
+  let enterChanges = 0;
+  return {
+    openChanged() {
+      changes += 1;
+      if (!applying) {
+        since += 1;
+      }
+    },
+    applyAt(revision, apply) {
+      seen = revision;
+      since = 0;
+      applying = true;
+      try {
+        apply();
+      } finally {
+        applying = false;
+      }
+    },
+    stamp(open) {
+      const revision = seen + since;
+      if (open) {
+        enterRevision = revision;
+        enterChanges = changes;
+      } else {
+        exitRevision = revision;
+        exitChanges = changes;
+      }
+      return revision;
+    },
+    restamp(open, revision) {
+      const reported = open ? enterRevision : exitRevision;
+      if (reported === null || reported === revision || (open ? enterChanges : exitChanges) !== changes) {
+        return false;
+      }
+      if (open) {
+        enterRevision = revision;
+      } else {
+        exitRevision = revision;
+      }
+      return true;
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // The twin-facing entry
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -981,20 +1068,8 @@ export function attach(
   let forcedIdle = false;
   let closeCompleted = false;
   let reported: { status: TransitionStatus; mounted: boolean } = { status: statusFromLiteral(options.status), mounted: options.mounted };
-  // ADR 04 Amendments 2026-12-03 (the pre-release audit's popup F3): a completion's revision is C#'s count of the part's open
-  // changes as the module last heard it (attach, update, resync), plus the open changes the machine applied since, which
-  // the applied render batches show it ahead of any options. On Server a completion can cross a reopen and a close that C#
-  // commits before it arrives; C# drops one whose revision is not its count, as Base UI aborts the wait per open change.
-  let revisionSeen = options.openRevision ?? 0;
-  let changesSince = 0;
-  let changes = 0;
-  // Set while the input the options (or a resync) describe is applied: those changes are inside the revision they carry.
-  let applyingRevision = false;
-  // The revision of the last exit and enter completion reported, and the open changes counted then.
-  let exitRevision: number | null = null;
-  let exitChanges = 0;
-  let enterRevision: number | null = null;
-  let enterChanges = 0;
+  // ADR 04 Amendments 2026-12-03 (the pre-release audit's popup F3): the revision each completion carries.
+  const revision = createCompletionRevision(options.openRevision ?? 0);
   const attributes = createTransitionAttributes(element);
   const hiddenController = createHiddenController(element);
 
@@ -1070,9 +1145,7 @@ export function attach(
     if (closeCompleted && !state.mounted) {
       // The completion message stands for this change: C# clears the mounted flag and the status from it.
       closeCompleted = false;
-      exitRevision = revisionSeen + changesSince;
-      exitChanges = changes;
-      twin.report('OnTransitionComplete', { open: false, revision: exitRevision });
+      twin.report('OnTransitionComplete', { open: false, revision: revision.stamp(false) });
       return;
     }
     twin.report('OnStatusChange', { status: statusToLiteral(status), mounted: state.mounted });
@@ -1087,9 +1160,7 @@ export function attach(
 
   const completeOpen = () => {
     if (machine.open) {
-      enterRevision = revisionSeen + changesSince;
-      enterChanges = changes;
-      twin.report('OnTransitionComplete', { open: true, revision: enterRevision });
+      twin.report('OnTransitionComplete', { open: true, revision: revision.stamp(true) });
     }
   };
 
@@ -1144,10 +1215,7 @@ export function attach(
 
   const onCommit = (state: TransitionState, previous: TransitionState) => {
     if (state.open !== previous.open) {
-      changes += 1;
-      if (!applyingRevision) {
-        changesSince += 1;
-      }
+      revision.openChanged();
     }
     // TRN-ANI-24: a retained close belongs to one close cycle.
     if ((state.open && !previous.open) || (!state.mounted && previous.mounted)) {
@@ -1237,26 +1305,12 @@ export function attach(
     }
   };
 
-  // The options name C#'s state when C# sent them, which the element shows when they arrive: the render batches of every
-  // change before were sent ahead of them, and those of every later change after them. The open input applied with them is
-  // that state's.
-  const applyOpenAt = (revision: number) => {
-    revisionSeen = revision;
-    changesSince = 0;
-    applyingRevision = true;
-    try {
-      applyOpen();
-    } finally {
-      applyingRevision = false;
-    }
-  };
-
   applyStyle();
   applyReveal();
   ready = true;
   pass(machine);
   applyOpenSelector();
-  applyOpenAt(options.openRevision ?? 0);
+  revision.applyAt(options.openRevision ?? 0, applyOpen);
 
   const handle: TransitionsTwinHandle = {
     update(nextOptionsJson: string) {
@@ -1274,25 +1328,23 @@ export function attach(
           machine.setMounted(false);
         }
       }
-      applyOpenAt(options.openRevision ?? 0);
+      revision.applyAt(options.openRevision ?? 0, applyOpen);
       // A retained close announced, or released, while the exit is under way re-arms the exit watcher (issue 147).
       armWatchers(machine);
     },
-    resync(revision: number) {
+    resync(count: number) {
       queueMicrotask(() => {
         if (disposed) {
           return;
         }
-        applyOpenAt(revision);
+        revision.applyAt(count, applyOpen);
         // A completion C# dropped stands when no open change was applied since and its side still holds: C# counted a change
         // the page never showed (two in one render, or two batches the page applied in one task).
-        if (exitRevision !== null && exitRevision !== revision && exitChanges === changes && !machine.open && !machine.mounted) {
-          exitRevision = revision;
-          twin.report('OnTransitionComplete', { open: false, revision });
+        if (!machine.open && !machine.mounted && revision.restamp(false, count)) {
+          twin.report('OnTransitionComplete', { open: false, revision: count });
         }
-        if (enterRevision !== null && enterRevision !== revision && enterChanges === changes && machine.open && options.reportOpenComplete) {
-          enterRevision = revision;
-          twin.report('OnTransitionComplete', { open: true, revision });
+        if (machine.open && options.reportOpenComplete && revision.restamp(true, count)) {
+          twin.report('OnTransitionComplete', { open: true, revision: count });
         }
       });
     },

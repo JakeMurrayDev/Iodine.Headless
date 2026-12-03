@@ -39,4 +39,26 @@ public sealed class SelectRefreshOrderTests : IDisposable
         Assert.Equal(false, field.State.Valid);
         Assert.Equal(["not a"], field.ValidityData.Errors);
     });
+
+    // FFI-FRM-04 (the review of the field and form audit, item 2, which covered FieldControlBehavior and
+    // CheckableFieldBehavior): a validation that waits on the refresh of a field half disposed meanwhile goes on with the
+    // state C# holds, where it waited forever (a form's submission for its 5 s bound).
+    [Fact(DisplayName = "port: a validation waiting on the refresh of a select that is disposed goes on")]
+    [Trait("Requirement", "FFI-FRM-04")]
+    public void A_validation_waiting_on_a_disposed_select_goes_on() => host.Dispatcher.Run(() =>
+    {
+        FieldRootContext field = host.Field(ValidationMode.OnSubmit, _ => null);
+        SelectField half = new(new DefaultFormScope(), host.JSRuntime, () => { }, RefreshOrderHost.Inline, _ => Task.CompletedTask);
+        half.Initialize(field);
+        half.SetParameters<string?>(null, false, null, null, null);
+        _ = half.AfterRenderAsync("trigger-1", "root-1", s_hidden, "hidden-1", null, () => null, 0, string.Empty, false, () => false);
+        host.Sync();
+
+        Task validating = field.ValidateAsync();
+        Assert.False(validating.IsCompleted);
+        half.Dispose();
+        host.Dispatcher.RunPending();
+
+        Assert.True(validating.IsCompletedSuccessfully);
+    });
 }

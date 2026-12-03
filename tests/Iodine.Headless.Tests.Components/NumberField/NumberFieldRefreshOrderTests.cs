@@ -55,6 +55,24 @@ public sealed class NumberFieldRefreshOrderTests : IDisposable
         Assert.Equal(["too small"], field.ValidityData.Errors);
     });
 
+    // FFI-FRM-04 (the review of the field and form audit, item 2, which covered FieldControlBehavior and
+    // CheckableFieldBehavior): a validation that waits on the refresh of a field half disposed meanwhile goes on with the
+    // state C# holds, where it waited forever (a form's submission for its 5 s bound).
+    [Fact(DisplayName = "port: a validation waiting on the refresh of a number field that is disposed goes on")]
+    [Trait("Requirement", "FFI-FRM-04")]
+    public void A_validation_waiting_on_a_disposed_number_field_goes_on() => host.Dispatcher.Run(() =>
+    {
+        FieldRootContext field = host.Field(ValidationMode.OnSubmit, _ => null);
+        NumberFieldField half = Mount(field);
+
+        Task validating = field.ValidateAsync();
+        Assert.False(validating.IsCompleted);
+        half.Dispose();
+        host.Dispatcher.RunPending();
+
+        Assert.True(validating.IsCompletedSuccessfully);
+    });
+
     private NumberFieldField Mount(FieldRootContext field)
     {
         NumberFieldField half = new(new DefaultFormScope(), host.JSRuntime, () => { }, RefreshOrderHost.Inline, _ => Task.CompletedTask);

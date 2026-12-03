@@ -53,7 +53,6 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
     private readonly Action<FormControlReport> reported;
     private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly RefreshRequests refreshes = new();
-    private readonly ValueReactionGate reacted = new();
     private FieldRootContext? fieldScope;
     private FieldItemContext? item;
     private bool itemDisables;
@@ -173,9 +172,13 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
     /// <value>The group's refresh of its members' inputs, or <see langword="null"/> to refresh the control's own input.</value>
     public Func<Task>? GroupRefresh { get; set; }
 
-    /// <summary>Gets or sets the wait a commit the control starts runs first, when it is a member of a group that owns the value.</summary>
-    /// <value>Returns a task that completes once the group has reacted to the value it holds, or <see langword="null"/>.</value>
-    public Func<Task>? GroupValueReacted { get; set; }
+    /// <summary>Gets or sets the work a commit the control starts runs first, when it is a member of a group that owns the value.</summary>
+    /// <value>The group's flush of the value reaction it owes, or <see langword="null"/>.</value>
+    public Action? GroupValueReaction { get; set; }
+
+    /// <summary>Gets or sets the part's sending of its hidden input's state, which its after-render sends before the value reaction.</summary>
+    /// <value>The part's work, or <see langword="null"/>.</value>
+    public Action? SyncInput { get; set; }
 
     /// <summary>Gets or sets the identity the control registered with its checkbox group, which the group's form projection lists.</summary>
     /// <value>The identity, or <see langword="null"/> for a member without one, which the projection never lists.</value>
@@ -211,7 +214,6 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
 
         disposed = true;
         refreshes.AnswerAll();
-        reacted.Ran();
         Unmount();
         participation.Dispose();
         fieldScope?.RemoveListener(fieldChanged);
@@ -317,7 +319,6 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
         if (!parameters.Enabled)
         {
             Unmount();
-            reacted.Ran();
             await ReleaseHandlesAsync().ConfigureAwait(true);
             return;
         }
@@ -345,7 +346,6 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
             }
         }
 
-        reacted.Ran();
         await AttachOrUpdateAsync(root, rootId, input, inputId).ConfigureAwait(true);
     }
 
@@ -546,19 +546,35 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
         }
     }
 
-    private async Task CommitAfterRefreshAsync(object? value)
+    // ADR 05 Amendments 2026-12-03: Base UI reacts to a value in the commit that stores it, before any later event; the port
+    // reacts after the render that shows it, a round trip after the event on Server. A commit runs the reaction it finds still
+    // owed first, for the value C# holds, so the change's validation (and its refresh request) precedes the commit's, and a
+    // later change reacts after it.
+    // The part's after-render sends the hidden input's state (its `checked`, which a request C# made has not written yet)
+    // before the reaction refreshes it; the flush does the same. A group's member runs its group's flush.
+    /// <summary>Runs now the value reaction the after-render owes for the control's value, when one is owed.</summary>
+    private void FlushValueReaction()
     {
-        // ADR 05 Amendments 2026-12-03: a value the commit found unreacted to is validated first (its after-render runs a round
-        // trip after its event on Server), so the change's refresh request precedes the commit's.
-        if (parameters.OwnsValue && syncedChecked is bool synced && synced != parameters.Checked)
+        if (GroupValueReaction is { } group)
         {
-            await reacted.NextRunAsync().ConfigureAwait(true);
-        }
-        else if (GroupValueReacted?.Invoke() is { IsCompleted: false } groupReacted)
-        {
-            await groupReacted.ConfigureAwait(true);
+            group();
+            return;
         }
 
+        if (fieldScope is null || disposed || !parameters.Enabled || !parameters.OwnsValue || syncedChecked is not bool synced || synced == parameters.Checked)
+        {
+            return;
+        }
+
+        SyncInput?.Invoke();
+        using (fieldScope.Batch())
+        {
+            ObserveValue();
+        }
+    }
+
+    private async Task CommitAfterRefreshAsync(object? value)
+    {
         await (GroupRefresh ?? refresh)().ConfigureAwait(true);
         if (fieldScope is not null && !disposed)
         {
@@ -776,6 +792,7 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
                 return Task.CompletedTask;
         }
 
+        FlushValueReaction();
         using (fieldScope!.Batch())
         {
             fieldScope.SetTouched(true);

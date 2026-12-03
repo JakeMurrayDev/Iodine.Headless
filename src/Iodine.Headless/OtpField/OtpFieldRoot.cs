@@ -618,10 +618,12 @@ public sealed class OtpFieldRoot : PartBase<OtpFieldRootState>
     /// <returns>A task that completes when an onBlur commit has run.</returns>
     internal async Task HandleLeaveAsync(object slot)
     {
+        // ADR 05 Amendments 2026-12-03: the reaction to the value edited before focus left runs before the commit.
+        fieldHalf!.FlushValueReaction(normalized, valueVersion);
         focused = false;
         focusOwner = null;
         Refresh();
-        await fieldHalf!.HandleLeaveAsync(slot, normalized, valueVersion).ConfigureAwait(true);
+        await fieldHalf.HandleLeaveAsync(slot, normalized).ConfigureAwait(true);
     }
 
     // OTP-FOC-09 (useSetFieldFocused): the slot that owns the focused flag left or became disabled.

@@ -163,6 +163,17 @@ internal sealed class RadioGroupContext<TValue> : RadioGroupContext
         return null;
     }
 
+    // ADR 05 Amendments 2026-12-03: a commit that runs the group's value reaction first sends the radios' input states, as
+    // their after-renders do.
+    /// <summary>Sends every radio's hidden input state, as the radios' after-renders do.</summary>
+    public void SyncMemberInputs()
+    {
+        foreach (RadioRoot<TValue> radio in radios)
+        {
+            radio.FieldBehavior.SyncInput?.Invoke();
+        }
+    }
+
     // DP6 for a group: a commit reads every radio input's native state from a fresh report (RDG-FRM-07..10).
     /// <summary>Brings the native state of every radio's hidden input up to date.</summary>
     /// <returns>A task that completes when every radio's input has reported.</returns>

@@ -38,7 +38,6 @@ internal sealed class NumberFieldField : IDisposable
     private readonly IFormScope formless;
     private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly RefreshRequests refreshes = new();
-    private readonly ValueReactionGate reacted = new();
     private FieldRootContext? fieldScope;
     private IFormScope form;
     private LabelableScope? scope;
@@ -57,7 +56,6 @@ internal sealed class NumberFieldField : IDisposable
     private string? focusTarget;
     private bool observed;
     private int observedVersion;
-    private int blurVersion;
     private bool blockRevalidation;
     private bool disposed;
 
@@ -121,7 +119,6 @@ internal sealed class NumberFieldField : IDisposable
 
         disposed = true;
         refreshes.AnswerAll();
-        reacted.Ran();
         Unmount();
         participation.Dispose();
         fieldScope?.RemoveListener(fieldChanged);
@@ -174,13 +171,10 @@ internal sealed class NumberFieldField : IDisposable
     public void HandleFocus() => fieldScope?.SetFocused(this, true, Disabled);
 
     // NUM-FRM-07 (NumberFieldInput.tsx:139-145): the input's blur marks the field touched and releases focused, read-only
-    // included, before the commit logic. ADR 05 Amendments 2026-12-03: the blur's commit follows the reaction to the value
-    // the root held when the blur began.
+    // included, before the commit logic.
     /// <summary>Applies a blur of the visible input to the field's flags.</summary>
-    /// <param name="valueVersion">The root's value counter when the blur began; 0 when no commit follows.</param>
-    public void HandleBlur(int valueVersion = 0)
+    public void HandleBlur()
     {
-        blurVersion = valueVersion;
         if (fieldScope is null)
         {
             return;
@@ -190,6 +184,29 @@ internal sealed class NumberFieldField : IDisposable
         {
             fieldScope.SetTouched(true);
             fieldScope.SetFocused(this, false, Disabled);
+        }
+    }
+
+    // ADR 05 Amendments 2026-12-03: Base UI reacts to a value in the commit that stores it, before any later event; the port
+    // reacts after the render that shows it, a round trip after the event on Server. A commit runs the reaction it finds still
+    // owed first, for the value C# holds, so the change's validation (and its refresh request) precedes the commit's, and a
+    // later change reacts after it.
+    /// <summary>Runs now the value reaction the after-render owes for the root's value, when one is owed.</summary>
+    /// <param name="value">The numeric value, boxed once per commit.</param>
+    /// <param name="valueVersion">The root's value counter.</param>
+    /// <param name="serializedValue">The hidden input's value.</param>
+    /// <param name="filled">Whether the value is not <see langword="null"/>.</param>
+    public void FlushValueReaction(object? value, int valueVersion, string serializedValue, bool filled)
+    {
+        if (fieldScope is null || !observed || observedVersion == valueVersion)
+        {
+            return;
+        }
+
+        serialized = serializedValue;
+        using (fieldScope.Batch())
+        {
+            ObserveValue(valueVersion, value, filled);
         }
     }
 
@@ -295,7 +312,6 @@ internal sealed class NumberFieldField : IDisposable
             ObserveValue(valueVersion, value, filled);
         }
 
-        reacted.Ran();
         await AttachOrUpdateAsync(input).ConfigureAwait(true);
     }
 
@@ -528,13 +544,6 @@ internal sealed class NumberFieldField : IDisposable
 
     private async Task CommitAfterRefreshAsync(object? value)
     {
-        // ADR 05 Amendments 2026-12-03: a value the blur found unreacted to is validated first (its after-render runs a round
-        // trip after its event on Server), so the change's refresh request precedes the commit's.
-        if (observed && observedVersion < blurVersion)
-        {
-            await reacted.NextRunAsync().ConfigureAwait(true);
-        }
-
         await RefreshAsync().ConfigureAwait(true);
         if (fieldScope is not null && !disposed)
         {

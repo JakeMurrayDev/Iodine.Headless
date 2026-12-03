@@ -612,7 +612,7 @@ public sealed class SelectRoot<TValue> : ComponentBase, IAsyncDisposable
     }
 
     // SEL-FOC-10, SEL-FRM-03, SEL-FRM-07 (SelectRoot.tsx:303-313).
-    private void OnDismissed() => ConsumerTasks.Observe(fieldHalf!.HandleDismissAsync(BoxedValue(), behavior.Store.State.ValueVersion), behavior.Store);
+    private void OnDismissed() => ConsumerTasks.Observe(fieldHalf!.HandleDismissAsync(BoxedValue()), behavior.Store);
 
     // SEL-FRM-18, SEL-FRM-19 (SelectRoot.tsx:525-568): force-mount, then the match by value or label text, else by rendered
     // label; the force-mount's render runs inside this dispatch, so the items have registered when the match runs.

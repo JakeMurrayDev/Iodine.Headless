@@ -59,7 +59,6 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
     private readonly string ownId;
     private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly RefreshRequests refreshes = new();
-    private readonly ValueReactionGate reacted = new();
     private FieldRootContext? fieldScope;
     private FieldItemContext? item;
     private LabelableScope? scope;
@@ -123,10 +122,6 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
 
     private bool EffectiveDisabled => (fieldScope?.Disabled ?? false) || parameters.Disabled;
 
-    // A consumer's value the value reaction has not run for yet (SyncControlledValue after the render, or HandleSync).
-    private bool ControlledReactionPending =>
-        controlled.IsControlled && (syncPending || !string.Equals(Serialized, syncedSerialized, StringComparison.Ordinal));
-
     // FLD-API-15, FLD-EDGE-10: String(value), `undefined` for null.
     private string? Serialized => controlled.IsControlled ? controlled.Value : null;
 
@@ -179,7 +174,6 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
 
         disposed = true;
         refreshes.AnswerAll();
-        reacted.Ran();
         Unmount();
         participation.Dispose();
         fieldScope?.RemoveListener(fieldChanged);
@@ -313,7 +307,6 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         if (!parameters.Enabled)
         {
             Unmount();
-            reacted.Ran();
             if (handle is { } released)
             {
                 handle = null;
@@ -332,17 +325,15 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
             validationInput.ControlId = renderedKey.Id;
         }
 
-        using FieldRootContext.BatchScope? batch = fieldScope?.Batch();
-        ClaimControlId();
-        Register();
-        SyncDisabled();
-        SyncFilledOnRender();
-        SyncControlledValue();
-
-        // A controlled value the element does not show yet is reacted to at the report that shows it (HandleSync).
-        if (!syncPending)
+        // The review of ADR 05 Amendments 2026-12-03, item 3: the batch closes before the module's update is awaited, so the
+        // parts hear of this render's reactions (dirty, filled, a verdict) without waiting for that update's round trip.
+        using (fieldScope?.Batch())
         {
-            reacted.Ran();
+            ClaimControlId();
+            Register();
+            SyncDisabled();
+            SyncFilledOnRender();
+            SyncControlledValue();
         }
 
         await AttachOrUpdateAsync(element).ConfigureAwait(true);
@@ -554,7 +545,9 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
     }
 
     // FLD-FRM-17, FFI-FRM-32: in onBlur mode a controlled value normalised after the blur is validated once more, unless it
-    // went back to the initial value (ADR 01 decision 3 amendment: the render boundary does the microtask's job).
+    // went back to the initial value (ADR 01 decision 3 amendment: the render boundary does the microtask's job). The review
+    // of ADR 05 Amendments 2026-12-03: only the value the consumer's blur handler left (blurValue) is the normalization; a
+    // later value the user typed is its own change's to validate.
     private void RunBlurRecommit(string? current)
     {
         if (!blurPending)
@@ -563,10 +556,73 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         }
 
         blurPending = false;
-        if (current is not null && !string.Equals(current, blurValue, StringComparison.Ordinal) && !Equals(current, fieldScope!.ValidityData.InitialValue ?? string.Empty))
+        if (current is not null && string.Equals(current, blurValue, StringComparison.Ordinal) && !Equals(current, fieldScope!.ValidityData.InitialValue ?? string.Empty))
         {
             fieldScope.Observe(fieldScope.Validation.CommitAsync(current));
         }
+    }
+
+    // ADR 05 Amendments 2026-12-03: Base UI reacts to a consumer's value in the commit that stores it and commits the value its
+    // input shows, which is the consumer's. The port reacts after the render that shows it (SyncControlledValue), a round trip
+    // after the event on Server, so a commit (a blur, Enter) runs the reaction it finds still owed first, for the value C#
+    // holds, and commits that value. A later change reacts after it.
+    /// <summary>Runs now the reaction a consumer's value is still owed, unless a later value has been reacted to.</summary>
+    /// <param name="value">The consumer's value the commit validates.</param>
+    private void FlushControlledReaction(string value)
+    {
+        if (fieldScope is null)
+        {
+            return;
+        }
+
+        bool recorded = string.Equals(value, syncedSerialized, StringComparison.Ordinal);
+        if (recorded ? !syncPending : string.Equals(syncedSerialized, Serialized, StringComparison.Ordinal))
+        {
+            // Reacted to already, or a later value has been recorded since.
+            return;
+        }
+
+        syncedSerialized = value;
+        if (string.Equals(value, Serialized, StringComparison.Ordinal))
+        {
+            // The sync the after-render asked for would have run this reaction.
+            syncPending = false;
+        }
+
+        RunControlledSequence(value);
+    }
+
+    // A commit of a consumer's value the input does not show yet (C# set it after the user's last edit): the value is
+    // written, and its native state read, before the reaction and the commit; the refreshes are answered in request order.
+    private async Task CommitWhenShownAsync(string value)
+    {
+        await RefreshAsync().ConfigureAwait(true);
+        if (disposed || fieldScope is null)
+        {
+            return;
+        }
+
+        FlushControlledReaction(value);
+        await fieldScope.Validation.CommitAsync(value).ConfigureAwait(true);
+    }
+
+    // The value a commit validates (Base UI's input value): the consumer's value as C# holds it, else the element's.
+    private void CommitCurrent(string? held, bool shown, FormControlReport report)
+    {
+        if (held is null)
+        {
+            fieldScope!.Observe(fieldScope.Validation.CommitAsync(report.Value ?? lastValue ?? string.Empty));
+            return;
+        }
+
+        if (!shown)
+        {
+            fieldScope!.Observe(CommitWhenShownAsync(held));
+            return;
+        }
+
+        FlushControlledReaction(held);
+        fieldScope!.Observe(fieldScope.Validation.CommitAsync(held));
     }
 
     private async Task AttachOrUpdateAsync(ElementReference? element)
@@ -706,23 +762,27 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
     // FLD-EVT-01..05/07, FLD-FRM-18, ADR 05 Amendments 2026-10-18 item 2. ADR 04 Amendments 2026-11-18 decision 6, widened to
     // the form module (Amendments 2026-12-01): once the consumer's callbacks have run, C#'s value answers this report's input
     // revision, which the next update echoes; an earlier update rendered meanwhile still carries the previous revision.
+    // The review of ADR 05 Amendments 2026-12-03, item 4: the consumer's oninput handler, OnValueChange and the binding
+    // callback are waited for up to their synchronous part (ADR 05 Amendments 2026-12-01, which listed this part as not yet
+    // covered; ADR 04 §3 for the handler's veto), so an uncontrolled edit's validation runs in its own report's work, ahead
+    // of a blur reported after it, as Base UI's synchronous onChange does. A rest is observed.
     private async Task HandleInputAsync(FormControlReport report)
     {
         string value = report.Value ?? string.Empty;
-        if (await consumerHandlers.RunAsync(InputEvent, new ChangeEventArgs { Value = value }).ConfigureAwait(true))
+        if (consumerHandlers.RunSynchronously(InputEvent, new ChangeEventArgs { Value = value }, dispatchException))
         {
             valueRevision = Math.Max(valueRevision, report.Revision);
             return;
         }
 
         ChangeEventDetails details = new(EventReason.None, report.Event);
-        await parameters.OnValueChange.InvokeAsync(new ValueChangeEventArgs<string>(value, details)).ConfigureAwait(true);
+        await SynchronousPart(parameters.OnValueChange.InvokeAsync(new ValueChangeEventArgs<string>(value, details))).ConfigureAwait(true);
         bool canceled = details.IsCanceled;
         if (controlled.IsControlled)
         {
             if (!canceled)
             {
-                await parameters.ValueChanged.InvokeAsync(value).ConfigureAwait(true);
+                await SynchronousPart(parameters.ValueChanged.InvokeAsync(value)).ConfigureAwait(true);
             }
 
             valueRevision = Math.Max(valueRevision, report.Revision);
@@ -740,7 +800,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         }
 
         // An uncontrolled native edit commits despite Cancel(): the browser already changed the text.
-        await parameters.ValueChanged.InvokeAsync(value).ConfigureAwait(true);
+        await SynchronousPart(parameters.ValueChanged.InvokeAsync(value)).ConfigureAwait(true);
         controlled.SetValueIfUncontrolled(value);
         bool prevented = report.Event?.DefaultPrevented == true;
         if (fieldScope is null)
@@ -765,19 +825,26 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         }
     }
 
-    // FLD-FOC-02: touched, then focused released, then the onBlur commit; FLD-FRM-17 for a controlled value.
+    // FLD-FOC-02: touched, then focused released, then the onBlur commit; FLD-FRM-17 for a controlled value. ADR 05
+    // Amendments 2026-12-03: a consumer-owned control commits the consumer's value as C# held it before the blur handler
+    // (Base UI's input shows it), after the reaction it is still owed; the handler runs up to its synchronous part.
     private async Task HandleBlurAsync(FormControlReport report)
     {
-        // ADR 05 Amendments 2026-12-03: a controlled value the blur found unreacted to (its after-render runs a round trip
-        // after the edit on Server) is validated first, then the blur commits; touched and focused change at once. Read
-        // before the consumer's handler, whose own normalization of the value is the blur's recommit (FLD-FRM-17).
-        bool reactionPending = ControlledReactionPending;
-        if (await consumerHandlers.RunAsync(BlurEvent, new FocusEventArgs { Type = "blur" }).ConfigureAwait(true) || fieldScope is null)
+        string? held = controlled.IsControlled ? Serialized : null;
+        bool shown = held is null || string.Equals(report.Value, held, StringComparison.Ordinal);
+        if (held is not null && shown)
+        {
+            FlushControlledReaction(held);
+        }
+
+        if (consumerHandlers.RunSynchronously(BlurEvent, new FocusEventArgs { Type = "blur" }, dispatchException) || fieldScope is null)
         {
             return;
         }
 
-        if (reactionPending && ControlledReactionPending && fieldScope.ValidationMode == ValidationMode.OnBlur)
+        // What the consumer's blur handler left: a value other than the committed one is its normalization (FLD-FRM-17).
+        string? normalized = held is null ? null : Serialized;
+        if (held is not null && !shown && fieldScope.ValidationMode == ValidationMode.OnBlur)
         {
             using (fieldScope.Batch())
             {
@@ -785,22 +852,16 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
                 fieldScope.SetFocused(this, false, EffectiveDisabled);
             }
 
-            await reacted.NextRunAsync().ConfigureAwait(true);
+            // The input does not show the consumer's value yet: it is written, and its native state read, first.
+            await RefreshAsync().ConfigureAwait(true);
             if (disposed || fieldScope is null)
             {
                 return;
             }
 
-            using FieldRootContext.BatchScope reacting = fieldScope.Batch();
-            CommitBlur(report);
-
-            // The consumer's handler normalized the blurred value and its reaction ran while the commit waited: the
-            // normalized value is validated once more now, as a later render would (RunBlurRecommit).
-            if (blurPending && !syncPending && string.Equals(Serialized, syncedSerialized, StringComparison.Ordinal))
-            {
-                RunBlurRecommit(Serialized);
-            }
-
+            FlushControlledReaction(held);
+            using FieldRootContext.BatchScope shownBatch = fieldScope.Batch();
+            CommitBlur(held, normalized);
             return;
         }
 
@@ -812,40 +873,42 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
             return;
         }
 
-        CommitBlur(report);
+        CommitBlur(held ?? report.Value ?? lastValue ?? string.Empty, normalized);
     }
 
-    private void CommitBlur(FormControlReport report)
+    private void CommitBlur(string value, string? normalized)
     {
-        string value = report.Value ?? lastValue ?? string.Empty;
         fieldScope!.Observe(fieldScope.Validation.CommitAsync(value));
-        if (controlled.IsControlled)
+        blurPending = false;
+        if (normalized is null || string.Equals(normalized, value, StringComparison.Ordinal))
         {
-            blurValue = value;
-            blurPending = true;
-            if (!string.Equals(Serialized, value, StringComparison.Ordinal))
-            {
-                // The consumer's handler already normalised the value: it is validated once the element shows it.
-                return;
-            }
+            return;
+        }
 
-            blurPending = false;
+        // The consumer's handler normalised the value: it is validated once more when its reaction runs, or now when that
+        // reaction already ran while the commit waited for the input.
+        blurValue = normalized;
+        blurPending = true;
+        if (!syncPending && string.Equals(normalized, syncedSerialized, StringComparison.Ordinal))
+        {
+            RunBlurRecommit(normalized);
         }
     }
 
     // FLD-KEY-01/04, FFI-ALG-16: the consumer's handler first; Enter on an input marks touched, then commits now or after the
     // module's 0 ms task unless the form submitted meanwhile.
-    private async Task HandleKeyDownAsync(FormControlReport report)
+    private Task HandleKeyDownAsync(FormControlReport report)
     {
         EventSnapshot snapshot = report.Event ?? EventSnapshot.CreatePlaceholder();
-        if (await consumerHandlers.RunAsync(KeyDownEvent, snapshot.ToKeyboardEventArgs()).ConfigureAwait(true))
+        string? held = controlled.IsControlled ? Serialized : null;
+        if (consumerHandlers.RunSynchronously(KeyDownEvent, snapshot.ToKeyboardEventArgs(), dispatchException))
         {
-            return;
+            return Task.CompletedTask;
         }
 
         if (!string.Equals(snapshot.Key, "Enter", StringComparison.Ordinal) || !string.Equals(snapshot.Target?.TagName, "INPUT", StringComparison.OrdinalIgnoreCase) || fieldScope is null)
         {
-            return;
+            return Task.CompletedTask;
         }
 
         enterPending = false;
@@ -854,10 +917,12 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         {
             enterPending = true;
             enterSubmitCount = form.SubmitCount;
-            return;
+            return Task.CompletedTask;
         }
 
-        fieldScope.Observe(fieldScope.Validation.CommitAsync(report.Value ?? lastValue ?? string.Empty));
+        // ADR 05 Amendments 2026-12-03: the commit follows the reaction the consumer's value is still owed.
+        CommitCurrent(held, held is null || string.Equals(report.Value, held, StringComparison.Ordinal), report);
+        return Task.CompletedTask;
     }
 
     // FLD-KEY-04: Base UI commits the element's value after the 0 ms task, which for a consumer-owned control is the value
@@ -873,7 +938,9 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         enterPending = false;
         if (form.SubmitCount == enterSubmitCount)
         {
-            fieldScope.Observe(fieldScope.Validation.CommitAsync(Serialized ?? report.Value ?? lastValue ?? string.Empty));
+            // ADR 05 Amendments 2026-12-03: the commit follows the reaction the consumer's value is still owed.
+            string? held = controlled.IsControlled ? Serialized : null;
+            CommitCurrent(held, held is null || string.Equals(report.Value, held, StringComparison.Ordinal), report);
         }
     }
 
@@ -885,7 +952,6 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
             if (controlled.IsControlled)
             {
                 RunControlledSequence(Serialized);
-                reacted.Ran();
             }
             else if (fieldScope is not null && report.Value is not null)
             {
@@ -936,6 +1002,18 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         {
             fieldScope.Validation.InputRef = null;
         }
+    }
+
+    // ADR 05 Amendments 2026-12-01: a consumer callback's synchronous part fails the report; its rest is observed.
+    private Task SynchronousPart(Task callback)
+    {
+        if (callback.IsCompleted)
+        {
+            return callback;
+        }
+
+        Observe(callback);
+        return Task.CompletedTask;
     }
 
     private void Observe(Task task)

@@ -55,7 +55,6 @@ public sealed class CheckboxGroup : PartBase<CheckboxGroupState>
     private static readonly IReadOnlyList<string> s_empty = [];
     private static readonly StateAttributesMapping<CheckboxGroupState> s_mapping = FieldValidityMapping.Create<CheckboxGroupState>();
 
-    private readonly ValueReactionGate reacted = new();
     private Controlled<IReadOnlyList<string>>? valueState;
     private CheckboxGroupContext? context;
     private CheckboxGroupState? state;
@@ -185,7 +184,7 @@ public sealed class CheckboxGroup : PartBase<CheckboxGroupState>
 
         // Design point G2: the registration id without a consumer id, drawn in render order and never rendered (CKG-API-06).
         registrationId = IdGenerator.Next();
-        context = new CheckboxGroupContext(CurrentValue, RequestAsync, OnBoxRendered) { ValueReacted = WhenValueReactedAsync };
+        context = new CheckboxGroupContext(CurrentValue, RequestAsync, OnBoxRendered) { ValueReaction = FlushValueReaction };
         participation = new EditContextParticipation(OnEditContextMessages);
         fieldScope = FieldContext;
         if (fieldScope is not null)
@@ -230,7 +229,6 @@ public sealed class CheckboxGroup : PartBase<CheckboxGroupState>
         if (disposing && !disposed)
         {
             disposed = true;
-            reacted.Ran();
             participation?.Dispose();
             if (fieldScope is not null)
             {
@@ -299,6 +297,21 @@ public sealed class CheckboxGroup : PartBase<CheckboxGroupState>
         return true;
     }
 
+    // ADR 05 Amendments 2026-12-03: Base UI reacts to a value in the commit that stores it, before any later event; the port
+    // reacts after the render that shows it, a round trip after the event on Server. A commit runs the reaction it finds still
+    // owed first, for the value C# holds, so the change's validation (and its refresh request) precedes the commit's, and a
+    // later change reacts after it.
+    private void FlushValueReaction()
+    {
+        if (disposed || observedValue is null || ReferenceEquals(observedValue, CurrentValue))
+        {
+            return;
+        }
+
+        context!.SyncMemberInputs();
+        ReactToValue();
+    }
+
     // A box's render after a commit: the value reaction, once per new value.
     private void OnBoxRendered()
     {
@@ -330,14 +343,7 @@ public sealed class CheckboxGroup : PartBase<CheckboxGroupState>
                 Unmount();
             }
         }
-
-        reacted.Ran();
     }
-
-    // ADR 05 Amendments 2026-12-03: a member's onBlur commit follows the group's reaction to the value it holds, which on
-    // Server runs a round trip after the toggle (CheckableFieldBehavior.GroupValueReacted).
-    private Task WhenValueReactedAsync() =>
-        observedValue is not null && !ReferenceEquals(observedValue, CurrentValue) ? reacted.NextRunAsync() : Task.CompletedTask;
 
     // CKG-ARIA-03, FFI-ALG-07: post-render, so prerendered markup keeps the label's `for` until the claim.
     private void ClaimControlId()

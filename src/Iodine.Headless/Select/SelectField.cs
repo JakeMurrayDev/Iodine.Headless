@@ -36,7 +36,6 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
     private readonly IFormScope formless;
     private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly RefreshRequests refreshes = new();
-    private readonly ValueReactionGate reacted = new();
     private FieldRootContext? fieldScope;
     private IFormScope form;
     private LabelableScope? scope;
@@ -112,6 +111,10 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
     /// <summary>Gets a task that completes when the hidden input's handle is attached.</summary>
     public Task TwinAttached => attachedSource.Task;
 
+    /// <summary>Gets or sets the work that runs the value reaction the after-render owes, before a commit.</summary>
+    /// <value>The hidden inputs' flush of the store's value, or <see langword="null"/> while they are not mounted.</value>
+    public Action? PendingValueReaction { get; set; }
+
     // FFI-STA-04, FFI-FRM-21 (audit F3): the registered value is the raw value, null while nothing is chosen.
     /// <inheritdoc />
     bool IFieldControlSource.RegistersRawValue => true;
@@ -126,7 +129,6 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
 
         disposed = true;
         refreshes.AnswerAll();
-        reacted.Ran();
         Unmount();
         participation.Dispose();
         fieldScope?.RemoveListener(fieldChanged);
@@ -184,43 +186,43 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
     /// <summary>Applies a blur of the trigger.</summary>
     /// <param name="intoPopup">Whether focus moved into the popup.</param>
     /// <param name="value">The raw value an onBlur commit validates, boxed.</param>
-    /// <param name="valueVersion">The store's value counter; the commit follows the reaction to that value.</param>
     /// <returns>A task that completes when an onBlur commit has run.</returns>
-    public Task HandleBlurAsync(bool intoPopup, object? value, int valueVersion = 0)
+    public Task HandleBlurAsync(bool intoPopup, object? value)
     {
         if (fieldScope is null || intoPopup)
         {
             return Task.CompletedTask;
         }
 
+        PendingValueReaction?.Invoke();
         using (fieldScope.Batch())
         {
             fieldScope.SetTouched(true);
             fieldScope.SetFocused(this, false, Disabled);
         }
 
-        return fieldScope.ValidationMode == ValidationMode.OnBlur ? CommitAfterRefreshAsync(value, valueVersion) : Task.CompletedTask;
+        return fieldScope.ValidationMode == ValidationMode.OnBlur ? CommitAfterRefreshAsync(value) : Task.CompletedTask;
     }
 
     // SEL-FOC-10, SEL-FRM-03, SEL-FRM-07 (SelectRoot.tsx:303-313): a focus-out or outside-press close.
     /// <summary>Applies a close of the popup by a focus-out or an outside press.</summary>
     /// <param name="value">The raw value an onBlur commit validates, boxed.</param>
-    /// <param name="valueVersion">The store's value counter; the commit follows the reaction to that value.</param>
     /// <returns>A task that completes when an onBlur commit has run.</returns>
-    public Task HandleDismissAsync(object? value, int valueVersion = 0)
+    public Task HandleDismissAsync(object? value)
     {
         if (fieldScope is null)
         {
             return Task.CompletedTask;
         }
 
+        PendingValueReaction?.Invoke();
         using (fieldScope.Batch())
         {
             fieldScope.SetTouched(true);
             fieldScope.SetFocused(this, false, Disabled);
         }
 
-        return fieldScope.ValidationMode == ValidationMode.OnBlur ? CommitAfterRefreshAsync(value, valueVersion) : Task.CompletedTask;
+        return fieldScope.ValidationMode == ValidationMode.OnBlur ? CommitAfterRefreshAsync(value) : Task.CompletedTask;
     }
 
     /// <summary>Runs the work after a render: the control-id claim, the registration, the value reaction and the hidden input.</summary>
@@ -257,8 +259,31 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
             ObserveValue(valueVersion, value, filled, dirty);
         }
 
-        reacted.Ran();
         await AttachOrUpdateAsync(input).ConfigureAwait(true);
+    }
+
+    // ADR 05 Amendments 2026-12-03: Base UI reacts to a value in the commit that stores it, before any later event; the port
+    // reacts after the render that shows it, a round trip after the event on Server. A commit runs the reaction it finds still
+    // owed first, for the value C# holds, so the change's validation (and its refresh request) precedes the commit's, and a
+    // later change reacts after it.
+    /// <summary>Runs now the value reaction the after-render owes for the store's value, when one is owed.</summary>
+    /// <param name="value">The raw value, boxed once per commit.</param>
+    /// <param name="valueVersion">The store's value counter.</param>
+    /// <param name="serializedValue">The hidden input's value.</param>
+    /// <param name="filled">Whether a value is selected.</param>
+    /// <param name="dirty">Whether the value differs from the initial one.</param>
+    public void FlushValueReaction(object? value, int valueVersion, string serializedValue, bool filled, Func<bool> dirty)
+    {
+        if (fieldScope is null || !observed || observedVersion == valueVersion)
+        {
+            return;
+        }
+
+        serialized = serializedValue;
+        using (fieldScope.Batch())
+        {
+            ObserveValue(valueVersion, value, filled, dirty);
+        }
     }
 
     // SEL-FRM-19: an autofill the root takes moves the committed value, which the module shows from this revision on.
@@ -520,15 +545,8 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
         }
     }
 
-    private async Task CommitAfterRefreshAsync(object? value, int valueVersion)
+    private async Task CommitAfterRefreshAsync(object? value)
     {
-        // ADR 05 Amendments 2026-12-03: a value the commit found unreacted to is validated first (its after-render runs a round
-        // trip after its event on Server), so the change's refresh request precedes the commit's.
-        if (observed && observedVersion < valueVersion)
-        {
-            await reacted.NextRunAsync().ConfigureAwait(true);
-        }
-
         await RefreshAsync().ConfigureAwait(true);
         if (fieldScope is not null && !disposed)
         {

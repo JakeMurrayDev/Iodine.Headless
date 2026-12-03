@@ -65,6 +65,7 @@ internal sealed class SelectHiddenInputs<TValue> : ComponentBase, IDisposable
         Store.FieldStateChanged += fieldChanged;
         getValue = GetFormValue;
         dirty = IsDirty;
+        Root.Field.PendingValueReaction = FlushValueReaction;
     }
 
     /// <inheritdoc />
@@ -150,6 +151,14 @@ internal sealed class SelectHiddenInputs<TValue> : ComponentBase, IDisposable
     {
         subscription?.Dispose();
         Store.FieldStateChanged -= fieldChanged;
+    }
+
+    // ADR 05 Amendments 2026-12-03: what this part's after-render reacts to, run before a blur's or a dismissal's commit.
+    private void FlushValueReaction()
+    {
+        SelectStore<TValue> store = Store;
+        SelectStoreState state = store.State;
+        Root.Field.FlushValueReaction(Root.BoxedValue(), state.ValueVersion, Serialized(store, state.Multiple), state.HasSelectedValue, dirty!);
     }
 
     // SEL-DOM-48: only a nameless input carries the id (FFI-DOM-03).

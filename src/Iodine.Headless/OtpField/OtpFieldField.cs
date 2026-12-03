@@ -36,7 +36,6 @@ internal sealed class OtpFieldField : IDisposable
     private readonly IFormScope formless;
     private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly RefreshRequests refreshes = new();
-    private readonly ValueReactionGate reacted = new();
     private FieldRootContext? fieldScope;
     private IFormScope form;
     private LabelableScope? scope;
@@ -120,7 +119,6 @@ internal sealed class OtpFieldField : IDisposable
 
         disposed = true;
         refreshes.AnswerAll();
-        reacted.Ran();
         Unmount();
         participation.Dispose();
         fieldScope?.RemoveListener(fieldChanged);
@@ -178,9 +176,8 @@ internal sealed class OtpFieldField : IDisposable
     /// <summary>Applies a blur that left the field: touched, the focused flag released, and the onBlur commit.</summary>
     /// <param name="owner">The slot that lost focus.</param>
     /// <param name="value">The value an onBlur commit validates.</param>
-    /// <param name="valueVersion">The root's value counter; the commit follows the reaction to that value.</param>
     /// <returns>A task that completes when an onBlur commit has run.</returns>
-    public Task HandleLeaveAsync(object owner, string value, int valueVersion = 0)
+    public Task HandleLeaveAsync(object owner, string value)
     {
         if (fieldScope is null)
         {
@@ -193,7 +190,7 @@ internal sealed class OtpFieldField : IDisposable
             fieldScope.SetFocused(owner, false, Disabled);
         }
 
-        return fieldScope.ValidationMode == ValidationMode.OnBlur ? CommitAfterRefreshAsync(value, valueVersion) : Task.CompletedTask;
+        return fieldScope.ValidationMode == ValidationMode.OnBlur ? CommitAfterRefreshAsync(value) : Task.CompletedTask;
     }
 
     /// <summary>Runs the work after a render: the control-id claim, the registration, the value reaction and the hidden input.</summary>
@@ -222,8 +219,28 @@ internal sealed class OtpFieldField : IDisposable
             ObserveValue(valueVersion, value);
         }
 
-        reacted.Ran();
         await AttachOrUpdateAsync(input).ConfigureAwait(true);
+    }
+
+    // ADR 05 Amendments 2026-12-03: Base UI reacts to a value in the commit that stores it, before any later event; the port
+    // reacts after the render that shows it, a round trip after the event on Server. A commit runs the reaction it finds still
+    // owed first, for the value C# holds, so the change's validation (and its refresh request) precedes the commit's, and a
+    // later change reacts after it.
+    /// <summary>Runs now the value reaction the after-render owes for the root's value, when one is owed.</summary>
+    /// <param name="value">The normalized value.</param>
+    /// <param name="valueVersion">The root's value counter.</param>
+    public void FlushValueReaction(string value, int valueVersion)
+    {
+        if (fieldScope is null || !observed || observedVersion == valueVersion)
+        {
+            return;
+        }
+
+        serialized = value;
+        using (fieldScope.Batch())
+        {
+            ObserveValue(valueVersion, value);
+        }
     }
 
     // OTP-FRM-13: an autofill the root takes moves the committed value, which the module shows from this revision on.
@@ -436,15 +453,8 @@ internal sealed class OtpFieldField : IDisposable
         }
     }
 
-    private async Task CommitAfterRefreshAsync(string value, int valueVersion)
+    private async Task CommitAfterRefreshAsync(string value)
     {
-        // ADR 05 Amendments 2026-12-03: a value the commit found unreacted to is validated first (its after-render runs a round
-        // trip after its event on Server), so the change's refresh request precedes the commit's.
-        if (observed && observedVersion < valueVersion)
-        {
-            await reacted.NextRunAsync().ConfigureAwait(true);
-        }
-
         await RefreshAsync().ConfigureAwait(true);
         if (fieldScope is not null && !disposed)
         {

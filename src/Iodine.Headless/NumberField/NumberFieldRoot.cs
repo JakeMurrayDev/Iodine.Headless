@@ -633,7 +633,9 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
             return;
         }
 
-        fieldHalf!.HandleBlur(valueVersion);
+        // ADR 05 Amendments 2026-12-03: the reaction to the value typed before the blur runs before the blur's commit.
+        fieldHalf!.FlushValueReaction(BoxedValue(), valueVersion, serializedValue, CurrentValue.HasValue);
+        fieldHalf.HandleBlur();
         if (ReadOnly)
         {
             Refresh();

@@ -118,6 +118,7 @@ internal sealed class OtpFieldField : IDisposable
         }
 
         disposed = true;
+        refreshes.AnswerAll();
         Unmount();
         participation.Dispose();
         fieldScope?.RemoveListener(fieldChanged);

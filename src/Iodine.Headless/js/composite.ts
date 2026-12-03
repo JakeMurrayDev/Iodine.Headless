@@ -2534,6 +2534,11 @@ interface StaleMove {
   readonly event: Event | undefined;
   /** Its number in the act sequence (decision 6). */
   readonly act: number;
+  /**
+   * The revision of the C# request applied when it was committed: a request C# made after it is newer, and C# rejects the
+   * move (decision 6's revision rule), as it rejects any report the module made before it had the request.
+   */
+  readonly revision: number;
 }
 
 // ADR 01's row of a popup element the opening render creates (issue 174; the ordered queue of the audit of 2026-12-01).
@@ -2756,7 +2761,11 @@ function writeHighlight(state: ListState, handle: ListHandle): void {
 // is of the index or of the element at it, which a registry publication can move while the index stays (MNU-EVT-11); an
 // item removed in this commit stays registered until the publication that calls back here.
 function reportHighlight(state: ListState, handle: ListHandle, event: Event | undefined): void {
-  sendHighlights(state, handle, [highlightReport(state, event)]);
+  // ADR 16: the common path (no move waiting) builds the one payload it sends, as before the queue.
+  const report = highlightReport(state, event);
+  if (report !== null) {
+    (state.floating?.channel ?? handle.channel).report(LIST_HIGHLIGHT_REPORT, report);
+  }
 }
 
 // The report of the current highlight, or `null` when it was reported already or its element has left the document.
@@ -2767,10 +2776,17 @@ function highlightReport(state: ListState, event: Event | undefined): CompositeL
   }
   state.reportedIndex = state.activeIndex;
   state.reportedElement = element;
-  return moveReport(state, state.activeIndex, element, event, state.acts);
+  return moveReport(state, state.activeIndex, element, event, state.acts, state.appliedRevision);
 }
 
-function moveReport(state: ListState, index: number | null, element: HTMLElement | null, event: Event | undefined, act: number): CompositeListHighlightReport {
+function moveReport(
+  state: ListState,
+  index: number | null,
+  element: HTMLElement | null,
+  event: Event | undefined,
+  act: number,
+  revision: number,
+): CompositeListHighlightReport {
   // Design point 9 (a) of M5 track 6 (settled by the orchestrator 2026-11-04): the registry's label, resolved on every
   // rebuild (CMP-STA-06/07), sent only for a highlighted item that has one.
   const label = index != null ? state.floating?.registry.labels[index] : null;
@@ -2778,36 +2794,58 @@ function moveReport(state: ListState, index: number | null, element: HTMLElement
     index,
     itemId: state.floating?.idOf(element) ?? null,
     event: event ? eventInfo(event) : null,
-    revision: state.appliedRevision,
+    revision,
     act,
     ...(label != null ? { label } : {}),
   };
 }
 
 // ADR 04 Amendments 2026-12-03: one message whatever the number of moves; several go as their array, in order, which C#
-// raises one by one (CompositeTwin.OnListHighlight).
-function sendHighlights(state: ListState, handle: ListHandle, reports: Array<CompositeListHighlightReport | null>): void {
-  const sent = reports.filter((report): report is CompositeListHighlightReport => report !== null);
-  if (sent.length === 0) {
-    return;
+// raises one by one (CompositeTwin.OnListHighlight). `moves` is the caller's own array, so the current highlight joins it.
+function sendHighlights(state: ListState, handle: ListHandle, moves: CompositeListHighlightReport[], current: CompositeListHighlightReport | null): void {
+  if (current !== null) {
+    moves.push(current);
   }
-  (state.floating?.channel ?? handle.channel).report(LIST_HIGHLIGHT_REPORT, sent.length === 1 ? sent[0] : sent);
+  if (moves.length > 0) {
+    (state.floating?.channel ?? handle.channel).report(LIST_HIGHLIGHT_REPORT, moves.length === 1 ? moves[0] : moves);
+  }
+}
+
+// The review of the move queue (2026-12-03, item 1): the moves belong to the open list they were made in. A close, the
+// list's unmount or a new floating list drops them: Base UI reported them while the list was open, and reported after,
+// C# would raise OnItemHighlighted on a closed list.
+function dropStaleMoves(state: ListState): void {
+  if (state.staleMoves.length > 0) {
+    state.staleMoves.length = 0;
+  }
 }
 
 // The reports of moves committed while the registry was stale: each follows its element to the element's new index (the
 // index Base UI's key would have computed against its committed list), or keeps its index for a slot the list has not
 // registered (a virtualized list's logical index); a move to an element the registry no longer holds is dropped, as Base
 // UI's key never reached it. The last one sent becomes the reported highlight the current one is compared with.
+// The review of 2026-12-03: the registry's own index (a map read), not a scan per move; a slot that has rendered since
+// (item 4) names its item, so C#'s mirror does not see the highlight leave every item meanwhile; a move whose element
+// left the list (item 5) is dropped, its own report included when it is the last, and the current highlight is then
+// reported with no event, as Base UI's item change reports the item now at the index (AriaCombobox.tsx:1198-1227).
 function staleMoveReports(state: ListState, registry: CompositeRegistry, moves: readonly StaleMove[]): CompositeListHighlightReport[] {
   const reports: CompositeListHighlightReport[] = [];
   for (const move of moves) {
-    const index = move.element === null ? move.index : registry.elements.indexOf(move.element);
-    if (index === -1) {
-      continue;
+    let element = move.element;
+    let index: number | null;
+    if (element === null) {
+      index = move.index;
+      const rendered = index === null ? null : (elementsOf(state)[index] ?? null);
+      element = rendered?.isConnected === true ? rendered : null;
+    } else {
+      index = registry.indexOf(element);
+      if (index === -1) {
+        continue;
+      }
     }
-    reports.push(moveReport(state, index, move.element, move.event, move.act));
+    reports.push(moveReport(state, index, element, move.event, move.act, move.revision));
     state.reportedIndex = index;
-    state.reportedElement = move.element;
+    state.reportedElement = element;
   }
   return reports;
 }
@@ -2906,13 +2944,22 @@ function commitHighlight(state: ListState, handle: ListHandle, next: number | nu
     // The index is the previous registry's: C# would read it against the rendered items (an index past their end is
     // cleared there, AriaCombobox.tsx:1209-1212), so the report goes out once the registry has caught up. Every move made
     // meanwhile is kept, in order, and reported then (ADR 04 Amendments 2026-12-03).
-    state.staleMoves.push({ index: next, element: next === null ? null : (elementsOf(state)[next] ?? null), event, act: state.acts });
+    const elements = elementsOf(state);
+    // The review of 2026-12-03, item 1: at most one move per item of the list; more in one stale window means the keys went
+    // round the whole list, and the oldest is dropped, which bounds the queue and its one message.
+    if (state.staleMoves.length >= Math.max(1, elements.length)) {
+      state.staleMoves.shift();
+    }
+    state.staleMoves.push({ index: next, element: next === null ? null : (elements[next] ?? null), event, act: state.acts, revision: state.appliedRevision });
+  } else if (state.staleMoves.length === 0 || state.floating === null) {
+    dropStaleMoves(state);
+    reportHighlight(state, handle, event);
   } else {
     // Moves still queued when the registry no longer holds a removed element without having published (the elements
     // came back) go out first, in order.
-    const queued = state.staleMoves.length > 0 && state.floating !== null ? staleMoveReports(state, state.floating.registry, state.staleMoves) : [];
-    state.staleMoves = [];
-    sendHighlights(state, handle, [...queued, highlightReport(state, event)]);
+    const queued = staleMoveReports(state, state.floating.registry, state.staleMoves);
+    state.staleMoves.length = 0;
+    sendHighlights(state, handle, queued, highlightReport(state, event));
   }
   syncActiveIndex(state, handle, next);
 }
@@ -3048,6 +3095,10 @@ function syncOpenAndMount(state: ListState, handle: ListHandle): void {
   const open = isOpen(state, handle.session);
   const mounted = state.floating !== null;
   const renderedActiveIndex = state.activeIndex;
+  // The review of 2026-12-03, item 1: a close or an unmount drops the moves waiting for the registry, before its reset.
+  if (!open || !mounted) {
+    dropStaleMoves(state);
+  }
   // :374-376, CMP-STA-41
   handle.session.dataRef.current.orientation = orientationOf(list);
   // :378-387, CMP-STA-38: Base UI's effect runs when `open` or `focusItemOnOpen` changes, so a sync while the list stays
@@ -3173,6 +3224,7 @@ function releaseListState(state: ListState, session: InteractionSession): void {
   state.focusFrame.cancel();
   state.waitFrame.cancel();
   dropHeldKeys(state);
+  dropStaleMoves(state);
   if (state.typeahead.timer !== null) {
     clearTimeout(state.typeahead.timer);
   }
@@ -4220,20 +4272,19 @@ function attachList(
       // the registry has caught up, the highlight follows its element to the element's new index, which is the index
       // Base UI's key would have computed, and its deferred report then goes out with the key's event; every other
       // publication stays positional (AriaCombobox.tsx:1198-1222).
-      let staleEvent: Event | undefined;
-      let earlier: CompositeListHighlightReport[] = [];
+      let moves: CompositeListHighlightReport[] | null = null;
       if (state.staleHighlight) {
-        const moved = state.highlightedItem !== null && state.activeIndex !== null ? registry.elements.indexOf(state.highlightedItem) : -1;
+        const moved = state.highlightedItem !== null && state.activeIndex !== null ? registry.indexOf(state.highlightedItem) : -1;
         if (moved !== -1 && moved !== state.activeIndex) {
           state.activeIndex = moved;
           state.index = moved;
         }
         state.staleHighlight = hasRemovedElements(registry.elements);
-        staleEvent = state.staleMoves.at(-1)?.event;
-        if (!state.staleHighlight) {
-          // ADR 04 Amendments 2026-12-03: every move made while the registry was stale, in order, not only the last.
-          earlier = staleMoveReports(state, registry, state.staleMoves.slice(0, -1));
-          state.staleMoves = [];
+        if (!state.staleHighlight && state.staleMoves.length > 0) {
+          // ADR 04 Amendments 2026-12-03: every move made while the registry was stale, in order, each with its own key;
+          // the last is the current highlight, which is then reported again only if its element left the list.
+          moves = staleMoveReports(state, registry, state.staleMoves);
+          state.staleMoves.length = 0;
         }
       }
       // MNU-STA-20 (FilterDropdownRoot.tsx:109-125; the orchestrator's 2026-11-12 grant): a positional highlight must not
@@ -4245,13 +4296,19 @@ function attachList(
         const first = policy === 'first' || (policy === 'auto' && query !== '');
         state.index = first && registry.elements.length > 0 ? getMinListIndex(registry.elements, []) : -1;
         // The moves came before the item change that moves the highlight now.
-        sendHighlights(state, handle, earlier);
-        earlier = [];
+        if (moves !== null) {
+          sendHighlights(state, handle, moves, null);
+          moves = null;
+        }
         navigateTo(state, handle, undefined);
       }
       writeHighlight(state, handle);
       if (!state.staleHighlight) {
-        sendHighlights(state, handle, [...earlier, highlightReport(state, staleEvent)]);
+        if (moves === null) {
+          reportHighlight(state, handle, undefined);
+        } else {
+          sendHighlights(state, handle, moves, highlightReport(state, undefined));
+        }
       }
     });
   } else {
@@ -4379,6 +4436,8 @@ function attachList(
     syncListItems(options.items);
     registry.flush();
     derived = deriveDisabled();
+    // A kept-mounted list's new floating element: the waiting moves named the previous one's items.
+    dropStaleMoves(state);
     state.floating = floatingPart;
     // The first publication ran before the list's floating handle was this one, so a highlight a C# request committed
     // through a handle that attached first (the reference, on WebAssembly) was reported naming no item; reported again,

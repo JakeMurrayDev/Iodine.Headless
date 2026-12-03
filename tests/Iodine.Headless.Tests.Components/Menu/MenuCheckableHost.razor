@@ -19,6 +19,10 @@
                                 {
                                     <MenuCheckboxItemIndicator data-testid="indicator" KeepMounted="true" />
                                 }
+                                @if (Indicator)
+                                {
+                                    <MenuCheckboxItemIndicator data-testid="indicator" />
+                                }
                             </MenuCheckboxItem>
                         }
                         else
@@ -68,6 +72,10 @@
     /// <summary>Gives the controlled checkbox item a kept-mounted indicator.</summary>
     [Parameter]
     public bool IndicatorKeepMounted { get; set; }
+
+    /// <summary>Gives the controlled checkbox item an indicator that is removed once its exit ends.</summary>
+    [Parameter]
+    public bool Indicator { get; set; }
 
     [Parameter]
     public bool Cancel { get; set; }

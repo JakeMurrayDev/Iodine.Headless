@@ -12,6 +12,8 @@ public sealed class PopupTransitionsTests : IDisposable
 {
     private const string ModulePath = "./_content/Iodine.Headless/js/transitions.js";
 
+    private const string PopupSelector = "[data-testid=\"popup\"]";
+
     private readonly PopupTestContext test = new();
     private readonly BunitJSModuleInterop handle;
     private TestPopupRoot<string>? root;
@@ -22,6 +24,7 @@ public sealed class PopupTransitionsTests : IDisposable
         handle = module.SetupModule("attach", _ => true);
         handle.SetupVoid("update", _ => true).SetVoidResult();
         handle.SetupVoid("dispose", _ => true).SetVoidResult();
+        handle.SetupVoid("resync", _ => true).SetVoidResult();
     }
 
     /// <inheritdoc />
@@ -94,6 +97,56 @@ public sealed class PopupTransitionsTests : IDisposable
 
         Assert.True(root!.Store.Popup.Mounted);
         Assert.NotEmpty(cut.FindAll("[data-testid=\"popup\"]"));
+        Assert.Equal([true], calls);
+    }
+
+    // The pre-release audit's popup F3 (ADR 04 Amendments 2026-12-03): on Server the first close's end reaches C# after C#
+    // committed a reopen and a second close the page had not applied yet. Base UI aborts the wait per open change
+    // (useOpenChangeComplete), so that completion never ends the second close. The revisions are the store's count of
+    // effective open changes since its seed: the module stamps what it last heard plus the changes it applied since.
+    [Fact(DisplayName = "port: an exit completion that a reopen and a second close overtook leaves the popup mounted until the second exit ends")]
+    [Trait("Requirement", "TRN-ANI-18")]
+    [Trait("Requirement", "TRN-EVT-01")]
+    public async Task An_exit_completion_that_a_reopen_and_a_second_close_overtook_leaves_the_popup_mounted()
+    {
+        List<bool> calls = [];
+        IRenderedComponent<PopupTestHost> cut = RenderTree(new() { ["open"] = true, ["onOpenChangeComplete"] = (Action<bool>)calls.Add });
+        await ReportCompletionAsync(cut, open: true);
+        await cut.Instance.SetAsync("open", false);
+        await cut.Instance.SetAsync("open", true);
+        await cut.Instance.SetAsync("open", false);
+
+        // The first close's end, stamped when one open change had been applied.
+        await cut.InvokeAsync(() => Popup(cut).Transitions!.OnTransitionComplete("""{"open":false,"revision":1}"""));
+
+        Assert.True(root!.Store.Popup.Mounted);
+        Assert.NotEmpty(cut.FindAll(PopupSelector));
+        Assert.Equal([true], calls);
+        cut.WaitForAssertion(() => Assert.Contains(handle.Invocations["resync"], invocation => Equals(invocation.Arguments[0], 3)));
+
+        // The second close's own end, under the count C# holds, unmounts.
+        await cut.InvokeAsync(() => Popup(cut).Transitions!.OnTransitionComplete("""{"open":false,"revision":3}"""));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(PopupSelector)));
+        Assert.Equal([true, false], calls);
+    }
+
+    [Fact(DisplayName = "port: an enter completion that a close and a reopen overtook does not complete the second open")]
+    [Trait("Requirement", "TRN-ANI-18")]
+    [Trait("Requirement", "TRN-EVT-02")]
+    public async Task An_enter_completion_that_a_close_and_a_reopen_overtook_does_not_complete_the_second_open()
+    {
+        List<bool> calls = [];
+        IRenderedComponent<PopupTestHost> cut = RenderTree(new() { ["open"] = false, ["onOpenChangeComplete"] = (Action<bool>)calls.Add });
+        await cut.Instance.SetAsync("open", true);
+        cut.WaitForAssertion(() => Assert.NotNull(Popup(cut).Transitions));
+        await cut.Instance.SetAsync("open", false);
+        await cut.Instance.SetAsync("open", true);
+
+        // The first open's end, stamped when one open change had been applied.
+        await cut.InvokeAsync(() => Popup(cut).Transitions!.OnTransitionComplete("""{"open":true,"revision":1}"""));
+        Assert.Empty(calls);
+
+        await cut.InvokeAsync(() => Popup(cut).Transitions!.OnTransitionComplete("""{"open":true,"revision":3}"""));
         Assert.Equal([true], calls);
     }
 

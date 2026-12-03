@@ -1,0 +1,33 @@
+using Bunit;
+using Iodine.Headless.Interop;
+using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
+
+namespace Iodine.Headless.Tests.Components;
+
+/// <summary>
+/// The twin of a <c>transitions</c> handle that a part attached, found among the attaches <see cref="ReportFailureProbes.RecordTransitions"/>
+/// records, so a title can report what the module reports for that part (the pre-release audit's popup F3, ADR 04 Amendments
+/// 2026-12-03).
+/// </summary>
+internal static class TransitionsProbes
+{
+    /// <summary>Gets the twin of the last handle whose options match.</summary>
+    /// <param name="transitions">The recorded module.</param>
+    /// <param name="options">The test over the options JSON the attach sent.</param>
+    /// <returns>The twin.</returns>
+    public static TransitionsTwin TwinWhere(BunitJSModuleInterop transitions, Func<string, bool> options) =>
+        ((DotNetObjectReference<TransitionsTwin>)transitions.Invocations["attach"]
+            .Last(attach => attach.Arguments[1] is string json && options(json))
+            .Arguments[2]!).Value;
+
+    /// <summary>Gets the twin of the last handle attached to an element.</summary>
+    /// <param name="transitions">The recorded module.</param>
+    /// <param name="element">The part's element.</param>
+    /// <returns>The twin.</returns>
+    public static TransitionsTwin TwinOf(BunitJSModuleInterop transitions, ElementReference element) =>
+        ((DotNetObjectReference<TransitionsTwin>)transitions.Invocations["attach"]
+            .Last(attach => attach.Arguments[0] is ElementReference attached && string.Equals(attached.Id, element.Id, StringComparison.Ordinal))
+            .Arguments[2]!).Value;
+}
+

@@ -384,6 +384,34 @@ public sealed class AvatarImageTests : IDisposable
         Assert.DoesNotContain(TransitionStatus.Ending, seen);
     }
 
+    // The pre-release audit's popup F3, every consumer of the transitions module's completion (ADR 04 Amendments
+    // 2026-12-03): on Server the first exit's end can reach C# after C# applied a second open change and a third, whose
+    // batches the page had not applied when it reported. The revisions are the part's count of open changes: the module
+    // stamps the last count it received plus the changes it applied since.
+    [Fact(DisplayName = "port: an exit completion that a second load and a second failure overtook keeps the image until the second exit ends")]
+    [Trait("Requirement", "AVA-ANI-03")]
+    [Trait("Requirement", "TRN-ANI-18")]
+    public async Task An_exit_completion_that_a_second_load_and_a_second_failure_overtook_keeps_the_image()
+    {
+        IRenderedComponent<AvatarHarness> cut = interop.Render(p => p.Add(x => x.Src, "avatar.png"));
+        interop.ReportImage(cut, "loaded");
+        interop.ReportTransition(cut, null, mounted: true);
+        cut.Render(p => p.Add(x => x.Src, null));
+        interop.ReportImage(cut, "error");
+        cut.Render(p => p.Add(x => x.Src, "avatar.png"));
+        interop.ReportImage(cut, "loaded");
+        cut.Render(p => p.Add(x => x.Src, null));
+        interop.ReportImage(cut, "error");
+        TransitionsTwin twin = AvatarInterop.Twin<TransitionsTwin>(interop.TransitionsAttaches);
+
+        // The first failure's end: the update of that close carried count 2 (the first load was count 1).
+        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":2}"""));
+        Assert.NotNull(cut.Find("[data-testid=image]"));
+
+        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":4}"""));
+        Assert.Empty(cut.FindAll("[data-testid=image]"));
+    }
+
     [Fact(DisplayName = "applies data-ending-style before unmount")]
     [Trait("Requirement", "AVA-DOM-01")]
     [Trait("Requirement", "AVA-DOM-03")]

@@ -21,6 +21,7 @@ import {
   resetFrameScheduler,
   type TransitionStatusLiteral,
   type TransitionsOptions,
+  type TransitionsTwinHandle,
   retainExit,
 } from './transitions';
 import { styleWriter } from './dom';
@@ -1301,6 +1302,102 @@ describe('the open input from the applied batch', () => {
     await Promise.resolve();
 
     expect(element.hasAttribute(STARTING_STYLE)).toBe(false);
+  });
+});
+
+// The pre-release audit's popup F3 (ADR 04 Amendments 2026-12-03): on Server a completion can reach C# after C# committed
+// open changes the page had not applied when it reported. Each completion carries the open revision of the state it
+// finished: the count C# last sent plus the open changes the applied batches brought since; C# drops one that is not its
+// count and answers with `resync`.
+describe('the completion revision', () => {
+  const popup: Partial<TransitionsOptions> = { openSelector: '[data-open]' };
+
+  // What C#'s render batch writes on the popup element.
+  function renderOpen(element: HTMLElement, open: boolean) {
+    element.toggleAttribute('data-open', open);
+    element.toggleAttribute('data-closed', !open);
+  }
+
+  it('port: stamps each completion with the open revision it last received plus the open changes it applied since', async () => {
+    const fake = createFakeTwin();
+    const element = createElement();
+    renderOpen(element, true);
+    const handle = attachTo(element, fake, { ...popup, open: true, mounted: true, reportOpenComplete: true, openRevision: 4 });
+
+    // Three batches C# rendered before any options followed them: a close, a reopen, a close.
+    renderOpen(element, false);
+    await Promise.resolve();
+    renderOpen(element, true);
+    await Promise.resolve();
+    update(handle, { ...popup, open: true, reportOpenComplete: true, openRevision: 6 });
+    renderOpen(element, false);
+    await Promise.resolve();
+
+    expect(fake.reported('OnTransitionComplete')).toEqual([
+      { open: true, revision: 4 },
+      { open: false, revision: 5 },
+      { open: true, revision: 6 },
+      { open: false, revision: 7 },
+    ]);
+  });
+
+  it('port: a resync reports a dropped exit completion again under the count C# sent, once, when nothing changed the open input since', async () => {
+    const fake = createFakeTwin();
+    const element = createElement();
+    renderOpen(element, true);
+    const handle = attachTo(element, fake, { ...popup, open: true, mounted: true, openRevision: 1 }) as TransitionsTwinHandle;
+    renderOpen(element, false);
+    await Promise.resolve();
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
+
+    // C# counted a change the page never showed (two in one render), so it dropped the completion and sent its count.
+    handle.resync(4);
+    await Promise.resolve();
+    handle.resync(4);
+    await Promise.resolve();
+
+    expect(fake.reported('OnTransitionComplete')).toEqual([
+      { open: false, revision: 2 },
+      { open: false, revision: 4 },
+    ]);
+  });
+
+  it('port: a resync after the open input changed since the dropped completion reports nothing, and the next completion carries its count', async () => {
+    const fake = createFakeTwin();
+    const element = createElement();
+    renderOpen(element, true);
+    const handle = attachTo(element, fake, { ...popup, open: true, mounted: true, openRevision: 1 }) as TransitionsTwinHandle;
+    renderOpen(element, false);
+    await Promise.resolve();
+    renderOpen(element, true);
+    await Promise.resolve();
+
+    handle.resync(5);
+    await Promise.resolve();
+    renderOpen(element, false);
+    await Promise.resolve();
+
+    expect(fake.reported('OnTransitionComplete')).toEqual([
+      { open: false, revision: 2 },
+      { open: false, revision: 6 },
+    ]);
+  });
+
+  it('port: a resync reports a dropped enter completion again while the part stays open', async () => {
+    const fake = createFakeTwin();
+    const element = createElement();
+    const handle = attachTo(element, fake, { ...popup, reportOpenComplete: true }) as TransitionsTwinHandle;
+    renderOpen(element, true);
+    await Promise.resolve();
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: true, revision: 1 }]);
+
+    handle.resync(3);
+    await Promise.resolve();
+
+    expect(fake.reported('OnTransitionComplete')).toEqual([
+      { open: true, revision: 1 },
+      { open: true, revision: 3 },
+    ]);
   });
 });
 

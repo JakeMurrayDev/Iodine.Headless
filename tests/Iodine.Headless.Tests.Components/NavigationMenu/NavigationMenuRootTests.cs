@@ -341,6 +341,40 @@ public sealed class NavigationMenuRootTests : IDisposable
         Assert.Empty(cut.Instance.Changes);
     }
 
+    // The pre-release audit's popup F3, every consumer of the transitions module's completion (ADR 04 Amendments
+    // 2026-12-03): on Server the first exit's end can reach C# after C# applied a second open change and a third, whose
+    // batches the page had not applied when it reported. The revisions are the part's count of open changes: the module
+    // stamps the last count it received plus the changes it applied since.
+    [Fact(DisplayName = "port: an exit completion that a reopen and a second close overtook keeps the content and the popup until the second exit ends")]
+    [Trait("Requirement", "NAV-ANI-18")]
+    [Trait("Requirement", "TRN-ANI-18")]
+    public async Task An_exit_completion_that_a_reopen_and_a_second_close_overtook_keeps_the_content_and_the_popup()
+    {
+        BunitJSModuleInterop transitions = ReportFailureProbes.RecordTransitions(test.Context.JSInterop);
+        IRenderedComponent<NavigationMenuHarness> cut = test.Render(p => p.Add(x => x.Controlled, true).Add(x => x.Value, "item-1"));
+        await cut.Instance.SetValueAsync(null);
+        await cut.Instance.SetValueAsync("item-1");
+        await cut.Instance.SetValueAsync(null);
+        TransitionsTwin popup = await cut.InvokeAsync(() => TransitionsProbes.TwinOf(transitions, cut.FindComponent<NavigationMenuPopup>().Instance.Element!.Value));
+        TransitionsTwin content = await cut.InvokeAsync(() => TransitionsProbes.TwinOf(transitions, ContentOf(cut, "content-item-1").Element!.Value));
+
+        // The first close's end: each attached at count 0 (open at mount), one change applied since.
+        await cut.InvokeAsync(() => content.OnTransitionComplete("""{"open":false,"revision":1}"""));
+        await cut.InvokeAsync(() => popup.OnTransitionComplete("""{"open":false,"revision":1}"""));
+        Assert.True(cut.Instance.Root!.Store.State.Mounted);
+        Assert.NotEmpty(cut.FindAll("[data-testid=\"content-item-1\"]"));
+        Assert.DoesNotContain(false, cut.Instance.Completions);
+
+        await cut.InvokeAsync(() => content.OnTransitionComplete("""{"open":false,"revision":3}"""));
+        await cut.InvokeAsync(() => popup.OnTransitionComplete("""{"open":false,"revision":3}"""));
+        cut.WaitForAssertion(() => Assert.False(cut.Instance.Root!.Store.State.Mounted));
+    }
+
+    private static NavigationMenuContent ContentOf(IRenderedComponent<NavigationMenuHarness> cut, string testId) =>
+        cut.FindComponents<NavigationMenuContent>()
+            .First(part => part.Instance.AdditionalAttributes is { } attributes && attributes.TryGetValue("data-testid", out object? id) && (string?)id == testId)
+            .Instance;
+
     [Fact(DisplayName = "keeps content mounted inside the popup when closed if the portal is kept mounted")]
     [Trait("Requirement", "NAV-API-15")]
     [Trait("Requirement", "NAV-DOM-16")]

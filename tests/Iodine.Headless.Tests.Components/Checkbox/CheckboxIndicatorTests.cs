@@ -169,6 +169,28 @@ public sealed class CheckboxIndicatorTests : IDisposable
         Assert.Empty(test.TransitionsHandle.Invocations["dispose"]);
     }
 
+    // The pre-release audit's popup F3, every consumer of the transitions module's completion (ADR 04 Amendments
+    // 2026-12-03): on Server the first exit's end can reach C# after C# applied a second open change and a third, whose
+    // batches the page had not applied when it reported. The revisions are the part's count of open changes: the module
+    // stamps the last count it received plus the changes it applied since.
+    [Fact(DisplayName = "port: an exit completion that a check and a second uncheck overtook leaves the indicator until the second exit ends")]
+    [Trait("Requirement", "CHK-ANI-04")]
+    [Trait("Requirement", "TRN-ANI-18")]
+    public async Task Port_an_exit_completion_that_a_check_and_a_second_uncheck_overtook_leaves_the_indicator()
+    {
+        IRenderedComponent<CheckboxRoot> cut = RenderRoot(@checked: true);
+        await test.ToggleAsync(cut, false);
+        await test.ToggleAsync(cut, true);
+        await test.ToggleAsync(cut, false);
+
+        // The first uncheck's end: attached at count 0, one change applied since.
+        await cut.InvokeAsync(() => test.TransitionsTwin().OnTransitionComplete("""{"open":false,"revision":1}"""));
+        Assert.Single(cut.FindAll(IndicatorSelector));
+
+        await cut.InvokeAsync(() => test.TransitionsTwin().OnTransitionComplete("""{"open":false,"revision":3}"""));
+        Assert.Empty(cut.FindAll(IndicatorSelector));
+    }
+
     [Fact(DisplayName = "port: a kept indicator is never removed, and its exit still reports the ending status")]
     [Trait("Requirement", "CHK-ANI-07")]
     [Trait("Requirement", "CHK-API-18")]

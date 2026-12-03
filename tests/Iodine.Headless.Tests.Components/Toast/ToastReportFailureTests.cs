@@ -32,6 +32,31 @@ public sealed class ToastReportFailureTests : IDisposable
         Assert.Equal("OnClose failed on purpose.", cut.Instance.Errors[0].Message);
     }
 
+    // The pre-release audit's popup F3, every consumer of the transitions module's completion (ADR 04 Amendments
+    // 2026-12-03): on Server the first exit's end can reach C# after C# applied a second open change and a third, whose
+    // batches the page had not applied when it reported. The revisions are the part's count of open changes: the module
+    // stamps the last count it received plus the changes it applied since.
+    [Fact(DisplayName = "port: an exit completion that a re-add and a second close overtook keeps the toast until the second exit ends")]
+    [Trait("Requirement", "TST-ANI-07")]
+    [Trait("Requirement", "TRN-ANI-18")]
+    public async Task An_exit_completion_that_a_re_add_and_a_second_close_overtook_keeps_the_toast()
+    {
+        BunitJSModuleInterop transitions = ReportFailureProbes.RecordTransitions(test.Context.JSInterop);
+        IRenderedComponent<RecordingErrorBoundary> cut = test.Context.Render<RecordingErrorBoundary>(p => p.AddChildContent<ToastHost>());
+        test.Run(cut, () => test.Manager.Add(new ToastObject { Id = "a", Title = "title" }));
+        test.Run(cut, () => test.Manager.Close("a"));
+        test.Run(cut, () => test.Manager.Add(new ToastObject { Id = "a", Title = "title" }));
+        test.Run(cut, () => test.Manager.Close("a"));
+        TransitionsTwin twin = await cut.InvokeAsync(() => ((DotNetObjectReference<TransitionsTwin>)transitions.Invocations["attach"][^1].Arguments[2]!).Value);
+
+        // The first close's end: the update of that close carried count 1.
+        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":1}"""));
+        Assert.Single(cut.FindComponents<ToastRoot<NoPayload>>());
+
+        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":3}"""));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindComponents<ToastRoot<NoPayload>>()));
+    }
+
     [Fact(DisplayName = "port: an OnRemove that throws on the transitions module's exit report reaches the error boundary")]
     [Trait("Requirement", "TST-EVT-03")]
     [Trait("Requirement", "ADR16-8")]

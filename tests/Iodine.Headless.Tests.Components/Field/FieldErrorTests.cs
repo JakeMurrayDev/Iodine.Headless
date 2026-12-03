@@ -375,6 +375,29 @@ public sealed class FieldErrorTests : IDisposable
         Assert.Empty(cut.FindAll("[data-testid=error]"));
     }
 
+    // The pre-release audit's popup F3, every consumer of the transitions module's completion (ADR 04 Amendments
+    // 2026-12-03): on Server the first exit's end can reach C# after C# applied a second open change and a third, whose
+    // batches the page had not applied when it reported. The revisions are the part's count of open changes: the module
+    // stamps the last count it received plus the changes it applied since.
+    [Fact(DisplayName = "port: an exit completion that a second message and a second close overtook keeps the element until the second exit ends")]
+    [Trait("Requirement", "FLD-ANI-03")]
+    [Trait("Requirement", "TRN-ANI-18")]
+    public async Task Port_an_exit_completion_that_a_second_message_and_a_second_close_overtook_keeps_the_element()
+    {
+        IRenderedComponent<FieldErrorScenarios> cut = Render(Scenario.Toggled, p => p.Add(x => x.Match, true).Add(x => x.ChildContent, (RenderFragment)(b => b.AddContent(0, "Message"))));
+        cut.Render(p => p.Add(x => x.Match, false));
+        cut.Render(p => p.Add(x => x.Match, true));
+        cut.Render(p => p.Add(x => x.Match, false));
+
+        // The first close's end: the update of that close carried count 1.
+        TransitionsTwin twin = Assert.Single(host.LiveTransitionsTwins());
+        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":1}"""));
+        Assert.Single(cut.FindAll("[data-testid=error]"));
+
+        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":3}"""));
+        Assert.Empty(cut.FindAll("[data-testid=error]"));
+    }
+
     // FLD-DOM-17, FLD §16 item 8: the automatic content during the exit is the last message shown while rendered.
     [Fact(DisplayName = "keeps showing the last message while the exit plays")]
     [Trait("Requirement", "FLD-DOM-17")]

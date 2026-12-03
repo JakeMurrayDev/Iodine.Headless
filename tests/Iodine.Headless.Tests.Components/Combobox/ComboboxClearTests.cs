@@ -1,3 +1,4 @@
+using Iodine.Headless.Interop;
 using AngleSharp.Dom;
 using Bunit;
 using Microsoft.AspNetCore.Components;
@@ -155,6 +156,30 @@ public sealed class ComboboxClearTests : IDisposable
         IElement clear = cut.Find("[data-testid=clear]");
         Assert.True(clear.HasAttribute("data-visible"));
         Assert.True(clear.HasAttribute("data-starting-style"));
+    }
+
+    // The pre-release audit's popup F3, every consumer of the transitions module's completion (ADR 04 Amendments
+    // 2026-12-03): on Server the first exit's end can reach C# after C# applied a second open change and a third, whose
+    // batches the page had not applied when it reported. The revisions are the part's count of open changes: the module
+    // stamps the last count it received plus the changes it applied since.
+    [Fact(DisplayName = "port: an exit completion that a second selection and a second clear overtook keeps the clear button until the second exit ends")]
+    [Trait("Requirement", "CMB-ANI-04")]
+    [Trait("Requirement", "TRN-ANI-18")]
+    public async Task An_exit_completion_that_a_second_selection_and_a_second_clear_overtook_keeps_the_clear_button()
+    {
+        BunitJSModuleInterop transitions = ReportFailureProbes.RecordTransitions(test.Context.JSInterop);
+        IRenderedComponent<ComboboxHarness> cut = Render(new() { ["DefaultOpen"] = true, ["DefaultValue"] = "apple", ["Items"] = (IReadOnlyList<string>)s_fruits });
+        await cut.InvokeAsync(() => cut.Find("[data-testid=clear]").Click());
+        await cut.InvokeAsync(() => cut.Find("[data-testid=item-banana]").Click());
+        await cut.InvokeAsync(() => cut.Find("[data-testid=clear]").Click());
+        TransitionsTwin twin = await cut.InvokeAsync(() => TransitionsProbes.TwinWhere(transitions, json => json.Contains("\"openSelector\":\"[data-visible]\"", StringComparison.Ordinal)));
+
+        // The first clear's end: attached at count 0, one change applied since.
+        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":1}"""));
+        Assert.Single(cut.FindAll("[data-testid=clear]"));
+
+        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":3}"""));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid=clear]")));
     }
 
     // ComboboxRoot.test.tsx "reports no keyboard reason when the clear button clears the highlight" reads the same at L4; here

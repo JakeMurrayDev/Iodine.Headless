@@ -134,6 +134,29 @@ public sealed class ItemIndicatorTests : IDisposable
         Assert.Single(handle.Invocations["update"]);
     }
 
+    // The pre-release audit's popup F3, every consumer of the transitions module's completion (ADR 04 Amendments
+    // 2026-12-03): on Server the first exit's end can reach C# after C# applied a second open change and a third, whose
+    // batches the page had not applied when it reported. The revisions are the part's count of open changes: the module
+    // stamps the last count it received plus the changes it applied since.
+    [Fact(DisplayName = "port: an exit completion that a reselection and a second deselection overtook keeps the indicator until the second exit ends")]
+    [Trait("Requirement", "RND-ANI-02")]
+    [Trait("Requirement", "TRN-ANI-18")]
+    public async Task An_exit_completion_that_a_reselection_and_a_second_deselection_overtook_keeps_the_indicator()
+    {
+        IRenderedComponent<TestItemIndicator> cut = context.Render<TestItemIndicator>(p => p.Add(x => x.Selected, true));
+        cut.Render(p => p.Add(x => x.Selected, false));
+        cut.Render(p => p.Add(x => x.Selected, true));
+        cut.Render(p => p.Add(x => x.Selected, false));
+        TransitionsTwin twin = ((DotNetObjectReference<TransitionsTwin>)transitions.Invocations["attach"][^1].Arguments[2]!).Value;
+
+        // The first deselection's end: attached at count 0, one change applied since.
+        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":1}"""));
+        Assert.Single(cut.FindAll("span"));
+
+        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":3}"""));
+        Assert.Empty(cut.FindAll("span"));
+    }
+
     private Task CompleteExitAsync(IRenderedComponent<TestItemIndicator> cut)
     {
         TransitionsTwin twin = ((DotNetObjectReference<TransitionsTwin>)transitions.Invocations["attach"][^1].Arguments[2]!).Value;

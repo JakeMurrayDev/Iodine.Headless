@@ -116,7 +116,7 @@ public sealed class FieldTestContext : IDisposable
 
     internal static FormOptions Parse(string json) => JsonSerializer.Deserialize(json, IodineJsonContext.Default.FormOptions)!;
 
-    private List<TransitionsTwin> LiveTransitionsTwins()
+    internal List<TransitionsTwin> LiveTransitionsTwins()
     {
         List<TransitionsTwin> twins = [];
         foreach (JSRuntimeInvocation invocation in TransitionsModule.Invocations["attach"])

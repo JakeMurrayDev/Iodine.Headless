@@ -93,6 +93,28 @@ public sealed class RadioIndicatorTests : IDisposable
         Assert.Equal(renders, statuses.Count);
     }
 
+    // The pre-release audit's popup F3, every consumer of the transitions module's completion (ADR 04 Amendments
+    // 2026-12-03): on Server the first exit's end can reach C# after C# applied a second open change and a third, whose
+    // batches the page had not applied when it reported. The revisions are the part's count of open changes: the module
+    // stamps the last count it received plus the changes it applied since.
+    [Fact(DisplayName = "port: an exit completion that a reselection and a second deselection overtook leaves the indicator until the second exit ends")]
+    [Trait("Requirement", "RAD-ANI-03")]
+    [Trait("Requirement", "TRN-ANI-18")]
+    public async Task Port_an_exit_completion_that_a_reselection_and_a_second_deselection_overtook_leaves_the_indicator()
+    {
+        IRenderedComponent<RadioGroup<string>> cut = RenderGroup(defaultValue: "a");
+        await test.ToggleAsync(cut, 1);
+        await test.ToggleAsync(cut, 0);
+        await test.ToggleAsync(cut, 1);
+
+        // The first deselection's end: attached at count 0, one change applied since.
+        await cut.InvokeAsync(() => test.TransitionsTwin().OnTransitionComplete("""{"open":false,"revision":1}"""));
+        Assert.Single(cut.FindAll(IndicatorSelector));
+
+        await cut.InvokeAsync(() => test.TransitionsTwin().OnTransitionComplete("""{"open":false,"revision":3}"""));
+        Assert.Empty(cut.FindAll(IndicatorSelector));
+    }
+
     [Fact(DisplayName = "port: a kept indicator is never removed or hidden, and its exit still reports the ending status")]
     [Trait("Requirement", "RAD-ANI-04")]
     [Trait("Requirement", "RAD-API-10")]

@@ -1291,6 +1291,20 @@ async function gotoAnimated(page: Page, mode: RenderMode, name: FixtureName): Pr
 }
 
 test.describe('<Tabs.Panel />', () => {
+  // The review of 2026-12-03 (ADR 04 Amendments 2026-12-03): the `transitions` module read the Panel's open state from
+  // `:not([inert])`, which a consumer's `inert` overrides (RND-DOM-10): the open Panel read as closed, its deactivation
+  // changed nothing the module saw, and the Panel never left. The module reads a marker only the part writes.
+  test('port: a Panel whose consumer passes inert leaves when another tab is selected', async ({ page, mode }) => {
+    const fixture = await gotoTabs(page, mode, 'tabs-panels');
+    const { tab, panel } = tabsCase(fixture, 'consumer-inert');
+    await expect(panel('one')).toHaveCount(1);
+
+    await tab('two').click();
+
+    await expect(panel('two')).toHaveCount(1);
+    await expect(panel('one')).toHaveCount(0);
+  });
+
   test.describe('animations', () => {
     test('triggers enter animation via data-starting-style when mounting', async ({ page, mode }) => {
       const fixture = await gotoAnimated(page, mode, 'tabs-panels');

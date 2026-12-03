@@ -1068,6 +1068,20 @@ test.describe('<Checkbox.Indicator />', () => {
     await expect(indicator).toHaveCount(0);
   });
 
+  // The review of 2026-12-03 (ADR 04 Amendments 2026-12-03): the `transitions` module read the indicator's open state from
+  // `[data-checked]`, which a consumer's `data-checked` overrides (RND-DOM-10): the unchecked indicator read as checked and
+  // never left. The module reads a marker only the part writes.
+  test('port: an indicator whose consumer passes data-checked leaves once unchecked', async ({ page, mode }) => {
+    const fixture = await gotoCheckboxes(page, mode, 'checkbox-indicator');
+    const { root, toggle, indicator } = checkboxCase(fixture, 'consumer-attribute');
+    await expect(indicator).toHaveCount(1);
+
+    await toggle.click();
+
+    await expect(root).toHaveAttribute('data-unchecked', '');
+    await expect(indicator).toHaveCount(0);
+  });
+
   test('should not render indicator by default', async ({ page, mode }) => {
     const fixture = await gotoCheckboxes(page, mode, 'checkbox-indicator', { animations: true });
 

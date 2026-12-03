@@ -6,7 +6,8 @@
     The `checkbox-indicator` fixture (tests/browser/checkbox.spec.ts), opened with `?animations=1`: CheckboxIndicator.test.tsx
     "animations" and the removal titles. Each case is a controlled box with a toggle button: an indicator with no exit
     animation, an indicator with an exit keyframes animation, the same kept mounted, an indicator with an enter transition
-    through data-starting-style, and ten boxes unchecked by one button.
+    through data-starting-style, and ten boxes unchecked by one button. `consumer-attribute`: an indicator whose consumer
+    passes `data-checked` (the review of 2026-12-03, ADR 04 Amendments 2026-12-03).
 *@
 <FixtureContainer Name="checkbox-indicator" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync">
     <style>
@@ -72,6 +73,12 @@
             </CheckboxRoot>
         }
     </div>
+    <div data-case="consumer-attribute">
+        <button type="button" data-toggle @onclick="() => consumerAttribute = !consumerAttribute">Toggle</button>
+        <CheckboxRoot data-checkbox Checked="consumerAttribute">
+            <CheckboxIndicator data-indicator data-checked="" />
+        </CheckboxRoot>
+    </div>
 </FixtureContainer>
 
 @code {
@@ -82,6 +89,7 @@
     private bool kept = true;
     private bool transition;
     private bool many = true;
+    private bool consumerAttribute = true;
     private CheckboxRoot? noneRoot;
     private CheckboxRoot? keyframesRoot;
     private CheckboxRoot? keptRoot;

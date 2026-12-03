@@ -32,6 +32,9 @@ internal sealed record PopoverSpec
 
     public bool TriggerDisabled { get; init; }
 
+    /// <summary>Gets a value indicating whether the triggers render (their <c>Enabled</c>); passed only when <see langword="false"/>.</summary>
+    public bool TriggerEnabled { get; init; } = true;
+
     public bool KeepMounted { get; init; }
 
     public bool Portal { get; init; } = true;
@@ -330,6 +333,11 @@ internal static class PopoverTree
             }
 
             builder.AddComponentParameter(21, nameof(PopoverTrigger<int>.ChildContent), (RenderFragment)(b => b.AddContent(0, "Toggle")));
+            if (!spec.TriggerEnabled)
+            {
+                builder.AddComponentParameter(22, nameof(PopoverTrigger<int>.Enabled), false);
+            }
+
             builder.CloseComponent();
         }
     }

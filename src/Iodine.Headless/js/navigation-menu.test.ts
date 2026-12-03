@@ -1594,6 +1594,34 @@ describe('the inline Viewport target revision', () => {
   });
 });
 
+// The final review of 2026-12-03 (ADR 04 Amendments 2026-12-03): a Viewport whose attach count names an open state the menu
+// does not show (a re-attach that sent the count of its first options, or a close committed before the attach whose batch
+// follows) took the menu's state as C#'s state at that count, so the target's exit was dropped for the handle's life.
+describe('the inline Viewport target revision of an attach the menu does not show', () => {
+  type ResyncHandle = TwinHandle & { resync(revision: number): void };
+  const viewportHandle = () => handles[handles.length - 1] as ResyncHandle;
+
+  it("port: an attach whose count is ahead of the menu the page shows reports the exit under C#'s count", async () => {
+    // C# committed an open (count 1) before the Viewport's handle attached; its batch follows, then a close (count 2).
+    const rendered = renderMenu({ positioner: false, viewportRevision: 1 });
+    await settle();
+    rendered.commit('item-1');
+    await settle();
+    rendered.commit(null);
+    await settle();
+    for (let round = 0; round < 3; round++) {
+      const last = rendered.twin.reported(VIEWPORT_EXIT_REPORT).at(-1) as { revision: number } | undefined;
+      if (last === undefined || last.revision === 2) {
+        break;
+      }
+      viewportHandle().resync(2);
+      await settle();
+    }
+
+    expect(rendered.twin.reported(VIEWPORT_EXIT_REPORT).at(-1)).toEqual({ revision: 2 });
+  });
+});
+
 describe('the Positioner', () => {
   it('takes its tabbables out of the tab order when focus leaves it and restores them when it returns', async () => {
     const rendered = renderMenu({ open: 'item-1' });

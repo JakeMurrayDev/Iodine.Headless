@@ -437,6 +437,40 @@ describe('the completion revision', () => {
   });
 });
 
+// The final review of 2026-12-03 (ADR 04 Amendments 2026-12-03): an attach whose count names an open state the panel does
+// not show took the panel's state as C#'s state at that count, so every later count named the opposite state and the panel
+// kept its ending status. C# answers each report it drops with `resync(count)`, as `answer` does here.
+describe('the completion revision of an attach the panel does not show', () => {
+  type ResyncHandle = TwinHandle & { resync(revision: number): void };
+
+  const answer = async (fake: FakeTwin, handle: ResyncHandle, current: number) => {
+    for (let round = 0; round < 3; round++) {
+      const last = fake.reported('OnTransitionComplete').at(-1) as { revision: number } | undefined;
+      if (last === undefined || last.revision === current) {
+        return;
+      }
+      handle.resync(current);
+      await flushTasks();
+    }
+  };
+
+  it("port: an attach whose count is ahead of the panel the page shows reports each exit under C#'s count", async () => {
+    const fake = createFakeTwin();
+    const panel = createPanel({ open: true });
+    // C# committed a close (count 2) before the panel's handle attached; its batch follows.
+    const handle = attachTo(panel, fake, { open: false, mounted: true, status: 'idle', keepMounted: true, openRevision: 2 }) as ResyncHandle;
+    await renderOpen(panel, false);
+    await answer(fake, handle, 2);
+    expect(fake.reported('OnTransitionComplete').at(-1)).toEqual({ open: false, revision: 2 });
+
+    await renderOpen(panel, true);
+    await renderOpen(panel, false);
+    await answer(fake, handle, 4);
+
+    expect(fake.reported('OnTransitionComplete').at(-1)).toEqual({ open: false, revision: 4 });
+  });
+});
+
 // The review of 2026-12-03: while no element is left (a render function withheld it), the open input is the options, and
 // the update that carries a reopen follows its render a round trip later, after a `resync` that names it.
 describe('the completion revision without an element', () => {

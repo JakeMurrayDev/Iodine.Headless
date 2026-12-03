@@ -1505,6 +1505,74 @@ describe('a reopen inside the exit report', () => {
   });
 });
 
+// The final review of 2026-12-03 (ADR 04 Amendments 2026-12-03): an attach whose count names an open state the page does
+// not show took the page's state as C#'s state at that count, so every later count named the opposite state; each update
+// and each resync was refused and each completion stamped one away from C#'s count, for the handle's life. C# answers each
+// report it drops with `resync(count)`, as `answer` does here, so a stamp the attach got wrong is repaired by one resync.
+describe('the completion revision of an attach the page does not show', () => {
+  /** C#'s side at `current`: the last report, when its revision is not `current`, is dropped and answered with a resync. */
+  const answer = async (fake: ReturnType<typeof createFakeTwin>, handle: TransitionsTwinHandle, current: number) => {
+    for (let round = 0; round < 3; round++) {
+      const last = fake.reported('OnTransitionComplete').at(-1) as { revision: number } | undefined;
+      if (last === undefined || last.revision === current) {
+        return;
+      }
+      handle.resync(current);
+      await flushTasks();
+    }
+  };
+
+  it("port: an attach whose count is ahead of the batch the page shows reports the exit under C#'s count", async () => {
+    const fake = createFakeTwin();
+    const element = createElement();
+    element.toggleAttribute('data-open', true);
+    // C# committed a close (count 2) in an after-render of the pass that attaches the part (WebAssembly); its batch follows.
+    const handle = attachTo(element, fake, { openSelector: '[data-open]', open: true, mounted: true, openRevision: 2 }) as TransitionsTwinHandle;
+    element.toggleAttribute('data-open', false);
+    await flushTasks();
+    await answer(fake, handle, 2);
+
+    expect(fake.reported('OnTransitionComplete').at(-1)).toEqual({ open: false, revision: 2 });
+  });
+
+  it("port: an attach whose count is behind the batch the page applied reports each exit under C#'s count", async () => {
+    const fake = createFakeTwin();
+    const element = createElement();
+    // C# built the options while the part was checked (count 1), before its module's import; the uncheck (count 2) reached
+    // the page during the import (Server).
+    const handle = attachTo(element, fake, { openSelector: '[data-checked]', open: true, mounted: true, openRevision: 1 }) as TransitionsTwinHandle;
+    await flushTasks();
+    await answer(fake, handle, 2);
+    expect(fake.reported('OnTransitionComplete').at(-1)).toEqual({ open: false, revision: 2 });
+
+    element.toggleAttribute('data-checked', true);
+    await flushTasks();
+    element.toggleAttribute('data-checked', false);
+    await flushTasks();
+    await answer(fake, handle, 4);
+
+    expect(fake.reported('OnTransitionComplete').at(-1)).toEqual({ open: false, revision: 4 });
+  });
+
+  it('port: an update after a wrong attach is taken once the page shows the state its count names', async () => {
+    const fake = createFakeTwin();
+    const element = createElement();
+    element.toggleAttribute('data-open', true);
+    const handle = attachTo(element, fake, { openSelector: '[data-open]', open: true, mounted: true, openRevision: 2 }) as TransitionsTwinHandle;
+    element.toggleAttribute('data-open', false);
+    await flushTasks();
+    // The close's after-render sends the count again; a reopen (3) and a close (4) follow, with their updates.
+    update(handle, { openSelector: '[data-open]', open: false, mounted: true, openRevision: 2 });
+    element.toggleAttribute('data-open', true);
+    update(handle, { openSelector: '[data-open]', open: true, mounted: false, openRevision: 3 });
+    element.toggleAttribute('data-open', false);
+    update(handle, { openSelector: '[data-open]', open: false, mounted: true, openRevision: 4 });
+    await flushTasks();
+
+    expect(fake.reported('OnTransitionComplete').at(-1)).toEqual({ open: false, revision: 4 });
+  });
+});
+
 describe('hidden until found', () => {
   const untilFound: Partial<TransitionsOptions> = { keepMounted: true, hiddenUntilFound: true, revealOnBeforeMatch: true };
 

@@ -1039,6 +1039,35 @@ test.describe('<Checkbox.Indicator />', () => {
     return container.evaluate((node) => (node as unknown as { indicatorRecords: IndicatorRecord[] }).indicatorRecords);
   }
 
+  // The final review of 2026-12-03 (ADR 04 Amendments 2026-12-03): an indicator builds its `transitions` options before its
+  // first attach awaits the module's import, so a box toggled during the import is attached with the count of its first
+  // options while the page shows a later state. The handle took the page's state as C#'s state at that count, every later
+  // count named the opposite state, and the indicator's exit report was dropped for good: it never left. The module's
+  // script is held until the box was unchecked, checked and unchecked again.
+  test('port: an indicator toggled while its module loads leaves once unchecked', async ({ page, mode }) => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(/\/_content\/Iodine\.Headless\/js\/transitions(\.[a-z0-9]+)?\.js$/, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto(fixtureUrl(mode, 'checkbox-indicator'), { waitUntil: 'commit' });
+    await page.locator('html[data-iodine-started]').waitFor({ state: 'attached' });
+    await page.locator('[data-fixture="checkbox-indicator"][data-interactive="true"]').first().waitFor({ state: 'attached' });
+    const fixture = page.locator('[data-fixture="checkbox-indicator"]');
+    const { root, toggle, indicator } = checkboxCase(fixture, 'none');
+    await expect(indicator).toHaveCount(1);
+
+    for (let press = 0; press < 3; press++) {
+      await toggle.click();
+      await settle(fixture);
+    }
+    await expect(root).toHaveAttribute('data-unchecked', '');
+    release();
+
+    await expect(indicator).toHaveCount(0);
+  });
+
   test('should not render indicator by default', async ({ page, mode }) => {
     const fixture = await gotoCheckboxes(page, mode, 'checkbox-indicator', { animations: true });
 

@@ -20,6 +20,10 @@ public sealed class FieldControlCommitOrderTests : IDisposable
 {
     private static readonly ElementReference s_input = new("input-1");
 
+    // The native states of a required input with pattern [a-z]*: a value with an uppercase letter, and the empty value.
+    private static readonly NativeValidity s_mismatch = new() { Valid = false, PatternMismatch = true, ValidationMessage = "Match the format" };
+    private static readonly NativeValidity s_missing = new() { Valid = false, ValueMissing = true, ValidationMessage = "Required" };
+
     private readonly FieldTestContext host = new();
     private readonly LastInFirstOutDispatcher dispatcher = new();
     private readonly List<object?> validated = [];
@@ -354,6 +358,174 @@ public sealed class FieldControlCommitOrderTests : IDisposable
         Assert.Equal("A", field.ValidityData.Value);
     });
 
+    // The final review of ADR 05 Amendments 2026-12-03, item 1: a control unmounted (Enabled false) while its blur's or Enter's
+    // commit waited for its state registered itself again when that wait ended (the commit's reaction registers the value),
+    // so the field validated and submitted the value of a control that no longer renders, and a blocked submission focused
+    // a missing element.
+    [Theory(DisplayName = "port: a control unmounted while its $commit commit waits for its state stays unregistered")]
+    [InlineData("blur")]
+    [InlineData("Enter")]
+    [Trait("Requirement", "FLD-FRM-01")]
+    [Trait("Requirement", "FFI-FRM-04")]
+    public void A_control_unmounted_while_its_commit_waits_stays_unregistered(string commit) => dispatcher.Run(() =>
+    {
+        FieldRootContext field = Field(ValidationMode.OnBlur, _ => null);
+        FieldControlBehavior control = Mount(field, string.Empty);
+
+        // The user types "a" and the consumer stores "A"; the commit comes while the input still shows "a".
+        Report("focus", string.Empty);
+        SetValue(control, "A");
+        Report("input", "a", 1);
+        if (commit == "blur")
+        {
+            Report("blur", "a");
+        }
+        else
+        {
+            Report(Enter("a"));
+        }
+
+        control.SetParameters(Parameters(enabled: false), null);
+        AfterRender(control);
+        for (int i = 0; i < 3; i++)
+        {
+            dispatcher.RunPending();
+        }
+
+        Assert.Null(field.Registration);
+    });
+
+    // The final review of ADR 05 Amendments 2026-12-03, item 2: a commit waiting for its input validated the value it holds
+    // against the state the blur reported (the user's edit) even when the refresh's own answer showed that value. A required
+    // input with pattern [a-z]*: the user types "a" (valid), the consumer stores "A" (a pattern mismatch), the user blurs,
+    // and C# clears the value before the refresh answers. Base UI: commit("A") fails the pattern; change("") finds the field
+    // invalid and "" missing, so it commits "": required. The field ends touched and invalid, neither dirty nor filled.
+    [Fact(DisplayName = "port: a rewritten edit's blur commit superseded by a C# change validates against the state its refresh reports")]
+    [Trait("Requirement", "FLD-FRM-17")]
+    [Trait("Requirement", "FFI-FRM-05")]
+    public void A_rewritten_edit_blur_commit_superseded_by_a_C_sharp_change_validates_against_the_state_its_refresh_reports() => dispatcher.Run(() =>
+    {
+        FieldRootContext field = Field(ValidationMode.OnBlur, _ => null);
+        FieldControlBehavior control = Mount(field, string.Empty);
+        List<bool?> verdicts = Verdicts(field);
+
+        Report("focus", string.Empty);
+        SetValue(control, "A");
+        Report("input", "a", 1);
+        Report("blur", "a");
+        SetValue(control, string.Empty);
+
+        // The module wrote "A" for the refresh and answers with its state; then the render of "" and its state.
+        Report("sync", "A", s_mismatch, LastRevision());
+        AfterRender(control);
+        Report("sync", string.Empty, s_missing, LastRevision());
+
+        Assert.Empty(validated);
+        Assert.Equal([false], verdicts);
+        Assert.Equal(new FieldStateSnapshot(Disabled: false, Touched: true, Dirty: false, Valid: false, Filled: false, Focused: false), field.State);
+        Assert.Equal(["Required"], field.ValidityData.Errors);
+    });
+
+    // The final review of ADR 05 Amendments 2026-12-03, item 4 (the owner's decision: close the difference): the same rewrite,
+    // and the user refocuses and clears the input before the refresh reaches the module, which then does not write "A" over
+    // the newer edit. The module reads the state of "A" from a detached copy of the input and reports it before the sync
+    // (ADR 04 Amendments 2026-12-03). Base UI: commit("A") fails the pattern; change("") commits "": required.
+    [Fact(DisplayName = "port: a rewritten edit, its blur, a refocus and a clear before the refresh writes it validate the rewrite against its own state")]
+    [Trait("Requirement", "FLD-FRM-17")]
+    [Trait("Requirement", "FFI-FRM-05")]
+    public void A_rewritten_edit_its_blur_a_refocus_and_a_clear_before_the_refresh_validate_the_rewrite_against_its_own_state() => dispatcher.Run(() =>
+    {
+        FieldRootContext field = Field(ValidationMode.OnBlur, _ => null);
+        FieldControlBehavior control = Mount(field, string.Empty);
+        List<bool?> verdicts = Verdicts(field);
+
+        Report("focus", string.Empty);
+        SetValue(control, "A");
+        Report("input", "a", 1);
+        Report("blur", "a");
+        Report("focus", "a");
+        SetValue(control, string.Empty);
+        Report("input", string.Empty, s_missing, 2);
+
+        Report("commit", "A", s_mismatch);
+        Report("sync", string.Empty, s_missing, LastRevision());
+        AfterRender(control);
+        Report("sync", string.Empty, s_missing, LastRevision());
+
+        Assert.Empty(validated);
+        Assert.Equal([false], verdicts);
+        Assert.Equal(new FieldStateSnapshot(Disabled: false, Touched: true, Dirty: false, Valid: false, Filled: false, Focused: true), field.State);
+        Assert.Equal(["Required"], field.ValidityData.Errors);
+    });
+
+    // The final review of ADR 05 Amendments 2026-12-03, item 3: the blur handler's normalization was committed against the
+    // state of the value the blur committed. Pattern [a-z]*, required: the user types "A" (a mismatch), the consumer doubles
+    // it to "AA" (a mismatch), its blur handler lowercases it to "aa" (valid), and the user refocuses and clears it before the
+    // refresh reaches the module, which reports both values' states from detached copies. Base UI: commit("AA") fails;
+    // change("aa") revalidates: valid; the microtask's commit("aa") passes and runs the validator; change("") finds the
+    // field valid. The field ends touched, focused and valid with "aa" validated, neither dirty nor filled.
+    [Fact(DisplayName = "port: a blur handler's normalization of a rewritten edit is committed against its own state")]
+    [Trait("Requirement", "FLD-FRM-17")]
+    [Trait("Requirement", "FFI-FRM-32")]
+    public void A_blur_handler_normalization_of_a_rewritten_edit_is_committed_against_its_own_state() => dispatcher.Run(() =>
+    {
+        FieldRootContext field = Field(ValidationMode.OnBlur, _ => null);
+        FieldControlBehavior? control = null;
+        EventCallback<FocusEventArgs> normalize = EventCallback.Factory.Create<FocusEventArgs>(this, (Action<FocusEventArgs>)(_ => SetValue(control!, "aa")));
+        control = Mount(field, string.Empty, Parameters(attributes: new Dictionary<string, object> { ["onblur"] = normalize }));
+        List<bool?> verdicts = Verdicts(field);
+
+        Report("focus", string.Empty);
+        SetValue(control, "AA");
+        Report("input", "A", s_mismatch, 1);
+        Report("blur", "A", s_mismatch);
+        Report("focus", "A", s_mismatch);
+        SetValue(control, string.Empty);
+        Report("input", string.Empty, s_missing, 2);
+
+        Report("commit", "AA", s_mismatch);
+        Report("commit", "aa", NativeValidity.Default);
+        Report("sync", string.Empty, s_missing, LastRevision());
+        AfterRender(control);
+        Report("sync", string.Empty, s_missing, LastRevision());
+
+        Assert.Equal(["aa"], validated);
+        Assert.Equal([false, true], verdicts);
+        Assert.Equal(new FieldStateSnapshot(Disabled: false, Touched: true, Dirty: false, Valid: true, Filled: false, Focused: true), field.State);
+        Assert.Empty(field.ValidityData.Errors);
+        Assert.Equal("aa", field.ValidityData.Value);
+    });
+
+    // The final review of ADR 05 Amendments 2026-12-03, item 4: a second blur that arrives before the first blur's commit has
+    // its state ran that commit against the state the first blur reported (the user's edit). It waits for the state instead.
+    // Pattern [a-z]*: the user types "a" (valid), the consumer stores "A" (a mismatch). Base UI: both blurs commit "A",
+    // which fails the pattern each time: the verdict is published invalid once and stays invalid.
+    [Fact(DisplayName = "port: a second blur before the first blur's commit has its state waits for it")]
+    [Trait("Requirement", "FLD-FOC-02")]
+    [Trait("Requirement", "FLD-FRM-17")]
+    public void A_second_blur_before_the_first_blur_commit_has_its_state_waits_for_it() => dispatcher.Run(() =>
+    {
+        FieldRootContext field = Field(ValidationMode.OnBlur, _ => null);
+        FieldControlBehavior control = Mount(field, string.Empty);
+        List<bool?> verdicts = Verdicts(field);
+
+        Report("focus", string.Empty);
+        SetValue(control, "A");
+        Report("input", "a", 1);
+        Report("blur", "a");
+        Report("focus", "a");
+        Report("blur", "a");
+
+        // The module wrote "A" for the first refresh and answers with its state, then answers whatever the second blur asks.
+        Report("sync", "A", s_mismatch, LastRevision());
+        Report("sync", "A", s_mismatch, LastRevision());
+
+        Assert.Empty(validated);
+        Assert.Equal([false], verdicts);
+        Assert.Equal(new FieldStateSnapshot(Disabled: false, Touched: true, Dirty: true, Valid: false, Filled: true, Focused: false), field.State);
+        Assert.Equal(["Match the format"], field.ValidityData.Errors);
+    });
+
     // The second review of ADR 05 Amendments 2026-12-03, item C (kept): ValueChanged is waited for up to its synchronous part,
     // so a binding callback that assigns the value after an await has not applied it when the control compares, and the
     // edit is rolled back at once, as React reverts a controlled input whose onChange did not set the value synchronously.
@@ -450,8 +622,17 @@ public sealed class FieldControlCommitOrderTests : IDisposable
         return field;
     }
 
-    private static FieldControlParameters Parameters(EventCallback<string?> valueChanged = default, IReadOnlyDictionary<string, object>? attributes = null) =>
-        new(null, false, false, null, valueChanged, default, null, null, attributes, true);
+    private static FieldControlParameters Parameters(EventCallback<string?> valueChanged = default, IReadOnlyDictionary<string, object>? attributes = null, bool enabled = true) =>
+        new(null, false, false, null, valueChanged, default, null, null, attributes, enabled);
+
+    // Enter on the input outside a form, its value as the element shows it.
+    private static FormControlReport Enter(string value) => new()
+    {
+        Type = "keydown",
+        Value = value,
+        Validity = NativeValidity.Default,
+        Event = new EventSnapshot { Kind = EventKind.KeyboardEvent, Type = "keydown", Key = "Enter", Code = "Enter", Target = new EventTargetInfo { TagName = "INPUT" } },
+    };
 
     private FieldControlBehavior Mount(FieldRootContext field, string value, FieldControlParameters? parameters = null)
     {
@@ -529,11 +710,13 @@ public sealed class FieldControlCommitOrderTests : IDisposable
         return revision;
     }
 
-    private void Report(string type, string? value, int revision = 0) => Report(new FormControlReport
+    private void Report(string type, string? value, int revision = 0) => Report(type, value, NativeValidity.Default, revision);
+
+    private void Report(string type, string? value, NativeValidity validity, int revision = 0) => Report(new FormControlReport
     {
         Type = type,
         Value = value,
-        Validity = NativeValidity.Default,
+        Validity = validity,
         Revision = revision,
         Event = type switch
         {

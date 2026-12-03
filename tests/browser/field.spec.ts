@@ -318,6 +318,46 @@ test.describe('Field', () => {
     await expect(scope.locator('[data-testid="pattern"]')).toHaveCount(0);
   });
 
+  // FLD-FRM-17, FFI-FRM-32 (the gap found with the final review of ADR 05 Amendments 2026-12-03, fixed by the coordinator's
+  // decision): the user types "abc" and blurs; the consumer's blur handler stores "ABC", which fails pattern [a-z]*. The
+  // circuit holds everything the server sends from the blur, so the user refocuses and clears the input before the render
+  // of "ABC" comes back; that render's update then asks the module for the state of "ABC", which the input no longer shows,
+  // and the module reads it from a detached copy. Base UI: commit("abc") passes; the microtask's commit("ABC") fails the
+  // pattern; the clear finds the field invalid and the value missing, so it commits "": required.
+  // Server-only: on WebAssembly the normalization renders before the user's next event, so the title passes there on the
+  // base as well.
+  test('port: a blur handler\'s normalization, a refocus and a clear inside the blur\'s round trip end required', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    const gate = await gateCircuit(page);
+    const fixture = await gotoField(page, mode, 'field-validation');
+    const scope = fixture.locator('[data-case="controlled-blur-upper"]');
+    const control = scope.locator('[data-testid="control"]');
+    await control.focus();
+    await control.pressSequentially('abc');
+    await settle(fixture);
+
+    if (mode === 'server') {
+      gate.hold();
+    }
+    await scope.locator('[data-after]').focus();
+    if (mode === 'server') {
+      // The server answered the blur (its render of "ABC" among the held messages).
+      await gate.held(() => true);
+    }
+    // One edit clears it, as Base UI's input would have been cleared from "ABC" (removing a character at a time would pass
+    // through values whose revalidate pass publishes valid, FFI-FRM-05).
+    await control.focus();
+    await control.press('ControlOrMeta+a');
+    await control.press('Backspace');
+    if (mode === 'server') {
+      await gate.release();
+    }
+
+    await expect(control).toHaveValue('');
+    await expect(control).toHaveAttribute('aria-invalid', 'true');
+    await expect(scope.locator('[data-testid="missing"]')).toHaveText('required');
+    await expect(scope.locator('[data-testid="pattern"]')).toHaveCount(0);
+  });
+
   test.describe('custom validity ownership', () => {
     // FFI-FRM-09: the field withdraws its own message from an input that became disabled (barred from validation).
     test('clears its own message on an input that became disabled', async ({ page, mode }) => {

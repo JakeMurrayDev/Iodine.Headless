@@ -13,7 +13,8 @@
     field whose validator answers "spaces" for a value with a space, else "too short" below three characters;
     `controlled-rewrite` (the final review of ADR 05 Amendments 2026-12-03, item 4), a required control with pattern [a-z]*
     whose consumer stores each edit uppercased, so the rewrite fails the pattern the edit passed, in an onBlur field, with
-    one error per flag.
+    one error per flag; `controlled-blur-upper`, the same whose consumer stores edits as typed and uppercases the value in
+    its blur handler (FLD-FRM-17).
 *@
 <FixtureContainer Name="field-validation" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync">
     <button type="button" data-sync-button @onclick="() => Sync++">Sync</button>
@@ -66,6 +67,16 @@
         <button type="button" data-after>After</button>
     </div>
 
+    <div data-case="controlled-blur-upper">
+        <FieldRoot ValidationMode="ValidationMode.OnBlur">
+            <FieldControl @ref="controlledBlurUpperControl" data-testid="control" required pattern="[a-z]*" @bind-Value="blurUpperValue"
+                          onblur="@(EventCallback.Factory.Create<Microsoft.AspNetCore.Components.Web.FocusEventArgs>(this, () => blurUpperValue = blurUpperValue?.ToUpperInvariant()))" />
+            <FieldError data-testid="missing" Match="ValidityFlag.ValueMissing">required</FieldError>
+            <FieldError data-testid="pattern" Match="ValidityFlag.PatternMismatch">format</FieldError>
+        </FieldRoot>
+        <button type="button" data-after>After</button>
+    </div>
+
     <div data-case="native-message">
         <FieldRoot ValidationMode="ValidationMode.OnChange" Validate="ValidateBad">
             <FieldControl @ref="nativeMessageControl" data-testid="control" type="email" />
@@ -82,6 +93,8 @@
     private FieldControl? controlledBlurControl;
     private FieldControl? controlledNormalizeControl;
     private FieldControl? controlledRewriteControl;
+    private FieldControl? controlledBlurUpperControl;
+    private string? blurUpperValue = string.Empty;
     private string? rewriteValue = string.Empty;
     private string? normalizeValue = string.Empty;
     private string? controlledValue = string.Empty;
@@ -89,7 +102,7 @@
     private bool failing = true;
 
     /// <inheritdoc />
-    protected override IEnumerable<object?> Parts => [requiredControl, typeMismatchControl, disabledMessageControl, nativeMessageControl, controlledBlurControl, controlledNormalizeControl, controlledRewriteControl];
+    protected override IEnumerable<object?> Parts => [requiredControl, typeMismatchControl, disabledMessageControl, nativeMessageControl, controlledBlurControl, controlledNormalizeControl, controlledRewriteControl, controlledBlurUpperControl];
 
     private ValueTask<FieldValidationResult?> ValidateFailing(FieldValidationArguments arguments) =>
         new(failing ? "custom error" : null);

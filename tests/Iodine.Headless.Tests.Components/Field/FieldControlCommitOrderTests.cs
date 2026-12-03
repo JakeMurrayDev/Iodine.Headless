@@ -500,6 +500,46 @@ public sealed class FieldControlCommitOrderTests : IDisposable
         Assert.Equal("aa", field.ValidityData.Value);
     });
 
+    // The gap found with the final review of ADR 05 Amendments 2026-12-03 (decided by the coordinator: fix it): a blur that
+    // commits the value the input shows, whose consumer handler normalizes it, recommitted the normalization only when the
+    // normalization's own reaction ran, after its render; a refocus and an edit inside that round trip left it never
+    // validated. Required input; the validator rejects an uppercase letter. The user types "abc", blurs, the handler stores
+    // "ABC", and the user refocuses and clears the input before the render of "ABC" comes back; its update then asks the
+    // module for the state of "ABC", which the input no longer shows, and the module reports it from a detached copy. Base UI:
+    // commit("abc") passes; change("ABC") (valid: no revalidation); the microtask's commit("ABC") fails ("upper"); the clear
+    // finds the field invalid and "" missing, so it commits "": required.
+    [Fact(DisplayName = "port: a blur handler's normalization of a value the input shows is committed before a refocus and a clear")]
+    [Trait("Requirement", "FLD-FRM-17")]
+    [Trait("Requirement", "FFI-FRM-32")]
+    public void A_blur_handler_normalization_of_a_shown_value_is_committed_before_a_refocus_and_a_clear() => dispatcher.Run(() =>
+    {
+        FieldRootContext field = Field(ValidationMode.OnBlur, value => value is string text && text.Any(char.IsUpper) ? "upper" : null);
+        FieldControlBehavior? control = null;
+        EventCallback<FocusEventArgs> normalize = EventCallback.Factory.Create<FocusEventArgs>(this, (Action<FocusEventArgs>)(_ => SetValue(control!, "ABC")));
+        control = Mount(field, string.Empty, Parameters(attributes: new Dictionary<string, object> { ["onblur"] = normalize }));
+        List<bool?> verdicts = Verdicts(field);
+
+        Report("focus", string.Empty);
+        SetValue(control, "abc");
+        Report("input", "abc", 1);
+        AfterRender(control);
+        Report("sync", "abc", LastRevision());
+        Report("blur", "abc");
+        Report("focus", "abc");
+        SetValue(control, string.Empty);
+        Report("input", string.Empty, s_missing, 2);
+
+        // The render of "ABC" comes back after the clear: its update carries the state request, and the module answers.
+        AfterRender(control);
+        Report("commit", "ABC", NativeValidity.Default);
+        Report("sync", string.Empty, s_missing, LastRevision());
+
+        Assert.Equal(["abc", "ABC"], validated);
+        Assert.Equal([true, false], verdicts);
+        Assert.Equal(new FieldStateSnapshot(Disabled: false, Touched: true, Dirty: false, Valid: false, Filled: false, Focused: true), field.State);
+        Assert.Equal(["Required"], field.ValidityData.Errors);
+    });
+
     // The final review of ADR 05 Amendments 2026-12-03, item 4: a second blur that arrives before the first blur's commit has
     // its state ran that commit against the state the first blur reported (the user's edit). It waits for the state instead.
     // Pattern [a-z]*: the user types "a" (valid), the consumer stores "A" (a mismatch). Base UI: both blurs commit "A",

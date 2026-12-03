@@ -68,13 +68,16 @@ internal sealed class CollapsibleTwin(IJSRuntime jsRuntime)
     }
 
     /// <summary>Receives the end of the panel's exit.</summary>
-    /// <param name="payloadJson">The JSON of a <see cref="TransitionCompletion"/>; only the exit is reported.</param>
+    /// <param name="payloadJson">
+    /// The JSON <c>{"open": false, "revision": int}</c>, only the exit being reported: <c>revision</c> is the panel's count of
+    /// open changes that the exit belongs to. It is read in place, with no record per report.
+    /// </param>
     /// <exception cref="System.Text.Json.JsonException">The payload is not valid.</exception>
     [JSInvokable]
     public void OnTransitionComplete(string payloadJson)
     {
-        TransitionCompletion completion = Deserialize(payloadJson, IodineJsonContext.Default.TransitionCompletion);
-        if (!completion.Open && !DropsCompletion(OpenRevision, completion.Revision))
+        int revision = ReadCompletion(payloadJson, out bool open);
+        if (!open && !DropsCompletion(OpenRevision, revision))
         {
             ExitCompleted?.Invoke();
         }

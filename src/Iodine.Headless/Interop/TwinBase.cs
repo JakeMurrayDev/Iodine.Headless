@@ -305,12 +305,15 @@ internal abstract class TwinBase<[DynamicallyAccessedMembers(DynamicallyAccessed
         return true;
     }
 
-    // The review of 2026-12-03 (ADR 16 rule 7): a report whose only field is its revision is read in place, with no record.
-    /// <summary>Reads the <c>revision</c> of a report's JSON, without allocating.</summary>
-    /// <param name="payloadJson">The report's JSON object; one with no <c>revision</c> reads 0.</param>
+    // The review of 2026-12-03 and the coordinator's follow-up of the same day (ADR 16 rule 7): a completion report,
+    // `{"open": bool, "revision": int}` from the transitions and collapsible modules and `{"revision": int}` from the
+    // navigation-menu module's inline Viewport target, is read in place, with no record per report.
+    /// <summary>Reads the <c>open</c> flag and the <c>revision</c> of a completion report's JSON, without allocating.</summary>
+    /// <param name="payloadJson">The report's JSON object; one with no <c>open</c> reads <see langword="false"/>, and one with no <c>revision</c> reads 0.</param>
+    /// <param name="open"><see langword="true"/> when the report ends an enter; <see langword="false"/> when it ends an exit.</param>
     /// <returns>The revision.</returns>
     /// <exception cref="JsonException">The payload is not valid.</exception>
-    private protected static int ReadRevision(string payloadJson)
+    private protected static int ReadCompletion(string payloadJson, out bool open)
     {
         ArgumentNullException.ThrowIfNull(payloadJson);
         int length = Encoding.UTF8.GetMaxByteCount(payloadJson.Length);
@@ -318,17 +321,31 @@ internal abstract class TwinBase<[DynamicallyAccessedMembers(DynamicallyAccessed
         Utf8JsonReader reader = new(utf8[..Encoding.UTF8.GetBytes(payloadJson, utf8)]);
         if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
         {
-            throw new JsonException("Iodine: a report must be a JSON object.");
+            throw new JsonException("Iodine: a completion report must be a JSON object.");
         }
 
+        open = false;
         int revision = 0;
         while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
         {
-            bool isRevision = reader.ValueTextEquals("revision"u8);
+            bool isOpen = reader.ValueTextEquals("open"u8);
+            bool isRevision = !isOpen && reader.ValueTextEquals("revision"u8);
             reader.Read();
-            if (isRevision)
+            if (isOpen)
             {
-                revision = reader.GetInt32();
+                open = reader.TokenType switch
+                {
+                    JsonTokenType.True => true,
+                    JsonTokenType.False => false,
+                    _ => throw new JsonException("Iodine: a completion report's `open` must be a boolean."),
+                };
+            }
+            else if (isRevision)
+            {
+                if (reader.TokenType != JsonTokenType.Number || !reader.TryGetInt32(out revision))
+                {
+                    throw new JsonException("Iodine: a completion report's `revision` must be a 32-bit integer.");
+                }
             }
             else
             {

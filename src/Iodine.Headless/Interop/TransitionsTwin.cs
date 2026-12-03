@@ -68,8 +68,15 @@ internal sealed class TransitionsTwin(IJSRuntime jsRuntime)
         StatusChanged?.Invoke(change);
     }
 
+    // TRN-ANI-03, TRN-ALG-04/05 (the completion notification); the revision: ADR 04 Amendments 2026-12-03
     /// <summary>Receives the completion of one side of the cycle.</summary>
-    /// <param name="payloadJson">The JSON of a <see cref="TransitionCompletion"/>.</param>
+    /// <param name="payloadJson">
+    /// The JSON <c>{"open": bool, "revision": int}</c>: <c>open</c> is <see langword="false"/> when the exit finished, after
+    /// which the element is not mounted and its status is unset, and <see langword="true"/> when the enter finished;
+    /// <c>revision</c> is the part's count of open changes that the finished side belongs to, the last
+    /// <see cref="TransitionsOptions.OpenRevision"/> the module received plus the open changes it applied since. It is read in
+    /// place, with no record per report.
+    /// </param>
     /// <remarks>
     /// A completion whose revision is not the part's current <see cref="OpenRevision"/> answers an open state the part has
     /// left: it is dropped, and each of the twin's handles is sent the current count (<c>resync</c>), which costs a message only
@@ -79,10 +86,10 @@ internal sealed class TransitionsTwin(IJSRuntime jsRuntime)
     [JSInvokable]
     public void OnTransitionComplete(string payloadJson)
     {
-        TransitionCompletion completion = Deserialize(payloadJson, IodineJsonContext.Default.TransitionCompletion);
-        if (!DropsCompletion(OpenRevision, completion.Revision))
+        int revision = ReadCompletion(payloadJson, out bool open);
+        if (!DropsCompletion(OpenRevision, revision))
         {
-            TransitionCompleted?.Invoke(completion.Open);
+            TransitionCompleted?.Invoke(open);
         }
     }
 

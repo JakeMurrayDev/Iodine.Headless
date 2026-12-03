@@ -117,7 +117,7 @@ internal sealed class NavigationMenuTwin(IJSRuntime jsRuntime)
     [JSInvokable]
     public void OnExitComplete(string payloadJson)
     {
-        if (!DropsCompletion(OpenRevision, ReadRevision(payloadJson)))
+        if (!DropsCompletion(OpenRevision, ReadCompletion(payloadJson, out _)))
         {
             ExitCompleted?.Invoke();
         }

@@ -9,6 +9,8 @@ import { createFakeTwin, type FakeTwin } from './test-support/fake-twin';
 // `positioning`'s reader stands in for an attached Positioner: the rendered physical side is the attribute the test sets.
 const placementReads = vi.hoisted(() => ({ count: 0 }));
 const named = vi.hoisted(() => ({ calls: [] as { token: string; element: Element }[] }));
+// The session's one close in flight (`claimSessionClose`), claimed and released by the trigger guards' close.
+const claims = vi.hoisted(() => ({ claimed: 0, released: 0 }));
 // The interactions session the Viewport reads its active trigger from (design point 13.13): one stub for every token.
 const session = vi.hoisted(() => ({
   token: 'session',
@@ -49,6 +51,12 @@ vi.mock('./interactions', () => ({
     session.references -= 1;
   },
   nameRelayTrigger: (target: { token: string }, element: Element) => named.calls.push({ token: target.token, element }),
+  claimSessionClose: () => {
+    claims.claimed += 1;
+    return () => {
+      claims.released += 1;
+    };
+  },
 }));
 vi.mock('./positioning', () => ({
   readPlacement: (element: Element) => {
@@ -1179,6 +1187,24 @@ describe('the trigger guards', () => {
 
   beforeEach(() => {
     named.calls.length = 0;
+    claims.claimed = 0;
+    claims.released = 0;
+  });
+
+  // The review of 2026-12-03 (ADR 04 Amendments 2026-12-03): Base UI's guard close commits in `flushSync`, before the
+  // popup's initial focus runs; on Server the guard's close is a report, so it claims the session's close, which holds the
+  // focus manager's initial focus until C# answers: the session's relay of a committed close, or the trigger's options
+  // moving `answered` for one the consumer canceled.
+  it('port: on Server, a guard\'s close claims the session\'s close until the trigger\'s options answer it', () => {
+    const rendered = renderGuards();
+    const twin = createFakeTwin();
+    const handle = attachTo(rendered.trigger, triggerOptions, twin);
+
+    rendered.preGuard.focus();
+
+    expect(claims).toEqual({ claimed: 1, released: 0 });
+    handle.update(JSON.stringify({ ...triggerOptions, trigger: { ...triggerOptions.trigger, answered: 1 } }));
+    expect(claims).toEqual({ claimed: 1, released: 1 });
   });
 
   it('port: on Server, focusing the pre-guard names it, focuses the tabbable before the trigger and reports the guard', () => {

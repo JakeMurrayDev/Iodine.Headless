@@ -161,6 +161,32 @@ public sealed class PopoverFocusTests : IDisposable
         Assert.Equal("false", cut.Find("[data-testid=\"trigger-1\"]").GetAttribute("aria-expanded"));
     }
 
+    // The review of 2026-12-03 (ADR 04 Amendments 2026-12-03): the guard's close claims the session's close in the browser,
+    // so the trigger answers it, canceled or not, as the focus manager answers its own focus-out close.
+    [Fact(DisplayName = "port: a focused trigger guard's close is answered in the trigger's popup options, canceled or not")]
+    [Trait("Requirement", "POP-FOC-04")]
+    [Trait("Requirement", "FLT-FOC-06")]
+    public async Task A_focused_trigger_guards_close_is_answered()
+    {
+        IRenderedComponent<PopupTestHost> cut = Render(new PopoverSpec
+        {
+            OnOpenChange = EventCallback.Factory.Create<ValueChangeEventArgs<bool>>(this, args =>
+            {
+                if (!args.Value)
+                {
+                    args.Details.Cancel();
+                }
+            }),
+        });
+        await test.PressAsync(cut, "trigger-1", open: true);
+        PopupTwin twin = test.PopupTwinOf("trigger");
+
+        await cut.InvokeAsync(() => twin.OnGuardFocus("""{"guard":"before","event":{"kind":"FocusEvent","type":"focusin"}}"""));
+
+        Assert.Equal("true", cut.Find("[data-testid=\"trigger-1\"]").GetAttribute("aria-expanded"));
+        Assert.Contains("\"answered\":1", test.LastPopupOptions("trigger") ?? string.Empty, StringComparison.Ordinal);
+    }
+
     private JsonElement Options() => JsonDocument.Parse(test.LastFocusOptions() ?? "{}").RootElement;
 
     private IRenderedComponent<PopupTestHost> Render(PopoverSpec spec) => test.Render((builder, _) => PopoverTree.Build(builder, spec));

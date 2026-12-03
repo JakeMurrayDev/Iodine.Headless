@@ -148,6 +148,24 @@ test.describe('<CheckboxGroup />', () => {
       await expect(container.locator('[data-testid="error"]')).toHaveText('no http');
     });
 
+    // CHK-FRM-11 (ADR 05 Amendments 2026-12-03, the review of the follow-up): a box in a field of its own inside a group
+    // outside any field commits the group's value at its blur. A commit that waited for the group's value reaction never ran,
+    // because a group without a field never reported that reaction as run, and the error never showed (red on Server before
+    // the follow-up's redesign; green on the base on both modes, so coverage).
+    test('port: a box in its own field inside a group outside any field commits at a blur right after its toggle', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await gotoGroups(page, mode);
+      const container = fixture.locator('[data-case="box-field-in-group"]');
+      await box(container, 'cb-a').focus();
+
+      await container.evaluate((element) => {
+        element.querySelector<HTMLElement>('[data-testid="cb-a"]')!.click();
+        element.querySelector<HTMLElement>('[data-after]')!.focus();
+      });
+
+      await expect(box(container, 'cb-a')).toHaveAttribute('aria-checked', 'true');
+      await expect(container.locator('[data-testid="error"]')).toHaveText('ticked');
+    });
+
     test('clears custom validity from disabled registered inputs when the group becomes valid', async ({ page, mode }) => {
       const fixture = await gotoGroups(page, mode);
       const container = fixture.locator('[data-case="custom-validity"]');

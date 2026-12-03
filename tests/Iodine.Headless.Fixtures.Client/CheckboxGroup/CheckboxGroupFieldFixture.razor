@@ -7,6 +7,7 @@
     The `checkbox-group-field` fixture (tests/browser/checkbox-group.spec.ts): CheckboxGroup.test.tsx's Field titles that
     need a browser and render no Form. Required members validated on change and on blur (the native valueMissing of the
     representative input), a group in onBlur mode whose validator rejects `http`, with a button after it (`on-blur-change`),
+    a group outside any field whose box sits in an onBlur field of its own that rejects a ticked value (`box-field-in-group`),
     the custom message on a member's input, members named by their native labels, and the
     per-mode rows of checkbox-group §9 (CKG-STA-11, CKG-ARIA-06). The FormData titles run on native forms: the Form that
     Base UI renders around them takes no part in what they assert.
@@ -56,6 +57,16 @@
             </CheckboxGroup>
             <FieldError Match="ValidityFlag.CustomError" data-testid="error" />
         </FieldRoot>
+        <button type="button" data-after>After</button>
+    </div>
+
+    <div data-case="box-field-in-group">
+        <CheckboxGroup DefaultValue="s_empty">
+            <FieldRoot ValidationMode="ValidationMode.OnBlur" Validate="RejectTicked">
+                <CheckboxRoot @ref="boxFieldA" data-checkbox data-testid="cb-a" Value="a" />
+                <FieldError Match="ValidityFlag.CustomError" data-testid="error" />
+            </FieldRoot>
+        </CheckboxGroup>
         <button type="button" data-after>After</button>
     </div>
 
@@ -144,6 +155,7 @@
     private CheckboxRoot? blurHttps;
     private CheckboxRoot? onBlurHttp;
     private CheckboxRoot? onBlurHttps;
+    private CheckboxRoot? boxFieldA;
     private CheckboxRoot? customHttp;
     private CheckboxRoot? customHttps;
     private CheckboxRoot? namesParent;
@@ -166,11 +178,15 @@
 
     /// <inheritdoc />
     protected override IEnumerable<CheckboxRoot?> Boxes =>
-        [changeHttp, changeHttps, blurHttp, blurHttps, onBlurHttp, onBlurHttps, customHttp, customHttps, namesParent, namesFuji, namesGala, filledApple, controlsParent, controlsFuji,
+        [changeHttp, changeHttps, blurHttp, blurHttps, onBlurHttp, onBlurHttps, boxFieldA, customHttp, customHttps, namesParent, namesFuji, namesGala, filledApple, controlsParent, controlsFuji,
          submitFuji, submitGala, submitGranny, parentParent, parentFuji, parentGala, parentGranny];
 
     private static ValueTask<FieldValidationResult?> PickTwo(FieldValidationArguments arguments) =>
         ValueTask.FromResult<FieldValidationResult?>(((IReadOnlyList<string>)arguments.Value!).Count < 2 ? "pick two" : null);
+
+    // A box in a field of its own inside a group commits the group's value (CheckboxRoot's blur value).
+    private static ValueTask<FieldValidationResult?> RejectTicked(FieldValidationArguments arguments) =>
+        ValueTask.FromResult<FieldValidationResult?>(arguments.Value is IReadOnlyList<string> { Count: > 0 } ? "ticked" : null);
 
     private static ValueTask<FieldValidationResult?> RejectHttp(FieldValidationArguments arguments) =>
         ValueTask.FromResult<FieldValidationResult?>(((IReadOnlyList<string>)arguments.Value!).Contains("http") ? "no http" : null);

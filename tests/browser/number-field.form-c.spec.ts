@@ -206,6 +206,33 @@ test('port: an autofill and a keystroke right after it leave the verdict of the 
   await expect(error).toHaveCount(0);
 });
 
+// NUM-FRM-08, NUM-FRM-09 (ADR 05 Amendments 2026-12-03, the review of the follow-up): Base UI validates 5 in its input
+// event, commits 5 at the blur (the error), then the next keystroke's change to 56 revalidates and clears it. A commit that
+// waited for a value reaction the after-render ran for a later value would keep the error; the root handles the input's
+// reports in order, so the refocus and the second keystroke wait for the blur. Coverage (green on the base on both modes).
+test('port: a keystroke, a blur, a refocus and another keystroke inside one round trip end on the last value\'s revalidation', { tag: '@coverage' }, async ({ page, mode }) => {
+  await delayCircuit(page, 75);
+  const fixture = await gotoForm(page, mode, 'c-blur-typed');
+  const input = fixture.getByTestId('input');
+  const hidden = fixture.locator('input[type=number]');
+  await input.focus();
+
+  await fixture.evaluate((element) => {
+    const typed = element.querySelector<HTMLInputElement>('[data-testid=input]')!;
+    const outside = element.querySelector<HTMLElement>('[data-testid=outside]')!;
+    typed.value = '5';
+    typed.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: '5' }));
+    outside.focus();
+    typed.focus();
+    typed.value = '56';
+    typed.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: '6' }));
+  });
+
+  await expect(hidden).toHaveValue('56');
+  await expect(input).not.toHaveAttribute('aria-invalid');
+  await expect(fixture.getByTestId('error')).toHaveCount(0);
+});
+
 // NUM-FRM-08, NUM-FRM-09 (ADR 05 Amendments 2026-12-03): Base UI validates the typed value's change in the input event and
 // commits in the blur, so the commit's verdict stands. The port validates the change after the render that shows it, a
 // round trip after the keystroke on Server, so a blur inside that round trip committed first and the late change's

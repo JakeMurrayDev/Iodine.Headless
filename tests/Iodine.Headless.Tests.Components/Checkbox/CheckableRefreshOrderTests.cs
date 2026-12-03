@@ -43,6 +43,34 @@ public sealed class CheckableRefreshOrderTests : IDisposable
         Assert.Equal(["not allowed"], field.ValidityData.Errors);
     });
 
+    // ADR 05 Amendments 2026-12-03 (the review of the follow-up): a toggle, its blur, and a toggle back before the render
+    // that shows the first. Base UI: change(true), commit(true) (the error), change(false) revalidates: valid. A reaction
+    // left to the after-render saw no change (false, then false) and kept the commit's error.
+    [Fact(DisplayName = "port: a toggle, its blur and a toggle back before the render end on the toggle back's revalidation")]
+    [Trait("Requirement", "CHK-FRM-11")]
+    [Trait("Requirement", "CHK-STA-10")]
+    public void A_toggle_its_blur_and_a_toggle_back_before_the_render_end_on_the_revalidation() => host.Dispatcher.Run(() =>
+    {
+        FieldRootContext field = host.Field(ValidationMode.OnBlur, value => value is true ? "not allowed" : null);
+        CheckableFieldBehavior control = new("root-1", new DefaultFormScope(), host.JSRuntime, () => { }, RefreshOrderHost.Inline, _ => Task.CompletedTask);
+        control.Initialize(field, null);
+        control.SetParameters(Parameters(false), null);
+        _ = control.AfterRenderAsync(s_root, "root-1", "root-1", s_input, "input-1");
+
+        control.SetValue(true, CheckableFieldBehavior.Box(true));
+        host.Blur();
+        host.Sync();
+        control.SetValue(false, CheckableFieldBehavior.Box(false));
+        _ = control.AfterRenderAsync(s_root, "root-1", "root-1", s_input, "input-1");
+        host.Sync();
+
+        // Every refresh asked for by now is answered, so no validation is left waiting.
+        host.Sync();
+
+        Assert.NotEqual(false, field.State.Valid);
+        Assert.Contains(true, host.Validated);
+    });
+
     private static CheckableFieldParameters Parameters(bool isChecked) => new(
         Name: null,
         Disabled: false,

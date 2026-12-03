@@ -43,7 +43,7 @@ public static class PreviewCardBackdropDataAttributes
 public sealed class PreviewCardBackdrop : PartBase<PreviewCardBackdropState>
 {
     private const string InertStyle = "pointer-events: none; user-select: none; -webkit-user-select: none";
-    private const string OpenSelector = TransitionsOpenMarker.Selector;
+    private const string OpenSelector = TransitionsOpenMarker.DataOpenSelector;
 
     private static readonly StateAttributesMapping<PreviewCardBackdropState> s_mapping = PopupStateMapping.CreateOpen<PreviewCardBackdropState>();
 

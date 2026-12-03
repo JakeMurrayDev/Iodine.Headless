@@ -31,7 +31,7 @@ namespace Iodine.Headless;
 /// <summary>The behavior of a dialog-family popup.</summary>
 internal sealed class DialogPopupBehavior : IAsyncDisposable
 {
-    private const string OpenSelector = TransitionsOpenMarker.Selector;
+    private const string OpenSelector = TransitionsOpenMarker.DataOpenSelector;
 
     private static readonly InteractionsFloatingOptions s_floating = new();
     private static readonly PopupOptions s_stoppedKeys = new() { Popup = new PopupElementOptions { StopCompositeKeys = true } };

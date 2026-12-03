@@ -62,7 +62,7 @@ public static class SelectPopupDataAttributes
 /// <summary>Represents the container of a select's list, Base UI's <c>Select.Popup</c>, rendered as a <c>div</c>.</summary>
 public sealed class SelectPopup : PartBase<SelectPopupState>
 {
-    private const string OpenSelector = TransitionsOpenMarker.Selector;
+    private const string OpenSelector = TransitionsOpenMarker.DataOpenSelector;
     private const string StartingStyle = "transition: none";
 
     private static readonly StateAttributesMapping<SelectPopupState> s_mapping = PopupStateMapping.CreateOpen<SelectPopupState>();
@@ -537,7 +537,7 @@ public sealed class SelectPopup : PartBase<SelectPopupState>
         bool isOpen = open!.Value;
         return new FocusManagerInputs
         {
-            OpenSelector = TransitionsOpenMarker.Selector,
+            OpenSelector = TransitionsOpenMarker.DataOpenSelector,
             Open = isOpen,
             Modal = false,
             Disabled = !mounted!.Value,

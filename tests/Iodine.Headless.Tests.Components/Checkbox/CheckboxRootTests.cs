@@ -472,10 +472,9 @@ public sealed class CheckboxRootTests : IDisposable
         // CHK-STA-02: the root's ten fields and the transition status, which is unset for a box checked at mount.
         Assert.Equal(new CheckboxIndicatorState(true, true, true, true, false, false, false, null, false, false, null), indicatorState);
 
-        // CHK-STR-03: the indicator carries no handler, ARIA or id of its own; the open marker its `transitions` handle reads is
-        // the port's (ADR 04 Amendments 2026-12-03, the review of the same day).
+        // CHK-STR-03: the indicator carries no handler, ARIA or id of its own.
         Assert.Equal(
-            ["data-checked", "data-disabled", "data-iodine-open", "data-readonly", "data-required"],
+            ["data-checked", "data-disabled", "data-readonly", "data-required"],
             indicator.Attributes.Select(a => a.Name).Where(n => n != "blazor:elementreference").Order(StringComparer.Ordinal));
 
         cut.Render(p => p.Add(x => x.Disabled, false).Add(x => x.ReadOnly, false));

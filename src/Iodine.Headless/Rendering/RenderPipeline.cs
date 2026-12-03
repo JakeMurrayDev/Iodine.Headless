@@ -512,7 +512,7 @@ internal static class RenderPipeline
             host.FinishAttributes(merged);
             if (markedOpen is { } open)
             {
-                TransitionsOpenMarker.Write(merged, open);
+                TransitionsOpenMarker.Write(merged, open, inputs.OpenMarker!(merged));
             }
         }
 

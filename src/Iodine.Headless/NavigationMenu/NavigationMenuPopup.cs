@@ -75,7 +75,7 @@ public static class NavigationMenuPopupCssVars
 /// </summary>
 public sealed class NavigationMenuPopup : PartBase<NavigationMenuPopupState>
 {
-    private const string OpenSelector = TransitionsOpenMarker.Selector;
+    private const string OpenSelector = TransitionsOpenMarker.DataOpenSelector;
     private const string StartingStyle = "transition: none";
 
     private static readonly StateAttributesMapping<NavigationMenuPopupState> s_mapping = PopupStateMapping.CreatePopup<NavigationMenuPopupState>();
@@ -342,7 +342,7 @@ public static class NavigationMenuBackdropDataAttributes
 /// </summary>
 public sealed class NavigationMenuBackdrop : PartBase<NavigationMenuBackdropState>
 {
-    private const string OpenSelector = TransitionsOpenMarker.Selector;
+    private const string OpenSelector = TransitionsOpenMarker.DataOpenSelector;
     private const string BaseStyle = "user-select: none; -webkit-user-select: none";
 
     private static readonly StateAttributesMapping<NavigationMenuBackdropState> s_mapping = PopupStateMapping.CreateOpen<NavigationMenuBackdropState>();

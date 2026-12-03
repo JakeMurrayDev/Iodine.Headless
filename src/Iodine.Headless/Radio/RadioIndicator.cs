@@ -370,7 +370,7 @@ public sealed class RadioIndicator : PartBase<RadioIndicatorState>
             Mounted = mounted,
             Status = renderedTransition,
             KeepMounted = KeepMounted,
-            OpenSelector = TransitionsOpenMarker.Selector,
+            OpenSelector = TransitionsOpenMarker.DataCheckedSelector,
             OpenRevision = openRevision,
         };
         transitionsHandle = await transitionsTwin.AttachAsync(element.Value, sentOptions);

@@ -379,7 +379,7 @@ public sealed class CheckboxIndicator : PartBase<CheckboxIndicatorState>
             Mounted = mounted,
             Status = renderedTransition,
             KeepMounted = KeepMounted,
-            OpenSelector = TransitionsOpenMarker.Selector,
+            OpenSelector = TransitionsOpenMarker.DataCheckedOrIndeterminateSelector,
             OpenRevision = openRevision,
         };
         transitionsHandle = await transitionsTwin.AttachAsync(element.Value, sentOptions);

@@ -79,7 +79,7 @@ public static class PopoverPopupCssVars
 /// <summary>Represents the container of a popover's content, Base UI's <c>Popover.Popup</c>, rendered as a <c>div</c>.</summary>
 public sealed class PopoverPopup : PartBase<PopoverPopupState>
 {
-    private const string OpenSelector = TransitionsOpenMarker.Selector;
+    private const string OpenSelector = TransitionsOpenMarker.DataOpenSelector;
     private const string StartingStyle = "transition: none";
 
     private static readonly StateAttributesMapping<PopoverPopupState> s_mapping = PopupStateMapping.CreateOpen<PopoverPopupState>();
@@ -559,7 +559,7 @@ public sealed class PopoverPopup : PartBase<PopoverPopupState>
         ElementReference? preGuard = trigger?.PreGuard;
         return new FocusManagerInputs
         {
-            OpenSelector = TransitionsOpenMarker.Selector,
+            OpenSelector = TransitionsOpenMarker.DataOpenSelector,
             Open = open!.Value,
             Modal = trapped,
             Disabled = !mounted!.Value || hoverOpened!.Value,

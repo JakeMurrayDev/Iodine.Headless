@@ -175,7 +175,7 @@ public sealed class ComboboxClearTests : IDisposable
         // The clear button's own handle: the popup reads the same open marker, and reports its open completion.
         TransitionsTwin twin = await cut.InvokeAsync(() => TransitionsProbes.TwinWhere(
             transitions,
-            json => json.Contains("\"openSelector\":\"[data-iodine-open]\"", StringComparison.Ordinal) && json.Contains("\"reportOpenComplete\":false", StringComparison.Ordinal)));
+            json => json.Contains("\"openSelector\":\"[data-visible]:not([data-iodine-overridden]), [data-iodine-open]\"", StringComparison.Ordinal) && json.Contains("\"reportOpenComplete\":false", StringComparison.Ordinal)));
 
         // The first clear's end: attached at count 1, the open state it was first shown in, one change applied since.
         await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":2}"""));

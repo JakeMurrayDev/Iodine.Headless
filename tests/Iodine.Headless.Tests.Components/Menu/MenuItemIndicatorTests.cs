@@ -53,7 +53,7 @@ public sealed class MenuItemIndicatorTests : BunitContext
         cut.Render(p => p.Add(x => x.Checked, false).Add(x => x.Indicator, true));
         cut.Render(p => p.Add(x => x.Checked, true).Add(x => x.Indicator, true));
         cut.Render(p => p.Add(x => x.Checked, false).Add(x => x.Indicator, true));
-        TransitionsTwin twin = await cut.InvokeAsync(() => TransitionsProbes.TwinWhere(transitions, json => json.Contains("\"openSelector\":\"[data-iodine-open]\"", StringComparison.Ordinal)));
+        TransitionsTwin twin = await cut.InvokeAsync(() => TransitionsProbes.TwinWhere(transitions, json => json.Contains("\"openSelector\":\"[data-checked]:not([data-iodine-overridden]), [data-iodine-open]\"", StringComparison.Ordinal)));
 
         // The first uncheck's end: the update of that close carried count 1.
         await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":2}"""));
@@ -89,7 +89,7 @@ public sealed class MenuItemIndicatorTests : BunitContext
         for (int poll = 0; poll < 200 && !closed; poll++)
         {
             closed = await cut.InvokeAsync(() => handle.Invocations["update"].Any(invocation =>
-                invocation.Arguments[0] is string json && json.Contains("\"openSelector\":\"[data-iodine-open]\"", StringComparison.Ordinal)
+                invocation.Arguments[0] is string json && json.Contains("\"openSelector\":\"[data-checked]:not([data-iodine-overridden]), [data-iodine-open]\"", StringComparison.Ordinal)
                 && json.Contains("\"open\":false", StringComparison.Ordinal)));
             if (!closed)
             {
@@ -134,7 +134,7 @@ public sealed class MenuItemIndicatorTests : BunitContext
 
             private async Task<TValue> HoldAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
             {
-                if (args is [_, string json, ..] && json.Contains("\"openSelector\":\"[data-iodine-open]\"", StringComparison.Ordinal))
+                if (args is [_, string json, ..] && json.Contains("\"openSelector\":\"[data-checked]:not([data-iodine-overridden]), [data-iodine-open]\"", StringComparison.Ordinal))
                 {
                     runtime.indicatorHeld.TrySetResult();
                 }

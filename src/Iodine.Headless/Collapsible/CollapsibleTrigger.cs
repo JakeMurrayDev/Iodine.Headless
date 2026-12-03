@@ -46,7 +46,7 @@ public static class CollapsibleTriggerDataAttributes
 public sealed class CollapsibleTrigger : PartBase<CollapsibleTriggerState>
 {
     private const string DefaultTag = "button";
-    private const string OpenAttributeSelector = TransitionsOpenMarker.Selector;
+    private const string OpenAttributeSelector = TransitionsOpenMarker.DataPanelOpenSelector;
 
     private static readonly StateDataAttribute[] s_panelOpen = [new(CollapsibleTriggerDataAttributes.PanelOpen, string.Empty)];
     private static readonly StateAttributesMapping<CollapsibleTriggerState> s_mapping = new StateAttributesMapping<CollapsibleTriggerState>()

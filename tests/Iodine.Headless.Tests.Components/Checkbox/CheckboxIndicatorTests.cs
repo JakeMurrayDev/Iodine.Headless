@@ -12,7 +12,7 @@ namespace Iodine.Headless.Tests.Components;
 public sealed class CheckboxIndicatorTests : IDisposable
 {
     private const string IndicatorSelector = "[data-testid=indicator]";
-    private const string OpenSelector = "[data-iodine-open]";
+    private const string OpenSelector = "[data-checked]:not([data-iodine-overridden]), [data-indeterminate]:not([data-iodine-overridden]), [data-iodine-open]";
 
     private readonly CheckboxTestContext test = new();
 

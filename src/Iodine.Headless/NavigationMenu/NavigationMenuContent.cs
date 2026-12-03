@@ -66,7 +66,7 @@ public static class NavigationMenuContentDataAttributes
 /// </summary>
 public sealed class NavigationMenuContent : PartBase<NavigationMenuContentState>
 {
-    private const string OpenSelector = TransitionsOpenMarker.Selector;
+    private const string OpenSelector = TransitionsOpenMarker.DataOpenSelector;
     private const string ExitingStyle = "position: absolute; top: 0; left: 0";
 
     private static readonly StateDataAttribute[] s_left = [new(PopupViewportDataAttributes.ActivationDirection, "left")];

@@ -25,7 +25,7 @@ namespace Iodine.Headless;
 /// <summary>The behavior of a menu popup: focus, transitions, its list handle and its labels.</summary>
 internal sealed class MenuPopupBehavior : IAsyncDisposable
 {
-    private const string OpenSelector = TransitionsOpenMarker.Selector;
+    private const string OpenSelector = TransitionsOpenMarker.DataOpenSelector;
     private const string StartingStyle = "transition: none";
 
     private static readonly PopupOptions s_freeKeys = new() { Popup = new PopupElementOptions { StopCompositeKeys = false } };
@@ -480,7 +480,7 @@ internal sealed class MenuPopupBehavior : IAsyncDisposable
             || (kind == MenuParentKind.Menubar && openChangeReason!.Value != EventReason.OutsidePress);
         return new FocusManagerInputs
         {
-            OpenSelector = TransitionsOpenMarker.Selector,
+            OpenSelector = TransitionsOpenMarker.DataOpenSelector,
             Open = open!.Value,
             Modal = kind == MenuParentKind.ContextMenu,
             Disabled = !mounted!.Value,

@@ -40,7 +40,7 @@ public static class SelectBackdropDataAttributes
 public sealed class SelectBackdrop : PartBase<SelectBackdropState>
 {
     private const string BaseStyle = "user-select: none; -webkit-user-select: none";
-    private const string OpenSelector = TransitionsOpenMarker.Selector;
+    private const string OpenSelector = TransitionsOpenMarker.DataOpenSelector;
 
     private static readonly StateAttributesMapping<SelectBackdropState> s_mapping = PopupStateMapping.CreateOpen<SelectBackdropState>();
 

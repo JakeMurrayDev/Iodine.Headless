@@ -42,7 +42,7 @@ public sealed class PopoverBackdrop : PartBase<PopoverBackdropState>
 {
     private const string BaseStyle = "user-select: none; -webkit-user-select: none";
     private const string HoverStyle = "user-select: none; -webkit-user-select: none; pointer-events: none";
-    private const string OpenSelector = TransitionsOpenMarker.Selector;
+    private const string OpenSelector = TransitionsOpenMarker.DataOpenSelector;
 
     private static readonly StateAttributesMapping<PopoverBackdropState> s_mapping = PopupStateMapping.CreateOpen<PopoverBackdropState>();
 

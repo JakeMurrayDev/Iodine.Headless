@@ -91,7 +91,7 @@ public sealed class AccordionPortTests : IDisposable
         string panelId = cut.Find("[data-testid=panel1]").Id!;
 
         Assert.Equal(
-            $$"""{"open":true,"mounted":true,"status":"idle","keepMounted":false,"hiddenUntilFound":false,"suppressOpenAnimation":true,"panelId":"{{panelId}}","openSelector":"[data-iodine-open]","heightVariable":"--accordion-panel-height","widthVariable":"--accordion-panel-width","reportStatus":true,"openRevision":1,"style":"color: red"}""",
+            $$"""{"open":true,"mounted":true,"status":"idle","keepMounted":false,"hiddenUntilFound":false,"suppressOpenAnimation":true,"panelId":"{{panelId}}","openSelector":"[data-open]:not([data-iodine-overridden]), [data-iodine-open]","heightVariable":"--accordion-panel-height","widthVariable":"--accordion-panel-width","reportStatus":true,"openRevision":1,"style":"color: red"}""",
             Assert.Single(host.AttachOptions(host.CollapsibleModule)));
         Assert.Equal("--accordion-panel-height: auto; --accordion-panel-width: auto; color: red; animation-name: none;", cut.Find("[data-testid=panel1]").GetAttribute("style"));
     }
@@ -410,7 +410,7 @@ public sealed class AccordionPortTests : IDisposable
         // Collapsible's attach JSON is unchanged: the option is omitted.
         string options = Assert.IsType<string>(Assert.Single(host.AttachOptions(host.CollapsibleModule)));
         Assert.DoesNotContain("reportStatus", options, StringComparison.Ordinal);
-        Assert.Contains("\"openSelector\":\"[data-iodine-open]\"", options, StringComparison.Ordinal);
+        Assert.Contains("\"openSelector\":\"[data-open]:not([data-iodine-overridden]), [data-iodine-open]\"", options, StringComparison.Ordinal);
     }
 
     // Design point D3 (option (a), settled by the orchestrator 2026-10-26; track 1's design point 2 (a)): an item of the

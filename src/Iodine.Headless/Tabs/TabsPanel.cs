@@ -57,7 +57,7 @@ public static class TabsPanelDataAttributes
 //   the Checkbox and Radio indicators (ADR 04 Amendments 2026-10-18) for an element C# creates open; from attach the
 //   `transitions` module writes the two transition attributes, reads the open input from the applied batch through
 //   OpenSelector (design point 1 of the Tabs track, ":not([inert])", settled by the orchestrator 2026-10-26; from
-//   2026-12-03 the part's open marker, which mirrors its own `inert` and no consumer attribute overrides) and
+//   2026-12-03 guarded by the open markers the pipeline writes when a consumer's `inert` changes the panel's) and
 //   reports its status, which C# mirrors; its completion message unmounts the element (ADR 01's TRN-ANI-03/09/10 row,
 //   with the convergent `hidden`).
 // - The Root's mounted-panel registry holds the generated id for every render that renders the element (TAB-STA-21,
@@ -82,9 +82,9 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
     private const string UnpublishedIndex = "-1";
 
     // Design point 1 of the Tabs track (settled by the orchestrator 2026-10-26): the panel renders `inert` exactly
-    // while it is not open. ADR 04 Amendments 2026-12-03: the module reads the open marker the pipeline mirrors from that
-    // `inert` before a consumer's `inert` can override it.
-    private const string OpenSelector = TransitionsOpenMarker.Selector;
+    // while it is not open. ADR 04 Amendments 2026-12-03: when a consumer's `inert` changes it, the module reads the open
+    // marker the pipeline writes from the panel's own `inert` instead.
+    private const string OpenSelector = TransitionsOpenMarker.NotInertSelector;
 
     private readonly Action rootChanged;
     private readonly Action<TransitionStatusChange> onTransitionStatus;

@@ -289,7 +289,7 @@ public sealed class PreviewCardPopup : PartBase<PreviewCardPopupState>
         Status = current.TransitionStatus,
         KeepMounted = portalContext?.KeepMounted ?? false,
         ReportOpenComplete = true,
-        OpenSelector = TransitionsOpenMarker.Selector,
+        OpenSelector = TransitionsOpenMarker.DataOpenSelector,
         UnmountRequests = current.UnmountRequests,
         RetainExit = current.PreventUnmountingOnClose,
         OpenRevision = current.OpenRevision,

@@ -24,7 +24,7 @@ namespace Iodine.Headless;
 /// <summary>The behavior of a collapsible panel that its part renders through.</summary>
 internal sealed class CollapsiblePanelBehavior : IDisposable
 {
-    private const string OpenAttributeSelector = TransitionsOpenMarker.Selector;
+    private const string OpenAttributeSelector = TransitionsOpenMarker.DataOpenSelector;
     private const string StartingStyle = "data-starting-style";
     private const string EndingStyle = "data-ending-style";
     private const string CssAnimation = "css-animation";

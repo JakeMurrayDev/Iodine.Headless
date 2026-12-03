@@ -50,7 +50,7 @@ public static class CollapsibleRootDataAttributes
 public sealed class CollapsibleRoot : PartBase<CollapsibleRootState>
 {
     private const string DefaultTag = "div";
-    private const string OpenAttributeSelector = TransitionsOpenMarker.Selector;
+    private const string OpenAttributeSelector = TransitionsOpenMarker.DataOpenSelector;
 
     private static readonly StateDataAttribute[] s_open = [new(CollapsibleRootDataAttributes.Open, string.Empty)];
     private static readonly StateDataAttribute[] s_closed = [new(CollapsibleRootDataAttributes.Closed, string.Empty)];

@@ -290,7 +290,7 @@ public sealed class TooltipPopup : PartBase<TooltipPopupState>
         Status = current.TransitionStatus,
         KeepMounted = portalContext?.KeepMounted ?? false,
         ReportOpenComplete = true,
-        OpenSelector = TransitionsOpenMarker.Selector,
+        OpenSelector = TransitionsOpenMarker.DataOpenSelector,
         UnmountRequests = current.UnmountRequests,
         RetainExit = current.PreventUnmountingOnClose,
         OpenRevision = current.OpenRevision,

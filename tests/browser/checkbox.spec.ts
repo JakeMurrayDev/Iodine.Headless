@@ -666,6 +666,25 @@ test.describe('<Checkbox.Root />', () => {
       });
     });
 
+    // CHK-FRM-11 (ADR 05 Amendments 2026-12-03): Base UI validates the toggle's change in the click and commits in the blur,
+    // so the commit's verdict stands. The port validates the change after the render that shows it, a round trip after the
+    // click on Server, so a blur inside that round trip committed first and the late change's revalidate pass cleared the
+    // commit's error; on WebAssembly the two waited on one refresh and resumed newest first (audit F11).
+    test('port: a toggle and a blur right after it keep the blur commit\'s error', async ({ page, mode }) => {
+      const fixture = await gotoCheckboxes(page, mode, 'checkbox-field');
+      const { container, root } = checkboxCase(fixture, 'on-blur');
+      await root.focus();
+
+      await container.evaluate((element) => {
+        element.querySelector<HTMLElement>('[data-checkbox]')!.click();
+        element.querySelector<HTMLElement>('[data-after]')!.focus();
+      });
+
+      await expect(root).toHaveAttribute('aria-checked', 'true');
+      await expect(root).toHaveAttribute('aria-invalid', 'true');
+      await expect(container.locator('[data-error]')).toHaveText('checked');
+    });
+
     test.describe('Field.Label', () => {
       test('when label and checkbox are siblings', async ({ page, mode }) => {
         const fixture = await gotoCheckboxes(page, mode, 'checkbox-field');

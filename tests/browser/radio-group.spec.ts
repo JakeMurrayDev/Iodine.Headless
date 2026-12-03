@@ -790,6 +790,26 @@ test.describe('<RadioGroup />', () => {
         await expect(group).toHaveAttribute('aria-invalid', 'true');
         await expect(group).toHaveAttribute('data-touched', '');
       });
+
+      // RDG-FRM-11 (ADR 05 Amendments 2026-12-03): Base UI validates the selection's change in the click and commits when
+      // focus leaves the group, so the commit's verdict stands. The port validates the change after the render that shows
+      // it, a round trip after the click on Server, so focus leaving inside that round trip committed first and the late
+      // change's revalidate pass cleared the commit's error; on WebAssembly the two waited on every radio's refresh and
+      // resumed in the runtime's order (audit F11).
+      test('port: a selection and focus leaving the group right after it keep the commit\'s error', async ({ page, mode }) => {
+        const fixture = await gotoRadios(page, mode, 'radio-group-field');
+        const { container, group, radio, error } = radioCase(fixture, 'on-blur-change');
+        await radio('b').focus();
+
+        await container.evaluate((element) => {
+          element.querySelector<HTMLElement>('[data-radio][data-value="a"]')!.click();
+          element.querySelector<HTMLElement>('[data-after]')!.focus();
+        });
+
+        await expect(radio('a')).toHaveAttribute('aria-checked', 'true');
+        await expect(group).toHaveAttribute('aria-invalid', 'true');
+        await expect(error).toHaveText('a is taken');
+      });
     });
   });
 

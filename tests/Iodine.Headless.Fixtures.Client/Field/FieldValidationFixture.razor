@@ -7,7 +7,9 @@
     modes and the field's own custom validity message. `required` and `type-mismatch` (FieldRoot.test.tsx "prop:
     validationMode > onBlur", FFI-ALG-02, FFI-FRM-06); `disabled-message` (FieldRoot.test.tsx "clears its own message on an
     input that became disabled", FFI-FRM-09; the validate button calls FieldRoot.ValidateAsync); `native-message`
-    (FieldRoot.test.tsx "does not adopt a native message as the message it displaced").
+    (FieldRoot.test.tsx "does not adopt a native message as the message it displaced"); `controlled-blur` (2026-12-03, ADR 05
+    Amendments 2026-12-03), a control whose value the page owns in an onBlur field whose validator rejects "bad", with a
+    button after it.
 *@
 <FixtureContainer Name="field-validation" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync">
     <button type="button" data-sync-button @onclick="() => Sync++">Sync</button>
@@ -33,6 +35,14 @@
         <button type="button" data-pass @onclick="() => failing = false">pass</button>
     </div>
 
+    <div data-case="controlled-blur">
+        <FieldRoot ValidationMode="ValidationMode.OnBlur" Validate="ValidateBad">
+            <FieldControl @ref="controlledBlurControl" data-testid="control" @bind-Value="controlledValue" />
+            <FieldError data-testid="error" Match="ValidityFlag.CustomError" />
+        </FieldRoot>
+        <button type="button" data-after>After</button>
+    </div>
+
     <div data-case="native-message">
         <FieldRoot ValidationMode="ValidationMode.OnChange" Validate="ValidateBad">
             <FieldControl @ref="nativeMessageControl" data-testid="control" type="email" />
@@ -46,11 +56,13 @@
     private FieldRoot? disabledMessageRoot;
     private FieldControl? disabledMessageControl;
     private FieldControl? nativeMessageControl;
+    private FieldControl? controlledBlurControl;
+    private string? controlledValue = string.Empty;
     private bool disabled;
     private bool failing = true;
 
     /// <inheritdoc />
-    protected override IEnumerable<object?> Parts => [requiredControl, typeMismatchControl, disabledMessageControl, nativeMessageControl];
+    protected override IEnumerable<object?> Parts => [requiredControl, typeMismatchControl, disabledMessageControl, nativeMessageControl, controlledBlurControl];
 
     private ValueTask<FieldValidationResult?> ValidateFailing(FieldValidationArguments arguments) =>
         new(failing ? "custom error" : null);

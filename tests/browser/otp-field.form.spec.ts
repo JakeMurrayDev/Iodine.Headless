@@ -1,4 +1,4 @@
-import { test, expect, type Page } from './helpers';
+import { test, expect, delayCircuit, type Page } from './helpers';
 import { autofill, change, gotoOtp, slotValues } from './otp-field.helpers';
 
 // OTP (docs/components/otp-field.md) at L4 for Base UI's `OTPFieldRoot.test.tsx` Field, Form, autofill and autoSubmit
@@ -20,6 +20,29 @@ test.describe('OtpField Field and Form', () => {
     await field.outside.focus();
 
     await expect(field.fixture).toHaveAttribute('data-validations', '1');
+  });
+
+  // OTP-FRM-10 (ADR 05 Amendments 2026-12-03): Base UI validates the edit's change in the input event and commits when
+  // focus leaves the field, so the commit's verdict stands. The port validates the change after the render that shows it,
+  // a round trip after the edit on Server, so focus leaving inside that round trip committed first and the late change's
+  // revalidate pass cleared the commit's error. The circuit is delayed 75 ms each way: the slots report focus leaving a
+  // frame after the blur, which a fast local acknowledgement could otherwise beat.
+  test('port: an edit and focus leaving the field right after it keep the commit\'s error', async ({ page, mode }) => {
+    await delayCircuit(page, 75);
+    const field = await gotoOtp(page, mode, 'case=onblur-error', 'otp-field-field');
+    await field.slot(0).focus();
+
+    await field.fixture.evaluate((element) => {
+      const slot = element.querySelector<HTMLInputElement>('[data-testid="slot-0"]')!;
+      slot.value = '1';
+      slot.dispatchEvent(new Event('input', { bubbles: true }));
+      element.querySelector<HTMLElement>('[data-testid="outside"]')!.focus();
+    });
+
+    // The slots' aria-invalid follows the field's own Invalid flag only (OTP-ARIA-09); the hidden input's, its validity.
+    await expect(field.hidden).toHaveValue('1');
+    await expect(field.hidden).toHaveAttribute('aria-invalid', 'true');
+    await expect(field.fixture.getByTestId('error')).toHaveText('rejected');
   });
 
   test('blocks form submission while the code is incomplete', async ({ page, mode }) => {

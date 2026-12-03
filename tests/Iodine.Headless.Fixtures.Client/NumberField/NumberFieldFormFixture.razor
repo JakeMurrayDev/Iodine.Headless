@@ -21,7 +21,9 @@
     form audit's F4, 2026-12-01), a required root at 5 inside a field named `quantity` inside a Form whose OnFormSubmit
     records each submission's `quantity` in data-form-submits, for a clear followed at once by Enter; `c-autofill-typed` (the
     field and form audit's F11, 2026-12-01), an empty root inside a field named `quantity` in onChange mode whose Validate
-    returns "autofilled error" for 7, with a customError FieldError, for an autofill followed at once by a keystroke.
+    returns "autofilled error" for 7, with a customError FieldError, for an autofill followed at once by a keystroke;
+    `c-blur-typed`, the same in onBlur mode whose Validate returns "too small" for 5, with a button `outside` after it, for
+    a keystroke followed at once by a blur.
 *@
 <FixtureContainer Name="number-field-form" data-attached="@(attached ? "true" : "false")" data-form-submits="@string.Join(' ', formSubmits)">
     @if (Case == "formatting")
@@ -121,6 +123,18 @@
             </FieldRoot>
         </Form>
     }
+    else if (Case == "c-blur-typed")
+    {
+        <Form @ref="form">
+            <FieldRoot Name="quantity" ValidationMode="ValidationMode.OnBlur" Validate="CustomErrorAtFive">
+                <NumberFieldRoot Culture="s_enUs">
+                    <NumberFieldInput data-testid="input" />
+                </NumberFieldRoot>
+                <FieldError data-testid="error" Match="ValidityFlag.CustomError" />
+            </FieldRoot>
+            <button type="button" data-testid="outside">Outside</button>
+        </Form>
+    }
     else if (Case == "c-on-submit")
     {
         <Form @ref="form">
@@ -187,4 +201,7 @@
 
     private static ValueTask<FieldValidationResult?> CustomErrorAtSeven(FieldValidationArguments arguments) =>
         ValueTask.FromResult<FieldValidationResult?>(arguments.Value is 7d ? "autofilled error" : null);
+
+    private static ValueTask<FieldValidationResult?> CustomErrorAtFive(FieldValidationArguments arguments) =>
+        ValueTask.FromResult<FieldValidationResult?>(arguments.Value is 5d ? "too small" : null);
 }

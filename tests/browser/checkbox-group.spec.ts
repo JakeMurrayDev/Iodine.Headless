@@ -129,6 +129,25 @@ test.describe('<CheckboxGroup />', () => {
       await expect(error).toHaveCount(0);
     });
 
+    // CKG-FRM-07, CHK-FRM-11 (ADR 05 Amendments 2026-12-03): Base UI validates the group's change in the click and commits
+    // the group's value in the member's blur, so the commit's verdict stands. The port validates the group's change after
+    // the render that shows it, a round trip after the click on Server, so a blur inside that round trip committed first and
+    // the late change's revalidate pass cleared the commit's error.
+    test('port: a member toggle and a blur right after it keep the blur commit\'s error', async ({ page, mode }) => {
+      const fixture = await gotoGroups(page, mode);
+      const container = fixture.locator('[data-case="on-blur-change"]');
+      await box(container, 'cb-http').focus();
+
+      await container.evaluate((element) => {
+        element.querySelector<HTMLElement>('[data-testid="cb-http"]')!.click();
+        element.querySelector<HTMLElement>('[data-after]')!.focus();
+      });
+
+      await expect(box(container, 'cb-http')).toHaveAttribute('aria-checked', 'true');
+      await expect(box(container, 'cb-http')).toHaveAttribute('aria-invalid', 'true');
+      await expect(container.locator('[data-testid="error"]')).toHaveText('no http');
+    });
+
     test('clears custom validity from disabled registered inputs when the group becomes valid', async ({ page, mode }) => {
       const fixture = await gotoGroups(page, mode);
       const container = fixture.locator('[data-case="custom-validity"]');

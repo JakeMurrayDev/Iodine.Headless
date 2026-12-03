@@ -229,6 +229,29 @@ test.describe('Field', () => {
       await expect(control).toHaveAttribute('data-invalid', '');
       await expect(control).toHaveAttribute('aria-invalid', 'true');
     });
+
+    // FLD-EVT-06, FFI-FRM-03 (ADR 05 Amendments 2026-12-03): Base UI validates a controlled value's change after its commit,
+    // before a later blur, and commits in the blur, so the commit's verdict stands. The port validates the change after the
+    // render that shows the consumer's value, a round trip after the input on Server, so a blur inside that round trip
+    // committed first and the late change's revalidate pass cleared the commit's error. Server-only bug: on WebAssembly the
+    // consumer's render and its after-render run inside the input event.
+    test('port: a controlled edit and a blur right after it keep the blur commit\'s error', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+      const fixture = await gotoField(page, mode, 'field-validation');
+      const scope = fixture.locator('[data-case="controlled-blur"]');
+      const control = scope.locator('[data-testid="control"]');
+      await control.focus();
+
+      await scope.evaluate((element) => {
+        const typed = element.querySelector<HTMLInputElement>('[data-testid="control"]')!;
+        typed.value = 'bad';
+        typed.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'bad' }));
+        element.querySelector<HTMLElement>('[data-after]')!.focus();
+      });
+
+      await expect(control).toHaveValue('bad');
+      await expect(control).toHaveAttribute('aria-invalid', 'true');
+      await expect(scope.locator('[data-testid="error"]')).toHaveText('custom error');
+    });
   });
 
   test.describe('custom validity ownership', () => {

@@ -7,6 +7,7 @@
     OTP-FRM-13). `?case=`:
     `onblur`: a Form around a FieldRoot named otp in onBlur mode whose Validate records each call's value in
     data-validations (ValidationType none), then an `outside` button.
+    `onblur-error`: the same field whose Validate returns "rejected" for "1", with a customError FieldError `error`.
     `focus`: a FieldRoot `field` around a root `first` (six slots); `disable` disables the root, `unmount` removes it.
     `sibling`: a FieldRoot `field` around a root `otp`, DefaultValue "1", whose first slot `unmount` removes (Length 3, then 2).
     `remains`: a FieldRoot `field` around a root `otp` (Length 3) whose first slot `unmount` removes.
@@ -21,6 +22,14 @@
             <Form>
                 <FieldRoot Name="otp" ValidationMode="ValidationMode.OnBlur" Validate="Record">
                     <OtpFieldRoot @ref="Root" Length="6" ValidationType="OtpFieldValidationType.None" data-testid="root">@Slots(6, true)</OtpFieldRoot>
+                </FieldRoot>
+            </Form>
+            break;
+        case "onblur-error":
+            <Form>
+                <FieldRoot Name="otp" ValidationMode="ValidationMode.OnBlur" Validate="RejectOne">
+                    <OtpFieldRoot @ref="Root" Length="6" ValidationType="OtpFieldValidationType.None" data-testid="root">@Slots(6, true)</OtpFieldRoot>
+                    <FieldError data-testid="error" Match="ValidityFlag.CustomError" />
                 </FieldRoot>
             </Form>
             break;
@@ -77,6 +86,9 @@
 
     /// <inheritdoc />
     protected override void OnInitialized() => fixtureCase = Query("case", "onblur");
+
+    private static ValueTask<FieldValidationResult?> RejectOne(FieldValidationArguments arguments) =>
+        ValueTask.FromResult<FieldValidationResult?>(arguments.Value is "1" ? "rejected" : null);
 
     private ValueTask<FieldValidationResult?> Record(FieldValidationArguments arguments)
     {

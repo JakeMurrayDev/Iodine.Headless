@@ -181,6 +181,27 @@ test.describe('<Autocomplete.Root />', () => {
       await input.pressSequentially('three');
       await expect(input).not.toHaveAttribute('aria-invalid');
     });
+
+    // AUT-FRM-01, AUT-FRM-05 (ADR 05 Amendments 2026-12-03): Base UI validates the typed text's change in the input event and
+    // commits in the blur, so the commit's verdict stands. The other field controls validated a change after the render that
+    // shows it, a round trip after the event on Server, so a blur inside that round trip committed first. The Combobox
+    // family already reacts to a typed text or a selection in the request's own work (ComboboxRootBehavior's commit path),
+    // so this title guards that order: green on the base on both modes.
+    test('port: typed text and a blur right after it keep the blur commit\'s error', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await goto(page, mode, 'on-blur-typed');
+      const input = page.getByTestId('input');
+      await input.focus();
+
+      await fixture.evaluate((element) => {
+        const typed = element.querySelector<HTMLInputElement>('[data-testid="input"]')!;
+        typed.value = 'one';
+        typed.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'one' }));
+        element.querySelector<HTMLElement>('[data-testid="outside"]')!.focus();
+      });
+
+      await expect(input).toHaveValue('one');
+      await expect(input).toHaveAttribute('aria-invalid', 'true');
+    });
   });
 });
 

@@ -6,7 +6,8 @@
 @*
     The `checkbox-group-field` fixture (tests/browser/checkbox-group.spec.ts): CheckboxGroup.test.tsx's Field titles that
     need a browser and render no Form. Required members validated on change and on blur (the native valueMissing of the
-    representative input), the custom message on a member's input, members named by their native labels, and the
+    representative input), a group in onBlur mode whose validator rejects `http`, with a button after it (`on-blur-change`),
+    the custom message on a member's input, members named by their native labels, and the
     per-mode rows of checkbox-group §9 (CKG-STA-11, CKG-ARIA-06). The FormData titles run on native forms: the Form that
     Base UI renders around them takes no part in what they assert.
 *@
@@ -41,6 +42,21 @@
             </CheckboxGroup>
             <FieldError Match="ValidityFlag.ValueMissing" data-testid="error">required</FieldError>
         </FieldRoot>
+    </div>
+
+    <div data-case="on-blur-change">
+        <FieldRoot Name="protocols" ValidationMode="ValidationMode.OnBlur" Validate="RejectHttp">
+            <CheckboxGroup DefaultValue="s_empty">
+                <FieldItem>
+                    <CheckboxRoot @ref="onBlurHttp" data-checkbox data-testid="cb-http" Value="http" />
+                </FieldItem>
+                <FieldItem>
+                    <CheckboxRoot @ref="onBlurHttps" data-checkbox data-testid="cb-https" Value="https" />
+                </FieldItem>
+            </CheckboxGroup>
+            <FieldError Match="ValidityFlag.CustomError" data-testid="error" />
+        </FieldRoot>
+        <button type="button" data-after>After</button>
     </div>
 
     <div data-case="custom-validity">
@@ -126,6 +142,8 @@
     private CheckboxRoot? changeHttps;
     private CheckboxRoot? blurHttp;
     private CheckboxRoot? blurHttps;
+    private CheckboxRoot? onBlurHttp;
+    private CheckboxRoot? onBlurHttps;
     private CheckboxRoot? customHttp;
     private CheckboxRoot? customHttps;
     private CheckboxRoot? namesParent;
@@ -148,9 +166,12 @@
 
     /// <inheritdoc />
     protected override IEnumerable<CheckboxRoot?> Boxes =>
-        [changeHttp, changeHttps, blurHttp, blurHttps, customHttp, customHttps, namesParent, namesFuji, namesGala, filledApple, controlsParent, controlsFuji,
+        [changeHttp, changeHttps, blurHttp, blurHttps, onBlurHttp, onBlurHttps, customHttp, customHttps, namesParent, namesFuji, namesGala, filledApple, controlsParent, controlsFuji,
          submitFuji, submitGala, submitGranny, parentParent, parentFuji, parentGala, parentGranny];
 
     private static ValueTask<FieldValidationResult?> PickTwo(FieldValidationArguments arguments) =>
         ValueTask.FromResult<FieldValidationResult?>(((IReadOnlyList<string>)arguments.Value!).Count < 2 ? "pick two" : null);
+
+    private static ValueTask<FieldValidationResult?> RejectHttp(FieldValidationArguments arguments) =>
+        ValueTask.FromResult<FieldValidationResult?>(((IReadOnlyList<string>)arguments.Value!).Contains("http") ? "no http" : null);
 }

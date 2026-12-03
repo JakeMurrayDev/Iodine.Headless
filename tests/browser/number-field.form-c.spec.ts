@@ -205,3 +205,25 @@ test('port: an autofill and a keystroke right after it leave the verdict of the 
   await expect(input).not.toHaveAttribute('aria-invalid');
   await expect(error).toHaveCount(0);
 });
+
+// NUM-FRM-08, NUM-FRM-09 (ADR 05 Amendments 2026-12-03): Base UI validates the typed value's change in the input event and
+// commits in the blur, so the commit's verdict stands. The port validates the change after the render that shows it, a
+// round trip after the keystroke on Server, so a blur inside that round trip committed first and the late change's
+// revalidate pass cleared the commit's error.
+test('port: a keystroke and a blur right after it keep the blur commit\'s error', async ({ page, mode }) => {
+  const fixture = await gotoForm(page, mode, 'c-blur-typed');
+  const input = fixture.getByTestId('input');
+  const hidden = fixture.locator('input[type=number]');
+  await input.focus();
+
+  await fixture.evaluate((element) => {
+    const typed = element.querySelector<HTMLInputElement>('[data-testid=input]')!;
+    typed.value = '5';
+    typed.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: '5' }));
+    element.querySelector<HTMLElement>('[data-testid=outside]')!.focus();
+  });
+
+  await expect(hidden).toHaveValue('5');
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
+  await expect(fixture.getByTestId('error')).toHaveText('too small');
+});

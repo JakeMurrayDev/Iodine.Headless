@@ -80,8 +80,8 @@ public sealed class CheckableRefreshOrderTests : IDisposable
     [InlineData("checkbox")]
     [InlineData("switch")]
     [Trait("Requirement", "FFI-FRM-04")]
-    [Trait("Requirement", "CHK-FRM-11")]
-    [Trait("Requirement", "SWT-FRM-11")]
+    [Trait("Requirement", "CHK-FRM-06")]
+    [Trait("Requirement", "SWT-FRM-06")]
     [Trait("Coverage", "review-2026-12-03-F11-second")]
     public void A_toggle_and_its_blur_before_the_render_leave_a_submission_read_in_place(string part) => host.Dispatcher.Run(() =>
     {

@@ -61,6 +61,7 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
     private IFormScope form;
     private CheckableFieldParameters parameters;
     private bool? syncedChecked;
+    private bool? renderedChecked;
     private bool claimRegistered;
     private bool hadExplicitId;
     private FieldControlRegistration? sentRegistration;
@@ -159,10 +160,12 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
     /// <value>The field's snapshot with the control's effective disabled state.</value>
     public FieldStateSnapshot Snapshot => (fieldScope?.State ?? FieldStateSnapshot.Default) with { Disabled = EffectiveDisabled };
 
-    // FFI-FRM-04 (audit F4): C# renders the hidden input's checked state; the after-render that follows the browser's
-    // acknowledgement of that render observes it, so until then a checked state C# set may not be in the element.
+    // FFI-FRM-04 (audit F4): C# renders the hidden input's checked state, and the after-render that follows the browser's
+    // acknowledgement of that render registers it, so until then a checked state C# set may be in neither the element nor
+    // the registration. The second review of ADR 05 Amendments 2026-12-03, item A: the state that after-render saw, not the
+    // value reaction's, which a commit runs before it.
     /// <inheritdoc />
-    bool? IFieldControlSource.ElementBehind => syncedChecked is bool synced && synced != parameters.Checked;
+    bool? IFieldControlSource.ElementBehind => renderedChecked is bool rendered && rendered != parameters.Checked;
 
     /// <summary>Gets a value indicating whether the control is inside a field.</summary>
     /// <value><see langword="true"/> when a <see cref="FieldRoot"/> encloses it.</value>
@@ -324,6 +327,7 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
         }
 
         focusTarget = rootId;
+        renderedChecked = parameters.Checked;
         if (fieldScope is null)
         {
             ObserveValue();

@@ -87,6 +87,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
     private int enterSubmitCount;
     private string? blurValue;
     private bool blurPending;
+    private int consumerValueVersion;
     private RenderKey renderedKey;
     private bool rendered;
     private bool initialized;
@@ -152,11 +153,14 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
     public Task TwinAttached => attachedSource.Task;
 
     // FFI-FRM-04 (audit F4): an uncontrolled element's value is the user's; the module writes C#'s value only for a consumer's
-    // value that differs from the one the element last reported, or a changed default value, until the module answers.
+    // value that differs from the one the element last reported, or a changed default value, until the module answers. The
+    // second review of ADR 05 Amendments 2026-12-03, item B: a consumer's value is also behind while the registration the
+    // field validates carries an earlier one, until the after-render (or a commit's reaction) registers it.
     /// <inheritdoc />
     bool? IFieldControlSource.ElementBehind => syncPending
         || (controlled.IsControlled
-            ? controlled.Value is { } value && !string.Equals(value, lastValue, StringComparison.Ordinal)
+            ? (controlled.Value is { } value && !string.Equals(value, lastValue, StringComparison.Ordinal))
+                || (registered && !string.Equals(sentRegistration!.Value as string, controlled.Value, StringComparison.Ordinal))
             : !string.Equals(parameters.DefaultValue, defaultValueSynced, StringComparison.Ordinal));
 
     // FLD-STA-03: the field's state with `disabled = fieldDisabled || disabledProp`; outside a field, the default state.
@@ -191,6 +195,11 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
     public void SetParameters(ParameterView parameterView)
     {
         bool supplied = parameterView.TryGetValue(nameof(FieldControl.Value), out string? value);
+        if (supplied && !string.Equals(value, controlled.Value, StringComparison.Ordinal))
+        {
+            consumerValueVersion++;
+        }
+
         controlled.Update(supplied, value, false, null);
     }
 
@@ -589,15 +598,21 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
             syncPending = false;
         }
 
+        // The second review, item B: the after-render registers the value before its reaction, and a form's submission
+        // validates the registration.
+        using FieldRootContext.BatchScope batch = fieldScope.Batch();
+        Register();
         RunControlledSequence(value);
     }
 
     // A commit of a consumer's value the input does not show yet (C# set it after the user's last edit): the value is
     // written, and its native state read, before the reaction and the commit; the refreshes are answered in request order.
+    // The second review, item 1b: a commit whose value the consumer changed meanwhile is dropped (Superseded).
     private async Task CommitWhenShownAsync(string value)
     {
+        int version = consumerValueVersion;
         await RefreshAsync().ConfigureAwait(true);
-        if (disposed || fieldScope is null)
+        if (disposed || fieldScope is null || Superseded(version))
         {
             return;
         }
@@ -624,6 +639,12 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         FlushControlledReaction(held);
         fieldScope!.Observe(fieldScope.Validation.CommitAsync(held));
     }
+
+    // The second review of ADR 05 Amendments 2026-12-03, item 1b: a commit waiting for its input to show the consumer's value
+    // is superseded when the consumer's value changed meanwhile (a refocus and an edit inside the wait). Base UI committed
+    // the value before that change, whose reaction then revalidated (FFI-FRM-05); validated now, after that reaction, it
+    // would decide the verdict, so it is dropped and the later change's reaction stands.
+    private bool Superseded(int version) => version != consumerValueVersion;
 
     private async Task AttachOrUpdateAsync(ElementReference? element)
     {
@@ -769,7 +790,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
     private async Task HandleInputAsync(FormControlReport report)
     {
         string value = report.Value ?? string.Empty;
-        if (consumerHandlers.RunSynchronously(InputEvent, new ChangeEventArgs { Value = value }, dispatchException))
+        if (consumerHandlers.RunSynchronousPart(InputEvent, new ChangeEventArgs { Value = value }, dispatchException))
         {
             valueRevision = Math.Max(valueRevision, report.Revision);
             return;
@@ -837,7 +858,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
             FlushControlledReaction(held);
         }
 
-        if (consumerHandlers.RunSynchronously(BlurEvent, new FocusEventArgs { Type = "blur" }, dispatchException) || fieldScope is null)
+        if (consumerHandlers.RunSynchronousPart(BlurEvent, new FocusEventArgs { Type = "blur" }, dispatchException) || fieldScope is null)
         {
             return;
         }
@@ -853,8 +874,9 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
             }
 
             // The input does not show the consumer's value yet: it is written, and its native state read, first.
+            int version = consumerValueVersion;
             await RefreshAsync().ConfigureAwait(true);
-            if (disposed || fieldScope is null)
+            if (disposed || fieldScope is null || Superseded(version))
             {
                 return;
             }
@@ -901,7 +923,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
     {
         EventSnapshot snapshot = report.Event ?? EventSnapshot.CreatePlaceholder();
         string? held = controlled.IsControlled ? Serialized : null;
-        if (consumerHandlers.RunSynchronously(KeyDownEvent, snapshot.ToKeyboardEventArgs(), dispatchException))
+        if (consumerHandlers.RunSynchronousPart(KeyDownEvent, snapshot.ToKeyboardEventArgs(), dispatchException))
         {
             return Task.CompletedTask;
         }

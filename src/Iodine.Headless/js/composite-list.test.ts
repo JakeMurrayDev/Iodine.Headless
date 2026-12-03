@@ -2356,7 +2356,8 @@ function emojiPicker(): EmojiPicker {
     },
     invokeMethodAsync<T>(methodName: string, ...args: unknown[]): Promise<T> {
       if (methodName === LIST_HIGHLIGHT_REPORT) {
-        activeIndex = (JSON.parse(args[0] as string) as CompositeListHighlightReport).index;
+        const payload = JSON.parse(args[0] as string) as CompositeListHighlightReport | CompositeListHighlightReport[];
+        activeIndex = (Array.isArray(payload) ? payload.at(-1)! : payload).index;
       }
       return Promise.resolve(undefined as T);
     },
@@ -3449,6 +3450,39 @@ describe('highlightListEdge (port)', () => {
 
     expect(highlighted(three)).toBe(true);
     expect(descendantOf(stale.reference)).toBe(three.id);
+  });
+
+  // The last review of the field-refresh-order branch, item 5 (the coordinator's decision: no known divergence): Base UI
+  // calls onItemHighlighted on every keyboard move, in the keydown (AriaCombobox.tsx:1433-1449 onNavigate -> setIndices ->
+  // emitHighlight). Moves committed while the registry was stale were reported once it caught up, but only the last; each
+  // is now reported, in order, with its own key and act, each following its element to the element's new index, in one
+  // message.
+  it('port: every move committed against a stale registry is reported in order, with its key, once the registry catches up', async () => {
+    const harness = app({ reference: 'input', items: ['one', 'two', 'three', 'four', 'five'], list: { virtual: true }, session: { open: true } });
+    harness.reference.focus();
+    const [one, two, three, four, five] = [harness.item(0), harness.item(1), harness.item(2), harness.item(3), harness.item(4)];
+    one.remove();
+    two.remove();
+    const before = harness.reports.length;
+    const keys = [keyDown(harness.reference, 'ArrowDown'), keyDown(harness.reference, 'ArrowDown'), keyDown(harness.reference, 'ArrowDown')];
+    await waitFor(() => {
+      expect(descendantOf(harness.reference)).toBe(five.id);
+    });
+    expect(harness.highlights.length).toBe(harness.reports.slice(0, before).filter((report) => report.method === LIST_HIGHLIGHT_REPORT).length);
+
+    harness.update({});
+    await nextTask();
+
+    const reported = harness.reports.slice(before).filter((report) => report.method === LIST_HIGHLIGHT_REPORT);
+    expect(reported).toHaveLength(1);
+    const moves = harness.highlights.slice(-3);
+    expect(moves.map((move) => [move.index, move.itemId, move.event?.type, move.event?.key])).toEqual([
+      [0, three.id, 'keydown', 'ArrowDown'],
+      [1, four.id, 'keydown', 'ArrowDown'],
+      [2, five.id, 'keydown', 'ArrowDown'],
+    ]);
+    expect(moves.map((move) => move.act)).toEqual([...moves.map((move) => move.act)].sort((first, second) => first - second));
+    expect(new Set(moves.map((move) => move.act)).size).toBe(keys.length);
   });
 
   // MenuFilterSubmenuRoot.tsx:47-49 (the orchestrator's 2026-11-12 grant): leaving a filterable submenu highlights its

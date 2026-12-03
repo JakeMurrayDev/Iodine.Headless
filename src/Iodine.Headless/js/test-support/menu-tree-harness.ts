@@ -179,7 +179,8 @@ export function createMenuTree(spec: MenuSpec, options: MenuTreeOptions = {}): M
     invokeMethodAsync<T>(methodName: string, ...args: unknown[]): Promise<T> {
       const payload = JSON.parse(args[0] as string) as Record<string, unknown>;
       if (methodName === LIST_HIGHLIGHT_REPORT) {
-        node.activeIndex = (payload as unknown as CompositeListHighlightReport).index;
+        // A report of several moves is their array, in order: the last is the highlight.
+        node.activeIndex = (Array.isArray(payload) ? (payload.at(-1) as CompositeListHighlightReport) : (payload as unknown as CompositeListHighlightReport)).index;
       } else if (methodName === LIST_OPEN_REQUEST_REPORT) {
         const request = payload as unknown as CompositeListOpenRequestReport;
         node.openRequests.push(request);

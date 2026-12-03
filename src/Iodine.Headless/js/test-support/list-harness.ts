@@ -25,7 +25,13 @@ import { createPopupHarness, type HarnessOptions, type PopupHarness } from './in
 /** One report a list handle sent, as C# received it. */
 export interface ListReport {
   method: string;
-  payload: Record<string, unknown>;
+  /** The report's payload; a list's highlight report of several moves is their array, in order. */
+  payload: Record<string, unknown> | Array<Record<string, unknown>>;
+}
+
+/** The moves a highlight report carries: its one payload, or each of a report of several moves. */
+function movesOf(payload: ListReport['payload']): CompositeListHighlightReport[] {
+  return (Array.isArray(payload) ? payload : [payload]) as unknown as CompositeListHighlightReport[];
 }
 
 export interface ListHarnessOptions {
@@ -194,10 +200,10 @@ export function createListHarness(options: ListHarnessOptions = {}): ListHarness
 
   const referenceOptions = (): string => JSON.stringify({ ...commonOptions(), reference: {}, ...options.referenceExtra });
 
-  const record = (method: string, payload: Record<string, unknown>): void => {
+  const record = (method: string, payload: ListReport['payload']): void => {
     reports.push({ method, payload });
     if (method === LIST_HIGHLIGHT_REPORT) {
-      activeIndex = (payload as unknown as CompositeListHighlightReport).index;
+      activeIndex = movesOf(payload).at(-1)?.index ?? null;
     } else if (method === LIST_OPEN_REQUEST_REPORT) {
       const request = payload as unknown as CompositeListOpenRequestReport;
       popup.setOpen(request.open, request.reason, request.triggerId);
@@ -326,7 +332,7 @@ export function createListHarness(options: ListHarnessOptions = {}): ListHarness
       return activeIndex;
     },
     get highlights() {
-      return reports.filter((report) => report.method === LIST_HIGHLIGHT_REPORT).map((report) => report.payload as unknown as CompositeListHighlightReport);
+      return reports.filter((report) => report.method === LIST_HIGHLIGHT_REPORT).flatMap((report) => movesOf(report.payload));
     },
     get openRequests() {
       return reports.filter((report) => report.method === LIST_OPEN_REQUEST_REPORT).map((report) => report.payload as unknown as CompositeListOpenRequestReport);

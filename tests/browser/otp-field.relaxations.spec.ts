@@ -1,4 +1,4 @@
-import { test, expect, delayCircuit, type Page } from './helpers';
+import { test, expect, delayCircuit, expectWithinLegs, legsFloor, type Page } from './helpers';
 import { change, gotoOtp, paste, slotValues } from './otp-field.helpers';
 
 // OTP §9 and ADR 01's relaxation table for OtpField (issue 278, M6 track 7; decision 8 of the M6 plan): the C#-origin
@@ -7,7 +7,10 @@ import { change, gotoOtp, paste, slotValues } from './otp-field.helpers';
 // on Server the decision falls back to run, the act happens and the veto lands a round trip late. Figures: the median of 5
 // fresh renders per delay, Server under 0, 50 and 150 ms one-way (`delayCircuit`), WebAssembly once, in the page's clock
 // (a capture listener for the start; a focus listener, a value setter, a mutation observer or a submit listener for the
-// end); each is a test annotation and a `[figure]` log line.
+// end); each is a test annotation and a `[figure]` log line. On Server every run is asserted between the floor the added
+// delay puts under the legs ADR 01 documents for the act and, at 150 ms, their ceiling (helpers/legs.ts; ADR 01 Amendments
+// 2026-12-03): none for the optimistic acts, four for a post-commit act (the report, the render batch, its acknowledgement,
+// the module's update after the render), six for `autoSubmit` (a second render carries the submit revision).
 
 test.describe('OtpField consumer vetoes', () => {
   test('port: a C# onkeydown veto keeps ArrowRight from moving focus on WebAssembly and is late on Server (OTP-KEY-01)', async ({ page, mode }) => {
@@ -153,6 +156,8 @@ interface Act {
   fixture?: string;
   start: string;
   until: Until;
+  /** The one-way legs ADR 01 documents between the act and its outcome on Server. */
+  legs: number;
   run(page: Page, field: Awaited<ReturnType<typeof gotoOtp>>): Promise<void>;
 }
 
@@ -163,6 +168,7 @@ const acts: Act[] = [
     query: '',
     start: 'keydown',
     until: { focus: 'slot-1' },
+    legs: 0,
     run: async (page, field) => {
       await field.slot(0).focus();
       await page.keyboard.type('1');
@@ -175,6 +181,7 @@ const acts: Act[] = [
     fixture: 'otp-field-normalize',
     start: 'keydown',
     until: { focus: 'slot-1' },
+    legs: 4,
     run: async (page, field) => {
       await field.slot(0).focus();
       await page.keyboard.type('a');
@@ -186,6 +193,7 @@ const acts: Act[] = [
     query: '',
     start: 'paste',
     until: { write: ['slot-3', '4'] },
+    legs: 4,
     run: async (_page, field) => {
       await field.slot(0).focus();
       await paste(field.slot(0), '1234');
@@ -197,6 +205,7 @@ const acts: Act[] = [
     query: 'value=1234',
     start: 'keydown',
     until: { write: ['slot-3', ''] },
+    legs: 0,
     run: async (page, field) => {
       await field.slot(1).focus();
       await page.keyboard.press('Backspace');
@@ -208,6 +217,7 @@ const acts: Act[] = [
     query: 'value=12345',
     start: 'keydown',
     until: { attribute: ['data-completes', '123456:input-change'] },
+    legs: 4,
     run: async (page, field) => {
       await field.slot(5).focus();
       await page.keyboard.type('6');
@@ -220,6 +230,7 @@ const acts: Act[] = [
     fixture: 'otp-field-autosubmit',
     start: 'input',
     until: { submit: true },
+    legs: 6,
     run: async (_page, field) => {
       await change(field.slot(0), '123456');
     },
@@ -249,6 +260,12 @@ for (const act of acts) {
       const line = `${act.name} at ${delay} ms: median ${median(times).toFixed(0)} ms (${times.map((t) => t.toFixed(0)).join(', ')})`;
       test.info().annotations.push({ type: 'figure', description: `${mode} ${line}` });
       console.log(`[figure] ${mode} ${line}`);
+      if (mode === 'server') {
+        for (const time of times) {
+          expect(time).toBeGreaterThanOrEqual(legsFloor(delay, act.legs));
+          expectWithinLegs(Math.round(time), delay, act.legs, act.name);
+        }
+      }
     });
   }
 }

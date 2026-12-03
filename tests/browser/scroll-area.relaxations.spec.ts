@@ -1,4 +1,4 @@
-import { test, expect, delayCircuit, Fixture, fixtureUrl, type Page, type RenderMode } from './helpers';
+import { test, expect, delayCircuit, expectWithinLegs, Fixture, fixtureUrl, legsFloor, type Page, type RenderMode } from './helpers';
 import type { Locator } from '@playwright/test';
 
 // SCR §9's Server relaxations (docs/components/scroll-area.md) against ADR 01's relaxation table, measured per render mode
@@ -10,7 +10,8 @@ import type { Locator } from '@playwright/test';
 // listener of the trusted input, or the start of an in-page input, until a `MessageChannel` task it posts, which the page's
 // clock does not fake) and inside the task of the first `scroll` event after the input (`inScroll`, the same way). The
 // assertions do not depend on the runner's speed (issue 114's rule): they assert the order of the markers, whether a
-// marker held inside a task, and on Server the floor the added delay puts under the legs between them.
+// marker held inside a task, and on Server the floor the added delay puts under the legs between them and, at 150 ms, the
+// ceiling of the same legs, which ADR 01's ScrollArea entries document (helpers/legs.ts; ADR 01 Amendments 2026-12-03).
 //
 // The fixture renders nothing from the root's reports but the parts themselves (its header), so the figures are the
 // library's; its sync barrier re-renders only itself. The message and byte figures (Deliverable 14 of the ScrollArea
@@ -19,9 +20,6 @@ import type { Locator } from '@playwright/test';
 const SERVER_DELAYS = [0, 50, 150] as const;
 const NAME = 'scroll-area-relaxations';
 const FIXTURE = `[data-fixture="${NAME}"]`;
-
-/** The least time `count` delayed legs take as the page sees it (the route's timers may fire a millisecond early). */
-const legsFloor = (delay: number, count: number): number => (delay === 0 ? 0 : count * delay - 2 * count);
 
 type Query = Record<string, string>;
 
@@ -446,14 +444,19 @@ test.describe('ScrollArea: ADR 01 relaxation rows', () => {
         // two legs before the second pass sizes the Corner. A kept-mounted thumb shows from an update: the acknowledgement
         // and the call.
         expect(t.jsMeasured! - t.interactive!).toBeGreaterThanOrEqual(legsFloor(delay, 4));
+        expectWithinLegs(t.jsMeasured! - t.interactive!, delay, 4);
         for (const name of ['hasOverflowY', 'tabindex', 'corner', ...(keepMounted ? [] : ['scrollbarY', 'scrollbarX', 'thumbVisible'])]) {
           expect(t[name]! - t.jsMeasured!, `${name} trails the first measurement by the report and its render`).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+          expectWithinLegs(t[name]! - t.jsMeasured!, delay, 2, `${name} trails the first measurement by the report and its render`);
         }
         expect(t.cornerSized! - t.corner!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+        expectWithinLegs(t.cornerSized! - t.corner!, delay, 2);
         if (keepMounted) {
           expect(t.thumbVisible! - t.hasOverflowY!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+          expectWithinLegs(t.thumbVisible! - t.hasOverflowY!, delay, 2);
         } else {
           expect(t.thumbSized! - t.scrollbarY!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+          expectWithinLegs(t.thumbSized! - t.scrollbarY!, delay, 2);
         }
       }
     });
@@ -484,6 +487,7 @@ test.describe('ScrollArea: ADR 01 relaxation rows', () => {
       expect(inScroll).toMatchObject({ rootAttr: false, viewportAttr: false, scrollbarAttr: false });
       for (const name of ['rootAttr', 'viewportAttr', 'scrollbarAttr']) {
         expect(t[name]! - t.jsVar!, name).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+        expectWithinLegs(t[name]! - t.jsVar!, delay, 2, name);
       }
     }
   });
@@ -518,6 +522,7 @@ test.describe('ScrollArea: ADR 01 relaxation rows', () => {
       expect(atResize).toMatchObject({ tabindex: false, hasOverflowY: false, scrollbarY: false });
       for (const name of ['tabindex', 'hasOverflowY', 'scrollbarY']) {
         expect(t[name]! - t.jsVar!, name).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+        expectWithinLegs(t[name]! - t.jsVar!, delay, 2, name);
       }
     }
   });
@@ -572,8 +577,11 @@ test.describe('ScrollArea: ADR 01 relaxation rows', () => {
       expect(inTask.dirApplied).toBe(false);
       // The click reaches C#, the render reaches the page and is acknowledged, the update reaches the module.
       expect(t.dirApplied! - t.input!).toBeGreaterThanOrEqual(legsFloor(delay, 4));
+      expectWithinLegs(t.dirApplied! - t.input!, delay, 4);
       expect(t.startCleared! - t.jsVar!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+      expectWithinLegs(t.startCleared! - t.jsVar!, delay, 2);
       expect(t.endSet! - t.jsVar!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+      expectWithinLegs(t.endSet! - t.jsVar!, delay, 2);
     }
   });
 
@@ -607,7 +615,9 @@ test.describe('ScrollArea: ADR 01 relaxation rows', () => {
     } else {
       expect(inTask.mirror).toBe(false);
       expect(t.mirror! - t.scrolling!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+      expectWithinLegs(t.mirror! - t.scrolling!, delay, 2);
       expect(t.mirrorCleared! - t.cleared!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+      expectWithinLegs(t.mirrorCleared! - t.cleared!, delay, 2);
     }
   });
 
@@ -632,6 +642,7 @@ test.describe('ScrollArea: ADR 01 relaxation rows', () => {
     } else {
       expect(inTask.mirror).toBe(false);
       expect(t.mirror! - t.hovering!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+      expectWithinLegs(t.mirror! - t.hovering!, delay, 2);
     }
   });
 

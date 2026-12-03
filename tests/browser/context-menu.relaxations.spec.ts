@@ -1,5 +1,5 @@
 import { type Locator } from '@playwright/test';
-import { delayCircuit, expect, test, type Page, type RenderMode } from './helpers';
+import { delayCircuit, expect, expectWithinLegs, legsFloor, test, type Page, type RenderMode } from './helpers';
 import { center, parkPointer } from './menu.helpers';
 import { gotoPopupFixture, openChanges, type PopupFixtureOptions } from './suites/popupFixture';
 
@@ -10,13 +10,11 @@ import { gotoPopupFixture, openChanges, type PopupFixtureOptions } from './suite
 // `MutationObserver` and a `focusin` listener the page adds, which read the state in a microtask queued from their callbacks
 // (the recorder rule of tests/browser/CONTEXT.md); the gesture's time is a capture listener on the window. The assertions
 // do not depend on the runner's speed (issue 114's rule): every marker holds, in order, and on Server no marker C# writes
-// lands before the two legs a round trip takes.
+// lands before the two legs a round trip takes; at 150 ms each marker lands under the ceiling of the legs ADR 01 documents
+// for it (helpers/legs.ts; ADR 01 Amendments 2026-12-03).
 
 const FIXTURE = 'context-menu-root';
 const SERVER_DELAYS = [0, 50, 150] as const;
-
-/** The least time `count` delayed legs take as the page sees it (the route's timers may fire a millisecond early). */
-const legsFloor = (delay: number, count: number): number => (delay === 0 ? 0 : count * delay - 2 * count);
 
 type Marks = Record<string, number>;
 
@@ -112,6 +110,8 @@ test.describe('ContextMenu: ADR 01 relaxation rows', () => {
     expect(await openChanges(fixture)).toEqual(['true:trigger-press', 'false:cancel-open']);
     if (mode === 'server') {
       expect(values.gone!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+      // Four legs, about two round trips (ADR 01 Amendments 2026-11-19).
+      expectWithinLegs(values.gone!, delay, 4, 'closed');
     }
   });
 
@@ -132,6 +132,12 @@ test.describe('ContextMenu: ADR 01 relaxation rows', () => {
     }
     if (mode === 'server') {
       expect(values.popup!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+      // The popup two legs after the `contextmenu` (the open request and its render); the rest about eight after it (the
+      // portal's move, then the popup's handles from `OnAfterRender`, the Dialog row's chain), ten after the act.
+      expectWithinLegs(values.popup!, delay, 2, 'popup');
+      for (const name of ['focus', 'aria-hidden', 'scroll-lock']) {
+        expectWithinLegs(values[name]!, delay, 10, name);
+      }
     }
   });
 
@@ -152,6 +158,9 @@ test.describe('ContextMenu: ADR 01 relaxation rows', () => {
     if (mode === 'server') {
       expect(values.click!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
       expect(values.gone!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+      // The click one round trip after the release, the close two (ADR 01 Amendments 2026-11-19).
+      expectWithinLegs(values.click!, delay, 2, 'click');
+      expectWithinLegs(values.gone!, delay, 4, 'closed');
     }
   });
 });

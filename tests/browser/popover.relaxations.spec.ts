@@ -1,4 +1,4 @@
-import { test, expect, delayCircuit, pressWhenShown, type Page, type RenderMode } from './helpers';
+import { test, expect, delayCircuit, expectWithinLegs, legsFloor, pressWhenShown, type Page, type RenderMode } from './helpers';
 import { gotoPopupFixture } from './suites/popupFixture';
 
 // ADR 01's row "a press before the floating attach is judged at the attach" (2026-11-24, amended 2026-12-01; issue 268,
@@ -9,15 +9,12 @@ import { gotoPopupFixture } from './suites/popupFixture';
 // moment the popup is rendered visible (`pressWhenShown`, a `MutationObserver`), and the figure is the page's
 // `performance.now()` from that press to a `MutationObserver` seeing the popup leave the document, logged as a `figure`
 // annotation. The assertions are the close and its reason, and the floor the added delay puts under the legs between the
-// press and the close (the move's answer, the attach, the close request and its render: four), not the runner's speed
-// (issue 114's rule).
+// press and the close (the move's answer, the attach, the close request and its render: four), and at 150 ms the ceiling of
+// the six the path crosses (helpers/legs.ts; ADR 01 Amendments 2026-12-03), not the runner's speed (issue 114's rule).
 // Until 2026-12-01 the title measured the arming window itself ("outside press arms once the floating handle attaches
 // after the open"), in which a press was dropped.
 
 const SERVER_DELAYS = [0, 50, 150] as const;
-
-/** The least time `count` delayed legs take as the page sees it (the route's timers may fire a millisecond early). */
-const legsFloor = (delay: number, count: number): number => (delay === 0 ? 0 : count * delay - 2 * count);
 
 function perDelay(title: string, body: (args: { page: Page; mode: RenderMode; delay: number }) => Promise<void>): void {
   for (const delay of SERVER_DELAYS) {
@@ -57,5 +54,11 @@ test.describe('Popover: ADR 01 relaxation rows', () => {
     test.info().annotations.push({ type: 'figure', description: `outside press before the attach ${mode} +${delay} ${JSON.stringify({ ms })}` });
     await expect(fixture).toHaveAttribute('data-open-changes', 'true:trigger-press false:outside-press');
     expect(ms).toBeGreaterThanOrEqual(mode === 'server' ? legsFloor(delay, 4) : 0);
+    // Six legs from the press, which comes as the portal's attach shows the popup (traced at 150 ms, 2026-12-03): that
+    // attach's answer, the popup's handles' attach (the floating handle judges the recorded press), the `outside-press`
+    // request, C#'s close render, the exit's status reports and the render that removes the popup. 941–948 ms at 150 ms.
+    if (mode === 'server') {
+      expectWithinLegs(ms, delay, 6);
+    }
   });
 });

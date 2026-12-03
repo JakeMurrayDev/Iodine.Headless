@@ -1,4 +1,4 @@
-import { test, expect, delayCircuit, type Page, type RenderMode } from './helpers';
+import { test, expect, delayCircuit, expectWithinLegs, legsFloor, type Page, type RenderMode } from './helpers';
 import { gotoCombobox } from './combobox.helpers';
 
 // ADR 01's row of 2026-11-24 (issue 247, design point 10c-4 (b) of M6 track 10, chosen by the user 2026-11-24): a Tab
@@ -7,12 +7,10 @@ import { gotoCombobox } from './combobox.helpers';
 // `autocomplete-root` at 0, 50 and 150 ms of one-way delay added to the Server circuit (`delayCircuit`, before the first
 // navigation), and once on WebAssembly. The Tab is pressed in the page as soon as the reopened list enters the document;
 // the figure is the page's `performance.now()` from that Tab to a `MutationObserver` seeing the list leave, logged as a
-// `figure` annotation. The assertion is only the floor the added delay puts under the legs (issue 114's rule).
+// `figure` annotation. The assertions are the floor the added delay puts under the legs and, at 150 ms, the ceiling of the
+// documented eight (helpers/legs.ts; ADR 01 Amendments 2026-12-03), not the runner's speed (issue 114's rule).
 
 const SERVER_DELAYS = [0, 50, 150] as const;
-
-/** The least time `count` delayed legs take as the page sees it (the route's timers may fire a millisecond early). */
-const legsFloor = (delay: number, count: number): number => (delay === 0 ? 0 : count * delay - 2 * count);
 
 function perDelay(title: string, body: (args: { page: Page; mode: RenderMode; delay: number }) => Promise<void>): void {
   for (const delay of SERVER_DELAYS) {
@@ -59,5 +57,11 @@ test.describe('Autocomplete: ADR 01 relaxation rows', () => {
     const ms = Math.round(await timed);
     test.info().annotations.push({ type: 'figure', description: `typed-reopen tab close ${mode} +${delay} ${JSON.stringify({ ms })}` });
     expect(ms).toBeGreaterThanOrEqual(mode === 'server' ? legsFloor(delay, 2) : 0);
+    // Eight legs from the list's insertion (traced at 150 ms, 2026-12-03): its batch's acknowledgement, the portal's attach and
+    // its answer, the popup's handles' attach, the focus manager's replayed `OnFocusOutClose`, C#'s close render, the exit's
+    // status reports and the render that removes the list. 1,254–1,276 ms at 150 ms one way.
+    if (mode === 'server') {
+      expectWithinLegs(ms, delay, 8);
+    }
   });
 });

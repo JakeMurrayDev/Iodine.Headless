@@ -1,4 +1,4 @@
-import { test, expect, delayCircuit } from './helpers';
+import { test, expect, delayCircuit, expectWithinLegs, legsFloor } from './helpers';
 import { center, parkPointer } from './menu.helpers';
 import { gotoPopupFixture } from './suites/popupFixture';
 
@@ -8,13 +8,17 @@ import { gotoPopupFixture } from './suites/popupFixture';
 // `menubar-root` at 0, 50 and 150 ms of one-way delay added to the Server circuit (`delayCircuit`, before the first
 // navigation), and once on WebAssembly: the figure is the page's `performance.now()` from a `MutationObserver` seeing
 // File's positioner enter the document to the popup's `focusin`, logged as a `figure` annotation. A coverage title (the
-// base has the same window); the assertion is only the floor the added delay puts under the legs (issue 114's rule).
+// base has the same window); the assertions are the floor the added delay puts under the legs and, at 150 ms, the ceiling
+// of the eight the window takes (helpers/legs.ts; ADR 01 Amendments 2026-12-03), not the runner's speed (issue 114's rule).
 //
 // Issue 367 (design point 10-367a (1), chosen by the user 2026-11-27; ADR 01 Amendments 2026-11-27): the trigger's blur
 // close in that window is held until the focus manager arms, so a press on the backdrop as soon as it covers the page
 // closes the menu with `outside-press`, at the arm. The second figure is the page's `performance.now()` from that press's
 // `pointerdown` to a `MutationObserver` seeing File's positioner leave the document, with whether the press came before
-// the popup's `focusin` and the close's recorded reason.
+// the popup's `focusin` and the close's recorded reason. Its ceiling is asserted on a third figure, from File's positioner
+// entering the document to its leaving it (ten legs at 150 ms): the press is polled for and so lands inside a leg, and the
+// close waits for the popup's floating attach whenever the press came before it, so only the menu's insertion starts the
+// path on a leg's boundary.
 //
 // Audit 2026-12-01 (test forensics F5, popup-floating F1): the session records a press made before the popup's floating
 // handle attaches and judges it at the attach (ADR 01's row of 2026-11-24, withdrawn 2026-12-01), so the press is never
@@ -23,9 +27,6 @@ import { gotoPopupFixture } from './suites/popupFixture';
 // whose base closes the menu too, is coverage.
 
 const SERVER_DELAYS = [0, 50, 150] as const;
-
-/** The least time `count` delayed legs take as the page sees it (the route's timers may fire a millisecond early). */
-const legsFloor = (delay: number, count: number): number => (delay === 0 ? 0 : count * delay - 2 * count);
 
 test.describe('Menubar: ADR 01 relaxation rows', () => {
   for (const delay of SERVER_DELAYS) {
@@ -59,6 +60,12 @@ test.describe('Menubar: ADR 01 relaxation rows', () => {
       });
       test.info().annotations.push({ type: 'figure', description: `bar menu initial focus ${mode} +${delay} ${JSON.stringify({ ms })}` });
       expect(ms).toBeGreaterThanOrEqual(legsFloor(mode === 'server' ? delay : 0, 4));
+      // Eight legs from the menu's insertion (traced at 150 ms, 2026-12-03): its batch's acknowledgement, the portal's import
+      // and attach, their answers, an `interactions` attach, its answer, the next render with the popup's module imports and
+      // its `interactions` attach, their answers, and the focus manager's attach, which takes the focus.
+      if (mode === 'server') {
+        expectWithinLegs(ms, delay, 8);
+      }
     });
   }
 
@@ -70,11 +77,12 @@ test.describe('Menubar: ADR 01 relaxation rows', () => {
       }
       await parkPointer(page);
       await page.addInitScript(() => {
-        const marks = window as unknown as { pressedAt?: number; pressedBeforeFocus?: boolean; closedAt?: number; focused?: boolean };
+        const marks = window as unknown as { shownAt?: number; pressedAt?: number; pressedBeforeFocus?: boolean; closedAt?: number; focused?: boolean };
         let shown = false;
         new MutationObserver(() => {
           const present = document.querySelector('[data-testid="file-menu"]') !== null;
           if (present) {
+            marks.shownAt ??= performance.now();
             shown = true;
           } else if (shown && marks.pressedAt !== undefined && marks.closedAt === undefined) {
             marks.closedAt = performance.now();
@@ -103,9 +111,10 @@ test.describe('Menubar: ADR 01 relaxation rows', () => {
       await expect(page.getByTestId('file-menu')).toHaveCount(0, { timeout: 10_000 });
 
       const marks = await page.evaluate(() => {
-        const recorded = window as unknown as { pressedAt?: number; pressedBeforeFocus?: boolean; closedAt?: number };
+        const recorded = window as unknown as { shownAt?: number; pressedAt?: number; pressedBeforeFocus?: boolean; closedAt?: number };
         return {
           ms: recorded.closedAt === undefined || recorded.pressedAt === undefined ? null : Math.round(recorded.closedAt - recorded.pressedAt),
+          sinceShown: recorded.closedAt === undefined || recorded.shownAt === undefined ? null : Math.round(recorded.closedAt - recorded.shownAt),
           beforeFocus: recorded.pressedBeforeFocus ?? null,
         };
       });
@@ -114,6 +123,13 @@ test.describe('Menubar: ADR 01 relaxation rows', () => {
       test.info().annotations.push({ type: 'figure', description: `bar menu backdrop press ${mode} +${delay} ${JSON.stringify(figure)}` });
       expect(reason).toBe('false:outside-press');
       expect(figure.ms).toBeGreaterThanOrEqual(legsFloor(mode === 'server' ? delay : 0, 2));
+      // Ten legs from the menu's insertion (traced at 150 ms, 2026-12-03): the six of the title above to the popup's
+      // `interactions` attach, whose floating handle judges the recorded press (ADR 04 Amendments 2026-12-01), the
+      // `outside-press` request, C#'s close render, the exit's status reports and the render that removes the menu.
+      if (mode === 'server') {
+        expect(figure.sinceShown).not.toBeNull();
+        expectWithinLegs(figure.sinceShown!, delay, 10, 'from the menu\'s insertion to its removal');
+      }
     });
   }
 });

@@ -1,4 +1,4 @@
-import { test, expect, delayCircuit, type Page, type RenderMode } from './helpers';
+import { test, expect, delayCircuit, expectWithinLegs, legsFloor, type Page, type RenderMode } from './helpers';
 import { gotoPopupFixture } from './suites/popupFixture';
 
 // DRW §9's Server relaxations (docs/components/drawer.md) against ADR 01's relaxation table, measured per render mode on
@@ -7,12 +7,10 @@ import { gotoPopupFixture } from './suites/popupFixture';
 // on WebAssembly. Each act is dispatched in the page, and its witness is a `MutationObserver` the page adds; the figure is
 // the page's `performance.now()` from the act's last event to the witness, logged as a `figure` annotation. The assertions
 // do not depend on the runner's speed (issue 114's rule): on Server they assert the floor the added delay puts under the
-// legs a row needs, and on WebAssembly that the witness held inside the act's own task where the row is met there.
+// legs a row needs and, at 150 ms, the ceiling of the legs ADR 01 documents for it (helpers/legs.ts; ADR 01 Amendments
+// 2026-12-03), and on WebAssembly that the witness held inside the act's own task where the row is met there.
 
 const SERVER_DELAYS = [0, 50, 150] as const;
-
-/** The least time `count` delayed legs take as the page sees it (the route's timers may fire a millisecond early). */
-const legsFloor = (delay: number, count: number): number => (delay === 0 ? 0 : count * delay - 2 * count);
 
 function perDelay(title: string, body: (args: { page: Page; mode: RenderMode; delay: number }) => Promise<void>): void {
   for (const delay of SERVER_DELAYS) {
@@ -71,6 +69,8 @@ test.describe('Drawer: ADR 01 relaxation rows', () => {
       expect(timed.inTask).toBe(true);
     } else {
       expect(timed.ms).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+      // Two legs: the numbered dismissal request and the `update` that answers it.
+      expectWithinLegs(timed.ms, delay, 2);
     }
   });
 
@@ -113,6 +113,8 @@ test.describe('Drawer: ADR 01 relaxation rows', () => {
       expect(timed.endingSeen).toBe(false);
     } else {
       expect(timed.ms).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+      // Two legs: the numbered snap point request and the `update` that answers it.
+      expectWithinLegs(timed.ms, delay, 2);
     }
   });
 
@@ -174,6 +176,8 @@ test.describe('Drawer: ADR 01 relaxation rows', () => {
       expect(timed.inTask).toBe(true);
     } else {
       expect(timed.ms).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+      // Two legs: the numbered `OnCloseWatcherRequest` and the render that answers it.
+      expectWithinLegs(timed.ms, delay, 2);
     }
   });
 
@@ -198,12 +202,12 @@ test.describe('Drawer: ADR 01 relaxation rows', () => {
     figure('STA-10/11 frontmost height', mode, delay, { ...timed });
     if (mode === 'server') {
       expect(timed.ms).toBeGreaterThanOrEqual(legsFloor(delay, 4));
-    }
-    // The chain is eight legs since the Popup's drawer handle starts beside the Dialog popup behaviour (chosen by the user
-    // 2026-11-21, ADR 01's amendment of 2026-11-21): at 150 ms the sixteen legs it took behind the behaviour cannot fit under
-    // their own floor, and eight legs leave the runner over a second of its own time.
-    if (mode === 'server' && delay === 150) {
-      expect(timed.ms).toBeLessThan(legsFloor(delay, 16));
+      // Six legs since the per-circuit module import (ADR 04 Amendments 2026-11-28; traced at 150 ms, 2026-12-03): the
+      // press's report, the nested open's render, its acknowledgement, the nested parts' attaches (the Popup's drawer handle,
+      // beside the Dialog popup behaviour since 2026-11-21), the height report and the parent's render. 932–940 ms at 150 ms.
+      // Until 2026-12-03 the ceiling was the floor of sixteen legs (the chain behind the behaviour, ADR 01's amendment of
+      // 2026-11-21), which a chain of up to fifteen passed.
+      expectWithinLegs(timed.ms, delay, 6);
     }
   });
 
@@ -237,6 +241,8 @@ test.describe('Drawer: ADR 01 relaxation rows', () => {
     figure('PTR-17 nested swiping', mode, delay, { ...timed });
     if (mode === 'server') {
       expect(timed.ms).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+      // Two legs: the nested drawer's swiping report and the parent's render.
+      expectWithinLegs(timed.ms, delay, 2);
     }
   });
 
@@ -282,6 +288,10 @@ test.describe('Drawer: ADR 01 relaxation rows', () => {
     expect(result.restSeen).toBe(false);
     if (mode === 'server') {
       expect(result.openMs).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+      // Six legs to the popup's first box (traced at 150 ms, 2026-12-03): the open request, the open render, its
+      // acknowledgement, the popup's module imports, their answers, and the portal's attach that moves the popup into its
+      // container. 928–942 ms at 150 ms.
+      expectWithinLegs(result.openMs, delay, 6);
     }
   });
 });

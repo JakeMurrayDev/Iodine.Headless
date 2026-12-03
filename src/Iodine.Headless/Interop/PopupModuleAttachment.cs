@@ -103,13 +103,11 @@ internal sealed class PopupModuleAttachment : IAsyncDisposable
         }
     }
 
+    // The final review of 2026-12-03 (ADR 04 Amendments 2026-12-03): a trigger with no element when it answers a guard close
+    // still tells the role it attached, so the role releases the session close it claimed.
     /// <summary>Sends changed options to the handle already attached, whatever element the part renders now.</summary>
     /// <param name="options">The options.</param>
     /// <returns>A task that completes when the update was sent; at once when no handle is attached or nothing changed.</returns>
-    /// <remarks>
-    /// The final review of 2026-12-03: a trigger with no element when it answers a guard close still tells the role it
-    /// attached, so the role releases the session close it claimed.
-    /// </remarks>
     public async Task UpdateAttachedAsync(PopupOptions options)
     {
         if (disposed || handle is null || options == sent)

@@ -145,12 +145,12 @@ internal sealed record FocusManagerOptions : TwinOptions
     /// </value>
     public int Answered { get; init; }
 
+    // ADR 04 Amendments 2026-12-03.
     /// <summary>Gets a value indicating whether the request C# answered last closed the popup.</summary>
     /// <value>
     /// <see langword="true"/> when the focus-out close request <see cref="Answered"/> counts last committed the close;
     /// otherwise, <see langword="false"/> (canceled, or no request yet), and then not sent. The module drops an initial focus
-    /// it held for that request at the answer, whether or not the closing batch has reached the page (ADR 04 Amendments
-    /// 2026-12-03).
+    /// it held for that request at the answer, whether or not the closing batch has reached the page.
     /// </value>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool AnsweredClose { get; init; }

@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/slider/page.mdx` |
 | Prefix | `SLD` |
 | Status | implemented |
-| Revised | 2026-12-02 |
+| Revised | 2026-12-03 |
 | Builds on | none |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [field-and-form-infrastructure](../architecture/field-and-form-infrastructure.md), [composite-and-list-navigation](../architecture/composite-and-list-navigation.md), [transitions-and-mounting](../architecture/transitions-and-mounting.md), [shared-utilities](../architecture/shared-utilities.md) |
@@ -870,6 +870,7 @@ Mechanism: [FFI](../architecture/field-and-form-infrastructure.md). The slider's
   Source: `slider/root/SliderRoot.tsx:240`, `slider/thumb/SliderThumb.tsx:355-359`. Test: [L2] `SliderRoot.test.tsx` "[data-touched]"; `SliderThumb.test.tsx` "commits field validation when focus moves from a thumb to an arbitrary Control child" (`data-touched`) (L4 for the keyboard and blur clauses).
 - **SLD-FRM-06** — MUST. In `validationMode="onBlur"` the slider MUST commit validation when a thumb input blurs to a target outside every thumb, with the value `getSliderValue(values[index], index, min, max, isArray, values)` — i.e. the current normalized value in the raw value's shape (a one-element array stays an array); blurring to a sibling thumb MUST NOT commit.
   Source: `slider/thumb/SliderThumb.tsx:354-366`. Test: [L4] `SliderRoot.test.tsx` "validationMode=onBlur", "validationMode=onBlur preserves single-element array values"; `SliderThumb.test.tsx` "does not commit field validation when moving focus between range thumbs", "commits field validation when focus moves from a thumb to an arbitrary Control child".
+  Port note 2026-12-03 (ADR 05 Amendments 2026-12-03, the follow-up of the field and form audit's F11, as corrected the same day by its review; a fidelity fix): the Slider runs its field reaction (SLD-FRM-04) in the step's own request, not after the render, so a blur right after a step already commits after the change on both render modes; checked when the other field controls were found to commit first on Server. Test (added): [L4] `slider.field.spec.ts` "port: a key step and a blur right after it keep the blur commit's error" (`@coverage`: green on `main` and after, 10 of 10 on both modes).
 - **SLD-FRM-07** — MUST. Field validity attributes: `aria-invalid`/`aria-describedby` on every thumb input and on the root (SLD-ARIA-08/09); `data-valid`/`data-invalid` on every part (SLD-DOM-02); a `Field.Error` renders the message. All of these MUST switch in the same update as the validity verdict.
   Source: `slider/root/SliderRoot.tsx:386`, `slider/thumb/SliderThumb.tsx:456`. Test: [L2] `SliderRoot.test.tsx` "validationMode=onSubmit".
 - **SLD-FRM-08** — MUST. `Field.Root`'s `disabled` and `name` MUST propagate as SLD-API-05 and SLD-API-10 describe (`disabled` OR-ed, `name` overriding the prop).

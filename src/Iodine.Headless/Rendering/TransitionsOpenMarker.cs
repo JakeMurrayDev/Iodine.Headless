@@ -34,7 +34,8 @@ internal static class TransitionsOpenMarker
     /// <summary>The selector of a part whose open attribute is <c>data-visible</c>.</summary>
     public const string DataVisibleSelector = "[data-visible]" + Unless + ", " + OpenMarker;
 
-    /// <summary>The selector of the Tabs panel, open while it does not render <c>inert</c> (TAB-DOM-15).</summary>
+    // TAB-DOM-15.
+    /// <summary>The selector of the Tabs panel, open while it does not render <c>inert</c>.</summary>
     public const string NotInertSelector = ":not([inert])" + Unless + ", " + OpenMarker;
 
     private const string Unless = ":not([" + Overridden + "])";
@@ -61,13 +62,14 @@ internal static class TransitionsOpenMarker
     /// <summary>Open while the part does not render <c>inert</c>.</summary>
     public static readonly Func<AttributeList, bool> NotInert = static attributes => !Rendered(attributes, "inert");
 
+    // ADR 16 rule 7: a consumer that names neither marker leaves nothing to remove.
     /// <summary>Writes the markers after every other attribute of the render, or removes them.</summary>
     /// <param name="attributes">The merged attributes, after the part's last word.</param>
     /// <param name="open">The part's own open state, evaluated before the consumer's attributes were merged.</param>
     /// <param name="shown">The open state the merged attributes show, evaluated with the same predicate.</param>
     /// <param name="consumerMarked">
     /// Whether the consumer's attributes name either marker; otherwise neither can be in the list, which the render cleared,
-    /// and nothing is removed (ADR 16 rule 7).
+    /// and nothing is removed.
     /// </param>
     public static void Write(AttributeList attributes, bool open, bool shown, bool consumerMarked)
     {

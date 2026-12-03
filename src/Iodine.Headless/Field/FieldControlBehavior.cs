@@ -179,7 +179,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         }
 
         disposed = true;
-        waitingCommit = null;
+        DropWaitingCommit();
         refreshes.AnswerAll();
         Unmount();
         participation.Dispose();
@@ -341,6 +341,16 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
             SyncDisabled();
             SyncFilledOnRender();
             SyncControlledValue();
+        }
+
+        if (waitingCommit is { Recommit: true, Revision: 0 } recommit && handle is not null)
+        {
+            // A blur handler's normalization waits for its state, which rides on this render's update (the render the
+            // normalization caused, or a later one): it asks for a sync and carries the value, which the module reads from a
+            // detached copy when the input does not show it. No message is added.
+            revision++;
+            recommit.Revision = revision;
+            commitProbe = recommit.Normalized;
         }
 
         await AttachOrUpdateAsync(element).ConfigureAwait(true);
@@ -692,15 +702,20 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         waitingCommit = null;
         if (disposed || fieldScope is null || !parameters.Enabled)
         {
+            waiting.Finish();
             return;
         }
 
         NativeValidity live = validationInput.State;
         try
         {
-            validationInput.Swap(waiting.ValueState ?? live);
-            ReactTo(waiting.Value);
-            fieldScope.Observe(fieldScope.Validation.CommitAsync(waiting.Value));
+            if (!waiting.Recommit)
+            {
+                validationInput.Swap(waiting.ValueState ?? live);
+                ReactTo(waiting.Value);
+                fieldScope.Observe(fieldScope.Validation.CommitAsync(waiting.Value));
+            }
+
             if (waiting.Blur)
             {
                 blurPending = false;
@@ -726,6 +741,17 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         }
 
         ReactToCurrentValue();
+        waiting.Finish();
+    }
+
+    // A commit that ends with its control (Unmount, Dispose) is not run; whatever waits on it goes on.
+    private void DropWaitingCommit()
+    {
+        if (waitingCommit is { } waiting)
+        {
+            waitingCommit = null;
+            waiting.Finish();
+        }
     }
 
     // The change a value is owed: for the current value, recorded and registered as the after-render's reaction is; for a
@@ -898,7 +924,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         {
             // The final review of ADR 05 Amendments 2026-12-03, item 4: Base UI ran the waiting commit first, so a later blur
             // or Enter waits for its states, then reads the element as that answer left it.
-            await earlier.Answered.ConfigureAwait(true);
+            await earlier.Done.ConfigureAwait(true);
             if (disposed)
             {
                 return;
@@ -1057,13 +1083,28 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
             return;
         }
 
-        // The consumer's handler normalised the value: it is validated once more when its reaction runs, or now when that
-        // reaction already ran while the commit waited for the input.
-        blurValue = normalized;
-        blurPending = true;
-        if (!syncPending && string.Equals(normalized, syncedSerialized, StringComparison.Ordinal))
+        // The consumer's handler normalised the value. Base UI's microtask commits it before any later change, against the input
+        // showing it: once its reaction ran (the input showed it), at once; else as a waiting commit, whose state rides on
+        // the update of the render the normalization causes (AfterRenderAsync), and which a later change or commit waits for
+        // (the gap found with the final review of ADR 05 Amendments 2026-12-03).
+        if (string.Equals(reactedSerialized, normalized, StringComparison.Ordinal))
         {
+            blurValue = normalized;
+            blurPending = true;
             RunBlurRecommit(normalized);
+            return;
+        }
+
+        WaitingCommit recommit = new(value, normalized, blur: true, Task.CompletedTask, syncPending && string.Equals(syncedSerialized, normalized, StringComparison.Ordinal) ? revision : 0)
+        {
+            Recommit = true,
+        };
+        recommit.Record(lastValue, validationInput.State);
+        waitingCommit = recommit;
+        if (handle is null)
+        {
+            recommit.Ready = true;
+            RunWaitingCommit();
         }
     }
 
@@ -1131,9 +1172,14 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
     {
         if (waitingCommit is { Ready: false } waiting)
         {
-            // The answer to a waiting commit's refresh: the state of a value the element shows is the sync's own.
+            // The answer to a waiting commit's refresh: the state of a value the element shows is the sync's own. A blur
+            // handler's normalization waits on no task of its own: it runs here, before this sync's reaction.
             waiting.Record(report.Value, report.Validity);
-            waiting.Ready = report.Revision >= waiting.Revision;
+            waiting.Ready = waiting.Revision != 0 && report.Revision >= waiting.Revision;
+            if (waiting.Ready && waiting.Recommit)
+            {
+                RunWaitingCommit();
+            }
         }
 
         if (syncPending && report.Revision >= revision)
@@ -1169,7 +1215,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
     // ADR 05 Amendments 2026-12-03, item 1: a commit still waiting for its states ends with the element it waits on.
     private void Unmount()
     {
-        waitingCommit = null;
+        DropWaitingCommit();
         if (fieldScope is null)
         {
             return;
@@ -1234,10 +1280,14 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
     /// <param name="value">The consumer's value the commit validates.</param>
     /// <param name="normalized">The value the consumer's blur handler left, when it differs; otherwise <see langword="null"/>.</param>
     /// <param name="blur">Whether a blur started the commit; otherwise Enter did.</param>
-    /// <param name="answered">The refresh that asks the module for the states.</param>
-    /// <param name="revision">The refresh's revision.</param>
+    /// <param name="answered">The refresh that asks the module for the states, or a completed task for a recommit.</param>
+    /// <param name="revision">The revision whose sync answers it, or 0 while no update has asked yet.</param>
     private sealed class WaitingCommit(string value, string? normalized, bool blur, Task answered, int revision)
     {
+        // Completed when the commit has run or been dropped: what waits on it (a later blur or Enter) resumes after the work
+        // that ran it, not inside it.
+        private readonly TaskCompletionSource done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public string Value { get; } = value;
 
         public string? Normalized { get; } = normalized;
@@ -1246,13 +1296,20 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
 
         public Task Answered { get; } = answered;
 
-        public int Revision { get; } = revision;
+        public Task Done => done.Task;
+
+        public int Revision { get; set; } = revision;
+
+        // Only the blur handler's normalization: the blur already committed Value, which the input showed.
+        public bool Recommit { get; init; }
 
         public bool Ready { get; set; }
 
         public NativeValidity? ValueState { get; private set; }
 
         public NativeValidity? NormalizedState { get; private set; }
+
+        public void Finish() => done.TrySetResult();
 
         // A report of the element showing a value, or the module's `commit` report of one it does not show.
         public void Record(string? shown, NativeValidity? state)

@@ -118,6 +118,12 @@ internal sealed class MenuRadioGroupBehavior<TValue>
     /// <summary>Gets the group context its group label reads.</summary>
     public MenuGroupContext LabelContext => labelContext;
 
+    // A deterministic measure of the items' listener list's bookkeeping, which MenuRadioGroupListenerScalingTests reads
+    // instead of a wall time (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the items' listener list's bookkeeping has touched since the group was created.</summary>
+    /// <value>One per item subscribed, plus every slot an unsubscription's scan and shift pass over.</value>
+    internal long ListenerSlots => group.ListenerSlots;
+
     /// <summary>Reads whether <c>Value</c> was supplied, fixing control at the first call; call it from the part's <c>SetParametersAsync</c>.</summary>
     /// <param name="parameters">The part's parameters.</param>
     /// <param name="logger">The part's logger, which receives the controlled-state warnings.</param>
@@ -172,6 +178,8 @@ internal sealed class MenuRadioGroupBehavior<TValue>
         /// <inheritdoc />
         public override bool Disabled => owner.disabled;
 
+        public long ListenerSlots { get; private set; }
+
         /// <inheritdoc />
         public override bool IsSelected(TValue value) => owner.state is { } current && Equality.StrictEquals(current.Value, value);
 
@@ -189,8 +197,9 @@ internal sealed class MenuRadioGroupBehavior<TValue>
         /// <inheritdoc />
         public override IDisposable Subscribe(Action changed)
         {
+            ListenerSlots++;
             listeners.Add(changed);
-            return new MenuContextListener(listeners, changed);
+            return new Listener(this, changed);
         }
 
         public void Notify()
@@ -199,6 +208,18 @@ internal sealed class MenuRadioGroupBehavior<TValue>
             {
                 listener();
             }
+        }
+
+        private void Remove(Action listener)
+        {
+            ListenerSlots += listeners.Count;
+            listeners.Remove(listener);
+        }
+
+        private sealed class Listener(RadioContext context, Action listener) : IDisposable
+        {
+            /// <inheritdoc />
+            public void Dispose() => context.Remove(listener);
         }
     }
 }

@@ -16,6 +16,7 @@ internal sealed class KeyedItemRegistry<TKey, TItem>
     private readonly Dictionary<TKey, Registration> owners = [];
     private readonly Action requestPublish;
     private bool publishRequested;
+    private long registrySlots;
 
     /// <summary>Initializes a new instance of the <see cref="KeyedItemRegistry{TKey, TItem}"/> class.</summary>
     /// <param name="requestPublish">The callback that asks the owner to call <see cref="Publish"/> at its batch boundary; run at most once per batch.</param>
@@ -30,6 +31,12 @@ internal sealed class KeyedItemRegistry<TKey, TItem>
     /// <summary>Gets the live items in registration order, as a list an owner can index without a copy.</summary>
     public IReadOnlyList<TItem> LiveValues => live.Values;
 
+    // A deterministic measure of the registry's bookkeeping, which KeyedItemRegistryScalingTests reads instead of a wall time
+    // (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of entries the registry's bookkeeping has touched since it was created.</summary>
+    /// <value>One per registration, plus every entry a removal moves.</value>
+    internal long RegistrySlots => registrySlots;
+
     /// <summary>Registers an item under a key, replacing the item a key already holds.</summary>
     /// <param name="key">The key.</param>
     /// <param name="item">The item.</param>
@@ -37,6 +44,7 @@ internal sealed class KeyedItemRegistry<TKey, TItem>
     public IDisposable Register(TKey key, TItem item)
     {
         Registration registration = new(this, key);
+        registrySlots++;
         live[key] = item;
         owners[key] = registration;
         RequestPublish();
@@ -74,6 +82,7 @@ internal sealed class KeyedItemRegistry<TKey, TItem>
         if (owners.TryGetValue(registration.Key, out Registration? owner) && ReferenceEquals(owner, registration))
         {
             owners.Remove(registration.Key);
+            registrySlots += live.Count - live.IndexOf(registration.Key);
             live.Remove(registration.Key);
             RequestPublish();
         }

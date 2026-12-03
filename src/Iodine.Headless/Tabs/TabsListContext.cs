@@ -13,6 +13,7 @@ internal sealed class TabsListContext
 {
     private readonly RegistrationOrder<TabsTabEntry> tabs = new();
     private readonly Action handlersChanged;
+    private long lookupSlots;
 
     /// <summary>Initializes a new instance of the <see cref="TabsListContext"/> class.</summary>
     /// <param name="handlersChanged">Called when a tab gained or lost a consumer click or focus handler.</param>
@@ -63,6 +64,11 @@ internal sealed class TabsListContext
     /// <value>One per membership test, registration and removal, plus every slot a compaction passes over.</value>
     internal long RegistrySlots => tabs.TouchedSlots;
 
+    // The same measure for the lookups by element id, which TabsListReportScalingTests reads.
+    /// <summary>Gets the number of registered tabs the lookups by element id have compared since the context was created.</summary>
+    /// <value>One per registered tab a lookup compares.</value>
+    internal long LookupSlots => lookupSlots;
+
     /// <summary>Throws the error of a tab or indicator rendered outside a tab list.</summary>
     /// <param name="context">The cascaded context, or <see langword="null"/>.</param>
     /// <returns>The context.</returns>
@@ -110,6 +116,7 @@ internal sealed class TabsListContext
 
         foreach (TabsTabEntry tab in tabs)
         {
+            lookupSlots++;
             if (string.Equals(tab.ElementId, id, StringComparison.Ordinal))
             {
                 return tab;

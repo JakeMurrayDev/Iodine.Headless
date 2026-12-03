@@ -11,6 +11,7 @@ namespace Iodine.Headless;
 internal sealed class TooltipProviderContext(string token)
 {
     private readonly List<Action> listeners = [];
+    private long listenerSlots;
 
     /// <summary>Gets the token of the provider's delay group.</summary>
     public string Token { get; } = token;
@@ -20,6 +21,12 @@ internal sealed class TooltipProviderContext(string token)
 
     /// <summary>Gets the provider's close delay in milliseconds, or <see langword="null"/> when not supplied.</summary>
     public int? CloseDelay { get; private set; }
+
+    // A deterministic measure of the listener list's bookkeeping, which TooltipListenerScalingTests reads instead of a wall time
+    // (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the listener list's bookkeeping has touched since the context was created.</summary>
+    /// <value>One per listener added, plus every slot a removal's scan and shift pass over.</value>
+    internal long ListenerSlots => listenerSlots;
 
     /// <summary>Records the provider's delays and tells the triggers when one changed.</summary>
     /// <param name="delay">The open delay in milliseconds, or <see langword="null"/>.</param>
@@ -46,11 +53,19 @@ internal sealed class TooltipProviderContext(string token)
 
     /// <summary>Adds a listener called when a delay changed.</summary>
     /// <param name="listener">The listener.</param>
-    public void AddListener(Action listener) => listeners.Add(listener);
+    public void AddListener(Action listener)
+    {
+        listenerSlots++;
+        listeners.Add(listener);
+    }
 
     /// <summary>Removes a listener.</summary>
     /// <param name="listener">The listener.</param>
-    public void RemoveListener(Action listener) => listeners.Remove(listener);
+    public void RemoveListener(Action listener)
+    {
+        listenerSlots += listeners.Count;
+        listeners.Remove(listener);
+    }
 
     /// <summary>Gets the fragment that cascades this context to <paramref name="content"/>.</summary>
     /// <param name="content">The content that receives the context.</param>

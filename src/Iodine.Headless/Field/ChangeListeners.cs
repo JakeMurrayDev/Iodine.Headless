@@ -8,14 +8,29 @@ namespace Iodine.Headless;
 internal sealed class ChangeListeners
 {
     private readonly List<Action> listeners = [];
+    private long slots;
+
+    // A deterministic measure of the list's bookkeeping, which FieldsetListenerScalingTests and FormListenerScalingTests read
+    // instead of a wall time (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the bookkeeping has touched since the list was created.</summary>
+    /// <value>One per listener added, plus every slot a removal's scan and shift, or a notification's search for a moved listener, pass over.</value>
+    internal long Slots => slots;
 
     /// <summary>Adds a listener.</summary>
     /// <param name="listener">The listener.</param>
-    public void Add(Action listener) => listeners.Add(listener);
+    public void Add(Action listener)
+    {
+        slots++;
+        listeners.Add(listener);
+    }
 
     /// <summary>Removes a listener.</summary>
     /// <param name="listener">The listener.</param>
-    public void Remove(Action listener) => listeners.Remove(listener);
+    public void Remove(Action listener)
+    {
+        slots += listeners.Count;
+        listeners.Remove(listener);
+    }
 
     /// <summary>Removes every listener.</summary>
     public void Clear() => listeners.Clear();
@@ -37,6 +52,7 @@ internal sealed class ChangeListeners
             }
 
             // Removals moved the listener that ran, or it removed itself and left its successor at i.
+            slots += listeners.Count;
             int index = listeners.IndexOf(listener);
             i = index >= 0 ? index : i - 1;
         }

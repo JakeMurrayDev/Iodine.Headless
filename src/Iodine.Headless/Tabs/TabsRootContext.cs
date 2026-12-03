@@ -15,6 +15,8 @@ internal abstract class TabsRootContext
 {
     private readonly List<Action> listeners = [];
     private readonly List<Action<bool>> tabListeners = [];
+    private long listenerSlots;
+    private long listenerCalls;
 
     /// <summary>Initializes a new instance of the <see cref="TabsRootContext"/> class.</summary>
     /// <param name="controlled">Whether the consumer owns the root's value.</param>
@@ -41,6 +43,23 @@ internal abstract class TabsRootContext
     /// <value><see langword="true"/> while some value is selected, whether or not a tab has it.</value>
     public abstract bool HasValue { get; }
 
+    // Deterministic measures of the root's per-item work, which TabsListenerScalingTests reads instead of a wall time (the
+    // StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the listener lists' bookkeeping has touched since the context was created.</summary>
+    /// <value>One per listener added, plus every slot a removal's scan and shift pass over.</value>
+    internal long ListenerSlots => listenerSlots;
+
+    /// <summary>Gets the number of listener calls the root's notifications have made since the context was created.</summary>
+    /// <value>One per listener a notification runs; a tab's listener counts once per pass.</value>
+    internal long ListenerCalls => listenerCalls;
+
+    /// <summary>Gets the number of entries the root's lookups of panels and tabs have read since the context was created.</summary>
+    /// <value>One per registered panel or reported tab a lookup compares.</value>
+    internal long LookupSlots => LookupSlotsCore;
+
+    /// <summary>Gets or sets the count behind <see cref="LookupSlots"/>, which the generic half's lookups add to.</summary>
+    private protected long LookupSlotsCore { get; set; }
+
     // TAB-STA-04: the List reads the non-generic root, so its report reaches the generic registry through this.
     /// <summary>Takes the tabs of the root's list in document order, notifies the parts and runs the root's re-validation.</summary>
     /// <param name="ordered">The tabs, in document order.</param>
@@ -60,11 +79,19 @@ internal abstract class TabsRootContext
 
     /// <summary>Adds a listener that runs after every change of the root's shared state.</summary>
     /// <param name="listener">The listener.</param>
-    public void AddListener(Action listener) => listeners.Add(listener);
+    public void AddListener(Action listener)
+    {
+        listenerSlots++;
+        listeners.Add(listener);
+    }
 
     /// <summary>Removes a listener added with <see cref="AddListener"/>.</summary>
     /// <param name="listener">The listener.</param>
-    public void RemoveListener(Action listener) => listeners.Remove(listener);
+    public void RemoveListener(Action listener)
+    {
+        listenerSlots += listeners.Count;
+        listeners.Remove(listener);
+    }
 
     // TAB-STA-14 with ADR 04 Amendments 2026-10-26: outside an event dispatch (the `tabs` module's report on Server) each
     // part's render is a render batch of its own, and the module reads `[data-active]` after each. A tab's listener runs
@@ -75,11 +102,19 @@ internal abstract class TabsRootContext
     /// The listener, which receives <see langword="true"/> in the first pass, where only a tab that becomes active renders,
     /// and <see langword="false"/> in the second, before the other listeners.
     /// </param>
-    public void AddTabListener(Action<bool> listener) => tabListeners.Add(listener);
+    public void AddTabListener(Action<bool> listener)
+    {
+        listenerSlots++;
+        tabListeners.Add(listener);
+    }
 
     /// <summary>Removes a listener added with <see cref="AddTabListener"/>.</summary>
     /// <param name="listener">The listener.</param>
-    public void RemoveTabListener(Action<bool> listener) => tabListeners.Remove(listener);
+    public void RemoveTabListener(Action<bool> listener)
+    {
+        listenerSlots += tabListeners.Count;
+        tabListeners.Remove(listener);
+    }
 
     /// <summary>Takes the root's orientation and notifies the parts when it changed.</summary>
     /// <param name="orientation">The orientation.</param>
@@ -116,6 +151,7 @@ internal abstract class TabsRootContext
         {
             if (i < tabListeners.Count)
             {
+                listenerCalls++;
                 tabListeners[i](true);
             }
         }
@@ -124,6 +160,7 @@ internal abstract class TabsRootContext
         {
             if (i < tabListeners.Count)
             {
+                listenerCalls++;
                 tabListeners[i](false);
             }
         }
@@ -132,6 +169,7 @@ internal abstract class TabsRootContext
         {
             if (i < listeners.Count)
             {
+                listenerCalls++;
                 listeners[i]();
             }
         }
@@ -258,6 +296,7 @@ internal sealed class TabsRootContext<TValue> : TabsRootContext
     {
         for (int i = 0; i < tabs.Count; i++)
         {
+            LookupSlotsCore++;
             if (Equality.StrictEquals(tabs[i].Value, value))
             {
                 string id = tabs[i].ElementId;
@@ -334,6 +373,7 @@ internal sealed class TabsRootContext<TValue> : TabsRootContext
     {
         for (int i = 0; i < panels.Count; i++)
         {
+            LookupSlotsCore++;
             TValue key = panels[i].Value;
             if (Equality.Is(key, value) || Equality.StrictEquals(key, value))
             {

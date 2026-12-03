@@ -16,6 +16,7 @@ namespace Iodine.Headless;
 internal sealed class RadioGroupContext<TValue> : RadioGroupContext
 {
     private readonly List<Action> listeners = [];
+    private long listenerSlots;
     private readonly RegistrationOrder<RadioRoot<TValue>> radios = new();
 
     /// <summary>Initializes a new instance of the <see cref="RadioGroupContext{TValue}"/> class.</summary>
@@ -82,6 +83,12 @@ internal sealed class RadioGroupContext<TValue> : RadioGroupContext
     /// <value>One per membership test, registration and removal, plus every slot a compaction passes over.</value>
     internal long RegistrySlots => radios.TouchedSlots;
 
+    // A deterministic measure of the listener list's bookkeeping, which RadioGroupListenerScalingTests reads instead of a wall time
+    // (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the listener list's bookkeeping has touched since the context was created.</summary>
+    /// <value>One per listener added, plus every slot a removal's scan and shift pass over.</value>
+    internal long ListenerSlots => listenerSlots;
+
     // RAD-STA-01 with ADR 08 Amendments 2026-10-22: `null` selects nothing, so a null group value checks no radio, a null
     // radio value included (radio.md's dated note on `null === null`).
     /// <summary>Determines whether a radio with the given value is selected.</summary>
@@ -122,11 +129,19 @@ internal sealed class RadioGroupContext<TValue> : RadioGroupContext
 
     /// <summary>Adds a listener that runs after every change of the group's state.</summary>
     /// <param name="listener">The listener.</param>
-    public void AddListener(Action listener) => listeners.Add(listener);
+    public void AddListener(Action listener)
+    {
+        listenerSlots++;
+        listeners.Add(listener);
+    }
 
     /// <summary>Removes a listener added with <see cref="AddListener"/>.</summary>
     /// <param name="listener">The listener.</param>
-    public void RemoveListener(Action listener) => listeners.Remove(listener);
+    public void RemoveListener(Action listener)
+    {
+        listenerSlots += listeners.Count;
+        listeners.Remove(listener);
+    }
 
     /// <summary>Adds a radio of the group, in render order.</summary>
     /// <param name="radio">The radio.</param>

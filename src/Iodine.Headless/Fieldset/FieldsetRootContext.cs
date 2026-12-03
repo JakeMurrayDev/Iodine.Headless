@@ -33,6 +33,12 @@ internal sealed class FieldsetRootContext : IDisposable
     /// <value>The effective disabled state.</value>
     public bool Disabled => (parent?.Disabled ?? false) || disabledParameter;
 
+    // A deterministic measure of the listener list's bookkeeping, which FieldsetListenerScalingTests reads instead of a wall time (the
+    // StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the listener list's bookkeeping has touched since the scope was created.</summary>
+    /// <value>One per listener added, plus every slot a removal or a notification's search for a moved listener passes over.</value>
+    internal long ListenerSlots => listeners.Slots;
+
     /// <inheritdoc />
     /// <remarks>Stops following the enclosing fieldset.</remarks>
     public void Dispose()

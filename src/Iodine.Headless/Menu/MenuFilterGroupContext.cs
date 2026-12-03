@@ -15,6 +15,7 @@ internal sealed class MenuFilterGroupContext : IDisposable
     private readonly Action hiddenChanged;
     private readonly Member? inParent;
     private readonly RenderFragment<RenderFragment?> cascade;
+    private long memberSlots;
 
     /// <summary>Initializes a new instance of the <see cref="MenuFilterGroupContext"/> class.</summary>
     /// <param name="parent">The enclosing group's context, or <see langword="null"/>.</param>
@@ -36,6 +37,12 @@ internal sealed class MenuFilterGroupContext : IDisposable
     /// <summary>Gets a value indicating whether the query hides the group: it has members and none is visible.</summary>
     public bool Hidden { get; private set; }
 
+    // A deterministic measure of the members' bookkeeping, which MenuFilterGroupScalingTests reads instead of a wall time (the
+    // StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of member slots the group's bookkeeping has touched since it was created.</summary>
+    /// <value>One per member registered, plus every member a recomputation reads and every slot a removal passes over.</value>
+    internal long MemberSlots => memberSlots;
+
     /// <inheritdoc />
     public void Dispose() => inParent?.Dispose();
 
@@ -45,6 +52,7 @@ internal sealed class MenuFilterGroupContext : IDisposable
     public Member Register(Func<bool> visible)
     {
         Member member = new(this, visible);
+        memberSlots++;
         members.Add(member);
         Recompute();
         return member;
@@ -60,6 +68,7 @@ internal sealed class MenuFilterGroupContext : IDisposable
         bool hidden = members.Count > 0;
         for (int i = 0; i < members.Count && hidden; i++)
         {
+            memberSlots++;
             hidden = !members[i].Visible();
         }
 
@@ -85,6 +94,7 @@ internal sealed class MenuFilterGroupContext : IDisposable
             if (!disposed)
             {
                 disposed = true;
+                owner.memberSlots += owner.members.Count;
                 owner.members.Remove(this);
                 owner.Recompute();
             }

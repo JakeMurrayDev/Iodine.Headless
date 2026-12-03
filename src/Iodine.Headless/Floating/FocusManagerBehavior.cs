@@ -360,9 +360,6 @@ internal sealed class FocusManagerBehavior : IAsyncDisposable
             return;
         }
 
-        Answered++;
-        changed = true;
-
         // FLT-FOC-11: the request is answered whatever its outcome, so the module re-arms; a failed close is answered first
         // and fails after, since the error boundary it reaches may remove the part (the Drawer audit's rule, 2026-12-01).
         ExceptionDispatchInfo? failure = null;
@@ -375,6 +372,11 @@ internal sealed class FocusManagerBehavior : IAsyncDisposable
             failure = ExceptionDispatchInfo.Capture(exception);
         }
 
+        // FLT-FOC-06's port note of 2026-12-03 (ADR 04 Amendments 2026-12-03): answered after the close's render, so the
+        // update the render sends from the parameter set does not carry the answer, and on Server the answer follows the
+        // batch that closes the popup. The module reads a held initial focus against the popup's open state at the answer.
+        Answered++;
+        changed = true;
         await PushAsync();
         failure?.Throw();
     }

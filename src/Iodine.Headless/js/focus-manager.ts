@@ -1095,6 +1095,11 @@ export function attach(
   let closedOpenFocus: unknown;
   // Stops the one re-pick of the default initial focus (the attach-order rule); a recorded interaction calls it.
   let stopRepick: (() => void) | null = null;
+  // FLT-FOC-06's port note of 2026-12-03 (ADR 04 Amendments 2026-12-03): the initial focus whose frame came while this
+  // handle's focus-out close awaited C#. Base UI's close commits before that frame and its `shouldFocus` skips a closed
+  // popup; here the frame holds the focus until C# answers, after the close's batch: run if the popup is still open (a
+  // canceled close), dropped otherwise.
+  let heldInitialFocus: (() => void) | null = null;
   // The inside guards whose VoiceOver role has been written.
   const swappedGuards = new WeakSet<Element>();
   let guardListeners: { element: HTMLElement; listener: (event: FocusEvent) => void }[] = [];
@@ -1588,31 +1593,59 @@ export function attach(
       const openEvent = dataRef().current.openEvent;
       const openedByVirtualPress = openEvent?.type === 'mousedown' && isVirtualClick(openEvent as MouseEvent);
 
+      const preventScroll = elToFocus === floatingFocusElement;
+      const shouldFocus = (): boolean => {
+        // A popup that closed before this runs (tabbing out of a kept-mounted popup) does not pull focus back.
+        if (!open || disposed) {
+          return false;
+        }
+
+        if (hadFocusInside) {
+          return true;
+        }
+
+        const currentActiveElement = activeElement(doc);
+        const focusMovedInside =
+          currentActiveElement !== elToFocus && contains(floatingFocusElement, currentActiveElement);
+
+        return !focusMovedInside;
+      };
+
       enqueueFocus(elToFocus, {
         sync: openedByVirtualPress,
-        preventScroll: elToFocus === floatingFocusElement,
+        preventScroll,
         shouldFocus() {
-          // A popup that closed before this runs (tabbing out of a kept-mounted popup) does not pull focus back.
-          if (!open || disposed) {
+          // A focus-out close this handle asked for is committed in Base UI by now; C#'s answer decides here.
+          if (open && !disposed && (closeRequested || cancelPendingFocusOutClose !== null)) {
+            heldInitialFocus = () => {
+              if (shouldFocus()) {
+                elToFocus.focus({ preventScroll });
+              }
+            };
             return false;
           }
-
-          if (hadFocusInside) {
-            return true;
-          }
-
-          const currentActiveElement = activeElement(doc);
-          const focusMovedInside =
-            currentActiveElement !== elToFocus && contains(floatingFocusElement, currentActiveElement);
-
-          return !focusMovedInside;
+          return shouldFocus();
         },
       });
     });
 
     return () => {
       stopRepick?.();
+      heldInitialFocus = null;
     };
+  };
+
+  // C# answered the focus-out close (ADR 04 Amendments 2026-12-03: after the close's render, so a committed close's
+  // batch has already removed the open state). The popup read from the document: the batch's observer may not have run.
+  const runHeldInitialFocus = (): void => {
+    const held = heldInitialFocus;
+    if (held === null || closeRequested || cancelPendingFocusOutClose !== null) {
+      return;
+    }
+    heldInitialFocus = null;
+    if (!disposed && popup.isConnected && popup.matches(openSelectorOf(options))) {
+      held();
+    }
   };
 
   // The attach-order rule (design point 1's composite clause): a composite item renders `tabindex="-1"` until the
@@ -2030,12 +2063,14 @@ export function attach(
       applyRelay();
       // The batch decides open and closed after attach; `update` never changes it.
       sync();
+      runHeldInitialFocus();
     },
     dispose() {
       if (disposed) {
         return;
       }
       disposed = true;
+      heldInitialFocus = null;
       stopObserving();
       sync();
       joinSession();

@@ -71,7 +71,7 @@ public sealed class CollapsibleTestContext : IDisposable
     public void CompletePanelExit<TComponent>(IRenderedComponent<TComponent> cut)
         where TComponent : Microsoft.AspNetCore.Components.IComponent
     {
-        cut.InvokeAsync(() => PanelTwin().OnTransitionComplete("""{"open":false}"""));
+        cut.InvokeAsync(() => PanelTwin().ReportCompletion(open: false));
     }
 
     private static TTwin TwinOf<TTwin>(BunitJSModuleInterop module)

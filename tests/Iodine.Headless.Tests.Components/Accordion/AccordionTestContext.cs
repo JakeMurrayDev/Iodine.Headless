@@ -104,7 +104,7 @@ public sealed class AccordionTestContext : IDisposable
     {
         foreach (CollapsibleTwin twin in PanelTwins())
         {
-            cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false}"""));
+            cut.InvokeAsync(() => twin.ReportCompletion(open: false));
         }
     }
 

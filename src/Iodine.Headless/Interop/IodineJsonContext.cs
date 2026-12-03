@@ -37,7 +37,6 @@ namespace Iodine.Headless.Interop;
 [JsonSerializable(typeof(ImageStatusChange))]
 [JsonSerializable(typeof(TransitionsOptions))]
 [JsonSerializable(typeof(TransitionStatusChange))]
-[JsonSerializable(typeof(TransitionCompletion))]
 [JsonSerializable(typeof(RevealRequest))]
 [JsonSerializable(typeof(CollapsibleOptions))]
 [JsonSerializable(typeof(PanelForcedIdleChange))]

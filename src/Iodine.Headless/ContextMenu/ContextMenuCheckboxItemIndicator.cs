@@ -90,6 +90,9 @@ public sealed class ContextMenuCheckboxItemIndicator : PartBase<ContextMenuCheck
     protected override StateAttributesMapping<ContextMenuCheckboxItemIndicatorState>? StateAttributesMapping => s_mapping;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataChecked;
+
+    /// <inheritdoc />
     protected override void OnInitialized()
     {
         behavior = new MenuItemIndicatorBehavior("ContextMenu", JSRuntime, StateHasChanged, InvokeAsync);

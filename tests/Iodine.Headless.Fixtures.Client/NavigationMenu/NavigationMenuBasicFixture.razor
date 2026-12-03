@@ -35,7 +35,8 @@
       `trigger-empty` has no Content; `sized` gives content 1 400×200 and content 2 300×150, fixed;
     - `fade` gives the Popup a 400 ms exit animation `nav-popup-out`, `contentFade` every Content one, `nav-content-out`
       (with the host's `animations=1`); `fluid` makes content 1 40vw wide;
-      `noViewport` renders the text "Popup" in the Popup instead of a Viewport; `arrow` adds an Arrow `arrow`;
+      `inline` renders the Viewport inline after the List, with no Portal, Positioner or Popup (its target's exit
+      completes the close); `noViewport` renders the text "Popup" in the Popup instead of a Viewport; `arrow` adds an Arrow `arrow`;
     - `fixed` keeps a controlled value where the page set it (ValueChanged ignored); `cancel`, `retain` (the base's);
       `scopedExit` gives the Popup and the Contents Base UI's scoped exit transitions (the Popup's ending style narrows its
       transition to opacity and transform, 150 ms; with the host's `animations=1`); `vetoOpenKey` gives trigger 1 a consumer `onkeydown` that calls `PreventPartHandler()` on ArrowDown and counts its
@@ -136,6 +137,7 @@
     private bool contentFade;
     private bool fluid;
     private bool noViewport;
+    private bool inline;
     private bool arrow;
     private bool fixedValue;
     private bool roomy;
@@ -182,6 +184,7 @@
         contentFade = QueryFlag("contentFade") == true;
         fluid = QueryFlag("fluid") == true;
         noViewport = QueryFlag("noViewport") == true;
+        inline = QueryFlag("inline") == true;
         arrow = QueryFlag("arrow") == true;
         fixedValue = QueryFlag("fixed") == true;
         roomy = Query("side") is not null;
@@ -362,6 +365,12 @@
             </NavigationMenuItem>
         }
     </NavigationMenuList>
+    @if (inline)
+    {
+        <NavigationMenuViewport data-testid="viewport" />
+    }
+    else
+    {
     <NavigationMenuPortal KeepMounted="keepMounted" data-testid="portal">
         <NavigationMenuPositioner Side="side" data-testid="positioner">
             <NavigationMenuPopup data-testid="popup-root" class="@(fade ? "fade" : scopedExit ? "scoped-popup" : null)">
@@ -380,6 +389,7 @@
             </NavigationMenuPopup>
         </NavigationMenuPositioner>
     </NavigationMenuPortal>
+    }
 </text>;
 
     private RenderFragment DeepLevel2 => @<text>

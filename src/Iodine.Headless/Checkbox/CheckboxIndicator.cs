@@ -110,8 +110,6 @@ public sealed class CheckboxIndicator : PartBase<CheckboxIndicatorState>
 {
     private const string DefaultTag = "span";
 
-    // The attributes the indicator renders while its box is ticked or mixed; data-unchecked otherwise.
-    private const string RenderedSelector = "[data-checked], [data-indeterminate]";
 
     private static readonly StateAttributesMapping<CheckboxIndicatorState> s_mapping = CheckboxStateMapping.Create<CheckboxIndicatorState>(indeterminate: false);
     private static readonly StateAttributesMapping<CheckboxIndicatorState> s_mixedMapping = CheckboxStateMapping.Create<CheckboxIndicatorState>(indeterminate: true);
@@ -129,6 +127,10 @@ public sealed class CheckboxIndicator : PartBase<CheckboxIndicatorState>
     private TwinHandle<TransitionsOptions>? transitionsHandle;
     private TransitionsOptions? sentOptions;
     private bool disposed;
+
+    // ADR 04 Amendments 2026-12-03: the open state last evaluated, and how many times it changed.
+    private bool countedOpen;
+    private int openRevision;
 
     /// <summary>Initializes a new instance of the <see cref="CheckboxIndicator"/> class.</summary>
     public CheckboxIndicator()
@@ -172,6 +174,9 @@ public sealed class CheckboxIndicator : PartBase<CheckboxIndicatorState>
     internal Task TwinAttached => attachedSource.Task;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataCheckedOrIndeterminate;
+
+    /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The indicator is not placed within a <see cref="CheckboxRoot"/>.</exception>
     protected override void OnInitialized()
     {
@@ -180,6 +185,8 @@ public sealed class CheckboxIndicator : PartBase<CheckboxIndicatorState>
         base.OnInitialized();
 
         // CHK-ANI-02: open at mount means mounted, without a 'starting' phase.
+        countedOpen = Rendered;
+        openRevision = OpenRevisions.Next(openRevision, Rendered);
         (mounted, transitionStatus) = TransitionStatusRules.Initial(Rendered, enableIdleState: false, animateInitialOpen: false);
     }
 
@@ -272,6 +279,12 @@ public sealed class CheckboxIndicator : PartBase<CheckboxIndicatorState>
     private void ApplyOpenState()
     {
         bool open = Rendered;
+        if (open != countedOpen)
+        {
+            countedOpen = open;
+            openRevision = OpenRevisions.Next(openRevision, open);
+        }
+
         bool creating = open && !mounted && (!KeepMounted || transitionsHandle is null);
         (bool nextMounted, TransitionStatus? nextStatus) = TransitionStatusRules.Evaluate(open, mounted, transitionStatus, deferEndingState: false);
         if (creating)
@@ -341,7 +354,7 @@ public sealed class CheckboxIndicator : PartBase<CheckboxIndicatorState>
             // With OpenSelector the module reads the open state from the applied batch; only KeepMounted is sent again.
             if (sentOptions!.KeepMounted != KeepMounted)
             {
-                sentOptions = sentOptions with { KeepMounted = KeepMounted };
+                sentOptions = sentOptions with { KeepMounted = KeepMounted, OpenRevision = openRevision };
                 await transitionsHandle.UpdateAsync(sentOptions);
             }
 
@@ -353,6 +366,7 @@ public sealed class CheckboxIndicator : PartBase<CheckboxIndicatorState>
             transitionsTwin = new TransitionsTwin(JSRuntime);
             transitionsTwin.StatusChanged += onTransitionStatus;
             transitionsTwin.TransitionCompleted += onTransitionCompleted;
+            transitionsTwin.OpenRevision = () => openRevision;
         }
 
         // TRN §6.1, CHK-ANI-02/06/07: the default machine; Mounted and Status are what the element was rendered with, read
@@ -363,7 +377,8 @@ public sealed class CheckboxIndicator : PartBase<CheckboxIndicatorState>
             Mounted = mounted,
             Status = renderedTransition,
             KeepMounted = KeepMounted,
-            OpenSelector = RenderedSelector,
+            OpenSelector = TransitionsOpenMarker.DataCheckedOrIndeterminateSelector,
+            OpenRevision = openRevision,
         };
         transitionsHandle = await transitionsTwin.AttachAsync(element.Value, sentOptions);
         attachedSource.TrySetResult();

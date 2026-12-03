@@ -29,6 +29,17 @@ internal sealed class TransitionsTwin(IJSRuntime jsRuntime)
     /// </remarks>
     public event Action<bool>? TransitionCompleted;
 
+    // ADR 04 Amendments 2026-12-03 (the pre-release audit's popup F3; TRN-ANI-18): Base UI aborts the completion wait per open
+    // change and runs the callback with the commit, so a completion never answers an open state the part has left. On Server
+    // a completion can reach C# after a reopen and a close it never saw, which the open state alone does not reveal.
+    /// <summary>Gets or sets the part's count of the changes of its open input, against which each completion is judged.</summary>
+    /// <value>
+    /// A function that returns the count the part sends as <see cref="TransitionsOptions.OpenRevision"/>, read when a
+    /// completion arrives: one whose revision differs is dropped, and the module is asked to report it again under the current
+    /// count if nothing changed since. <see langword="null"/>, the default, judges no completion.
+    /// </value>
+    public Func<int>? OpenRevision { get; set; }
+
     /// <summary>Gets or sets the C# handler chain of the reveal decision point.</summary>
     /// <value>
     /// A function that receives the <c>beforematch</c> event, requests the open, and returns
@@ -57,14 +68,29 @@ internal sealed class TransitionsTwin(IJSRuntime jsRuntime)
         StatusChanged?.Invoke(change);
     }
 
+    // TRN-ANI-03, TRN-ALG-04/05 (the completion notification); the revision: ADR 04 Amendments 2026-12-03
     /// <summary>Receives the completion of one side of the cycle.</summary>
-    /// <param name="payloadJson">The JSON of a <see cref="TransitionCompletion"/>.</param>
+    /// <param name="payloadJson">
+    /// The JSON <c>{"open": bool, "revision": int}</c>: <c>open</c> is <see langword="false"/> when the exit finished, after
+    /// which the element is not mounted and its status is unset, and <see langword="true"/> when the enter finished;
+    /// <c>revision</c> is the part's count of open changes that the finished side belongs to, the last
+    /// <see cref="TransitionsOptions.OpenRevision"/> the module received plus the open changes it applied since. It is read in
+    /// place, with no record per report.
+    /// </param>
+    /// <remarks>
+    /// A completion whose revision is not the part's current <see cref="OpenRevision"/> answers an open state the part has
+    /// left: it is dropped, and each of the twin's handles is sent the current count (<c>resync</c>), which costs a message only
+    /// then.
+    /// </remarks>
     /// <exception cref="System.Text.Json.JsonException">The payload is not valid.</exception>
     [JSInvokable]
     public void OnTransitionComplete(string payloadJson)
     {
-        TransitionCompletion completion = Deserialize(payloadJson, IodineJsonContext.Default.TransitionCompletion);
-        TransitionCompleted?.Invoke(completion.Open);
+        int revision = ReadCompletion(payloadJson, out bool open);
+        if (!DropsCompletion(OpenRevision, revision))
+        {
+            TransitionCompleted?.Invoke(open);
+        }
     }
 
     /// <summary>Receives a reveal that no C# handler saw inside the dispatch and answers whether the part is open after it.</summary>

@@ -28,6 +28,7 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>, IConsumerTa
     private readonly List<Action<bool>> unmountPreventionListeners = [];
     private readonly Action announceUnmountPrevention;
     private int openChangeRevision;
+    private int openRevision;
     private int boundaryRevision;
     private bool lastChangeClosed;
     private bool unmountPending;
@@ -97,6 +98,11 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>, IConsumerTa
     /// <summary>Gets the revision of the last committed open change.</summary>
     public int OpenChangeRevision => openChangeRevision;
 
+    // ADR 04 Amendments 2026-12-03 (the pre-release audit's popup F3): the popup parts send it as their transitions handles'
+    // OpenRevision and judge each completion against it, so one that answers an open state the popup has left is dropped.
+    /// <summary>Gets the number of times the effective open state has changed since the store was seeded.</summary>
+    public int OpenRevision => openRevision;
+
     /// <inheritdoc />
     ILogger? IConsumerTaskOwner.ConsumerFailureLogger => Logger;
 
@@ -144,6 +150,7 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>, IConsumerTa
             seeded = true;
             bool initialOpen = PopupLifecycleState.IsEffectivelyOpen(current.Disabled, openProp, defaultOpen);
             (bool mounted, TransitionStatus? status) = TransitionStatusRules.Initial(initialOpen, enableIdleState: false, animateInitialOpen: false);
+            SeedOpenRevision(initialOpen);
             SetState(TState.WithLifecycle(State, current with { Open = defaultOpen, OpenProp = openProp, Mounted = mounted, TransitionStatus = status }));
             return;
         }
@@ -449,9 +456,10 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>, IConsumerTa
             RaiseUnmountPreventionChanging(next.Lifecycle.PreventUnmountingOnClose);
         }
 
-        if (current.Lifecycle.EffectiveOpen && !next.Lifecycle.EffectiveOpen)
+        if (current.Lifecycle.EffectiveOpen != next.Lifecycle.EffectiveOpen)
         {
-            closedSinceBoundary = true;
+            openRevision = OpenRevisions.Next(openRevision, next.Lifecycle.EffectiveOpen);
+            closedSinceBoundary |= current.Lifecycle.EffectiveOpen;
         }
 
         PublishWrite(current, next);
@@ -459,6 +467,12 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>, IConsumerTa
 
     /// <summary>Asks the root for a render-batch boundary that no part's render will bring.</summary>
     protected void RequestBoundary() => BoundaryRequested?.Invoke();
+
+    // ADR 04 Amendments 2026-12-03 (the final review of the same day): the seeding writes the first open state without a
+    // write, so the count starts at that state's parity here.
+    /// <summary>Starts the count of open changes at the open state the store is seeded with.</summary>
+    /// <param name="open">The effective open state of the seeded record.</param>
+    private protected void SeedOpenRevision(bool open) => openRevision = OpenRevisions.Next(openRevision, open);
 
     /// <summary>Builds the record a committed open change writes, from the record the family's step returned.</summary>
     /// <param name="state">The record before the change.</param>

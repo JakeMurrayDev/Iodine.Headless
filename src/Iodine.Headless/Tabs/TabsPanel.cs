@@ -56,7 +56,8 @@ public static class TabsPanelDataAttributes
 // - The default machine (TRN-ALG-01 with no idle state, no deferred ending, no initial-open animation): the handover of
 //   the Checkbox and Radio indicators (ADR 04 Amendments 2026-10-18) for an element C# creates open; from attach the
 //   `transitions` module writes the two transition attributes, reads the open input from the applied batch through
-//   OpenSelector (design point 1 of the Tabs track, ":not([inert])", settled by the orchestrator 2026-10-26) and
+//   OpenSelector (design point 1 of the Tabs track, ":not([inert])", settled by the orchestrator 2026-10-26; from
+//   2026-12-03 guarded by the open markers the pipeline writes when a consumer's `inert` changes the panel's) and
 //   reports its status, which C# mirrors; its completion message unmounts the element (ADR 01's TRN-ANI-03/09/10 row,
 //   with the convergent `hidden`).
 // - The Root's mounted-panel registry holds the generated id for every render that renders the element (TAB-STA-21,
@@ -71,9 +72,9 @@ public static class TabsPanelDataAttributes
 /// </summary>
 /// <typeparam name="TValue">The type of the panel's value, which is the type of its root's value.</typeparam>
 /// <remarks>
-/// The part must be placed within a <see cref="TabsRoot{TValue}"/>. The panel's own <c>inert</c> attribute, present while
-/// its tab is not active, also tells the browser-side behavior when to play the enter and exit transitions, so an
-/// <c>inert</c> attribute supplied by the consumer replaces it for both.
+/// The part must be placed within a <see cref="TabsRoot{TValue}"/>. The panel renders <c>inert</c> while its tab is not
+/// active; an <c>inert</c> attribute supplied by the consumer replaces it on the element, while the browser-side behavior
+/// still plays the enter and exit transitions from the panel's own open state.
 /// </remarks>
 public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
 {
@@ -81,8 +82,9 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
     private const string UnpublishedIndex = "-1";
 
     // Design point 1 of the Tabs track (settled by the orchestrator 2026-10-26): the panel renders `inert` exactly
-    // while it is not open.
-    private const string OpenSelector = ":not([inert])";
+    // while it is not open. ADR 04 Amendments 2026-12-03: when a consumer's `inert` changes it, the module reads the open
+    // marker the pipeline writes from the panel's own `inert` instead.
+    private const string OpenSelector = TransitionsOpenMarker.NotInertSelector;
 
     private readonly Action rootChanged;
     private readonly Action<TransitionStatusChange> onTransitionStatus;
@@ -103,6 +105,9 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
     private TwinHandle<TransitionsOptions>? transitionsHandle;
     private TransitionsOptions? sentOptions;
     private bool disposed;
+
+    // ADR 04 Amendments 2026-12-03: how many times the panel's open state changed.
+    private int openRevision;
 
     /// <summary>Initializes a new instance of the <see cref="TabsPanel{TValue}"/> class.</summary>
     public TabsPanel()
@@ -155,6 +160,9 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
     internal Task TwinAttached => attachedSource.Task;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.NotInert;
+
+    /// <inheritdoc />
     /// <exception cref="InvalidOperationException">
     /// The panel is not placed within a <see cref="TabsRoot{TValue}"/>, or its <typeparamref name="TValue"/> differs from
     /// the root's.
@@ -175,6 +183,7 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
 
         // TAB-ANI-02, TRN-STA-13: open at mount means mounted, without a 'starting' phase.
         open = root.IsActive(Value);
+        openRevision = OpenRevisions.Next(openRevision, open);
         (mounted, transitionStatus) = TransitionStatusRules.Initial(open, enableIdleState: false, animateInitialOpen: false);
     }
 
@@ -309,6 +318,11 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
             return false;
         }
 
+        if (nextOpen != open)
+        {
+            openRevision = OpenRevisions.Next(openRevision, nextOpen);
+        }
+
         open = nextOpen;
         bool creating = open && !mounted && (!KeepMounted || transitionsHandle is null);
         (bool nextMounted, TransitionStatus? nextStatus) = TransitionStatusRules.Evaluate(open, mounted, transitionStatus, deferEndingState: false);
@@ -412,7 +426,7 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
             // With OpenSelector the module reads the open state from the applied batch; only KeepMounted is sent again.
             if (sentOptions!.KeepMounted != KeepMounted)
             {
-                sentOptions = sentOptions with { KeepMounted = KeepMounted };
+                sentOptions = sentOptions with { KeepMounted = KeepMounted, OpenRevision = openRevision };
                 await transitionsHandle.UpdateAsync(sentOptions);
             }
 
@@ -424,6 +438,7 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
             transitionsTwin = new TransitionsTwin(JSRuntime);
             transitionsTwin.StatusChanged += onTransitionStatus;
             transitionsTwin.TransitionCompleted += onTransitionCompleted;
+            transitionsTwin.OpenRevision = () => openRevision;
         }
 
         // TAB §9, TRN §6.1: the default machine; Mounted and Status are what the element was rendered with, read on attach
@@ -436,6 +451,7 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
             KeepMounted = KeepMounted,
             HiddenWhenUnmounted = true,
             OpenSelector = OpenSelector,
+            OpenRevision = openRevision,
         };
         transitionsHandle = await transitionsTwin.AttachAsync(element.Value, sentOptions);
         attachedSource.TrySetResult();

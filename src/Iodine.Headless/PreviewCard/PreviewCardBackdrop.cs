@@ -43,7 +43,7 @@ public static class PreviewCardBackdropDataAttributes
 public sealed class PreviewCardBackdrop : PartBase<PreviewCardBackdropState>
 {
     private const string InertStyle = "pointer-events: none; user-select: none; -webkit-user-select: none";
-    private const string OpenSelector = "[data-open]";
+    private const string OpenSelector = TransitionsOpenMarker.DataOpenSelector;
 
     private static readonly StateAttributesMapping<PreviewCardBackdropState> s_mapping = PopupStateMapping.CreateOpen<PreviewCardBackdropState>();
 
@@ -96,6 +96,9 @@ public sealed class PreviewCardBackdrop : PartBase<PreviewCardBackdropState>
 
     /// <summary>Gets a task that completes once the backdrop's transitions handle has attached the first time.</summary>
     internal Task TwinAttached => attached.Task;
+
+    /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
 
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The backdrop is not inside a <see cref="PreviewCardRoot{TPayload}"/>.</exception>

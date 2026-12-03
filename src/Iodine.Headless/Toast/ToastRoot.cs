@@ -114,6 +114,10 @@ public sealed class ToastRoot<TData> : PartBase<ToastRootState>
     private TransitionStatus? initialStatus;
     private bool initialized;
     private int lifecycle;
+
+    // ADR 04 Amendments 2026-12-03: whether the toast was last seen open (not ending), and how many times that changed.
+    private bool countedOpen;
+    private int openRevision;
     private int appliedRevision;
     private string? sentStyle;
     private ToastOptions? options;
@@ -452,6 +456,10 @@ public sealed class ToastRoot<TData> : PartBase<ToastRootState>
     private void TrackLifecycle()
     {
         ToastObject<TData> toast = Current;
+        bool open = toast.TransitionStatus != TransitionStatus.Ending;
+        openRevision = OpenRevisions.Next(openRevision, open);
+
+        countedOpen = open;
         if (!initialized)
         {
             initialized = true;
@@ -622,7 +630,10 @@ public sealed class ToastRoot<TData> : PartBase<ToastRootState>
     private Task SyncTransitionsAsync()
     {
         bool open = Current.TransitionStatus != TransitionStatus.Ending;
-        if (transitionsHandle is not null && ToastPartHandle.SameElement(Element, transitionsElement) && transitionsSent?.Open == open)
+        // The review of 2026-12-03 (ADR 04 Amendments 2026-12-03): the count travels as the slow path sends it, so a reopen and a
+        // close between two after-renders (Server) reach the module with the options that follow.
+        if (transitionsHandle is not null && ToastPartHandle.SameElement(Element, transitionsElement) && transitionsSent?.Open == open
+            && transitionsSent.OpenRevision == openRevision)
         {
             return Task.CompletedTask;
         }
@@ -656,6 +667,7 @@ public sealed class ToastRoot<TData> : PartBase<ToastRootState>
             Open = Current.TransitionStatus != TransitionStatus.Ending,
             Mounted = true,
             Status = initialStatus,
+            OpenRevision = openRevision,
         };
         if (transitionsHandle is null)
         {
@@ -665,6 +677,7 @@ public sealed class ToastRoot<TData> : PartBase<ToastRootState>
                 {
                     transitionsTwin = new TransitionsTwin(JSRuntime);
                     transitionsTwin.TransitionCompleted += onTransitionCompleted;
+                    transitionsTwin.OpenRevision = () => openRevision;
                 }
 
                 transitionsSent = options;
@@ -678,7 +691,7 @@ public sealed class ToastRoot<TData> : PartBase<ToastRootState>
             }
         }
 
-        if (options.Open != transitionsSent?.Open)
+        if (options.Open != transitionsSent?.Open || options.OpenRevision != transitionsSent?.OpenRevision)
         {
             transitionsSent = options;
             await transitionsHandle.UpdateAsync(options);

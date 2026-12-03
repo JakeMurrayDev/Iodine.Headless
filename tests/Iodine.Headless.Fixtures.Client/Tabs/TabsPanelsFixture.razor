@@ -6,6 +6,7 @@
     The `tabs-panels` fixture (tests/browser/tabs.spec.ts, group G; open with ?animations=1 for the animated cases):
     TabsPanel.test.tsx's "animations" pages. A Panel with a 1 ms opacity transition on its starting and ending styles; one
     with a 100 ms keyframe animation on its ending style; the same two kept mounted; and Panels with no motion.
+    `consumer-inert`: the first Panel carries a consumer `inert` (the review of 2026-12-03, ADR 04 Amendments 2026-12-03).
 *@
 <FixtureContainer Name="tabs-panels" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync">
     <button type="button" data-sync-button @onclick="() => Sync++">Sync</button>
@@ -48,10 +49,21 @@
             <TabsPanel @ref="StringPanel" Value="@("two")" KeepMounted="true" class="animation-test-panel" data-panel="two">Panel two</TabsPanel>
         </TabsRoot>
     </TabsCaseFrame>
+    <TabsCaseFrame Name="consumer-inert" Case="consumerInert">
+        <TabsRoot TValue="string" DefaultValue="@("one")" data-root>
+            <TabsList>
+                <TabsTab Value="@("one")" data-tab="one">One</TabsTab>
+                <TabsTab Value="@("two")" data-tab="two">Two</TabsTab>
+            </TabsList>
+            <TabsPanel Value="@("one")" inert data-panel="one">Panel one</TabsPanel>
+            <TabsPanel Value="@("two")" data-panel="two">Panel two</TabsPanel>
+        </TabsRoot>
+    </TabsCaseFrame>
 </FixtureContainer>
 
 @code {
     private readonly TabsCase enter = new();
     private readonly TabsCase exit = new();
+    private readonly TabsCase consumerInert = new();
     private readonly TabsCase kept = new();
 }

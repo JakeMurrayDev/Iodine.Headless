@@ -1,5 +1,5 @@
 import { type Locator, type Page } from '@playwright/test';
-import { expect, test, type RenderMode } from '../helpers';
+import { exitCompletion, expect, holdReports, test, type RenderMode } from '../helpers';
 import { animationStarts, gotoPopupFixture, openChangeCompletes, openChanges, recordAnimationStarts, setRootOpen, settle, type PopupFixtureOptions } from './popupFixture';
 
 // Base UI's popupConformanceTests (packages/react/test/popupConformanceTests.tsx at v1.9.0), titles verbatim, as a
@@ -64,13 +64,14 @@ export function popupConformanceTests(config: PopupConformanceConfig): void {
     }
   }
 
-  /** Declares a title; one listed open is skipped with its reason. */
-  function it(title: string, body: (args: { page: Page; mode: RenderMode }) => Promise<void>): void {
-    test(title, async ({ page, mode }) => {
+  /** Declares a title, with its tag when given; one listed open is skipped with its reason. */
+  function it(title: string, body: (args: { page: Page; mode: RenderMode }) => Promise<void>, tag?: string): void {
+    test(title, tag ? { tag } : {}, async ({ page, mode }) => {
       test.skip(title in listedOpen, listedOpen[title]);
       await body({ page, mode });
     });
   }
+
 
   test.describe('Popup conformance', () => {
     test.describe('controlled mode', () => {
@@ -221,6 +222,46 @@ export function popupConformanceTests(config: PopupConformanceConfig): void {
 
           await expect(fixture).toHaveAttribute('data-open-change-completes', 'true');
         });
+
+        // Base UI aborts the completion wait per open change (useOpenChangeComplete): the first close's end never ends the
+        // second close. On Server it reached C# after the reopen and the second close, and unmounted the popup in the middle
+        // of the second exit with an early onOpenChangeComplete(false).
+        it(
+          'port: an exit completion that a reopen and a second close overtook leaves the second exit to finish',
+          async ({ page, mode }) => {
+            // The page's exit completions wait on their way to the Server circuit until the title releases them.
+            const hold = await holdReports(page, exitCompletion);
+            const fixture = await render(page, mode, { open: true, animated: true, animations: 1 });
+            await expect(fixture).toHaveAttribute('data-open-change-completes', 'true');
+
+            // The first exit ends in the page, which hides the element; on Server its completion is held.
+            await setRootOpen(fixture, false);
+            await expect(getPopup(page)).toBeHidden();
+            if (mode === 'server') {
+              await expect.poll(() => hold.held()).toBeGreaterThan(0);
+            }
+
+            // The reopen's enter and the second exit outlast the title.
+            await page.addStyleTag({ content: '[data-testid="popup"] { animation-duration: 60s !important; }' });
+            await setRootOpen(fixture, true);
+            await expect(getPopup(page)).toBeVisible();
+            const before = await openChangeCompletes(fixture);
+            await setRootOpen(fixture, false);
+            await expect(getPopup(page)).toHaveAttribute('data-ending-style', '');
+
+            hold.release();
+            await settle(fixture);
+
+            await expect(getPopup(page)).toHaveAttribute('data-ending-style', '');
+            expect(await openChangeCompletes(fixture)).toEqual(before);
+
+            // The second exit's own end unmounts.
+            await getPopup(page).evaluate((element) => element.getAnimations().forEach((animation) => animation.finish()));
+            await expectPopupClosed(page);
+            await expect.poll(() => openChangeCompletes(fixture)).toEqual([...before, 'false']);
+          },
+          '@coverage-wasm',
+        );
 
         it('is called on close once the exit animation finishes', async ({ page, mode }) => {
           const fixture = await render(page, mode, { open: true, animated: true, animations: 1 });

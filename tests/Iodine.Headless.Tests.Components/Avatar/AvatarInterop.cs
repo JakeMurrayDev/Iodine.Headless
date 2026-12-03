@@ -75,7 +75,7 @@ internal sealed class AvatarInterop : IDisposable
     public void CompleteExit(IRenderedComponent<AvatarHarness> cut)
     {
         TransitionsTwin twin = Twin<TransitionsTwin>(TransitionsAttaches);
-        cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false}"""));
+        cut.InvokeAsync(() => twin.ReportCompletion(open: false));
     }
 
     public static T Twin<T>(IReadOnlyList<JSRuntimeInvocation> attaches)

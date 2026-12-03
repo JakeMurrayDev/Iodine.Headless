@@ -293,6 +293,9 @@ public sealed class SelectPositioner : PartBase<SelectPositionerState>
     internal PositionerBehavior Behavior => positioner!;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
+
+    /// <inheritdoc />
     public override Task SetParametersAsync(ParameterView parameters)
     {
         ChildContent = null;

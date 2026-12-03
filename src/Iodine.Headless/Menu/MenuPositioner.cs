@@ -217,6 +217,9 @@ public sealed class MenuPositioner : PartBase<MenuPositionerState>
     internal Task TwinAttached => behavior?.TwinAttached ?? Task.CompletedTask;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
+
+    /// <inheritdoc />
     public override Task SetParametersAsync(ParameterView parameters)
     {
         // The part replaces ChildContent with its own cascade, so a parameter set without content must not keep it.

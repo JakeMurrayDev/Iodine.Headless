@@ -1518,3 +1518,30 @@ export function observeBackdropInsertions(doc: Document): () => void {
     }
   };
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// The open markers (ADR 04 Amendments 2026-12-03)
+// ---------------------------------------------------------------------------------------------------------------
+
+/** The marker C# writes while a consumer attribute changes the attribute a part renders its open state with. */
+export const OVERRIDDEN_MARKER = 'data-iodine-overridden';
+
+/** The marker C# writes, on an element marked overridden, exactly while the part renders itself open. */
+export const OPEN_MARKER = 'data-iodine-open';
+
+/** The attributes an observer of a part's open state watches besides the part's own. */
+export const OPEN_MARKER_ATTRIBUTES = [OVERRIDDEN_MARKER, OPEN_MARKER] as const;
+
+/** The guarded form of `[data-open]`: the part's own attribute unless the element is marked overridden, the open marker then. */
+export const PART_OPEN_SELECTOR = `[data-open]:not([${OVERRIDDEN_MARKER}]), [${OPEN_MARKER}]`;
+
+/**
+ * Whether a part's element shows the part open: its own `attribute` (`data-open` by default), or the open marker while a
+ * consumer attribute overrides it (ADR 04 Amendments 2026-12-03; RND-DOM-10).
+ * @param element The part's element.
+ * @param attribute The attribute the part renders its open state with.
+ * @returns Whether the part renders itself open.
+ */
+export function isPartOpen(element: Element, attribute = 'data-open'): boolean {
+  return element.hasAttribute(OVERRIDDEN_MARKER) ? element.hasAttribute(OPEN_MARKER) : element.hasAttribute(attribute);
+}

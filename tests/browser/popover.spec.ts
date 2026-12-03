@@ -315,6 +315,23 @@ test.describe('attach order', () => {
 // POP-DOM-29 (TRN-DOM-05; ADR 04 Amendments 2026-10-28): from the handover on, the transitions module writes
 // `transition: none` on the popup's starting frame and drops it with data-starting-style. Witnessed by a mutation record
 // on a reopen, after the handle attached and C#'s style froze.
+// The review of 2026-12-03 (ADR 04 Amendments 2026-12-03): the `transitions` module read the popup's open state from
+// `[data-open]`, which a consumer's `data-open` overrides (RND-DOM-10): the closed popup read as open, its exit never ran,
+// and it never unmounted. The module reads a marker only the part writes.
+test.describe('<Popover.Popup /> with a consumer data-open', () => {
+  test('port: a popup whose consumer passes data-open unmounts once closed', async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'popover-root', { consumerOpen: true });
+    await page.getByTestId('trigger').click();
+    await expect(page.getByTestId('popover-popup')).toBeVisible();
+
+    await page.keyboard.press('Escape');
+
+    await expect(fixture).toHaveAttribute('data-open-changes', 'true:trigger-press false:escape-key');
+    await expect(page.getByTestId('popover-popup')).toHaveCount(0);
+    await expect(fixture).toHaveAttribute('data-open-change-completes', 'true false');
+  });
+});
+
 test.describe('<Popover.Popup /> starting frame', () => {
   test('port: a reopened popup carries transition: none with data-starting-style and drops both on the clearing frame', async ({ page, mode }) => {
     await gotoPopupFixture(page, mode, 'popover-conformance');

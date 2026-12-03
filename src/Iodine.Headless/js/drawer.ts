@@ -39,6 +39,8 @@ import {
   styleWriter,
   type ScrollAxis,
   type StyleLayer,
+  isPartOpen,
+  OPEN_MARKER_ATTRIBUTES,
 } from './dom';
 import { decide } from './decide';
 import { eventInfo } from './event-info';
@@ -880,7 +882,7 @@ function attachSwipeArea(
         return;
       }
       const found = doc.getElementById(options.popupId);
-      if (found && found.hasAttribute('data-open')) {
+      if (found && isPartOpen(found)) {
         if (found !== popup) {
           setPopup(found);
         }
@@ -888,7 +890,7 @@ function attachSwipeArea(
         applySwipeMovement();
       }
     });
-    popupWatch.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-open'] });
+    popupWatch.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-open', ...OPEN_MARKER_ATTRIBUTES] });
   };
 
   const cancelJudging = () => {

@@ -384,6 +384,59 @@ public sealed class AvatarImageTests : IDisposable
         Assert.DoesNotContain(TransitionStatus.Ending, seen);
     }
 
+    // The pre-release audit's popup F3, every consumer of the transitions module's completion (ADR 04 Amendments
+    // 2026-12-03): on Server the first exit's end can reach C# after C# applied a second open change and a third, whose
+    // batches the page had not applied when it reported. The revisions are the part's count of open changes: the module
+    // stamps the last count it received plus the changes it applied since.
+    [Fact(DisplayName = "port: an exit completion that a second load and a second failure overtook keeps the image until the second exit ends")]
+    [Trait("Requirement", "AVA-ANI-03")]
+    [Trait("Requirement", "TRN-ANI-18")]
+    public async Task An_exit_completion_that_a_second_load_and_a_second_failure_overtook_keeps_the_image()
+    {
+        IRenderedComponent<AvatarHarness> cut = interop.Render(p => p.Add(x => x.Src, "avatar.png"));
+        interop.ReportImage(cut, "loaded");
+        interop.ReportTransition(cut, null, mounted: true);
+        cut.Render(p => p.Add(x => x.Src, null));
+        interop.ReportImage(cut, "error");
+        cut.Render(p => p.Add(x => x.Src, "avatar.png"));
+        interop.ReportImage(cut, "loaded");
+        cut.Render(p => p.Add(x => x.Src, null));
+        interop.ReportImage(cut, "error");
+        TransitionsTwin twin = AvatarInterop.Twin<TransitionsTwin>(interop.TransitionsAttaches);
+
+        // The first failure's end: the update of that close carried count 2 (the first load was count 1).
+        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":2}"""));
+        Assert.NotNull(cut.Find("[data-testid=image]"));
+
+        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":4}"""));
+        Assert.Empty(cut.FindAll("[data-testid=image]"));
+    }
+
+    // The review of 2026-12-03 (ADR 04 Amendments 2026-12-03): an exit report that arrives under the count of an image that
+    // loaded again (the preload image's open input is the options, whose reload follows its render a round trip later) found
+    // a completion guard that read no loading status, and unmounted the loaded image with the fallback hidden for good.
+    // Base UI's completion runs only while the image is not loaded (AvatarImage.tsx, useOpenChangeComplete's `!isVisible`).
+    [Fact(DisplayName = "port: an exit report that arrives once the image loaded again leaves the image mounted")]
+    [Trait("Requirement", "AVA-ANI-03")]
+    [Trait("Requirement", "TRN-ANI-18")]
+    public async Task An_exit_report_that_arrives_once_the_image_loaded_again_leaves_the_image_mounted()
+    {
+        IRenderedComponent<AvatarHarness> cut = interop.Render(p => p.Add(x => x.Src, "avatar.png"));
+        interop.ReportImage(cut, "loaded");
+        interop.ReportTransition(cut, null, mounted: true);
+        cut.Render(p => p.Add(x => x.Src, null));
+        interop.ReportImage(cut, "error");
+        cut.Render(p => p.Add(x => x.Src, "avatar.png"));
+        interop.ReportImage(cut, "loaded");
+        TransitionsTwin twin = AvatarInterop.Twin<TransitionsTwin>(interop.TransitionsAttaches);
+
+        // The failure's exit end, under the count of the reload (3): the image is loaded, so it is not the end of this state.
+        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":3}"""));
+
+        Assert.NotNull(cut.Find("[data-testid=image]"));
+        Assert.Empty(cut.FindAll("[data-testid=fallback]"));
+    }
+
     [Fact(DisplayName = "applies data-ending-style before unmount")]
     [Trait("Requirement", "AVA-DOM-01")]
     [Trait("Requirement", "AVA-DOM-03")]
@@ -398,7 +451,7 @@ public sealed class AvatarImageTests : IDisposable
         Assert.True(cut.Find("[data-testid=image]").HasAttribute("data-starting-style"));
         JSRuntimeInvocation attach = Assert.Single(interop.TransitionsAttaches);
         Assert.Equal(
-            """{"open":true,"mounted":true,"status":"starting","enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false}""",
+            """{"open":true,"mounted":true,"status":"starting","enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false,"openRevision":1}""",
             attach.Arguments[1]);
         interop.ReportTransition(cut, null, mounted: true);
 

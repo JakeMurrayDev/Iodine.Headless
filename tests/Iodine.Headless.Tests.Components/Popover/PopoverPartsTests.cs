@@ -56,6 +56,21 @@ public sealed class PopoverPartsTests : IDisposable
         Assert.Equal("Iodine: `<PopoverPortal>` is missing.", error.Message);
     }
 
+    // ADR 04 Amendments 2026-12-03 (the review of the open markers): the `positioning` module read the Positioner's open state
+    // from a bare `[data-open]`, which a consumer `data-open` overrides (RND-DOM-10). The Positioner now names its open
+    // attribute, so a consumer value that changes it marks the element and writes the Positioner's own state in the marker.
+    [Fact(DisplayName = "port: a Positioner whose consumer removes data-open is marked overridden and carries the open marker while the popover is open")]
+    [Trait("Requirement", "RND-DOM-10")]
+    public void A_positioner_whose_consumer_removes_data_open_is_marked()
+    {
+        IRenderedComponent<PopupTestHost> cut = Render(new PopoverSpec { DefaultOpen = true, PositionerAttributes = new Dictionary<string, object> { ["data-open"] = false } });
+
+        IElement positioner = cut.Find("[data-testid=positioner]");
+        Assert.False(positioner.HasAttribute("data-open"));
+        Assert.True(positioner.HasAttribute("data-iodine-overridden"));
+        Assert.True(positioner.HasAttribute("data-iodine-open"));
+    }
+
     [Fact(DisplayName = "disables the popover")]
     [Trait("Requirement", "POP-API-12")]
     [Trait("Requirement", "POP-DOM-03")]

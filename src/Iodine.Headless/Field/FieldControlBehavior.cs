@@ -1288,7 +1288,8 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         }
     }
 
-    /// <summary>A commit waiting for the states of the values it validates (the reviews of ADR 05 Amendments 2026-12-03).</summary>
+    // The reviews of ADR 05 Amendments 2026-12-03.
+    /// <summary>A commit waiting for the states of the values it validates.</summary>
     /// <param name="value">The consumer's value the commit validates.</param>
     /// <param name="normalized">The value the consumer's blur handler left, when it differs; otherwise <see langword="null"/>.</param>
     /// <param name="blur">Whether a blur started the commit; otherwise Enter did.</param>

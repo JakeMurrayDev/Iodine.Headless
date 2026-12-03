@@ -153,10 +153,11 @@ internal sealed class CompositeTwin(IJSRuntime jsRuntime)
         }
     }
 
+    // ADR 04 Amendments 2026-12-03.
     /// <summary>Receives a list's highlight, or the several moves the list made while its registry was stale.</summary>
     /// <remarks>
-    /// ADR 04 Amendments 2026-12-03: the moves committed while the registry was stale come in one message, as their array in
-    /// order, and each is raised in that order, as Base UI calls <c>onItemHighlighted</c> on every keyboard move.
+    /// The moves committed while the registry was stale come in one message, as their array in order, and each is raised in
+    /// that order, as Base UI calls <c>onItemHighlighted</c> on every keyboard move.
     /// </remarks>
     /// <param name="payloadJson">The JSON of a <see cref="CompositeListHighlight"/>, or of an array of them.</param>
     /// <exception cref="System.Text.Json.JsonException">The payload is not valid.</exception>

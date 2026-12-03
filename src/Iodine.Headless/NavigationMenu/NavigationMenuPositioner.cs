@@ -230,6 +230,9 @@ public sealed class NavigationMenuPositioner : PartBase<NavigationMenuPositioner
     internal NavigationMenuTwin ModuleTwin => module!.Twin;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
+
+    /// <inheritdoc />
     public override Task SetParametersAsync(ParameterView parameters)
     {
         ChildContent = null;

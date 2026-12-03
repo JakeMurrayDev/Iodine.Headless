@@ -110,8 +110,6 @@ public sealed class CheckboxIndicator : PartBase<CheckboxIndicatorState>
 {
     private const string DefaultTag = "span";
 
-    // The attributes the indicator renders while its box is ticked or mixed; data-unchecked otherwise.
-    private const string RenderedSelector = "[data-checked], [data-indeterminate]";
 
     private static readonly StateAttributesMapping<CheckboxIndicatorState> s_mapping = CheckboxStateMapping.Create<CheckboxIndicatorState>(indeterminate: false);
     private static readonly StateAttributesMapping<CheckboxIndicatorState> s_mixedMapping = CheckboxStateMapping.Create<CheckboxIndicatorState>(indeterminate: true);

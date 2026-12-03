@@ -423,6 +423,8 @@ internal sealed class PositionerBehavior : IDisposable
 
         PositioningOptions options = new()
         {
+            // ADR 04 Amendments 2026-12-03 (the review of the open markers): the open state through the guarded selector.
+            OpenSelector = TransitionsOpenMarker.DataOpenSelector,
             SessionToken = inputs.SessionToken,
             KeepMounted = inputs.KeepMounted,
             TransitionStatus = FloatingLiterals.ToLiteral(inputs.TransitionStatus),

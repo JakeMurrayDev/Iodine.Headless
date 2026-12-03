@@ -103,8 +103,6 @@ public sealed class RadioIndicator : PartBase<RadioIndicatorState>
 {
     private const string DefaultTag = "span";
 
-    // The attribute the indicator renders while its radio button is selected; data-unchecked otherwise.
-    private const string RenderedSelector = "[data-checked]";
 
     private static readonly StateAttributesMapping<RadioIndicatorState> s_mapping = RadioStateMapping.Create<RadioIndicatorState>();
 

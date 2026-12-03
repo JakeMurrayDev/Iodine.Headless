@@ -512,7 +512,18 @@ internal static class RenderPipeline
             host.FinishAttributes(merged);
             if (markedOpen is { } open)
             {
-                TransitionsOpenMarker.Write(merged, open, inputs.OpenMarker!(merged));
+                // A substitute component's own parameters win over the merged attributes (EmitSubstituteComponent), so the
+                // state the element shows counts them; the list is empty on every other path.
+                List<KeyValuePair<string, object?>> own = state.ComponentParameters;
+                for (int i = 0; i < own.Count; i++)
+                {
+                    merged.Set(own[i].Key, AttributeValue.FromObject(own[i].Value));
+                }
+
+                IReadOnlyDictionary<string, object>? consumer = inputs.ConsumerAttributes;
+                bool consumerMarked = consumer is not null
+                    && (consumer.ContainsKey(TransitionsOpenMarker.Overridden) || consumer.ContainsKey(TransitionsOpenMarker.Open));
+                TransitionsOpenMarker.Write(merged, open, inputs.OpenMarker!(merged), consumerMarked);
             }
         }
 

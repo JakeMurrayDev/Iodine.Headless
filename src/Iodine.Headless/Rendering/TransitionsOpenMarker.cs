@@ -65,12 +65,20 @@ internal static class TransitionsOpenMarker
     /// <param name="attributes">The merged attributes, after the part's last word.</param>
     /// <param name="open">The part's own open state, evaluated before the consumer's attributes were merged.</param>
     /// <param name="shown">The open state the merged attributes show, evaluated with the same predicate.</param>
-    public static void Write(AttributeList attributes, bool open, bool shown)
+    /// <param name="consumerMarked">
+    /// Whether the consumer's attributes name either marker; otherwise neither can be in the list, which the render cleared,
+    /// and nothing is removed (ADR 16 rule 7).
+    /// </param>
+    public static void Write(AttributeList attributes, bool open, bool shown, bool consumerMarked)
     {
         if (open == shown)
         {
-            attributes.Remove(Overridden);
-            attributes.Remove(Open);
+            if (consumerMarked)
+            {
+                attributes.Remove(Overridden);
+                attributes.Remove(Open);
+            }
+
             return;
         }
 
@@ -79,7 +87,7 @@ internal static class TransitionsOpenMarker
         {
             attributes.Set(Open, string.Empty);
         }
-        else
+        else if (consumerMarked)
         {
             attributes.Remove(Open);
         }

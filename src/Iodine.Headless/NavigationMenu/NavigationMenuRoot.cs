@@ -188,6 +188,9 @@ public sealed class NavigationMenuRoot<TValue> : PartBase<NavigationMenuRootStat
     internal NavigationMenuStore Store => behavior.Store;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
+
+    /// <inheritdoc />
     public override Task SetParametersAsync(ParameterView parameters)
     {
         if (valueState is null)

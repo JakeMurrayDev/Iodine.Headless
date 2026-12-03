@@ -8,7 +8,7 @@
 // 22, 27 and FLT-API-05.
 // Page-global state (sanctioned, ADR 04 Amendments 2026-10-27; js/CONTEXT.md): the outside marking's counters, the
 // previously-focused stack and the queued focus; `resetFocusManagerState` drops all three for tests.
-import { activeElement, closest, contains, getTarget, isElementVisible, isHTMLElement, isShadowRoot, ownerDocument, ownerWindow, platform } from './dom';
+import { activeElement, closest, contains, getTarget, isElementVisible, isHTMLElement, isShadowRoot, ownerDocument, ownerWindow, platform, PART_OPEN_SELECTOR } from './dom';
 import { eventInfo, type EventInfo } from './event-info';
 import {
   acquireSession,
@@ -1029,7 +1029,7 @@ export function attach(
   let disposed = false;
   const doc = ownerDocument(popup);
 
-  const openSelectorOf = (current: FocusManagerOptions) => current.openSelector || '[data-open]';
+  const openSelectorOf = (current: FocusManagerOptions) => current.openSelector || PART_OPEN_SELECTOR;
   let open = popup.matches(openSelectorOf(options));
 
   // The per-handle refs of FloatingFocusManager.tsx:308-313.
@@ -1489,7 +1489,7 @@ export function attach(
     const live: LiveMarking = {
       own,
       floating,
-      openAtStart: new Set(ownerDocument(floating).querySelectorAll('[data-open]')),
+      openAtStart: new Set(ownerDocument(floating).querySelectorAll(PART_OPEN_SELECTOR)),
       newer,
       reapply: () => {
         const next = apply();

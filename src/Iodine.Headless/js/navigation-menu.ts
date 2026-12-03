@@ -34,6 +34,8 @@ import {
   styleWriter,
   type Dimensions,
   type StyleLayer,
+  isPartOpen,
+  OPEN_MARKER_ATTRIBUTES,
 } from './dom';
 import { eventInfo } from './event-info';
 import { getNextTabbable, getPreviousTabbable, getTabbableNearElement, isOutsideEvent, disableFocusInside, enableFocusInside } from './focus-manager';
@@ -351,7 +353,7 @@ interface MenuState extends Menu {
 }
 
 function isOpen(menu: Menu): boolean {
-  return menu.root.hasAttribute('data-open');
+  return isPartOpen(menu.root);
 }
 
 function popupStatus(menu: Menu): string | undefined {
@@ -391,7 +393,7 @@ function findActiveContent(menu: Menu): HTMLElement | null {
     return null;
   }
   for (const child of container.children) {
-    if (isHTMLElement(child) && child.hasAttribute('data-open') && !child.hidden) {
+    if (isHTMLElement(child) && isPartOpen(child) && !child.hidden) {
       return child;
     }
   }
@@ -574,7 +576,7 @@ function getMenu(root: HTMLElement): MenuState {
     inertReported: false,
     answered: 0,
     passQueued: false,
-    lastOpen: root.hasAttribute('data-open'),
+    lastOpen: isPartOpen(root),
     lastStatus: undefined,
     lastPopup: null,
     lastPositioner: null,
@@ -612,7 +614,7 @@ function getMenu(root: HTMLElement): MenuState {
   };
 
   menu.rootObserver = new MutationObserver(() => menu.invalidate());
-  menu.rootObserver.observe(root, { attributes: true, attributeFilter: ['data-open'] });
+  menu.rootObserver.observe(root, { attributes: true, attributeFilter: ['data-open', ...OPEN_MARKER_ATTRIBUTES] });
   // Until the Viewport's handle attaches (a round trip or two after the open's render on Server), the menu routes the
   // Viewport's guards for the active Trigger, as that handle would: one document listener per menu (the audit's F11,
   // 2026-12-01), where each Trigger had its own.
@@ -727,7 +729,7 @@ function syncTargetObserver(menu: MenuState): void {
     return;
   }
   const observer = new MutationObserver(() => menu.invalidate());
-  observer.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-open', 'hidden'] });
+  observer.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-open', 'hidden', ...OPEN_MARKER_ATTRIBUTES] });
   menu.targetObserver = observer;
 }
 
@@ -1483,7 +1485,7 @@ function attachContent(element: HTMLElement, menu: MenuState): TwinHandle {
     }
   };
   const observer = new MutationObserver(write);
-  observer.observe(element, { attributes: true, attributeFilter: ['data-open', 'data-closed', 'hidden'] });
+  observer.observe(element, { attributes: true, attributeFilter: ['data-open', 'data-closed', 'hidden', ...OPEN_MARKER_ATTRIBUTES] });
   element.addEventListener('focusin', onFocusIn);
   element.addEventListener('focusout', onFocusOut);
   menu.followers.add(write);
@@ -1630,7 +1632,7 @@ function attachPopup(element: HTMLElement, menu: MenuState): TwinHandle {
     syncAnchoring();
     menu.invalidate();
   });
-  statusObserver.observe(element, { attributes: true, attributeFilter: [STARTING_STYLE, ENDING_STYLE, 'data-open', 'data-closed'] });
+  statusObserver.observe(element, { attributes: true, attributeFilter: [STARTING_STYLE, ENDING_STYLE, 'data-open', 'data-closed', ...OPEN_MARKER_ATTRIBUTES] });
   menu.popup = element;
   // NavigationMenuPopup.tsx:40-47: Base UI renders the styles in the commit that sets data-side. A follower, so the pass
   // the Positioner's attach queues writes them when the Popup attached first, rather than the Popup's next status change.
@@ -1743,7 +1745,7 @@ function attachViewport(element: HTMLElement, initial: NavigationMenuOptions, me
     }
   };
   const rootObserver = new MutationObserver(onRootChange);
-  rootObserver.observe(menu.root, { attributes: true, attributeFilter: ['data-open'] });
+  rootObserver.observe(menu.root, { attributes: true, attributeFilter: ['data-open', ...OPEN_MARKER_ATTRIBUTES] });
 
   const observer = new MutationObserver(sync);
   const scope = options.hasPositioner === true ? element.parentElement : element;

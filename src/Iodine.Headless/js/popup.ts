@@ -24,7 +24,7 @@
 //   triggers once the positioner's animations finish (POP-ANI-07; C# writes `trigger-change`).
 // - The Popup (POP-KEY-12, DLG-KEY-09): the composite keys' `keydown` is marked at the popup for the composite handlers
 //   around it when the option says so (2026-12-01: a mark, not a native stop; dom's stopCompositeKeyAt).
-import { cutoutPolygon, getCssDimensions, isShadowRoot, observeBackdropInsertions, ownerDocument, ownerWindow, stopCompositeKeyAt, styleWriter, type Dimensions, type StyleLayer } from './dom';
+import { cutoutPolygon, getCssDimensions, isShadowRoot, observeBackdropInsertions, ownerDocument, ownerWindow, stopCompositeKeyAt, styleWriter, type Dimensions, type StyleLayer, isPartOpen, OVERRIDDEN_MARKER } from './dom';
 import { eventInfo, type EventInfo } from './event-info';
 import { getTabbableNearElement, isOutsideEvent } from './focus-manager';
 import { acquireSession, getSession, nameRelayTrigger, releaseSession, type InteractionSession } from './interactions';
@@ -187,6 +187,10 @@ export function touchOpenLocksScroll(viewportWidth: number, popupWidth: number):
   return viewportWidth > 0 && popupWidth > 0 && popupWidth >= viewportWidth - 20;
 }
 
+// A popup part's element: one that renders `data-open` or `data-closed`, or that C# marked because a consumer attribute
+// overrides its open state (ADR 04 Amendments 2026-12-03).
+const PART_STATE_SELECTOR = `[data-open],[data-closed],[${OVERRIDDEN_MARKER}]`;
+
 const COMPOSITE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End']);
 const PREVIOUS = 'data-previous';
 const POPUP_OPEN = 'data-popup-open';
@@ -322,8 +326,8 @@ function attachViewport(viewport: HTMLElement, initial: PopupOptions, initialCha
   let revealPending = false;
   let revealObserver: ResizeObserver | null = null;
   const doc = ownerDocument(viewport);
-  const popup = viewport.parentElement?.closest<HTMLElement>('[data-open],[data-closed]') ?? null;
-  const positioner = popup?.parentElement?.closest<HTMLElement>('[data-open],[data-closed]') ?? null;
+  const popup = viewport.parentElement?.closest<HTMLElement>(PART_STATE_SELECTOR) ?? null;
+  const positioner = popup?.parentElement?.closest<HTMLElement>(PART_STATE_SELECTOR) ?? null;
   const popupLayer = popup === null ? null : styleWriter(popup).layer('auto-resize');
   const positionerLayer = positioner === null ? null : styleWriter(positioner).layer('auto-resize');
   const choreography = createFrameSlot();
@@ -354,7 +358,7 @@ function attachViewport(viewport: HTMLElement, initial: PopupOptions, initialCha
   const popupWatcher: AnimationsWatcher = createAnimationsWatcher(popup, true);
 
   // Until C#'s attach adopts the role, the open state is the popup's rendered one, C# renders `data-open` in the batch.
-  const isOpen = (): boolean => (channel === null ? popup?.hasAttribute('data-open') === true : options.open === true);
+  const isOpen = (): boolean => (channel === null ? popup !== null && isPartOpen(popup) : options.open === true);
 
   // Nothing is reported before the adoption; the adopting update reports the state then.
   const report = () => {
@@ -1137,7 +1141,7 @@ function attachLoadedViewport(element: AttachedElement): void {
   }
   const token = element.getAttribute(VIEWPORT_MARKER);
   const session = token === null || token === '' ? undefined : getSession(token);
-  const popup = element.parentElement?.closest('[data-open],[data-closed]') ?? null;
+  const popup = element.parentElement?.closest(PART_STATE_SELECTOR) ?? null;
   const portal = popup?.closest(`[${PORTAL_NODE}]`) ?? null;
   if (token === null || session === undefined || portal === null || !hasOpenTrigger(session)) {
     return;

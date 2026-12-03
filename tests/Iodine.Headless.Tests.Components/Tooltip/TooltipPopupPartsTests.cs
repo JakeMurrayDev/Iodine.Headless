@@ -291,7 +291,7 @@ public sealed class TooltipPopupPartsTests : IDisposable
 
     private JsonElement PositioningOptions()
     {
-        JSRuntimeInvocation attach = host.Context.JSInterop.Invocations.Last(invocation => invocation.Identifier == "attach" && invocation.Arguments.Count > 1 && invocation.Arguments[1] is string json && json.Contains("\"openSelector\"", StringComparison.Ordinal) is false && json.Contains("\"collisionPadding\"", StringComparison.Ordinal));
+        JSRuntimeInvocation attach = host.Context.JSInterop.Invocations.Last(invocation => invocation.Identifier == "attach" && invocation.Arguments.Count > 1 && invocation.Arguments[1] is string json && json.Contains("\"collisionPadding\"", StringComparison.Ordinal));
         string last = (string)attach.Arguments[1]!;
         foreach (JSRuntimeInvocation update in host.Context.JSInterop.Invocations.Where(invocation => invocation.Identifier == "update" && invocation.Arguments.Count > 0 && invocation.Arguments[0] is string json && json.Contains("\"collisionPadding\"", StringComparison.Ordinal)))
         {

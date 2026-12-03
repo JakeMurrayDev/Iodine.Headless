@@ -118,9 +118,13 @@ public sealed class FieldControl : PartBase<FieldControlState>
     [Parameter]
     public string? Value { get; set; }
 
-    // ADR 05 §2
+    // ADR 05 §2; ADR 05 Amendments 2026-12-01 and 2026-12-03 (the second review, item C).
     /// <summary>Gets or sets the callback that receives the edited value, for <c>@bind-Value</c>.</summary>
-    /// <value>The callback, invoked after <see cref="OnValueChange"/> unless the change was canceled.</value>
+    /// <value>
+    /// The callback, invoked after <see cref="OnValueChange"/> unless the change was canceled, and waited for up to its
+    /// synchronous part: assign the bound value before any <c>await</c>, or the text snaps back and keys typed meanwhile
+    /// can be lost.
+    /// </value>
     [Parameter]
     public EventCallback<string?> ValueChanged { get; set; }
 

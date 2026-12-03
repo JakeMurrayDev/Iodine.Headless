@@ -516,6 +516,132 @@ describe('control', () => {
     expect(element.validationMessage).toBe('');
   });
 
+  // ADR 04 Amendments 2026-12-03 (the final review of the follow-up, item 4): C# commits a consumer's value the element may
+  // no longer show; the refresh of that commit carries the value, and when the element shows neither it nor C#'s value
+  // (the user typed since, so neither is written over the edit), the module reports each one's state, read from a
+  // detached copy of the input with the value assigned from script, before the sync that answers the refresh.
+  it('reports the states of a waiting commit\'s values from detached copies before the sync, when the element shows neither', () => {
+    const element = input('<input id="control" required pattern="[a-z]*" value="" />');
+    const { handle, fake } = attachControl(element, { controlled: true, value: '', revision: 0 });
+
+    type(element, 'a');
+    type(element, '');
+    handle.update(controlJson({ controlled: true, value: 'aa', valueRevision: 1, revision: 1, commitValue: 'AA' }));
+
+    expect(element.value).toBe('');
+    const reports = fake.reported<FormControlReport>('OnControlReport').slice(2);
+    expect(reports.map((r) => [r.type, r.value])).toEqual([
+      ['commit', 'AA'],
+      ['commit', 'aa'],
+      ['sync', ''],
+    ]);
+    expect(reports[0]?.validity).toMatchObject({ valid: false, patternMismatch: true, valueMissing: false });
+    expect(reports[1]?.validity).toMatchObject({ valid: true, patternMismatch: false, valueMissing: false });
+    expect(reports[2]?.validity).toMatchObject({ valid: false, valueMissing: true });
+    expect(reports[2]?.revision).toBe(1);
+  });
+
+  it('reports no state of its own for a waiting commit\'s value the element shows', () => {
+    const element = input('<input id="control" required pattern="[a-z]*" value="" />');
+    const { handle, fake } = attachControl(element, { controlled: true, value: '', revision: 0 });
+
+    type(element, 'a');
+    handle.update(controlJson({ controlled: true, value: 'A', valueRevision: 1, rollback: true, revision: 1, commitValue: 'A' }));
+    handle.update(controlJson({ controlled: true, value: 'A', valueRevision: 1, revision: 2 }));
+
+    expect(element.value).toBe('A');
+    const reports = fake.reported<FormControlReport>('OnControlReport').slice(1);
+    expect(reports.map((r) => [r.type, r.value, r.revision])).toEqual([
+      ['sync', 'A', 1],
+      ['sync', 'A', 2],
+    ]);
+    expect(reports[0]?.validity).toMatchObject({ valid: false, patternMismatch: true });
+  });
+
+  it('carries a custom message someone else set to the detached copy, and not the field\'s own', () => {
+    const element = input('<input id="control" value="" />');
+    const { handle, fake } = attachControl(element, { controlled: true, value: '', revision: 0 });
+
+    type(element, 'x');
+    element.setCustomValidity('Taken');
+    handle.update(controlJson({ controlled: true, value: 'y', valueRevision: 0, revision: 1, commitValue: 'y' }));
+    element.setCustomValidity('');
+    handle.update(controlJson({ controlled: true, value: 'z', valueRevision: 0, revision: 2, commitValue: 'z', customValidity: 'Own' }));
+
+    const commits = fake.reported<FormControlReport>('OnControlReport').filter((r) => r.type === 'commit');
+    expect(commits.map((r) => [r.value, r.validity?.customError, r.validity?.validationMessage])).toEqual([
+      ['y', true, 'Taken'],
+      ['z', false, ''],
+    ]);
+  });
+
+  // The last review of ADR 05 Amendments 2026-12-03, item 1: a detached read that throws left the update without its sync,
+  // so the commit waiting for it never ran. It reports no state for that value, which C# then reads from the live state,
+  // and still answers with the sync.
+  it('reports no state for a value whose detached copy cannot be read, and still answers with the sync', () => {
+    const element = input('<input id="control" required value="" />');
+    const { handle, fake } = attachControl(element, { controlled: true, value: '', revision: 0 });
+    type(element, 'x');
+    element.cloneNode = () => {
+      throw new Error('the copy failed');
+    };
+
+    expect(() => handle.update(controlJson({ controlled: true, value: 'y', valueRevision: 0, revision: 1, commitValue: 'y' }))).not.toThrow();
+
+    expect(fake.reported<FormControlReport>('OnControlReport').slice(1).map((r) => [r.type, r.value, r.revision])).toEqual([['sync', 'x', 1]]);
+  });
+
+  // The last review of ADR 05 Amendments 2026-12-03, item 4: a shallow copy of a select has no options, so every value read
+  // as missing; a select's copy keeps its options.
+  it('reads a select\'s value from a copy that keeps its options', () => {
+    const element = input('<select id="control" required><option value="">none</option><option value="a">a</option><option value="b">b</option></select>') as unknown as HTMLSelectElement;
+    const { handle, fake } = attachControl(element, { controlled: true, value: '', revision: 0 });
+    element.value = 'a';
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+
+    handle.update(controlJson({ controlled: true, value: 'b', valueRevision: 0, revision: 1, commitValue: 'b' }));
+    handle.update(controlJson({ controlled: true, value: '', valueRevision: 0, revision: 2, commitValue: '' }));
+
+    expect(element.value).toBe('a');
+    const commits = fake.reported<FormControlReport>('OnControlReport').filter((r) => r.type === 'commit');
+    expect(commits.map((r) => [r.value, r.validity?.valid, r.validity?.valueMissing])).toEqual([
+      ['b', true, false],
+      ['', false, true],
+    ]);
+  });
+
+  // The last review of ADR 05 Amendments 2026-12-03, item 4: copying a custom element runs its constructor, which may throw
+  // (a failed upgrade). A custom element is not copied: no state of its own is reported, and C# reads the live state.
+  it('does not copy a custom element, and reports no state of its own for it', () => {
+    let constructed = 0;
+    class FormControlElement extends HTMLElement {
+      value = '';
+      readonly validity = { valid: true, valueMissing: false } as ValidityState;
+      readonly validationMessage = '';
+      readonly willValidate = true;
+
+      constructor() {
+        super();
+        constructed += 1;
+        if (constructed > 1) {
+          throw new Error('a failed upgrade');
+        }
+      }
+    }
+    customElements.define('iodine-form-control-test', FormControlElement);
+    document.body.innerHTML = '<iodine-form-control-test id="control"></iodine-form-control-test>';
+    const element = document.querySelector<HTMLElement>('#control')!;
+    const { handle, fake } = attachControl(element, { controlled: true, value: '', revision: 0 });
+    (element as unknown as { value: string }).value = 'x';
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+
+    handle.update(controlJson({ controlled: true, value: 'y', valueRevision: 0, revision: 1, commitValue: 'y' }));
+
+    expect(constructed).toBe(1);
+    expect(fake.reported<FormControlReport>('OnControlReport').filter((r) => r.type === 'commit')).toEqual([]);
+    expect(fake.reported<FormControlReport>('OnControlReport').at(-1)).toMatchObject({ type: 'sync', value: 'x', revision: 1 });
+  });
+
   it('answers a revision with a sync report', () => {
     const element = input();
     const { handle, fake } = attachControl(element, { revision: 0 });

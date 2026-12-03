@@ -35,6 +35,7 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
     private readonly Action<FormAutofillReport> autofilled;
     private readonly IFormScope formless;
     private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly RefreshRequests refreshes = new();
     private FieldRootContext? fieldScope;
     private IFormScope form;
     private LabelableScope? scope;
@@ -53,8 +54,6 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
     private string? serialized;
     private int valueRevision;
     private int revision;
-    private int refreshRevision;
-    private TaskCompletionSource? refreshSource;
     private string? focusTarget;
     private bool observed;
     private int observedVersion;
@@ -112,6 +111,10 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
     /// <summary>Gets a task that completes when the hidden input's handle is attached.</summary>
     public Task TwinAttached => attachedSource.Task;
 
+    /// <summary>Gets or sets the work that runs the value reaction the after-render owes, before a commit.</summary>
+    /// <value>The hidden inputs' flush of the store's value, or <see langword="null"/> while they are not mounted.</value>
+    public Action? PendingValueReaction { get; set; }
+
     // FFI-STA-04, FFI-FRM-21 (audit F3): the registered value is the raw value, null while nothing is chosen.
     /// <inheritdoc />
     bool IFieldControlSource.RegistersRawValue => true;
@@ -125,6 +128,7 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
         }
 
         disposed = true;
+        refreshes.AnswerAll();
         Unmount();
         participation.Dispose();
         fieldScope?.RemoveListener(fieldChanged);
@@ -190,6 +194,7 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
             return Task.CompletedTask;
         }
 
+        PendingValueReaction?.Invoke();
         using (fieldScope.Batch())
         {
             fieldScope.SetTouched(true);
@@ -210,6 +215,7 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
             return Task.CompletedTask;
         }
 
+        PendingValueReaction?.Invoke();
         using (fieldScope.Batch())
         {
             fieldScope.SetTouched(true);
@@ -254,6 +260,30 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
         }
 
         await AttachOrUpdateAsync(input).ConfigureAwait(true);
+    }
+
+    // ADR 05 Amendments 2026-12-03: Base UI reacts to a value in the commit that stores it, before any later event; the port
+    // reacts after the render that shows it, a round trip after the event on Server. A commit runs the reaction it finds still
+    // owed first, for the value C# holds, so the change's validation (and its refresh request) precedes the commit's, and a
+    // later change reacts after it.
+    /// <summary>Runs now the value reaction the after-render owes for the store's value, when one is owed.</summary>
+    /// <param name="value">The raw value, boxed once per commit.</param>
+    /// <param name="valueVersion">The store's value counter.</param>
+    /// <param name="serializedValue">The hidden input's value.</param>
+    /// <param name="filled">Whether a value is selected.</param>
+    /// <param name="dirty">Whether the value differs from the initial one.</param>
+    public void FlushValueReaction(object? value, int valueVersion, string serializedValue, bool filled, Func<bool> dirty)
+    {
+        if (fieldScope is null || !observed || observedVersion == valueVersion)
+        {
+            return;
+        }
+
+        serialized = serializedValue;
+        using (fieldScope.Batch())
+        {
+            ObserveValue(valueVersion, value, filled, dirty);
+        }
     }
 
     // SEL-FRM-19: an autofill the root takes moves the committed value, which the module shows from this revision on.
@@ -346,7 +376,8 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
         Observe(inputHandle.UpdateAsync(options).AsTask());
     }
 
-    // A commit reads the hidden input's native state from a fresh report (the CheckableFieldBehavior refresh).
+    // A commit reads the hidden input's native state from a fresh report (the CheckableFieldBehavior refresh); audit F11: each
+    // request is answered in request order (RefreshRequests).
     private Task RefreshAsync()
     {
         if (inputHandle is null)
@@ -354,11 +385,10 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
             return Task.CompletedTask;
         }
 
-        refreshSource ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         revision++;
-        refreshRevision = revision + valueRevision;
+        Task answered = refreshes.Add(revision + valueRevision);
         SendOptions();
-        return refreshSource.Task;
+        return answered;
     }
 
     private void HandleReport(FormControlReport report)
@@ -373,11 +403,7 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
             validationInput.Report(validity);
         }
 
-        if (refreshSource is { } source && report.Revision >= refreshRevision)
-        {
-            refreshSource = null;
-            source.TrySetResult();
-        }
+        refreshes.Answer(report.Revision);
     }
 
     // FFI-ALG-07: the trigger's rendered id is the scope's control id.

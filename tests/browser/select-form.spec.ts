@@ -446,6 +446,25 @@ test.describe('Field', () => {
     await expect(trigger).toHaveAttribute('aria-invalid', 'true');
   });
 
+  // SEL-EVT-13, SEL-FRM-07 (ADR 05 Amendments 2026-12-03): Base UI validates a value change after its commit, before a
+  // later blur, and commits in the blur, so the commit's verdict stands. The port validates the change after the render that
+  // shows it, a round trip after the change on Server, so a blur inside that round trip committed first and the late
+  // change's revalidate pass cleared the commit's error. The value is the page's, set by a button that keeps the focus.
+  test('port: a value change and a trigger blur right after it keep the blur commit\'s error', async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'select-form-validation', { case: 'blur-external' });
+    const trigger = page.getByTestId('trigger');
+    await trigger.focus();
+
+    await fixture.evaluate((element) => {
+      element.querySelector<HTMLElement>('[data-testid="set"]')!.click();
+      element.querySelector<HTMLElement>('[data-testid="outside"]')!.focus();
+    });
+
+    await expect(trigger).toHaveText('1');
+    await expect(trigger).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.getByTestId('error')).toHaveText('error');
+  });
+
   // SEL-API-26, SEL-ARIA-05, SEL-FRM-14, SEL-PTR-24
   test('Field.Label', async ({ page, mode }) => {
     await gotoPopupFixture(page, mode, 'select-form-label', { case: 'field-label-non-native' });

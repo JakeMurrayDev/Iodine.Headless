@@ -35,6 +35,7 @@ internal sealed class OtpFieldField : IDisposable
     private readonly Action<FormAutofillReport> autofilled;
     private readonly IFormScope formless;
     private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly RefreshRequests refreshes = new();
     private FieldRootContext? fieldScope;
     private IFormScope form;
     private LabelableScope? scope;
@@ -49,8 +50,6 @@ internal sealed class OtpFieldField : IDisposable
     private string serialized = string.Empty;
     private int valueRevision;
     private int revision;
-    private int refreshRevision;
-    private TaskCompletionSource? refreshSource;
     private string? focusTarget;
     private bool observed;
     private int observedVersion;
@@ -119,6 +118,7 @@ internal sealed class OtpFieldField : IDisposable
         }
 
         disposed = true;
+        refreshes.AnswerAll();
         Unmount();
         participation.Dispose();
         fieldScope?.RemoveListener(fieldChanged);
@@ -222,6 +222,27 @@ internal sealed class OtpFieldField : IDisposable
         await AttachOrUpdateAsync(input).ConfigureAwait(true);
     }
 
+    // ADR 05 Amendments 2026-12-03: Base UI reacts to a value in the commit that stores it, before any later event; the port
+    // reacts after the render that shows it, a round trip after the event on Server. A commit runs the reaction it finds still
+    // owed first, for the value C# holds, so the change's validation (and its refresh request) precedes the commit's, and a
+    // later change reacts after it.
+    /// <summary>Runs now the value reaction the after-render owes for the root's value, when one is owed.</summary>
+    /// <param name="value">The normalized value.</param>
+    /// <param name="valueVersion">The root's value counter.</param>
+    public void FlushValueReaction(string value, int valueVersion)
+    {
+        if (fieldScope is null || !observed || observedVersion == valueVersion)
+        {
+            return;
+        }
+
+        serialized = value;
+        using (fieldScope.Batch())
+        {
+            ObserveValue(valueVersion, value);
+        }
+    }
+
     // OTP-FRM-13: an autofill the root takes moves the committed value, which the module shows from this revision on.
     /// <summary>Sends the hidden input's committed value now, before the render batch.</summary>
     /// <param name="value">The committed value.</param>
@@ -312,7 +333,8 @@ internal sealed class OtpFieldField : IDisposable
         Observe(inputHandle.UpdateAsync(options).AsTask());
     }
 
-    // A commit reads the hidden input's native state from a fresh report (the CheckableFieldBehavior refresh).
+    // A commit reads the hidden input's native state from a fresh report (the CheckableFieldBehavior refresh); audit F11: each
+    // request is answered in request order (RefreshRequests).
     private Task RefreshAsync()
     {
         if (inputHandle is null)
@@ -320,11 +342,10 @@ internal sealed class OtpFieldField : IDisposable
             return Task.CompletedTask;
         }
 
-        refreshSource ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         revision++;
-        refreshRevision = revision + valueRevision;
+        Task answered = refreshes.Add(revision + valueRevision);
         SendOptions();
-        return refreshSource.Task;
+        return answered;
     }
 
     private void HandleReport(FormControlReport report)
@@ -339,11 +360,7 @@ internal sealed class OtpFieldField : IDisposable
             validationInput.Report(validity);
         }
 
-        if (refreshSource is { } source && report.Revision >= refreshRevision)
-        {
-            refreshSource = null;
-            source.TrySetResult();
-        }
+        refreshes.Answer(report.Revision);
     }
 
     // FFI-ALG-07: slot 0's id is the scope's control id.

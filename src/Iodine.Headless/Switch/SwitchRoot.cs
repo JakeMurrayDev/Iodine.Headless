@@ -332,6 +332,7 @@ public sealed class SwitchRoot : PartBase<SwitchRootState>
         fieldBehavior = new CheckableFieldBehavior(controlId, Formless, JSRuntime, fieldStateChanged, InvokeAsync, DispatchExceptionAsync);
         // SWT-API-04: a Field.Item's disabled state does not reach a switch; its label scope does.
         fieldBehavior.Initialize(FieldContext, ItemContext, itemDisablesControl: false);
+        fieldBehavior.SyncInput = SyncInput;
     }
 
     /// <inheritdoc />
@@ -527,6 +528,10 @@ public sealed class SwitchRoot : PartBase<SwitchRootState>
         checkedRestores++;
         StateHasChanged();
     }
+
+    // ADR 05 Amendments 2026-12-03: a commit that runs the value reaction before the after-render sends the input's state
+    // first, as the after-render does.
+    private void SyncInput() => ConsumerTasks.Observe(AttachInputAsync(), this);
 
     private async Task AttachInputAsync()
     {

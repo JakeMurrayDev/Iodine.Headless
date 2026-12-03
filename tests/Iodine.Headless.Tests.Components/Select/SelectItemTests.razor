@@ -229,6 +229,33 @@
         Assert.Equal("highlighted", OptionOf(cut, "b").GetAttribute("class"));
     }
 
+    // ADR 04 Amendments 2026-12-03: the moves the list's keys made while its registry was stale come as one report, their
+    // array in order; each moves the highlight, so the last move's item is the one highlighted.
+    [Fact(DisplayName = "port: a highlight report of several moves leaves the last move's item highlighted")]
+    [Trait("Requirement", "SEL-DOM-35")]
+    [Trait("Requirement", "SEL-STA-23")]
+    [Trait("Requirement", "CMP-EVT-04")]
+    public async Task A_highlight_report_of_several_moves_leaves_the_last_moves_item_highlighted()
+    {
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="string">
+            <SelectTrigger data-testid="trigger" />
+            <SelectPortal>
+                <SelectPositioner>
+                    <SelectPopup>
+                        <SelectItem Value="@("a")" ClassValue="@(state => state.Highlighted ? "highlighted" : "plain")">a</SelectItem>
+                        <SelectItem Value="@("b")" ClassValue="@(state => state.Highlighted ? "highlighted" : "plain")">b</SelectItem>
+                        <SelectItem Value="@("c")" ClassValue="@(state => state.Highlighted ? "highlighted" : "plain")">c</SelectItem>
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+        await OpenAsync(cut);
+
+        await HighlightMovesAsync(cut, 0, 1, 2);
+
+        Assert.Equal(["plain", "plain", "highlighted"], new[] { "a", "b", "c" }.Select(value => OptionOf(cut, value).GetAttribute("class")));
+    }
+
     [Fact(DisplayName = "should apply data-selected attribute when item is selected")]
     [Trait("Requirement", "SEL-DOM-35")]
     [Trait("Requirement", "SEL-STA-23")]

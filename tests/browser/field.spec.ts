@@ -254,6 +254,30 @@ test.describe('Field', () => {
     });
   });
 
+  // FLD-FRM-17 with FLD-EVT-06 (ADR 05 Amendments 2026-12-03): the consumer's blur handler trims the typed " ab " while the
+  // typed value's change validation is still on its way (on Server it starts after the render that shows the value, a round
+  // trip after the input). Base UI validates " ab " in the input, commits " ab " at the blur, then validates the trimmed
+  // "ab" once more, so the verdict is the trimmed value's: "too short". Coverage: green on the base and with the commit's wait
+  // removed, on both modes, since the trimmed value's recommit runs last either way; the title guards that the wait (which
+  // here runs the recommit at once) keeps it so.
+  test('port: a controlled edit the blur handler normalizes right after it ends on the normalized value\'s verdict', { tag: '@coverage' }, async ({ page, mode }) => {
+    const fixture = await gotoField(page, mode, 'field-validation');
+    const scope = fixture.locator('[data-case="controlled-normalize"]');
+    const control = scope.locator('[data-testid="control"]');
+    await control.focus();
+
+    await scope.evaluate((element) => {
+      const typed = element.querySelector<HTMLInputElement>('[data-testid="control"]')!;
+      typed.value = ' ab ';
+      typed.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: ' ab ' }));
+      element.querySelector<HTMLElement>('[data-after]')!.focus();
+    });
+
+    await expect(control).toHaveValue('ab');
+    await expect(control).toHaveAttribute('aria-invalid', 'true');
+    await expect(scope.locator('[data-testid="error"]')).toHaveText('too short');
+  });
+
   test.describe('custom validity ownership', () => {
     // FFI-FRM-09: the field withdraws its own message from an input that became disabled (barred from validation).
     test('clears its own message on an input that became disabled', async ({ page, mode }) => {

@@ -19,7 +19,9 @@
     FieldError; `c-on-submit` ("onSubmit"), a required root (data-testid root) inside a field whose Validate returns
     "custom error" for 1, with a valueMissing FieldError and a customError FieldError; `c-required-enter` (the field and
     form audit's F4, 2026-12-01), a required root at 5 inside a field named `quantity` inside a Form whose OnFormSubmit
-    records each submission's `quantity` in data-form-submits, for a clear followed at once by Enter.
+    records each submission's `quantity` in data-form-submits, for a clear followed at once by Enter; `c-autofill-typed` (the
+    field and form audit's F11, 2026-12-01), an empty root inside a field named `quantity` in onChange mode whose Validate
+    returns "autofilled error" for 7, with a customError FieldError, for an autofill followed at once by a keystroke.
 *@
 <FixtureContainer Name="number-field-form" data-attached="@(attached ? "true" : "false")" data-form-submits="@string.Join(' ', formSubmits)">
     @if (Case == "formatting")
@@ -108,6 +110,17 @@
             <button type="submit">submit</button>
         </Form>
     }
+    else if (Case == "c-autofill-typed")
+    {
+        <Form @ref="form">
+            <FieldRoot Name="quantity" ValidationMode="ValidationMode.OnChange" Validate="CustomErrorAtSeven">
+                <NumberFieldRoot Culture="s_enUs">
+                    <NumberFieldInput data-testid="input" />
+                </NumberFieldRoot>
+                <FieldError data-testid="error" Match="ValidityFlag.CustomError" />
+            </FieldRoot>
+        </Form>
+    }
     else if (Case == "c-on-submit")
     {
         <Form @ref="form">
@@ -171,4 +184,7 @@
 
     private static ValueTask<FieldValidationResult?> CustomErrorAtOne(FieldValidationArguments arguments) =>
         ValueTask.FromResult<FieldValidationResult?>(arguments.Value is 1d ? "custom error" : null);
+
+    private static ValueTask<FieldValidationResult?> CustomErrorAtSeven(FieldValidationArguments arguments) =>
+        ValueTask.FromResult<FieldValidationResult?>(arguments.Value is 7d ? "autofilled error" : null);
 }

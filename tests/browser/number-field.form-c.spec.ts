@@ -178,3 +178,30 @@ test.describe('prop: validationMode', () => {
     await expect(error).toHaveText(['valueMissing error']);
   });
 });
+
+// NUM-FRM-05, NUM-FRM-08 (the field and form audit's F11, 2026-12-01): the autofill's own validation and each value's change
+// validation wait for the hidden input's next report (DP6). The requests that report answered together resumed in the
+// runtime's order: newest first on WebAssembly, so the autofill's validation ran last and the field showed the autofilled
+// number's error beside the typed number. WebAssembly-only bug: the circuit's dispatcher ran them in order on Server.
+test('port: an autofill and a keystroke right after it leave the verdict of the typed value', { tag: '@coverage-server' }, async ({ page, mode }) => {
+  const fixture = await gotoForm(page, mode, 'c-autofill-typed');
+  const input = fixture.getByTestId('input');
+  const hidden = fixture.locator('input[type=number]');
+  const error = fixture.getByTestId('error');
+  await input.focus();
+
+  // The browser's autofill writes 7 into the hidden input; the user's keystroke follows in the same task.
+  await fixture.evaluate((element) => {
+    const autofilled = element.querySelector<HTMLInputElement>('input[type=number]')!;
+    const typed = element.querySelector<HTMLInputElement>('[data-testid=input]')!;
+    autofilled.value = '7';
+    autofilled.dispatchEvent(new Event('change', { bubbles: true }));
+    typed.value = '8';
+    typed.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: '8' }));
+  });
+
+  await expect(hidden).toHaveValue('8');
+  await expect(input).toHaveValue('8');
+  await expect(input).not.toHaveAttribute('aria-invalid');
+  await expect(error).toHaveCount(0);
+});

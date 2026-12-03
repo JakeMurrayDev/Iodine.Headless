@@ -633,7 +633,7 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
             return;
         }
 
-        fieldHalf!.HandleBlur();
+        fieldHalf!.HandleBlur(valueVersion);
         if (ReadOnly)
         {
             Refresh();

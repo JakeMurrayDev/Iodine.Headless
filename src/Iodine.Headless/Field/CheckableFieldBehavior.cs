@@ -53,6 +53,7 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
     private readonly Action<FormControlReport> reported;
     private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly RefreshRequests refreshes = new();
+    private readonly ValueReactionGate reacted = new();
     private FieldRootContext? fieldScope;
     private FieldItemContext? item;
     private bool itemDisables;
@@ -172,6 +173,10 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
     /// <value>The group's refresh of its members' inputs, or <see langword="null"/> to refresh the control's own input.</value>
     public Func<Task>? GroupRefresh { get; set; }
 
+    /// <summary>Gets or sets the wait a commit the control starts runs first, when it is a member of a group that owns the value.</summary>
+    /// <value>Returns a task that completes once the group has reacted to the value it holds, or <see langword="null"/>.</value>
+    public Func<Task>? GroupValueReacted { get; set; }
+
     /// <summary>Gets or sets the identity the control registered with its checkbox group, which the group's form projection lists.</summary>
     /// <value>The identity, or <see langword="null"/> for a member without one, which the projection never lists.</value>
     public string? GroupIdentity { get; set; }
@@ -206,6 +211,7 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
 
         disposed = true;
         refreshes.AnswerAll();
+        reacted.Ran();
         Unmount();
         participation.Dispose();
         fieldScope?.RemoveListener(fieldChanged);
@@ -311,6 +317,7 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
         if (!parameters.Enabled)
         {
             Unmount();
+            reacted.Ran();
             await ReleaseHandlesAsync().ConfigureAwait(true);
             return;
         }
@@ -338,6 +345,7 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
             }
         }
 
+        reacted.Ran();
         await AttachOrUpdateAsync(root, rootId, input, inputId).ConfigureAwait(true);
     }
 
@@ -540,6 +548,17 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
 
     private async Task CommitAfterRefreshAsync(object? value)
     {
+        // ADR 05 Amendments 2026-12-03: a value the commit found unreacted to is validated first (its after-render runs a round
+        // trip after its event on Server), so the change's refresh request precedes the commit's.
+        if (parameters.OwnsValue && syncedChecked is bool synced && synced != parameters.Checked)
+        {
+            await reacted.NextRunAsync().ConfigureAwait(true);
+        }
+        else if (GroupValueReacted?.Invoke() is { IsCompleted: false } groupReacted)
+        {
+            await groupReacted.ConfigureAwait(true);
+        }
+
         await (GroupRefresh ?? refresh)().ConfigureAwait(true);
         if (fieldScope is not null && !disposed)
         {

@@ -621,7 +621,7 @@ public sealed class OtpFieldRoot : PartBase<OtpFieldRootState>
         focused = false;
         focusOwner = null;
         Refresh();
-        await fieldHalf!.HandleLeaveAsync(slot, normalized).ConfigureAwait(true);
+        await fieldHalf!.HandleLeaveAsync(slot, normalized, valueVersion).ConfigureAwait(true);
     }
 
     // OTP-FOC-09 (useSetFieldFocused): the slot that owns the focused flag left or became disabled.

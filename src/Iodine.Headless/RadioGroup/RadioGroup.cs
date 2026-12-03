@@ -80,6 +80,7 @@ public sealed class RadioGroup<TValue> : PartBase<RadioGroupState>
 
     private readonly EventCallback onKeyDown;
     private readonly Action<EventSnapshot> focusLeft;
+    private readonly ValueReactionGate reacted = new();
     private Controlled<TValue>? valueState;
     private bool valueSupplied;
     private bool defaultValueSupplied;
@@ -360,6 +361,7 @@ public sealed class RadioGroup<TValue> : PartBase<RadioGroupState>
         if (disposing && !disposed)
         {
             disposed = true;
+            reacted.Ran();
             participation?.Dispose();
             composite?.Dispose();
             if (fieldChanged is not null)
@@ -505,6 +507,8 @@ public sealed class RadioGroup<TValue> : PartBase<RadioGroupState>
                 Unmount();
             }
         }
+
+        reacted.Ran();
     }
 
     // RDG-FRM-05, FFI-ALG-12; radio-group/RadioGroup.tsx:169 (useRegisterFieldControl). Registered while enabled, with the
@@ -695,6 +699,13 @@ public sealed class RadioGroup<TValue> : PartBase<RadioGroupState>
 
     private async Task CommitAfterRefreshAsync()
     {
+        // ADR 05 Amendments 2026-12-03: a value the commit found unreacted to is validated first (its after-render runs a round
+        // trip after its event on Server), so the change's refresh request precedes the commit's.
+        if (observed && (observedSelected != Selected || !Equality.Is(observedValue, CurrentValue)))
+        {
+            await reacted.NextRunAsync().ConfigureAwait(true);
+        }
+
         await context!.RefreshMembersAsync().ConfigureAwait(true);
         if (!disposed)
         {

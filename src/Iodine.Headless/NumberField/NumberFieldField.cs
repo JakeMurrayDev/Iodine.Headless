@@ -38,6 +38,7 @@ internal sealed class NumberFieldField : IDisposable
     private readonly IFormScope formless;
     private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly RefreshRequests refreshes = new();
+    private readonly ValueReactionGate reacted = new();
     private FieldRootContext? fieldScope;
     private IFormScope form;
     private LabelableScope? scope;
@@ -56,6 +57,7 @@ internal sealed class NumberFieldField : IDisposable
     private string? focusTarget;
     private bool observed;
     private int observedVersion;
+    private int blurVersion;
     private bool blockRevalidation;
     private bool disposed;
 
@@ -119,6 +121,7 @@ internal sealed class NumberFieldField : IDisposable
 
         disposed = true;
         refreshes.AnswerAll();
+        reacted.Ran();
         Unmount();
         participation.Dispose();
         fieldScope?.RemoveListener(fieldChanged);
@@ -171,10 +174,13 @@ internal sealed class NumberFieldField : IDisposable
     public void HandleFocus() => fieldScope?.SetFocused(this, true, Disabled);
 
     // NUM-FRM-07 (NumberFieldInput.tsx:139-145): the input's blur marks the field touched and releases focused, read-only
-    // included, before the commit logic.
+    // included, before the commit logic. ADR 05 Amendments 2026-12-03: the blur's commit follows the reaction to the value
+    // the root held when the blur began.
     /// <summary>Applies a blur of the visible input to the field's flags.</summary>
-    public void HandleBlur()
+    /// <param name="valueVersion">The root's value counter when the blur began; 0 when no commit follows.</param>
+    public void HandleBlur(int valueVersion = 0)
     {
+        blurVersion = valueVersion;
         if (fieldScope is null)
         {
             return;
@@ -289,6 +295,7 @@ internal sealed class NumberFieldField : IDisposable
             ObserveValue(valueVersion, value, filled);
         }
 
+        reacted.Ran();
         await AttachOrUpdateAsync(input).ConfigureAwait(true);
     }
 
@@ -521,6 +528,13 @@ internal sealed class NumberFieldField : IDisposable
 
     private async Task CommitAfterRefreshAsync(object? value)
     {
+        // ADR 05 Amendments 2026-12-03: a value the blur found unreacted to is validated first (its after-render runs a round
+        // trip after its event on Server), so the change's refresh request precedes the commit's.
+        if (observed && observedVersion < blurVersion)
+        {
+            await reacted.NextRunAsync().ConfigureAwait(true);
+        }
+
         await RefreshAsync().ConfigureAwait(true);
         if (fieldScope is not null && !disposed)
         {

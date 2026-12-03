@@ -56,6 +56,10 @@ internal sealed class CheckboxGroupContext
     /// <value>The scope, or <see langword="null"/> outside a field; a box that shares it claims no control id.</value>
     public LabelableScope? Scope { get; set; }
 
+    /// <summary>Gets or sets the group's wait for its value reaction.</summary>
+    /// <value>Returns a task that completes once the group has reacted to the value it holds.</value>
+    public Func<Task>? ValueReacted { get; set; }
+
     // A deterministic measure of the registry's bookkeeping, which CheckboxGroupRegistryScalingTests reads instead of a wall
     // time (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
     /// <summary>Gets the number of list slots the member registry's bookkeeping has touched since the context was created.</summary>
@@ -83,6 +87,11 @@ internal sealed class CheckboxGroupContext
     /// <summary>Removes a member added with <see cref="RegisterMember"/>.</summary>
     /// <param name="behavior">The member's field behavior.</param>
     public void UnregisterMember(CheckableFieldBehavior behavior) => members.Remove(behavior);
+
+    // ADR 05 Amendments 2026-12-03: a member's onBlur commit follows the group's reaction to the value it holds.
+    /// <summary>Waits until the group has reacted to the value it holds.</summary>
+    /// <returns>A task that completes at once when no reaction is pending.</returns>
+    public Task WhenValueReactedAsync() => ValueReacted?.Invoke() ?? Task.CompletedTask;
 
     // DP6 for a group: a commit reads every member input's native state from a fresh report.
     /// <summary>Brings the native state of every member's hidden input up to date.</summary>

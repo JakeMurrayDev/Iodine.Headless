@@ -55,6 +55,7 @@ public sealed class CheckboxGroup : PartBase<CheckboxGroupState>
     private static readonly IReadOnlyList<string> s_empty = [];
     private static readonly StateAttributesMapping<CheckboxGroupState> s_mapping = FieldValidityMapping.Create<CheckboxGroupState>();
 
+    private readonly ValueReactionGate reacted = new();
     private Controlled<IReadOnlyList<string>>? valueState;
     private CheckboxGroupContext? context;
     private CheckboxGroupState? state;
@@ -184,7 +185,7 @@ public sealed class CheckboxGroup : PartBase<CheckboxGroupState>
 
         // Design point G2: the registration id without a consumer id, drawn in render order and never rendered (CKG-API-06).
         registrationId = IdGenerator.Next();
-        context = new CheckboxGroupContext(CurrentValue, RequestAsync, OnBoxRendered);
+        context = new CheckboxGroupContext(CurrentValue, RequestAsync, OnBoxRendered) { ValueReacted = WhenValueReactedAsync };
         participation = new EditContextParticipation(OnEditContextMessages);
         fieldScope = FieldContext;
         if (fieldScope is not null)
@@ -229,6 +230,7 @@ public sealed class CheckboxGroup : PartBase<CheckboxGroupState>
         if (disposing && !disposed)
         {
             disposed = true;
+            reacted.Ran();
             participation?.Dispose();
             if (fieldScope is not null)
             {
@@ -328,7 +330,14 @@ public sealed class CheckboxGroup : PartBase<CheckboxGroupState>
                 Unmount();
             }
         }
+
+        reacted.Ran();
     }
+
+    // ADR 05 Amendments 2026-12-03: a member's onBlur commit follows the group's reaction to the value it holds, which on
+    // Server runs a round trip after the toggle (CheckableFieldBehavior.GroupValueReacted).
+    private Task WhenValueReactedAsync() =>
+        observedValue is not null && !ReferenceEquals(observedValue, CurrentValue) ? reacted.NextRunAsync() : Task.CompletedTask;
 
     // CKG-ARIA-03, FFI-ALG-07: post-render, so prerendered markup keeps the label's `for` until the claim.
     private void ClaimControlId()

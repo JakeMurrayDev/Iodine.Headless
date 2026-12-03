@@ -59,6 +59,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
     private readonly string ownId;
     private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly RefreshRequests refreshes = new();
+    private readonly ValueReactionGate reacted = new();
     private FieldRootContext? fieldScope;
     private FieldItemContext? item;
     private LabelableScope? scope;
@@ -122,6 +123,10 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
 
     private bool EffectiveDisabled => (fieldScope?.Disabled ?? false) || parameters.Disabled;
 
+    // A consumer's value the value reaction has not run for yet (SyncControlledValue after the render, or HandleSync).
+    private bool ControlledReactionPending =>
+        controlled.IsControlled && (syncPending || !string.Equals(Serialized, syncedSerialized, StringComparison.Ordinal));
+
     // FLD-API-15, FLD-EDGE-10: String(value), `undefined` for null.
     private string? Serialized => controlled.IsControlled ? controlled.Value : null;
 
@@ -174,6 +179,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
 
         disposed = true;
         refreshes.AnswerAll();
+        reacted.Ran();
         Unmount();
         participation.Dispose();
         fieldScope?.RemoveListener(fieldChanged);
@@ -307,6 +313,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         if (!parameters.Enabled)
         {
             Unmount();
+            reacted.Ran();
             if (handle is { } released)
             {
                 handle = null;
@@ -331,6 +338,13 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         SyncDisabled();
         SyncFilledOnRender();
         SyncControlledValue();
+
+        // A controlled value the element does not show yet is reacted to at the report that shows it (HandleSync).
+        if (!syncPending)
+        {
+            reacted.Ran();
+        }
+
         await AttachOrUpdateAsync(element).ConfigureAwait(true);
     }
 
@@ -754,8 +768,39 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
     // FLD-FOC-02: touched, then focused released, then the onBlur commit; FLD-FRM-17 for a controlled value.
     private async Task HandleBlurAsync(FormControlReport report)
     {
+        // ADR 05 Amendments 2026-12-03: a controlled value the blur found unreacted to (its after-render runs a round trip
+        // after the edit on Server) is validated first, then the blur commits; touched and focused change at once. Read
+        // before the consumer's handler, whose own normalization of the value is the blur's recommit (FLD-FRM-17).
+        bool reactionPending = ControlledReactionPending;
         if (await consumerHandlers.RunAsync(BlurEvent, new FocusEventArgs { Type = "blur" }).ConfigureAwait(true) || fieldScope is null)
         {
+            return;
+        }
+
+        if (reactionPending && ControlledReactionPending && fieldScope.ValidationMode == ValidationMode.OnBlur)
+        {
+            using (fieldScope.Batch())
+            {
+                fieldScope.SetTouched(true);
+                fieldScope.SetFocused(this, false, EffectiveDisabled);
+            }
+
+            await reacted.NextRunAsync().ConfigureAwait(true);
+            if (disposed || fieldScope is null)
+            {
+                return;
+            }
+
+            using FieldRootContext.BatchScope reacting = fieldScope.Batch();
+            CommitBlur(report);
+
+            // The consumer's handler normalized the blurred value and its reaction ran while the commit waited: the
+            // normalized value is validated once more now, as a later render would (RunBlurRecommit).
+            if (blurPending && !syncPending && string.Equals(Serialized, syncedSerialized, StringComparison.Ordinal))
+            {
+                RunBlurRecommit(Serialized);
+            }
+
             return;
         }
 
@@ -767,8 +812,13 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
             return;
         }
 
+        CommitBlur(report);
+    }
+
+    private void CommitBlur(FormControlReport report)
+    {
         string value = report.Value ?? lastValue ?? string.Empty;
-        fieldScope.Observe(fieldScope.Validation.CommitAsync(value));
+        fieldScope!.Observe(fieldScope.Validation.CommitAsync(value));
         if (controlled.IsControlled)
         {
             blurValue = value;
@@ -835,6 +885,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
             if (controlled.IsControlled)
             {
                 RunControlledSequence(Serialized);
+                reacted.Ran();
             }
             else if (fieldScope is not null && report.Value is not null)
             {

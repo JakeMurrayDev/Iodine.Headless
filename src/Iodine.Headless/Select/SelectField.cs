@@ -36,6 +36,7 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
     private readonly IFormScope formless;
     private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly RefreshRequests refreshes = new();
+    private readonly ValueReactionGate reacted = new();
     private FieldRootContext? fieldScope;
     private IFormScope form;
     private LabelableScope? scope;
@@ -125,6 +126,7 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
 
         disposed = true;
         refreshes.AnswerAll();
+        reacted.Ran();
         Unmount();
         participation.Dispose();
         fieldScope?.RemoveListener(fieldChanged);
@@ -182,8 +184,9 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
     /// <summary>Applies a blur of the trigger.</summary>
     /// <param name="intoPopup">Whether focus moved into the popup.</param>
     /// <param name="value">The raw value an onBlur commit validates, boxed.</param>
+    /// <param name="valueVersion">The store's value counter; the commit follows the reaction to that value.</param>
     /// <returns>A task that completes when an onBlur commit has run.</returns>
-    public Task HandleBlurAsync(bool intoPopup, object? value)
+    public Task HandleBlurAsync(bool intoPopup, object? value, int valueVersion = 0)
     {
         if (fieldScope is null || intoPopup)
         {
@@ -196,14 +199,15 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
             fieldScope.SetFocused(this, false, Disabled);
         }
 
-        return fieldScope.ValidationMode == ValidationMode.OnBlur ? CommitAfterRefreshAsync(value) : Task.CompletedTask;
+        return fieldScope.ValidationMode == ValidationMode.OnBlur ? CommitAfterRefreshAsync(value, valueVersion) : Task.CompletedTask;
     }
 
     // SEL-FOC-10, SEL-FRM-03, SEL-FRM-07 (SelectRoot.tsx:303-313): a focus-out or outside-press close.
     /// <summary>Applies a close of the popup by a focus-out or an outside press.</summary>
     /// <param name="value">The raw value an onBlur commit validates, boxed.</param>
+    /// <param name="valueVersion">The store's value counter; the commit follows the reaction to that value.</param>
     /// <returns>A task that completes when an onBlur commit has run.</returns>
-    public Task HandleDismissAsync(object? value)
+    public Task HandleDismissAsync(object? value, int valueVersion = 0)
     {
         if (fieldScope is null)
         {
@@ -216,7 +220,7 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
             fieldScope.SetFocused(this, false, Disabled);
         }
 
-        return fieldScope.ValidationMode == ValidationMode.OnBlur ? CommitAfterRefreshAsync(value) : Task.CompletedTask;
+        return fieldScope.ValidationMode == ValidationMode.OnBlur ? CommitAfterRefreshAsync(value, valueVersion) : Task.CompletedTask;
     }
 
     /// <summary>Runs the work after a render: the control-id claim, the registration, the value reaction and the hidden input.</summary>
@@ -253,6 +257,7 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
             ObserveValue(valueVersion, value, filled, dirty);
         }
 
+        reacted.Ran();
         await AttachOrUpdateAsync(input).ConfigureAwait(true);
     }
 
@@ -515,8 +520,15 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
         }
     }
 
-    private async Task CommitAfterRefreshAsync(object? value)
+    private async Task CommitAfterRefreshAsync(object? value, int valueVersion)
     {
+        // ADR 05 Amendments 2026-12-03: a value the commit found unreacted to is validated first (its after-render runs a round
+        // trip after its event on Server), so the change's refresh request precedes the commit's.
+        if (observed && observedVersion < valueVersion)
+        {
+            await reacted.NextRunAsync().ConfigureAwait(true);
+        }
+
         await RefreshAsync().ConfigureAwait(true);
         if (fieldScope is not null && !disposed)
         {

@@ -399,6 +399,7 @@ public sealed class CheckboxRoot : PartBase<CheckboxRootState>
         {
             group.AddListener(groupChanged);
             fieldBehavior.GroupRefresh = group.RefreshMembersAsync;
+            fieldBehavior.GroupValueReacted = group.WhenValueReactedAsync;
         }
     }
 

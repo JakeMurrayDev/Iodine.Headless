@@ -1615,8 +1615,9 @@ export function attach(
         sync: openedByVirtualPress,
         preventScroll,
         shouldFocus() {
-          // A focus-out close this handle asked for is committed in Base UI by now; C#'s answer decides here.
-          if (open && !disposed && (closeRequested || cancelPendingFocusOutClose !== null)) {
+          // A focus-out close this handle asked for is committed in Base UI by now; C#'s answer decides here. Only a sent
+          // request holds: C# answers every one (FLT-FOC-11), and one the session dropped would never be answered.
+          if (open && !disposed && closeRequested) {
             heldInitialFocus = () => {
               if (shouldFocus()) {
                 elToFocus.focus({ preventScroll });
@@ -1639,7 +1640,7 @@ export function attach(
   // batch has already removed the open state). The popup read from the document: the batch's observer may not have run.
   const runHeldInitialFocus = (): void => {
     const held = heldInitialFocus;
-    if (held === null || closeRequested || cancelPendingFocusOutClose !== null) {
+    if (held === null || closeRequested) {
       return;
     }
     heldInitialFocus = null;

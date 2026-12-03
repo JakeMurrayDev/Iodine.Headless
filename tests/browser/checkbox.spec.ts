@@ -1,5 +1,5 @@
 import { type Locator } from '@playwright/test';
-import { test, expect, fixtureUrl, gotoFixture, type Page, type RenderMode } from './helpers';
+import { test, expect, fixtureUrl, gotoFixture, holdCircuit, type Page, type RenderMode } from './helpers';
 
 // The [L4] rows of docs/components/checkbox.md that render neither Field, Form nor CheckboxGroup, and the L4 clauses of
 // its L2 rows, on CheckboxRoot over the `button` module's hidden-input bridge and the `dom` primitive's `checked` and
@@ -1256,6 +1256,34 @@ test.describe('<Checkbox.Indicator />', () => {
       await expect(root).not.toHaveAttribute('aria-invalid');
       await container.locator('[data-submit]').click();
       await expect(container).toHaveAttribute('data-submits', '1');
+    });
+
+    // FFI-FRM-04 (the second review of ADR 05 Amendments 2026-12-03, item A): the box's blur (the submit button's press) ran
+    // the reaction its toggle's after-render owed, and the box then read as current while the render that re-registers its
+    // value was unacknowledged, so the submission skipped its read and validated the unchecked box. The circuit's messages
+    // to the page are held from the toggle's render until the page asks for the submission.
+    // Server-only: on WebAssembly C# renders before the next event, so the title passes there on the base as well.
+    test('port: a box its validator asks for, checked and submitted inside one round trip, submits its form', { tag: '@coverage' }, async ({ page, mode }) => {
+      const hold = await holdCircuit(page, {
+        from: (text) => text.includes('RenderBatch'),
+        until: (text) => text.includes('OnSubmitRequest'),
+      });
+      const fixture = await gotoCheckboxes(page, mode, 'checkbox-base-ui-form');
+      const { container, root } = checkboxCase(fixture, 'validated');
+
+      hold.arm();
+      await root.click();
+      if (mode === 'server') {
+        await hold.opened();
+      }
+      await container.locator('[data-submit]').click();
+      if (mode === 'server') {
+        await hold.released();
+      }
+
+      await expect(container).toHaveAttribute('data-submits', '1');
+      await expect(root).toHaveAttribute('data-checked', '');
+      await expect(root).not.toHaveAttribute('aria-invalid');
     });
   });
 });

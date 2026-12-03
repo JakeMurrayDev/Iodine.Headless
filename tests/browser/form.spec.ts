@@ -183,6 +183,49 @@ test.describe('Form', () => {
     await expect(email).toHaveValue('a@b.co!');
   });
 
+  // FFI-FRM-04, FLD-EVT-06 (the second review of ADR 05 Amendments 2026-12-03, item B): a submission validates each field's
+  // registration, which the after-render work writes. A keystroke the consumer applies and a submission inside one round
+  // trip found the element current (it shows the typed value), skipped the read, and validated the registration of the
+  // value before the keystroke. The circuit's messages to the page are held from the keystroke's render until the page
+  // asks for the submission.
+  // Server-only bug: on WebAssembly C# renders before the next event, so the titles pass there on the base as well.
+  for (const [title, submitter] of [
+    ['port: a controlled edit and Enter inside one round trip submit the edited value', 'enter'],
+    ['port: a controlled edit and a press of the submit button inside one round trip submit the edited value', 'button'],
+  ] as const) {
+    test(title, { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+      const hold = await holdCircuit(page, {
+        from: (text) => text.includes('RenderBatch'),
+        until: (text) => text.includes('OnSubmitRequest'),
+      });
+      const fixture = await gotoForm(page, mode, 'form-submit');
+      const scope = fixture.locator('[data-case="controlled"]');
+      const code = scope.getByTestId('code');
+      await code.click();
+      await code.pressSequentially('ab');
+      await expect(code).toHaveValue('ab');
+      await settle(fixture);
+
+      hold.arm();
+      await code.press('c');
+      if (mode === 'server') {
+        await hold.opened();
+      }
+      if (submitter === 'enter') {
+        await code.press('Enter');
+      } else {
+        await scope.locator('#controlled-submitter').click();
+      }
+      if (mode === 'server') {
+        await hold.released();
+      }
+
+      await expect(scope).toHaveAttribute('data-submits', '1');
+      await expect(scope).toHaveAttribute('data-validated', 'abc');
+      await expect(code).not.toHaveAttribute('aria-invalid');
+    });
+  }
+
   // FRM-EVT-01, FRM-DOM-01 (the field and form audit's F6): before the form module attaches, the prerendered form (with
   // `novalidate`) is live HTML. The runtime is held (the circuit's negotiation on Server, the runtime's WebAssembly binaries
   // on WebAssembly) while blazor.web.js and the initializers load; Enter must not submit the form natively, which would

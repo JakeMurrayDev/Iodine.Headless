@@ -2,6 +2,7 @@ using System.Text.Json;
 using Bunit;
 using Iodine.Headless.Interop;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.JSInterop;
 
@@ -193,6 +194,172 @@ public sealed class FieldControlCommitOrderTests : IDisposable
         dispatcher.RunPending();
     });
 
+    // The second review of ADR 05 Amendments 2026-12-03, item B: a form's submission validates each field's registration,
+    // which the after-render work writes. A submission right after a controlled edit and its blur (the submit button's
+    // press) found the element current and skipped its read, and validated the registration of the value before the edit.
+    [Fact(DisplayName = "port: a controlled edit and a blur right before a submission have the edited value validated")]
+    [Trait("Requirement", "FFI-FRM-04")]
+    [Trait("Requirement", "FLD-EVT-06")]
+    public void A_controlled_edit_and_a_blur_right_before_a_submission_have_the_edited_value_validated() => dispatcher.Run(() =>
+    {
+        FieldRootContext field = Field(ValidationMode.OnSubmit, value => value is string { Length: < 3 } ? "short" : null);
+        FieldControlBehavior control = Mount(field, string.Empty);
+        SetValue(control, "ab");
+        Report("input", "ab", 1);
+        AfterRender(control);
+
+        // The last keystroke, then the submit button's press (the input's blur) before that keystroke's render.
+        SetValue(control, "abc");
+        Report("input", "abc", 2);
+        Report("blur", "abc");
+        validated.Clear();
+        Submit(control, field);
+
+        Assert.Equal(["abc"], validated);
+        Assert.NotEqual(false, field.State.Valid);
+    });
+
+    // Item B without a blur: Enter submits the form, so no commit-starting event ran the reaction the after-render owes.
+    [Fact(DisplayName = "port: a controlled edit right before Enter submits its form has the edited value validated")]
+    [Trait("Requirement", "FFI-FRM-04")]
+    [Trait("Requirement", "FLD-KEY-04")]
+    public void A_controlled_edit_right_before_Enter_submits_its_form_has_the_edited_value_validated() => dispatcher.Run(() =>
+    {
+        FieldRootContext field = Field(ValidationMode.OnSubmit, value => value is string { Length: < 3 } ? "short" : null);
+        FieldControlBehavior control = Mount(field, string.Empty);
+        SetValue(control, "ab");
+        Report("input", "ab", 1);
+        AfterRender(control);
+
+        SetValue(control, "abc");
+        Report("input", "abc", 2);
+        Report(new FormControlReport
+        {
+            Type = "keydown",
+            Value = "abc",
+            Validity = NativeValidity.Default,
+            SameForm = true,
+            Event = new EventSnapshot { Kind = EventKind.KeyboardEvent, Type = "keydown", Key = "Enter", Code = "Enter", Target = new EventTargetInfo { TagName = "INPUT" } },
+        });
+        validated.Clear();
+        Submit(control, field);
+
+        Assert.Equal(["abc"], validated);
+        Assert.NotEqual(false, field.State.Valid);
+    });
+
+    // The second review of ADR 05 Amendments 2026-12-03, item 1b: a blur whose input does not show the consumer's value yet
+    // (the consumer rewrote the edit) commits once a refresh has written it. A refocus and an edit inside that wait changed
+    // the value, and the commit then validated the rewritten value the edit had superseded. Base UI: change("A"),
+    // commit("A") (short), then change("AB") revalidates: valid.
+    [Fact(DisplayName = "port: a rewritten edit, its blur, a refocus and an edit before the blur's refresh answers end on the edit's revalidation")]
+    [Trait("Requirement", "FLD-EVT-06")]
+    [Trait("Requirement", "FFI-FRM-05")]
+    public void A_rewritten_edit_its_blur_a_refocus_and_an_edit_before_the_refresh_end_on_the_edit_revalidation() => dispatcher.Run(() =>
+    {
+        FieldRootContext field = Field(ValidationMode.OnBlur, value => value is string { Length: < 3 } ? "short" : null);
+        FieldControlBehavior control = Mount(field, string.Empty);
+
+        // The user types "a" and the consumer stores "A"; the blur comes while the input still shows "a".
+        Report("focus", string.Empty);
+        SetValue(control, "A");
+        Report("input", "a", 1);
+        Report("blur", "a");
+        Report("focus", "a");
+        SetValue(control, "AB");
+        Report("input", "ab", 2);
+        AfterRender(control);
+        Report("sync", "AB", LastRevision());
+
+        Assert.DoesNotContain("A", validated);
+        Assert.NotEqual(false, field.State.Valid);
+    });
+
+    // The second review of ADR 05 Amendments 2026-12-03, item C (kept): ValueChanged is waited for up to its synchronous part,
+    // so a binding callback that assigns the value after an await has not applied it when the control compares, and the
+    // edit is rolled back at once, as React reverts a controlled input whose onChange did not set the value synchronously.
+    // The assignment, when it comes, is the consumer's value. A consumer assigns the bound value before any await.
+    [Fact(DisplayName = "port: a binding callback that assigns the value after an await has the edit rolled back at once")]
+    [Trait("Requirement", "FLD-API-15")]
+    [Trait("Requirement", "EVD-ALG-03")]
+    public void A_binding_callback_that_assigns_after_an_await_has_the_edit_rolled_back_at_once() => dispatcher.Run(() =>
+    {
+        TaskCompletionSource assigned = new();
+        FieldRootContext field = Field(ValidationMode.OnBlur, _ => null);
+        FieldControlBehavior? control = null;
+        EventCallback<string?> valueChanged = EventCallback.Factory.Create<string?>(this, async value =>
+        {
+            await assigned.Task;
+            SetValue(control!, value);
+        });
+        control = Mount(field, string.Empty, Parameters(valueChanged: valueChanged));
+
+        Report("input", "a", 1);
+        Assert.Contains(host.UpdateOptions(), json => FieldTestContext.Parse(json).Control?.Rollback == true);
+
+        assigned.SetResult();
+        dispatcher.RunPending();
+        AfterRender(control);
+        Assert.True(field.State.Dirty);
+    });
+
+    // The second review of ADR 05 Amendments 2026-12-03, item D: the consumer's oninput, onblur and onkeydown handlers, waited
+    // for up to their synchronous part, had a throw there sent to the boundary while the control's work went on (the edit's
+    // change, the blur's commit, Enter's commit). Awaited whole before, the throw failed the report's work; ADR 05
+    // Amendments 2026-12-01 has a callback that throws fail its request, and Base UI's merged handler stops at the throw.
+    [Theory(DisplayName = "port: a consumer $handler handler that throws stops the control's work after it")]
+    [InlineData("oninput")]
+    [InlineData("onblur")]
+    [InlineData("onkeydown")]
+    [Trait("Requirement", "FLD-EVT-09")]
+    [Trait("Requirement", "EVD-ALG-03")]
+    [Trait("Coverage", "review-2026-12-03-F11-second")]
+    public void A_consumer_handler_that_throws_stops_the_control_work_after_it(string handler) => dispatcher.Run(() =>
+    {
+        List<string> failures = [];
+        FieldRootContext field = Field(handler == "oninput" ? ValidationMode.OnChange : ValidationMode.OnBlur, _ => null);
+        object throwing = handler switch
+        {
+            "oninput" => Throwing<ChangeEventArgs>(),
+            "onblur" => Throwing<FocusEventArgs>(),
+            _ => Throwing<KeyboardEventArgs>(),
+        };
+        FieldControlBehavior control = new("Input", "own-1", new DefaultFormScope(), runtime, NullLogger.Instance, () => { }, RefreshOrderHost.Inline, exception =>
+        {
+            failures.Add(exception.Message);
+            return Task.CompletedTask;
+        });
+        control.Initialize(field, null);
+        control.SetParameters(Parameters(attributes: new Dictionary<string, object> { [handler] = throwing }), null);
+        AfterRender(control);
+        validated.Clear();
+
+        Report("focus", string.Empty);
+        switch (handler)
+        {
+            case "oninput":
+                Report("input", "x", 1);
+                break;
+            case "onblur":
+                Report("blur", string.Empty);
+                break;
+            default:
+                Report(new FormControlReport
+                {
+                    Type = "keydown",
+                    Value = string.Empty,
+                    Validity = NativeValidity.Default,
+                    Event = new EventSnapshot { Kind = EventKind.KeyboardEvent, Type = "keydown", Key = "Enter", Code = "Enter", Target = new EventTargetInfo { TagName = "INPUT" } },
+                });
+                break;
+        }
+
+        Assert.Equal(["consumer"], failures);
+        Assert.Empty(validated);
+        Assert.False(field.State.Touched);
+        Assert.False(field.State.Dirty);
+    });
+
     private FieldRootContext Field(ValidationMode mode, Func<object?, FieldValidationResult?> verdict)
     {
         FieldRootContext field = new("base-ui-1", new DefaultFormScope(), TimeProvider.System, RefreshOrderHost.Inline, _ => Task.CompletedTask);
@@ -204,15 +371,35 @@ public sealed class FieldControlCommitOrderTests : IDisposable
         return field;
     }
 
-    private FieldControlBehavior Mount(FieldRootContext field, string value)
+    private static FieldControlParameters Parameters(EventCallback<string?> valueChanged = default, IReadOnlyDictionary<string, object>? attributes = null) =>
+        new(null, false, false, null, valueChanged, default, null, null, attributes, true);
+
+    private FieldControlBehavior Mount(FieldRootContext field, string value, FieldControlParameters? parameters = null)
     {
         FieldControlBehavior control = new("Input", "own-1", new DefaultFormScope(), runtime, NullLogger.Instance, () => { }, RefreshOrderHost.Inline, _ => Task.CompletedTask);
         SetValue(control, value);
         control.Initialize(field, null);
-        control.SetParameters(new FieldControlParameters(null, false, false, null, default, default, null, null, null, true), null);
+        control.SetParameters(parameters ?? Parameters(), null);
         AfterRender(control);
         validated.Clear();
         return control;
+    }
+
+    // A consumer handler that throws before any await.
+    private EventCallback<T> Throwing<T>() => EventCallback.Factory.Create<T>(this, (Action<T>)(_ => throw new InvalidOperationException("consumer")));
+
+    // A Server submission (Form.HandleSubmitAsync): a field whose control may be behind is read first, and that read's answer
+    // comes after the browser acknowledged every earlier render, so the render's after-render work runs before it; then
+    // every field validates.
+    private void Submit(FieldControlBehavior control, FieldRootContext field)
+    {
+        if (((IFieldEntryControl)field).MayBeBehind)
+        {
+            AfterRender(control);
+        }
+
+        _ = field.Validate();
+        dispatcher.RunPending();
     }
 
     // The consumer's value as a parameter set brings it.

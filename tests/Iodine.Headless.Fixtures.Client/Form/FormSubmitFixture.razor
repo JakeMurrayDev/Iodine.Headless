@@ -8,7 +8,9 @@
     through a submit listener it adds to each form (the submitter and defaultPrevented of every submit event; it stops the
     navigation itself). `onsubmit`: OnSubmit only, so the submission is re-issued with requestSubmit(submitter), and the
     email OnSubmit last received as data-validated (the field and form audit's F5: the value the re-issue posts);
-    `vetoed`: OnSubmit calls PreventNativeSubmit(); `form-submit`: OnFormSubmit, whose values show as data-values.
+    `vetoed`: OnSubmit calls PreventNativeSubmit(); `form-submit`: OnFormSubmit, whose values show as data-values;
+    `controlled`: a Field.Control bound with `@bind-Value` whose field asks for three characters, in a form whose OnSubmit
+    counts its submissions and records the value (the second review of ADR 05 Amendments 2026-12-03, item B).
 *@
 <FixtureContainer Name="form-submit" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync">
     <button type="button" data-sync-button @onclick="() => Sync++">Sync</button>
@@ -37,6 +39,15 @@
             <button id="form-submitter" type="submit">Submit</button>
         </Form>
     </div>
+
+    <div data-case="controlled" data-submits="@controlledSubmits" data-validated="@controlledValidated">
+        <Form @ref="controlledForm" OnSubmit="CountControlled" data-testid="form">
+            <FieldRoot Name="code" Validate="AtLeastThree">
+                <FieldControl @ref="controlledControl" @bind-Value="code" data-testid="code" />
+            </FieldRoot>
+            <button id="controlled-submitter" type="submit">Submit</button>
+        </Form>
+    </div>
 </FixtureContainer>
 
 @code {
@@ -49,9 +60,14 @@
     private string? validated;
     private int vetoedSubmits;
     private string values = string.Empty;
+    private Form? controlledForm;
+    private FieldControl? controlledControl;
+    private string? code = string.Empty;
+    private int controlledSubmits;
+    private string? controlledValidated;
 
     /// <inheritdoc />
-    protected override IEnumerable<object?> Parts => [onSubmitForm, onSubmitControl, vetoedForm, formSubmitForm, formSubmitControl];
+    protected override IEnumerable<object?> Parts => [onSubmitForm, onSubmitControl, vetoedForm, formSubmitForm, formSubmitControl, controlledForm, controlledControl];
 
     private void Count(FormSubmitEventArgs args)
     {
@@ -67,4 +83,14 @@
 
     private void Record(FormSubmitEventArgs args) =>
         values = string.Join(",", args.Values.Select(pair => $"{pair.Key}={pair.Value}"));
+
+    private void CountControlled(FormSubmitEventArgs args)
+    {
+        controlledSubmits++;
+        controlledValidated = args.Values.TryGetValue("code", out object? value) ? value as string : null;
+        args.PreventNativeSubmit();
+    }
+
+    private static ValueTask<FieldValidationResult?> AtLeastThree(FieldValidationArguments args) =>
+        ValueTask.FromResult<FieldValidationResult?>(args.Value is string { Length: >= 3 } ? null : "short");
 }

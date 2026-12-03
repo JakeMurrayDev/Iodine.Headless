@@ -71,6 +71,41 @@ public sealed class CheckableRefreshOrderTests : IDisposable
         Assert.Contains(true, host.Validated);
     });
 
+    // The second review of ADR 05 Amendments 2026-12-03, item A: the blur ran the reaction the after-render owed, which recorded
+    // the checked state the element was compared against, so the element read as current while the render that writes the
+    // hidden input's `checked` was still unacknowledged. A Server submission right after (the blur is the submit button's
+    // press) then skipped its read and validated the hidden input's state from before the toggle (a required box's
+    // valueMissing). The element is current once the after-render of the render that writes it has run.
+    [Theory(DisplayName = "port: a $part's toggle and its blur before the render leave a submission's read in place")]
+    [InlineData("checkbox")]
+    [InlineData("switch")]
+    [Trait("Requirement", "FFI-FRM-04")]
+    [Trait("Requirement", "CHK-FRM-11")]
+    [Trait("Requirement", "SWT-FRM-11")]
+    [Trait("Coverage", "review-2026-12-03-F11-second")]
+    public void A_toggle_and_its_blur_before_the_render_leave_a_submission_read_in_place(string part) => host.Dispatcher.Run(() =>
+    {
+        FieldRootContext field = host.Field(ValidationMode.OnSubmit, _ => null);
+        CheckableFieldBehavior control = new("root-1", new DefaultFormScope(), host.JSRuntime, () => { }, RefreshOrderHost.Inline, _ => Task.CompletedTask);
+        control.Initialize(field, null, itemDisablesControl: part == "checkbox");
+        control.SetParameters(Parameters(false), null);
+        _ = control.AfterRenderAsync(s_root, "root-1", "root-1", s_input, "input-1");
+        IFieldEntryControl entry = field;
+
+        // The user checks the box; the render that writes the hidden input's `checked` has not been acknowledged.
+        control.SetValue(true, CheckableFieldBehavior.Box(true));
+        Assert.True(entry.MayBeBehind);
+
+        // Focus moves to the submit button.
+        host.Blur();
+        Assert.True(entry.MayBeBehind);
+
+        // The render's acknowledgement runs its after-render work.
+        _ = control.AfterRenderAsync(s_root, "root-1", "root-1", s_input, "input-1");
+        host.Dispatcher.RunPending();
+        Assert.False(entry.MayBeBehind);
+    });
+
     private static CheckableFieldParameters Parameters(bool isChecked) => new(
         Name: null,
         Disabled: false,

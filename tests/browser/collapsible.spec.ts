@@ -39,6 +39,23 @@ async function settle(fixture: Locator): Promise<void> {
   await expect(fixture).toHaveAttribute('data-sync', String(before + 1));
 }
 
+/**
+ * Presses `press` and waits until the panel's opening transition has ended: the state Base UI's wait for
+ * `--collapsible-panel-height: auto` implies, as its press renders the open synchronously. The closed kept-mounted panel
+ * already renders `auto`, so a wait for `auto` alone can return before the open batch lands (the investigation of
+ * 2026-12-03, `_qa-notes.md`).
+ */
+async function awaitOpeningTransition(container: Locator, press: () => Promise<void>): Promise<void> {
+  await container.evaluate((node) => {
+    node.dataset.openingEnded = 'false';
+    node.addEventListener('transitionend', () => {
+      node.dataset.openingEnded = 'true';
+    }, { once: true });
+  });
+  await press();
+  await expect(container).toHaveAttribute('data-opening-ended', 'true');
+}
+
 function collapsibleCase(fixture: Locator, name: string) {
   const container = fixture.locator(`[data-case="${name}"]`);
   return {
@@ -821,7 +838,7 @@ test.describe('<Collapsible.Panel />', () => {
       const fixture = await gotoCollapsible(page, mode, 'collapsible-reattach', { animations: true });
       const { container, trigger, panel, external: toggle } = collapsibleCase(fixture, 'transition-user-opened');
 
-      await trigger.click();
+      await awaitOpeningTransition(container, () => trigger.click());
       // The height switches to auto once the opening transition ends (COL-ANI-07).
       await expect.poll(() => panel.evaluate((node) => node.style.getPropertyValue('--collapsible-panel-height'))).toBe('auto');
       await expect(panel).toHaveAttribute('data-open');
@@ -865,9 +882,12 @@ test.describe('<Collapsible.Panel />', () => {
         observer.observe(element, { attributes: true, attributeFilter: ['data-open'] });
       });
 
-      await trigger.click();
+      await awaitOpeningTransition(container, () => trigger.click());
       await expect.poll(() => panel.evaluate((element) => element.style.getPropertyValue('--collapsible-panel-height'))).toBe('auto');
       await expect(panel).toHaveAttribute('data-open');
+      await container.evaluate((node) => {
+        node.dataset.transitionRuns = '0';
+      });
 
       await toggle.click();
       await expect(panel).toHaveCount(0);

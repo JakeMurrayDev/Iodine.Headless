@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/menubar/page.mdx` |
 | Prefix | `MBR` |
 | Status | implemented |
-| Revised | 2026-12-01 |
+| Revised | 2026-12-03 |
 | Builds on | [menu](menu.md) |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [button-behavior](../architecture/button-behavior.md), [composite-and-list-navigation](../architecture/composite-and-list-navigation.md), [floating-and-positioning](../architecture/floating-and-positioning.md), [popup-store-and-handles](../architecture/popup-store-and-handles.md), [transitions-and-mounting](../architecture/transitions-and-mounting.md) |
@@ -480,7 +480,7 @@ Server rows as built (2026-11-11, M5 track 8, [issue 195](https://github.com/Jak
 - MBR-PTR-01 — "C#-origin consumer vetoes": the press from the `mousedown`.
 - MBR-DIS-05, MBR-PTR-06 — "A popup element the opening render creates": the touch lock waits for the positioned popup, and the hover highlight for the bar's option and the popup's initial focus.
 - MBR-STA-02..04 and DOM-03 are met earlier than Base UI's on both modes (the flag is set in C#'s commit path): a fidelity note, not a row.
-- MBR-EVT-01, MBR-PTR-09 — their own row (added 2026-11-25, M6 track 10, [issue 367](https://github.com/JakeMurrayDev/Iodine.Headless/issues/367); design point 10-363a (1), chosen by the user 2026-11-25): a click-opened bar menu shows before its popup takes its initial focus (32–47/463–469/1,269–1,288 ms at 0/50/150 ms added one way); a sibling hover or a backdrop press in that window closes it with `trigger-focus`. Amended 2026-11-27 ([issue 367](https://github.com/JakeMurrayDev/Iodine.Headless/issues/367); design point 10-367a (1), chosen by the user 2026-11-27; ADR 04 Amendments 2026-11-27): the trigger's blur close is held until the popup's focus manager arms, so a sibling hover leaves the close to `sibling-open` and a backdrop press closes with `outside-press`, at the arm (18–25/407–425/1,240–1,245 ms after the press); the window stays (39–67/436–471/1,270–1,279 ms).
+- MBR-EVT-01, MBR-PTR-09 — their own row (added 2026-11-25, M6 track 10, [issue 367](https://github.com/JakeMurrayDev/Iodine.Headless/issues/367); design point 10-363a (1), chosen by the user 2026-11-25): a click-opened bar menu shows before its popup takes its initial focus (32–47/463–469/1,269–1,288 ms at 0/50/150 ms added one way); a sibling hover or a backdrop press in that window closes it with `trigger-focus`. Amended 2026-11-27 ([issue 367](https://github.com/JakeMurrayDev/Iodine.Headless/issues/367); design point 10-367a (1), chosen by the user 2026-11-27; ADR 04 Amendments 2026-11-27): the trigger's blur close is held until the popup's focus manager arms, so a sibling hover leaves the close to `sibling-open` and a backdrop press closes with `outside-press`, at the arm (18–25/407–425/1,240–1,245 ms after the press); the window stays (39–67/436–471/1,270–1,279 ms). Note 2026-12-03 (ADR 01 Amendments 2026-12-03, the audit's test forensics F8): the window is eight one-way legs (9–56/433–451/1,235–1,265 ms). A backdrop press is judged at the popup's floating attach since 2026-12-01, two legs before the focus manager's arm, so its close lands 14–36/288–333/894–926 ms after the press, ten legs after the menu's insertion; the relaxation titles assert both under their ceilings at 150 ms.
 
 ## 10. Positioning
 

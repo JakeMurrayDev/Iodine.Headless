@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/checkbox/page.mdx` |
 | Prefix | `CHK` |
 | Status | implemented |
-| Revised | 2026-11-23 |
+| Revised | 2026-12-03 |
 | Builds on | none |
 | Derived by | [checkbox-group](checkbox-group.md) (composes `Checkbox.Root` as its members and parent) |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [button-behavior](../architecture/button-behavior.md), [field-and-form-infrastructure](../architecture/field-and-form-infrastructure.md), [transitions-and-mounting](../architecture/transitions-and-mounting.md), [shared-utilities](../architecture/shared-utilities.md) |
@@ -551,6 +551,7 @@ Mechanism: [FFI](../architecture/field-and-form-infrastructure.md). This section
   Source: `checkbox/root/CheckboxRoot.tsx:184-193`, `internals/useValueChanged.ts:10-16`; see [UTL-STA-36](../architecture/shared-utilities.md). Test: [L2] `CheckboxRoot.test.tsx` "revalidates when a controlled value changes externally".
 - **CHK-FRM-11** — MUST. In validation mode `onBlur`, blurring the root MUST run a full validation of the hidden input's current `checked` (native constraints then `validate`); changing the value alone MUST NOT mark the field invalid.
   Source: `checkbox/root/CheckboxRoot.tsx:316-318`; see [FFI-FRM-03](../architecture/field-and-form-infrastructure.md). Test: [L2] `CheckboxRoot.test.tsx` "prop: validationMode=onBlur", "[data-valid]". Docs: CHANGELOG.md v1.8.0 "Fix controlled blur validation and stale filled state".
+  Port note 2026-12-03 (the field and form audit's F11, 2026-12-01; a fidelity fix, FFI-FRM-03's note of this date): a toggle's change validation and the blur's commit, both waiting on one refresh, resumed newest first on WebAssembly, so the toggle's revalidate pass ran after the commit and cleared its error; they now run in request order (`CheckableFieldBehavior`, which Switch and Radio share). Test (added): [L2] `CheckableRefreshOrderTests` "port: a $part's toggle and its blur's commit that wait on one refresh keep the commit's verdict" (`checkbox` and `switch`; red on `main`).
 - **CHK-FRM-12** — MUST. In validation mode `onSubmit`, after the first submit every toggle MUST re-validate (so a required box flips between invalid and valid as it is toggled off and on).
   Source: `field/root/FieldRoot.tsx:88-92`, `field/root/useFieldValidation.ts:356-364`. Test: [L2] `CheckboxRoot.test.tsx` "prop: validationMode=onSubmit".
   Port note 2026-10-23 (M2 track 6): green at L2 (`CheckboxFormTests`) and L4 (`checkbox.spec.ts`).

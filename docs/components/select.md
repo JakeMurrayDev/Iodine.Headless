@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/select/page.mdx` |
 | Prefix | `SEL` |
 | Status | implemented |
-| Revised | 2026-12-02 |
+| Revised | 2026-12-03 |
 | Builds on | none |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [button-behavior](../architecture/button-behavior.md), [field-and-form-infrastructure](../architecture/field-and-form-infrastructure.md), [composite-and-list-navigation](../architecture/composite-and-list-navigation.md), [floating-and-positioning](../architecture/floating-and-positioning.md), [popup-store-and-handles](../architecture/popup-store-and-handles.md), [transitions-and-mounting](../architecture/transitions-and-mounting.md), [shared-utilities](../architecture/shared-utilities.md) |
@@ -1278,6 +1278,7 @@ Select registers with the enclosing field as described in FFI §6.3 (Table A/B/C
 - **SEL-FRM-07** — MUST. In `onBlur` mode the current value is committed (`validation.commit(value)`, FFI-FRM-03) at the same boundaries that mark the field touched (SEL-FRM-03): trigger blur outside the positioner, and `focus-out`/`outside-press` closes.
   Source: `select/trigger/SelectTrigger.tsx:169-171`, `select/root/SelectRoot.tsx:310-312`. Test: [L4] `SelectRoot.test.tsx` "prop: validationMode=onBlur", "prop: validate", "validates when the popup is blurred", "passes raw value to validate when itemToStringValue is provided".
   Port note 2026-12-02 (the sweep of the fire-and-forget calls; ADR 05 Amendments 2026-12-02, ADR 16 rule 8): the trigger's blur report and the Root's dismissal ran the onBlur commit in discarded tasks, so a `Validate` that threw was lost; it now reaches the error boundary. [L2] `SelectReportFailureTests.razor` "port: a Validate that throws on the trigger's blur in onBlur mode reaches the error boundary".
+  Port note 2026-12-03 (the field and form audit's F11, 2026-12-01; a fidelity fix, FFI-FRM-03's note of this date): a selection's change validation (SEL-EVT-13) and the trigger's blur commit, both waiting on one refresh, resumed newest first on WebAssembly, so the change's revalidate pass ran after the commit and cleared its error; they now run in request order. Test (added): [L2] `SelectRefreshOrderTests` "port: a selection and the trigger's blur commit that wait on one refresh keep the commit's verdict" (red on `main`).
 - **SEL-FRM-08** — MUST. Native constraint validation uses the hidden input: with `required` and no selection the input reports `valueMissing`, so a `Form` submission is blocked, `Field.Error match="valueMissing"` renders, the trigger gets `aria-invalid="true"` and is focused (FFI-FOC-01); selecting a value then revalidates (SEL-FRM-06).
   Source: `select/root/SelectRoot.tsx:576`. Test: [L4] `SelectRoot.test.tsx` "triggers native HTML validation on submit", "revalidates immediately after form submission errors", "prop: validateMode=onSubmit".
 - **SEL-FRM-09** — MUST. A `Form.errors` entry for the effective name marks the field invalid (`aria-invalid` on the trigger, error rendered) until the value changes (FFI-FRM-25/26).

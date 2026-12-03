@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/otp-field/page.mdx` |
 | Prefix | `OTP` |
 | Status | implemented |
-| Revised | 2026-12-02 |
+| Revised | 2026-12-03 |
 | Builds on | none (`OTPField.Separator` is a re-export of the standalone [separator](separator.md)) |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [field-and-form-infrastructure](../architecture/field-and-form-infrastructure.md), [composite-and-list-navigation](../architecture/composite-and-list-navigation.md), [shared-utilities](../architecture/shared-utilities.md) |
@@ -642,6 +642,7 @@ Mechanism: [FFI](../architecture/field-and-form-infrastructure.md) (§6 tables A
   Port note 2026-11-20 (M6 track 7, issue 278): green at L4 on both modes, "validates the latest value only after focus leaves the OTP field in onBlur mode": the module reports a blur only when focus leaves the root.
 - **OTP-FRM-10** — MUST. In `validationMode="onBlur"`, when focus leaves the root (OTP-FOC-07 boundary) the component MUST commit the current normalized value to field validation (`validation.commit(value)`); in other modes leaving the root only marks touched and clears `focused`.
   Source: `otp-field/root/OTPFieldRoot.tsx:295-297`; FFI-FRM-03. Test: [L4] `OTPFieldRoot.test.tsx` "validates the latest value only after focus leaves the OTP field in onBlur mode".
+  Port note 2026-12-03 (the field and form audit's F11, 2026-12-01; a fidelity fix, FFI-FRM-03's note of this date): an edit's change validation and the commit when focus leaves the field, both waiting on one refresh, resumed newest first on WebAssembly, so the change's revalidate pass ran after the commit and cleared its error; they now run in request order. Test (added): [L2] `OtpFieldRefreshOrderTests` "port: an edit and the focus leaving the field that wait on one refresh keep the commit's verdict" (red on `main`).
 - **OTP-FRM-11** — MUST. A native `Field.Label` MUST get `for` equal to slot 0's id (the control id), so clicking it focuses slot 0 natively; the group's `aria-labelledby` is the label id (OTP-ARIA-03) and slots inherit it (OTP-ARIA-06).
   Source: `otp-field/root/OTPFieldRoot.tsx:124,145`; FFI-ARIA-04. Test: [L2] `OTPFieldRoot.test.tsx` "associates Field.Label with the first slot"; `OTPFieldInput.test.tsx` "applies the Field label to every slot".
 - **OTP-FRM-12** — MUST. `Field.Description`/`Field.Error` ids MUST appear in the root's `aria-describedby` (merged with the consumer's) and in the hidden input's, and MUST NOT appear on slots (OTP-ARIA-05/10/11).

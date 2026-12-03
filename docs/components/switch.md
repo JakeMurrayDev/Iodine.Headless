@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/switch/page.mdx` |
 | Prefix | `SWT` |
 | Status | implemented |
-| Revised | 2026-11-23 |
+| Revised | 2026-12-03 |
 | Builds on | none |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [button-behavior](../architecture/button-behavior.md), [field-and-form-infrastructure](../architecture/field-and-form-infrastructure.md), [shared-utilities](../architecture/shared-utilities.md) |
@@ -462,6 +462,7 @@ Mechanism: [FFI](../architecture/field-and-form-infrastructure.md). This section
   Source: `switch/root/SwitchRoot.tsx:100-105`, `internals/useValueChanged.ts:10-16`. Test: [L2] `SwitchRoot.test.tsx` "revalidates when a controlled value changes externally".
 - **SWT-FRM-11** — MUST. In validation mode `onBlur`, blurring the root MUST run a full validation of the hidden input's current `checked` (native constraints then `validate`); changing the value alone MUST NOT mark the field invalid.
   Source: `switch/root/SwitchRoot.tsx:139-141`. Test: [L2] `SwitchRoot.test.tsx` "prop: validationMode=onBlur". Docs: CHANGELOG v1.8.0 "Fix controlled blur validation and stale filled state".
+  Port note 2026-12-03 (the field and form audit's F11, 2026-12-01; a fidelity fix, FFI-FRM-03's note of this date): as CHK-FRM-11's note of this date (`CheckableFieldBehavior`). Test (added): [L2] `CheckableRefreshOrderTests` "port: a $part's toggle and its blur's commit that wait on one refresh keep the commit's verdict" (`switch`; red on `main`).
 - **SWT-FRM-12** — MUST. In validation mode `onSubmit`, after the first submit every toggle MUST re-validate (so a required switch flips between invalid and valid as it is toggled off and on).
   Source: `field/root/FieldRoot.tsx:88-92`, `field/root/useFieldValidation.ts:356-364`. Test: [L2] `SwitchRoot.test.tsx` "prop: validationMode=onSubmit".
 - **SWT-FRM-13** — MUST. On every change of `checked`, any external `Form` error registered under the effective name MUST be cleared (removing `aria-invalid` and the `Field.Error` content).

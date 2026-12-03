@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/input/page.mdx` |
 | Prefix | `INP` |
 | Status | implemented |
-| Revised | 2026-12-01 |
+| Revised | 2026-12-03 |
 | Builds on | [field](field.md) (`Field.Control`) |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [field-and-form-infrastructure](../architecture/field-and-form-infrastructure.md), [shared-utilities](../architecture/shared-utilities.md) |
@@ -74,6 +74,7 @@ Input has a single part and renders a single element. Typical compositions:
 - **INP-API-01** — MUST. The element MUST be consumer-owned (controlled) in any render in which `value` is not `undefined`: the `value` attribute/property is set from the prop and user edits are reported through `onValueChange` only, never written to field state directly (FLD-EVT-06). The determination is made per render, not latched at first render (§14, §16). Port: relaxed (ADR 05 Amendments item 1).
   Source: `field/control/FieldControl.tsx:74,122,130-132`, `input/Input.tsx:29-32`; see FLD-API-15, FLD-STA-12. Test: [L2] `FieldControl.test.tsx` "validates once when a controlled value is changed by the user", "renders once per keystroke for controlled input changes".
   Port note 2026-10-22 (ADR 05 Amendments 2026-10-18 item 1; ADR 08 Amendments 2026-10-22): `Value` is `string?` with `ValueChanged`. Whether the part is controlled is fixed by the first parameter set (`Controlled<string?>`). From attach the `form` module shows the consumer's value and re-asserts it after an edit the consumer does not apply (ADR 04 Amendments 2026-10-22, chosen by the user 2026-10-22). On Server that revert lands a round trip later (ADR 01 relaxation row for FLD-API-15).
+  Port note 2026-12-03 (the second review of ADR 05 Amendments 2026-12-03, item C; FLD-API-15's note of this date): `ValueChanged` is waited for up to its synchronous part, so a binding callback that assigns the value after an `await` has the edit rolled back at once. Assign the bound value before any `await`, or the text snaps back and keys typed meanwhile can be lost.
 - **INP-API-02** — MUST. When `value` is `undefined`, `defaultValue` MUST be forwarded as the element's default value (the browser owns the live value). A later change of `defaultValue` MUST be forwarded without any warning and MUST recompute `filled` from the element's *current* value, keeping a user-edited value (FFI-EDGE-06).
   Source: `field/control/FieldControl.tsx:43,89-94,122`, `input/Input.tsx:25-28`; see [FFI-EDGE-06](../architecture/field-and-form-infrastructure.md); see FLD-API-16. Test: [L2] `FieldControl.test.tsx` "forwards a changing defaultValue without warning", "keeps filled state from the edited value when defaultValue changes".
 - **INP-API-03** — MUST. `onValueChange` MUST receive the element's new value as a string (`event.currentTarget.value`) as its first argument and a change-event-details object (§3.2) as its second. Full firing rules are in §7.

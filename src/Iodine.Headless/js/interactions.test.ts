@@ -21,8 +21,10 @@ import {
   clearSessionOpenEvent,
   COLLAPSED_REOPEN_KEY,
   noteCloseRequest,
+  noteDroppedClose,
   noteInitialFocusArmed,
   resetInteractionsForTest,
+  subscribeCloseSettled,
   type CollapsedReopen,
   setSessionPositionReference,
   type SessionNode,
@@ -1559,9 +1561,43 @@ describe('useDismiss', () => {
       expect(popup.open).toBe(true);
       expect(popup.changes).toHaveLength(0);
 
-      release();
+      // The other close's answer says it was canceled (the trigger guards' answer, the focus manager's).
+      release(false);
       expect(popup.open).toBe(false);
       expect(popup.changes.map((change) => change.details.reason)).toEqual(['escape-key']);
+    });
+
+    // A dropped close whose replay sends nothing (its handle left, or its close was already requested) gives way to the
+    // next one, and the listeners waiting on the drops (a held initial focus) hear the settle again.
+    it('port: a dropped close whose replay sends nothing gives way to the next dropped close', { tags: ['coverage'] }, () => {
+      const { popup } = renderApp({ escapeKey: true });
+      const session = getSession(popup.token)!;
+      const release = claimSessionClose(session)!;
+      const settled = vi.fn();
+      subscribeCloseSettled(session, settled);
+      const gone = vi.fn();
+      noteDroppedClose(session, gone);
+
+      keyDown(document.body);
+      release(false);
+
+      expect(gone).toHaveBeenCalledTimes(1);
+      expect(popup.changes.map((change) => change.details.reason)).toEqual(['escape-key']);
+      expect(settled).toHaveBeenCalledTimes(2);
+    });
+
+    it('port: a dropped close whose replay sends nothing lets the settle listeners run again', { tags: ['coverage'] }, () => {
+      const { popup } = renderApp({ escapeKey: true });
+      const session = getSession(popup.token)!;
+      const release = claimSessionClose(session)!;
+      const settled = vi.fn();
+      subscribeCloseSettled(session, settled);
+      noteDroppedClose(session, () => {});
+
+      release(false);
+
+      expect(popup.open).toBe(true);
+      expect(settled).toHaveBeenCalledTimes(2);
     });
 
     it('port: an Escape dropped while another close of the session is in flight is not sent once that close commits', { tags: ['coverage'] }, () => {

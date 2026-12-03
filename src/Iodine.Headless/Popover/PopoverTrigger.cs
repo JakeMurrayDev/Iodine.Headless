@@ -76,6 +76,7 @@ public sealed class PopoverTrigger<TPayload> : PartBase<PopoverTriggerState>, IP
     private OptionInputs builtInputs;
     private PopupModuleAttachment? guards;
     private int guardAnswered;
+    private bool guardAnsweredClose;
     private StoreSelectionHolder selections;
     private PopoverTriggerState state = new(false, false);
     private bool payloadSupplied;
@@ -389,17 +390,27 @@ public sealed class PopoverTrigger<TPayload> : PartBase<PopoverTriggerState>, IP
     // render and kept after, so a trigger that never owned the open popover costs nothing.
     private Task SyncGuardsAsync()
     {
-        if (Element is not { } element || guards is null || (!selections.HasFocusGuards && !guards.Attached.IsCompleted))
+        // A trigger with no element now still answers the role it attached (the final review of 2026-12-03); one that never
+        // attached it builds nothing.
+        ElementReference? element = Element;
+        if (guards is null || (!guards.Attached.IsCompleted && (element is null || !selections.HasFocusGuards)))
         {
             return Task.CompletedTask;
         }
 
         PopoverStore<TPayload> store = behavior.Store;
-        return guards.SyncAsync(element, new PopupOptions
+        PopupOptions options = new()
         {
             SessionToken = store.SessionToken,
-            Trigger = new PopupTriggerOptions { Guards = selections.HasFocusGuards, PopupId = ((IPopoverState)store.State).PopupId, Answered = guardAnswered },
-        });
+            Trigger = new PopupTriggerOptions
+            {
+                Guards = selections.HasFocusGuards,
+                PopupId = ((IPopoverState)store.State).PopupId,
+                Answered = guardAnswered,
+                AnsweredClose = guardAnsweredClose,
+            },
+        };
+        return element is { } target ? guards.SyncAsync(target, options) : guards.UpdateAttachedAsync(options);
     }
 
     // useTriggerFocusGuards.ts:42-49: a focused guard closes with `focus-out`, its event and the guard as the trigger (design
@@ -413,9 +424,10 @@ public sealed class PopoverTrigger<TPayload> : PartBase<PopoverTriggerState>, IP
         // module releases the session close it claimed for it.
         InvokeObserved(async () =>
         {
+            bool closed = false;
             try
             {
-                await behavior.Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut)
+                closed = await behavior.Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut)
                 {
                     Event = snapshot,
                     Trigger = new EventTrigger(null, element),
@@ -424,6 +436,7 @@ public sealed class PopoverTrigger<TPayload> : PartBase<PopoverTriggerState>, IP
             finally
             {
                 guardAnswered++;
+                guardAnsweredClose = closed;
                 await SyncGuardsAsync();
             }
         });

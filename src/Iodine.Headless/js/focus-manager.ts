@@ -17,11 +17,13 @@ import {
   type CollapsedReopen,
   getNodeAncestors,
   getNodeChildren,
+  hasDroppedCloseBefore,
   isSessionCloseInFlight,
   isVirtualClick,
   isVirtualPointerEvent,
   LIST_OPEN_FOCUS_KEY,
   manageReferenceFocusOut,
+  noteDroppedClose,
   noteInitialFocusArmed,
   releaseSession,
   subscribeCloseSettled,
@@ -1065,7 +1067,7 @@ export function attach(
   let closeRequested = false;
   // ADR 04 Amendments 2026-10-29 (gap 14 of M4 track 5): the session's close in flight this module claimed, released when
   // C# answers the request; the session clears it when the commit's relay arrives.
-  let releaseSessionClose: (() => void) | null = null;
+  let releaseSessionClose: ((committed?: boolean) => void) | null = null;
   let relayRevision = options.relay?.revision ?? null;
   let answered = options.answered ?? 0;
   let onOpenChangeLocal: ((details: OpenChangeDetails) => void) | null = null;
@@ -1082,6 +1084,8 @@ export function attach(
   // popup; here the frame holds the focus until C# answers, after the close's batch: run if the popup is still open (a
   // canceled close), dropped otherwise.
   let heldInitialFocus: (() => void) | null = null;
+  // The page's time of the held frame: a close the session dropped before it is sent first, and the focus waits for it.
+  let heldAt = 0;
   // The inside guards whose VoiceOver role has been written.
   const swappedGuards = new WeakSet<Element>();
   let guardListeners: { element: HTMLElement; listener: (event: FocusEvent) => void }[] = [];
@@ -1203,6 +1207,8 @@ export function attach(
     // One close request in flight per session: another module's close (the dismiss handle's outside press) is in flight.
     const release = session === null ? () => {} : claimSessionClose(session);
     if (release === null) {
+      // The final review of 2026-12-03: sent once the close in flight settles canceled, as Base UI runs it after that one.
+      noteDroppedClose(session!, () => requestClose(snapshot));
       return;
     }
     releaseSessionClose = release;
@@ -1605,6 +1611,7 @@ export function attach(
           if (open && !disposed && closeInFlight()) {
             // Base UI's frame would have moved the focus now; a later move of the user's is the last word.
             const activeAtFrame = activeElement(doc);
+            heldAt = performance.now();
             heldInitialFocus = () => {
               if (activeElement(doc) === activeAtFrame && shouldFocus()) {
                 elToFocus.focus({ preventScroll });
@@ -1633,7 +1640,7 @@ export function attach(
   // may not have run in this task.
   const runHeldInitialFocus = (): void => {
     const held = heldInitialFocus;
-    if (held === null || closeInFlight()) {
+    if (held === null || closeInFlight() || (session !== null && hasDroppedCloseBefore(session, heldAt))) {
       return;
     }
     heldInitialFocus = null;
@@ -2067,7 +2074,7 @@ export function attach(
           heldInitialFocus = null;
         }
         closeRequested = false;
-        releaseSessionClose?.();
+        releaseSessionClose?.(options.answeredClose === true);
         releaseSessionClose = null;
       }
       joinSession();

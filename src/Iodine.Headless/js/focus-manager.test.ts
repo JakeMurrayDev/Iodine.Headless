@@ -3396,9 +3396,9 @@ describe('FloatingFocusManager', () => {
       expect(document.activeElement).toBe(app.outside);
     });
 
-    // The final review: the focus manager's own focus-out close, dropped for the outside press's claim, came before the
-    // frame in Base UI (the microtask after the focusout); a canceled outside press leaves it to close the popup, and the
-    // frame then skips the closed popup. It is sent at the canceled answer, and the frame stays held for it.
+    // The final review: the focus manager's own focus-out close, dropped for another close's claim (a trigger guard's), came
+    // before the frame in Base UI (the microtask after the focusout); a canceled guard close leaves it to close the popup,
+    // and the frame then skips the closed popup. It is sent at the canceled answer, and the frame stays held for it.
     it('port: a focus-out close dropped for another close in flight is sent once that close is canceled, ahead of the held initial focus', async () => {
       const app = sessionApp();
       app.reference.focus();
@@ -3408,7 +3408,8 @@ describe('FloatingFocusManager', () => {
       await settle();
       expect(manager.fake.reported(FOCUS_OUT_CLOSE_REPORT)).toHaveLength(0);
 
-      release();
+      // The other close's answer says it was canceled (a trigger guard's, as the popup module releases it).
+      release(false);
       await settle();
 
       expect(manager.fake.reported(FOCUS_OUT_CLOSE_REPORT)).toHaveLength(1);

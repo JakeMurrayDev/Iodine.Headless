@@ -51,6 +51,7 @@ internal sealed class MenuTriggerBehavior<TPayload> : IAsyncDisposable, IMenuTri
     private readonly CompositeRootBehavior reference;
     private readonly PopupModuleAttachment guards;
     private int guardAnswered;
+    private bool guardAnsweredClose;
     private readonly IJSRuntime jsRuntime;
     private MenuFilterModuleAttachment? filterModule;
     private readonly TaskCompletionSource filterAttached = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -497,17 +498,27 @@ internal sealed class MenuTriggerBehavior<TPayload> : IAsyncDisposable, IMenuTri
     // The `popup` module's Trigger role listens on the guards, attached the first time they render and kept after.
     private Task SyncGuardsAsync()
     {
-        if (renderedElement is not { } target || (!HasFocusGuards && !guards.Attached.IsCompleted))
+        // A trigger with no element now still answers the role it attached (the final review of 2026-12-03); one that never
+        // attached it builds nothing.
+        ElementReference? element = renderedElement;
+        if (!guards.Attached.IsCompleted && (element is null || !HasFocusGuards))
         {
             return Task.CompletedTask;
         }
 
         MenuStore<TPayload> store = trigger.Store;
-        return guards.SyncAsync(target, new PopupOptions
+        PopupOptions options = new()
         {
             SessionToken = store.SessionToken,
-            Trigger = new PopupTriggerOptions { Guards = HasFocusGuards, PopupId = ((IMenuState)store.State).PopupId, Answered = guardAnswered },
-        });
+            Trigger = new PopupTriggerOptions
+            {
+                Guards = HasFocusGuards,
+                PopupId = ((IMenuState)store.State).PopupId,
+                Answered = guardAnswered,
+                AnsweredClose = guardAnsweredClose,
+            },
+        };
+        return element is { } target ? guards.SyncAsync(target, options) : guards.UpdateAttachedAsync(options);
     }
 
     // useTriggerFocusGuards.ts:42-49: a focused guard closes with `focus-out`, its event and the guard as the trigger.
@@ -521,9 +532,10 @@ internal sealed class MenuTriggerBehavior<TPayload> : IAsyncDisposable, IMenuTri
             invokeAsync,
             async () =>
             {
+                bool closed = false;
                 try
                 {
-                    await trigger.Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut)
+                    closed = await trigger.Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut)
                     {
                         Event = snapshot,
                         Trigger = new EventTrigger(null, element),
@@ -532,6 +544,7 @@ internal sealed class MenuTriggerBehavior<TPayload> : IAsyncDisposable, IMenuTri
                 finally
                 {
                     guardAnswered++;
+                    guardAnsweredClose = closed;
                     await SyncGuardsAsync();
                 }
             },

@@ -90,6 +90,8 @@ export interface PopupTriggerOptions {
   popupId?: string | null;
   /** How many guard closes C# has answered, canceled or not; the role releases the session close it claimed when it moves. */
   answered?: number;
+  /** Whether the guard close C# answered last closed the popup: the claim then stays for the session's relay to clear. */
+  answeredClose?: boolean;
 }
 
 /** The options of a `popup` handle; mirrors `PopupOptions` in C#. Exactly one role is set. */
@@ -998,7 +1000,9 @@ function attachTrigger(trigger: HTMLElement, initial: PopupOptions, channel: Twi
   // of a committed close clears the claim, and the trigger's `answered` releases it for one the consumer canceled. The
   // focus manager holds its initial focus while the claim stands.
   let answered = options.answered ?? 0;
-  let releaseClaim: (() => void) | null = null;
+  // The guard closes sent on Server; the claim stands while one is unanswered (the final review: one claim for all).
+  let sent = answered;
+  let releaseClaim: ((committed?: boolean) => void) | null = null;
   const swapped = new WeakSet<Element>();
 
   const guardAt = (node: Element | null): HTMLElement | null => (node instanceof HTMLElement && node.hasAttribute(FOCUS_GUARD) ? node : null);
@@ -1060,10 +1064,11 @@ function attachTrigger(trigger: HTMLElement, initial: PopupOptions, channel: Twi
       }
     }
     destination?.focus();
-    if (session) {
+    if (session && answered >= sent) {
       releaseClaim?.();
       releaseClaim = claimSessionClose(session);
     }
+    sent += 1;
     channel.report(GUARD_REPORT, { guard: name, event: eventInfo(event) } satisfies PopupGuardFocus);
   };
 
@@ -1109,8 +1114,12 @@ function attachTrigger(trigger: HTMLElement, initial: PopupOptions, channel: Twi
       sessionToken = next.sessionToken ?? null;
       if ((options.answered ?? 0) !== answered) {
         answered = options.answered ?? 0;
-        releaseClaim?.();
-        releaseClaim = null;
+        // A committed close keeps the claim until the session's relay brings the closed state, which clears it (the answer
+        // can reach the page before the closing render); the last canceled one releases it.
+        if (options.answeredClose !== true && answered >= sent) {
+          releaseClaim?.(false);
+          releaseClaim = null;
+        }
       }
       sync();
     },

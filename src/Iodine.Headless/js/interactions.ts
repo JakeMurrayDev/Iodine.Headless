@@ -793,6 +793,14 @@ interface SessionRecord extends InteractionSession {
   changeListeners: Set<() => void>;
   /** Called once a claimed close in flight is no longer, after its answer's state is applied (`subscribeCloseSettled`). */
   closeSettledListeners: Set<() => void>;
+  /**
+   * The closes the session dropped while another close was in flight, in order, each with the page's time of its drop
+   * (ADR 04 Amendments 2026-12-03, the final review): the first is sent once that close settles canceled; a committed
+   * close, or any committed closed state, discards them.
+   */
+  droppedCloses: { readonly at: number; readonly replay: () => void }[];
+  /** How many times a claimed close settled: tells a replay that sent nothing from one WebAssembly answered inside it. */
+  closeSettles: number;
   treeEvents: SessionEvents;
   context: SessionFloatingContext;
 }
@@ -900,6 +908,8 @@ function createSessionRecord(token: string): SessionRecord {
     nodeView: undefined,
     changeListeners: new Set(),
     closeSettledListeners: new Set(),
+    droppedCloses: [],
+    closeSettles: 0,
     treeEvents: createEventEmitter(),
     dataRef,
     events,
@@ -1198,8 +1208,14 @@ function applySessionOptions(record: SessionRecord, options: InteractionsOptions
     notifyPositionListeners(record);
   }
   notifySessionChange(record);
+  if (!record.open) {
+    // A committed closed state ends any close a module dropped meanwhile, as Base UI's later close finds the popup closed.
+    if (!closeWasInFlight || record.closeInFlight !== null) {
+      record.droppedCloses.length = 0;
+    }
+  }
   if (closeWasInFlight && record.closeInFlight === null) {
-    notifyCloseSettled(record);
+    notifyCloseSettled(record, record.open ? 'unknown' : 'committed');
   }
 }
 
@@ -1516,7 +1532,9 @@ function requestOpenChange(
   const release = open ? noRelease : claimSessionClose(record);
   if (release === null) {
     // Dropped: the caller does not disarm for a request it did not send. PR 400's verifier nit: nor is a dropped close a
-    // close request of the task, so an open after it is no collapsed reopen.
+    // close request of the task, so an open after it is no collapsed reopen. The final review of 2026-12-03: Base UI runs
+    // this close after the first one; if C# cancels that one, this one is sent then.
+    record.droppedCloses.push({ at: performance.now(), replay: () => void requestOpenChange(record, channel, open, reason, event, trigger, extra) });
     return false;
   }
   // ADR 04 Amendments 2026-12-01: numbered before the collapsed-reopen mark, which remembers the number, and in flight
@@ -1574,27 +1592,81 @@ function noRelease(): void {}
  * it before the report, so the session's handles send no second close while C# has not answered the first. A session
  * update whose relay revision or answered counter moved clears the claim.
  * @param session The session.
- * @returns The release to call once C# answered the request, canceled or not, or `null` while a close is in flight.
+ * @returns The release to call once C# answered the request, canceled or not (with `true` when the answer says it closed the
+ * popup), or `null` while a close is in flight.
  */
-export function claimSessionClose(session: InteractionSession): (() => void) | null {
+export function claimSessionClose(session: InteractionSession): ((committed?: boolean) => void) | null {
   const record = session as SessionRecord;
   if (record.closeInFlight !== null) {
     return null;
   }
   const mark = {};
   record.closeInFlight = mark;
-  return () => {
+  return (committed?: boolean) => {
     if (record.closeInFlight === mark) {
       record.closeInFlight = null;
-      notifyCloseSettled(record);
+      notifyCloseSettled(record, committed === undefined ? 'unknown' : committed ? 'committed' : 'canceled');
     }
   };
 }
 
-function notifyCloseSettled(record: SessionRecord): void {
+/**
+ * How a claimed close ended: C# said it closed the popup or that it did not (the focus manager's and the trigger guards'
+ * answers), or nothing says (this module's own requests are released when their invocation settles, which is C#'s receipt,
+ * and the session's answered counter moves when a request arrives, before its store runs).
+ */
+type CloseOutcome = 'committed' | 'canceled' | 'unknown';
+
+// A close dropped while this one was in flight is sent only once this one is known canceled and the popup is still open,
+// after the listeners (a held initial focus decides against the drops made before its frame, and waits for the first),
+// one at a time: the next waits for the answer to the one sent. Otherwise the drops are discarded first, as before the
+// final review of 2026-12-03: Base UI's later close finds a committed close's popup closed, and an unknown outcome cannot
+// tell.
+function notifyCloseSettled(record: SessionRecord, outcome: CloseOutcome): void {
+  if (outcome !== 'canceled' || !record.open) {
+    record.droppedCloses.length = 0;
+  }
+  record.closeSettles += 1;
+  notifyCloseSettledListeners(record);
+  let sentNothing = false;
+  while (record.closeInFlight === null && record.droppedCloses.length > 0) {
+    const settles = record.closeSettles;
+    record.droppedCloses.shift()!.replay();
+    sentNothing = record.closeInFlight === null && record.closeSettles === settles;
+  }
+  // A last replay that sent nothing (its handle left, or its close was already requested) leaves no close in flight and
+  // no settle: the listeners that waited for the drops run again.
+  if (sentNothing) {
+    notifyCloseSettledListeners(record);
+  }
+}
+
+function notifyCloseSettledListeners(record: SessionRecord): void {
   for (const listener of [...record.closeSettledListeners]) {
     listener();
   }
+}
+
+/**
+ * Records a close a module dropped because the session's close was in flight (`claimSessionClose` returned `null`), to be
+ * sent once that close settles canceled (ADR 04 Amendments 2026-12-03, the final review).
+ * @param session The session.
+ * @param replay Sends the dropped close again.
+ */
+export function noteDroppedClose(session: InteractionSession, replay: () => void): void {
+  (session as SessionRecord).droppedCloses.push({ at: performance.now(), replay });
+}
+
+/**
+ * Determines whether the session holds a dropped close made before `at` (the page's `performance.now()`), which Base UI
+ * would have run before then.
+ * @param session The session.
+ * @param at The time to compare with.
+ * @returns `true` when the first dropped close came before `at`.
+ */
+export function hasDroppedCloseBefore(session: InteractionSession, at: number): boolean {
+  const first = (session as SessionRecord).droppedCloses[0];
+  return first !== undefined && first.at < at;
 }
 
 /**

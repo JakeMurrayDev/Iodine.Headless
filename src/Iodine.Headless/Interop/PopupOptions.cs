@@ -101,6 +101,15 @@ internal sealed record PopupTriggerOptions
     /// </value>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int Answered { get; init; }
+
+    /// <summary>Gets a value indicating whether the guard close C# answered last closed the popup.</summary>
+    /// <value>
+    /// <see langword="true"/> when it committed the close; otherwise, <see langword="false"/> (canceled, failed, or no close
+    /// yet), and then not sent. The module then keeps the session's close claimed until the session's relay brings the closed
+    /// state, whatever the order of the answer and the closing render (ADR 04 Amendments 2026-12-03).
+    /// </value>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AnsweredClose { get; init; }
 }
 
 // POP-KEY-12, DLG-KEY-09.

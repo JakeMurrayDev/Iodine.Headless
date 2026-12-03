@@ -52,6 +52,7 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
     private readonly Action fieldChanged;
     private readonly Action<FormControlReport> reported;
     private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly RefreshRequests refreshes = new();
     private FieldRootContext? fieldScope;
     private FieldItemContext? item;
     private bool itemDisables;
@@ -76,8 +77,6 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
     private string? focusTarget;
     private string? fallbackLabelId;
     private int revision;
-    private int refreshRevision;
-    private TaskCompletionSource? refreshSource;
     private RenderKey renderedKey;
     private bool rendered;
     private bool initialized;
@@ -206,7 +205,7 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
         }
 
         disposed = true;
-        CompleteRefresh();
+        refreshes.AnswerAll();
         Unmount();
         participation.Dispose();
         fieldScope?.RemoveListener(fieldChanged);
@@ -343,7 +342,7 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
     }
 
     // DP6 (settled by the orchestrator 2026-10-22 under ADR 04 §3's one-way contract): a commit reads the hidden input's
-    // native state from a fresh report.
+    // native state from a fresh report. Audit F11: each request is answered in request order (RefreshRequests).
     private Task RefreshAsync()
     {
         if (inputHandle is null)
@@ -351,11 +350,10 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
             return Task.CompletedTask;
         }
 
-        refreshSource ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         revision++;
-        refreshRevision = revision;
+        Task answered = refreshes.Add(revision);
         SendInputOptions();
-        return refreshSource.Task;
+        return answered;
     }
 
     private RenderKey CurrentKey() => fieldScope is null
@@ -626,24 +624,13 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
         }
     }
 
-    // The review of the field and form audit, item 2: a refresh whose input can no longer answer (the part is disposed, or
-    // its handles released) ends with the state C# holds, so the commit or the form's submission waiting on it goes on.
-    private void CompleteRefresh()
-    {
-        if (refreshSource is { } source)
-        {
-            refreshSource = null;
-            source.TrySetResult();
-        }
-    }
-
     private async Task ReleaseHandlesAsync()
     {
         TwinHandle<FormOptions>? rootReleased = rootHandle;
         TwinHandle<FormOptions>? inputReleased = inputHandle;
         rootHandle = null;
         inputHandle = null;
-        CompleteRefresh();
+        refreshes.AnswerAll();
         sentRootOptions = null;
         sentInputOptions = null;
         if (rootReleased is not null)
@@ -743,11 +730,7 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
                     validationInput.Report(validity);
                 }
 
-                if (refreshSource is { } source && report.Revision >= refreshRevision)
-                {
-                    refreshSource = null;
-                    source.TrySetResult();
-                }
+                refreshes.Answer(report.Revision);
 
                 break;
             case BlurReport:

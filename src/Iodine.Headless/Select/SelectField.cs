@@ -35,6 +35,7 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
     private readonly Action<FormAutofillReport> autofilled;
     private readonly IFormScope formless;
     private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly RefreshRequests refreshes = new();
     private FieldRootContext? fieldScope;
     private IFormScope form;
     private LabelableScope? scope;
@@ -53,8 +54,6 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
     private string? serialized;
     private int valueRevision;
     private int revision;
-    private int refreshRevision;
-    private TaskCompletionSource? refreshSource;
     private string? focusTarget;
     private bool observed;
     private int observedVersion;
@@ -346,7 +345,8 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
         Observe(inputHandle.UpdateAsync(options).AsTask());
     }
 
-    // A commit reads the hidden input's native state from a fresh report (the CheckableFieldBehavior refresh).
+    // A commit reads the hidden input's native state from a fresh report (the CheckableFieldBehavior refresh); audit F11: each
+    // request is answered in request order (RefreshRequests).
     private Task RefreshAsync()
     {
         if (inputHandle is null)
@@ -354,11 +354,10 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
             return Task.CompletedTask;
         }
 
-        refreshSource ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         revision++;
-        refreshRevision = revision + valueRevision;
+        Task answered = refreshes.Add(revision + valueRevision);
         SendOptions();
-        return refreshSource.Task;
+        return answered;
     }
 
     private void HandleReport(FormControlReport report)
@@ -373,11 +372,7 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
             validationInput.Report(validity);
         }
 
-        if (refreshSource is { } source && report.Revision >= refreshRevision)
-        {
-            refreshSource = null;
-            source.TrySetResult();
-        }
+        refreshes.Answer(report.Revision);
     }
 
     // FFI-ALG-07: the trigger's rendered id is the scope's control id.

@@ -37,6 +37,7 @@ internal sealed class NumberFieldField : IDisposable
     private readonly Action<FormControlReport> reported;
     private readonly IFormScope formless;
     private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly RefreshRequests refreshes = new();
     private FieldRootContext? fieldScope;
     private IFormScope form;
     private LabelableScope? scope;
@@ -52,8 +53,6 @@ internal sealed class NumberFieldField : IDisposable
     private FormOptions? sentOptions;
     private string? serialized;
     private int revision;
-    private int refreshRevision;
-    private TaskCompletionSource? refreshSource;
     private string? focusTarget;
     private bool observed;
     private int observedVersion;
@@ -367,7 +366,8 @@ internal sealed class NumberFieldField : IDisposable
         Observe(inputHandle.UpdateAsync(options).AsTask());
     }
 
-    // A commit reads the hidden input's native state from a fresh report (the CheckableFieldBehavior refresh).
+    // A commit reads the hidden input's native state from a fresh report (the CheckableFieldBehavior refresh); audit F11: each
+    // request is answered in request order (RefreshRequests).
     private Task RefreshAsync()
     {
         if (inputHandle is null)
@@ -375,11 +375,10 @@ internal sealed class NumberFieldField : IDisposable
             return Task.CompletedTask;
         }
 
-        refreshSource ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         revision++;
-        refreshRevision = revision;
+        Task answered = refreshes.Add(revision);
         SendOptions();
-        return refreshSource.Task;
+        return answered;
     }
 
     private void HandleReport(FormControlReport report)
@@ -394,11 +393,7 @@ internal sealed class NumberFieldField : IDisposable
             validationInput.Report(validity);
         }
 
-        if (refreshSource is { } source && report.Revision >= refreshRevision)
-        {
-            refreshSource = null;
-            source.TrySetResult();
-        }
+        refreshes.Answer(report.Revision);
     }
 
     // FFI-ALG-07: the visible input's id is the scope's control id.

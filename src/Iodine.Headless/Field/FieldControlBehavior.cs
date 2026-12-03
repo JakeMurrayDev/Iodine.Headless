@@ -58,6 +58,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
     private readonly IJSRuntime jsRuntime;
     private readonly string ownId;
     private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly RefreshRequests refreshes = new();
     private FieldRootContext? fieldScope;
     private FieldItemContext? item;
     private LabelableScope? scope;
@@ -77,8 +78,6 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
     private int revision;
     private int valueRevision;
     private bool rollback;
-    private TaskCompletionSource? refreshSource;
-    private int refreshRevision;
     private bool syncPending;
     private string? syncedSerialized;
     private bool serializedKnown;
@@ -174,7 +173,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         }
 
         disposed = true;
-        CompleteRefresh();
+        refreshes.AnswerAll();
         Unmount();
         participation.Dispose();
         fieldScope?.RemoveListener(fieldChanged);
@@ -313,7 +312,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
                 handle = null;
                 sentOptions = null;
                 valueFrozen = false;
-                CompleteRefresh();
+                refreshes.AnswerAll();
                 await released.DisposeAsync().ConfigureAwait(true);
             }
 
@@ -340,6 +339,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
     public void HandleFocus(FocusEventArgs e) => fieldScope?.SetFocused(this, true, EffectiveDisabled);
 
     // DP6 (settled by the orchestrator 2026-10-22 under ADR 04 §3's one-way contract): a commit no event started reads the control's state from a fresh report.
+    // Audit F11: each request is answered in request order (RefreshRequests).
     private Task RefreshAsync()
     {
         if (handle is null)
@@ -347,23 +347,10 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
             return Task.CompletedTask;
         }
 
-        refreshSource ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         revision++;
-        refreshRevision = revision;
+        Task answered = refreshes.Add(revision);
         SendOptions();
-        return refreshSource.Task;
-    }
-
-    // The review of the field and form audit, item 2: a refresh whose element can no longer answer (the part is disposed, or
-    // its handle released before a new element attaches) ends with the state C# holds, so the commit or the form's
-    // submission waiting on it goes on.
-    private void CompleteRefresh()
-    {
-        if (refreshSource is { } source)
-        {
-            refreshSource = null;
-            source.TrySetResult();
-        }
+        return answered;
     }
 
     private RenderKey CurrentKey()
@@ -855,11 +842,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
             }
         }
 
-        if (refreshSource is { } source && report.Revision >= refreshRevision)
-        {
-            refreshSource = null;
-            source.TrySetResult();
-        }
+        refreshes.Answer(report.Revision);
     }
 
     // ADR 05 Amendments 2026-10-22 item 3: inside a field, the context's messages for the control are the field's external errors.

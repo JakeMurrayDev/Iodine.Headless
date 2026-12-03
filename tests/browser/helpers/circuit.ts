@@ -96,6 +96,14 @@ export interface CircuitHold {
    * for it. Fails when the gate has not opened within `maxMs` of the call.
    */
   opened(): Promise<void>;
+  /**
+   * Lets the held messages through one at a time, in order, until `shown` holds in the page, and keeps holding the rest:
+   * the server's work a title lets land before its input, such as a render Blazor sent in more than one batch, without
+   * releasing what comes after it. `shown` is read before each message and after the page has run the task the message
+   * queued; with nothing held it waits for the next message, never on a timer. Fails when the gate never opened, or when
+   * the hold ended (its `maxMs` ceiling, `until`) before `shown` held.
+   */
+  releaseUntil(shown: () => Promise<boolean>): Promise<void>;
 }
 
 /**
@@ -137,10 +145,21 @@ export async function holdCircuit(
   const openedSignal = new Promise<void>((resolve) => {
     signalOpened = resolve;
   });
-  let gate: Promise<void> = Promise.resolve();
+  // The held messages, in order, while the gate is shut; `release` lets them and every later one through.
+  let holding = false;
+  const held: (string | Buffer)[] = [];
+  let wake: (() => void) | null = null;
+  let signalEnded: () => void = () => {};
+  const ended = new Promise<void>((resolve) => {
+    signalEnded = resolve;
+  });
   let chain: Promise<void> = Promise.resolve();
+  let deliver: (message: string | Buffer) => void = () => {};
   await page.routeWebSocket(/_blazor/, (socket) => {
     const server = socket.connectToServer();
+    deliver = (message) => {
+      chain = chain.then(() => socket.send(message));
+    };
     socket.onMessage((message) => {
       const text = textOf(message);
       if (requested && !armed && options.armOn?.(text)) {
@@ -157,38 +176,49 @@ export async function holdCircuit(
     });
     server.onMessage((frame) => {
       for (const message of typeof frame === 'string' ? [frame] : splitMessages(frame)) {
-        let wait = gate;
+        let hold = holding;
         if (armed && options.from(textOf(message))) {
           requested = false;
           armed = false;
           opened = true;
           signalOpened();
           if (!untilBeforeGate && !releasedEarly) {
-            gate = new Promise<void>((resolve) => {
-              const timer = setTimeout(() => {
-                failure = new Error(`holdCircuit: nothing ended the hold (\`until\`, \`release()\`) within ${maxMs} ms of the gate`);
-                release?.();
-              }, maxMs);
-              release = () => {
-                clearTimeout(timer);
-                release = null;
-                resolve();
-              };
-            });
-            if (options.holdMatch !== false) {
-              wait = gate;
-            }
+            holding = true;
+            const timer = setTimeout(() => {
+              failure = new Error(`holdCircuit: nothing ended the hold (\`until\`, \`release()\`) within ${maxMs} ms of the gate`);
+              release?.();
+            }, maxMs);
+            release = () => {
+              clearTimeout(timer);
+              release = null;
+              holding = false;
+              for (const next of held.splice(0)) {
+                deliver(next);
+              }
+              signalEnded();
+              wake?.();
+            };
+            hold = options.holdMatch !== false;
           }
         }
-        chain = chain.then(() => wait).then(() => socket.send(message));
+        if (hold) {
+          held.push(message);
+          wake?.();
+        } else {
+          deliver(message);
+        }
       }
     });
   });
+  // A page task after the messages delivered so far: the page has run the tasks they queued.
+  const pageTask = (): Promise<void> => page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0))));
   const released = async (): Promise<void> => {
     if (!opened) {
       throw new Error('holdCircuit: the gate never opened (no message to the page matched `from` after `arm()`)');
     }
-    await gate;
+    if (holding) {
+      await ended;
+    }
     await chain;
     if (failure) {
       throw failure;
@@ -209,6 +239,29 @@ export async function holdCircuit(
       await released();
     },
     released,
+    releaseUntil: async (shown) => {
+      if (!opened) {
+        throw new Error('holdCircuit: the gate never opened (no message to the page matched `from` after `arm()`)');
+      }
+      for (;;) {
+        await chain;
+        await pageTask();
+        if (await shown()) {
+          return;
+        }
+        if (!holding) {
+          throw failure ?? new Error('holdCircuit: the hold ended before the page showed the state `releaseUntil` waits for');
+        }
+        if (held.length === 0) {
+          await new Promise<void>((resolve) => {
+            wake = resolve;
+          });
+          wake = null;
+          continue;
+        }
+        deliver(held.shift()!);
+      }
+    },
     opened: async () => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const ceiling = new Promise<never>((_, reject) => {

@@ -301,7 +301,7 @@ test.describe('<Combobox.Item />', () => {
 
   // Virtualized items without an explicit `index` resolve it from the filtered values (CMB-API-22, issue 29): the fixture's list
   // renders the filtered items through ItemContent, with `indexed` passing each one's index.
-  async function filterVirtualized(page: Page, mode: RenderMode, items: string, indexed: boolean, query: string, gone: string, hold?: CircuitHold): Promise<Locator> {
+  async function filterVirtualized(page: Page, mode: RenderMode, items: string, indexed: boolean, query: string, shown: readonly string[], hold?: CircuitHold): Promise<Locator> {
     await gotoParts(page, mode, { items, virtualized: true, ...(indexed ? { indexed: true } : {}) });
     const field = page.getByTestId('input');
     await field.click();
@@ -310,20 +310,30 @@ test.describe('<Combobox.Item />', () => {
 
     hold?.arm();
     await field.pressSequentially(query);
-    await expect(option(page, gone)).toHaveCount(0);
+    const filtered = async (): Promise<boolean> =>
+      JSON.stringify(await page.getByRole('option').allTextContents()) === JSON.stringify(shown);
+    if (hold !== undefined && mode === 'server') {
+      // The query's render, whatever the batches Blazor sends it in, then nothing after it (the hold's purpose below).
+      await hold.opened();
+      await hold.releaseUntil(filtered);
+    }
+    await expect(page.getByRole('option')).toHaveText([...shown]);
     return field;
   }
 
-  // Issue 261: on Server the list's registry update for the filtered items leaves C# after the render batch that filtered
-  // them, so a key typed meanwhile meets the registry of the previous items. The circuit's messages after that batch are
-  // held until the title has pressed the arrow and checked it (release).
+  // Issue 261: on Server the list's registry update for the filtered items leaves C# after the render that filtered them,
+  // so a key typed meanwhile meets the registry of the previous items, and the title proves that the arrow still moves
+  // through the filtered items and Enter selects the one it reached. The gate opens at the first render batch after the
+  // typed report; the title lets the held messages through one by one until the page shows the query's items (Blazor may
+  // send one render in several batches: 2026-12-03, one run on a loaded host held the second and timed out), so the
+  // registry update that follows that render is still held when the arrow is pressed, and released after it is checked.
   const holdAfterFilter = (page: Page) =>
     holdCircuit(page, { armOn: (text) => text.includes('OnInputChange'), from: (text) => text.includes('RenderBatch'), holdMatch: false });
 
   test.describe('virtualized without explicit index', () => {
     test('selects the highlighted filtered item with the keyboard after filtering', async ({ page, mode }) => {
       const hold = await holdAfterFilter(page);
-      const field = await filterVirtualized(page, mode, 'one|two|three|four|five', false, 'f', 'one', hold);
+      const field = await filterVirtualized(page, mode, 'one|two|three|four|five', false, 'f', ['four', 'five'], hold);
       await expect(option(page, 'four')).toBeVisible();
 
       await page.keyboard.press('ArrowDown');
@@ -338,7 +348,7 @@ test.describe('<Combobox.Item />', () => {
     });
 
     test('selects the clicked filtered item after filtering', async ({ page, mode }) => {
-      const field = await filterVirtualized(page, mode, 'one|two|three|four|five', false, 'f', 'one');
+      const field = await filterVirtualized(page, mode, 'one|two|three|four|five', false, 'f', ['four', 'five']);
 
       await option(page, 'five').click();
 
@@ -350,7 +360,7 @@ test.describe('<Combobox.Item />', () => {
   test.describe('virtualized with explicit index', () => {
     test('selects the highlighted filtered item with the keyboard after filtering', async ({ page, mode }) => {
       const hold = await holdAfterFilter(page);
-      const field = await filterVirtualized(page, mode, 'one|two|three', true, 't', 'one', hold);
+      const field = await filterVirtualized(page, mode, 'one|two|three', true, 't', ['two', 'three'], hold);
 
       await page.keyboard.press('ArrowDown');
       await expect(option(page, 'two')).toHaveAttribute('data-highlighted', '');

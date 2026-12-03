@@ -493,9 +493,11 @@ public sealed class AvatarImage : PartBase<AvatarImageState>
         StateHasChanged();
     }
 
+    // AvatarImage.tsx's completion runs only while the image is not loaded (useOpenChangeComplete with `!isVisible`); the
+    // review of 2026-12-03 (ADR 04 Amendments 2026-12-03): an exit report for an image that loaded again is not this state's.
     private void CompleteTransition(bool open)
     {
-        if (disposed || open)
+        if (disposed || open || status == ImageLoadingStatus.Loaded)
         {
             return;
         }

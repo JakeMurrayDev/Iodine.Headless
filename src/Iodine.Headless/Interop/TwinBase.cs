@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.ExceptionServices;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.Components;
@@ -302,6 +303,40 @@ internal abstract class TwinBase<[DynamicallyAccessedMembers(DynamicallyAccessed
         }
 
         return true;
+    }
+
+    // The review of 2026-12-03 (ADR 16 rule 7): a report whose only field is its revision is read in place, with no record.
+    /// <summary>Reads the <c>revision</c> of a report's JSON, without allocating.</summary>
+    /// <param name="payloadJson">The report's JSON object; one with no <c>revision</c> reads 0.</param>
+    /// <returns>The revision.</returns>
+    /// <exception cref="JsonException">The payload is not valid.</exception>
+    private protected static int ReadRevision(string payloadJson)
+    {
+        ArgumentNullException.ThrowIfNull(payloadJson);
+        int length = Encoding.UTF8.GetMaxByteCount(payloadJson.Length);
+        Span<byte> utf8 = length <= 256 ? stackalloc byte[length] : new byte[length];
+        Utf8JsonReader reader = new(utf8[..Encoding.UTF8.GetBytes(payloadJson, utf8)]);
+        if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
+        {
+            throw new JsonException("Iodine: a report must be a JSON object.");
+        }
+
+        int revision = 0;
+        while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+        {
+            bool isRevision = reader.ValueTextEquals("revision"u8);
+            reader.Read();
+            if (isRevision)
+            {
+                revision = reader.GetInt32();
+            }
+            else
+            {
+                reader.Skip();
+            }
+        }
+
+        return revision;
     }
 
     // Generic over the target so an ElementReference reaches the interop argument array unboxed until that call.

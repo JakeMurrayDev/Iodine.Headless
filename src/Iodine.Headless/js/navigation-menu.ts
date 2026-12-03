@@ -1718,7 +1718,9 @@ function attachViewport(element: HTMLElement, initial: NavigationMenuOptions, me
   let exitAbort: AbortController | null = null;
   let wasOpen = isOpen(menu);
   // ADR 04 Amendments 2026-12-03 (the pre-release audit's popup F3): the revision the exit report carries.
-  const revision = createCompletionRevision(options.openRevision ?? 0);
+  const revision = createCompletionRevision(options.openRevision ?? 0, () => wasOpen);
+  // The attach's count names the Root's open state the page shows now.
+  revision.applyAt(options.openRevision ?? 0, () => {});
   const onRootChange = () => {
     const open = isOpen(menu);
     if (open === wasOpen) {
@@ -1757,7 +1759,7 @@ function attachViewport(element: HTMLElement, initial: NavigationMenuOptions, me
         options = parseOptions<NavigationMenuOptions>(optionsJson);
         // The Root's open state when the options were built: their count's.
         if (options.openRevision != null) {
-          revision.applyAt(options.openRevision, onRootChange);
+          revision.takeAt(options.openRevision, onRootChange);
         }
         sync();
       }
@@ -1767,7 +1769,9 @@ function attachViewport(element: HTMLElement, initial: NavigationMenuOptions, me
         if (disposed) {
           return;
         }
-        revision.applyAt(count, onRootChange);
+        if (!revision.takeAt(count, onRootChange)) {
+          return;
+        }
         // A report C# dropped stands when no open change was applied since and the menu is still closed: C# counted a change
         // the page never showed.
         if (!isOpen(menu) && exitAbort === null && revision.restamp(false, count)) {

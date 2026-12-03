@@ -27,11 +27,6 @@ internal sealed record NavigationMenuFocusOut(EventSnapshot? Event);
 /// <param name="Inert">The new value.</param>
 internal sealed record NavigationMenuViewportInertChange(bool Inert);
 
-// NavigationMenuRoot.tsx:160-170; ADR 04 Amendments 2026-12-03 (the pre-release audit's popup F3).
-/// <summary>Represents the end of the inline Viewport target's exit.</summary>
-/// <param name="Revision">The menu's count of open changes the exit belongs to, as the module stamped it.</param>
-internal sealed record NavigationMenuExitCompletion(int Revision = 0);
-
 // NAV-EVT-02: the reasons an activation requests with. The `interactions` literals have no `list-navigation`, so the
 // module's three are mapped here (the InteractionsLiterals precedent).
 /// <summary>Conversions of the literals the <c>navigation-menu</c> module reports.</summary>

@@ -323,7 +323,7 @@ describe('<Collapsible.Panel />', () => {
       update(handle, { open: false, mounted: true, status: 'idle' });
       expect(fake.reported('OnTransitionComplete')).toEqual([]);
       update(handle, { open: false, mounted: true, status: 'ending' });
-      expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 0 }]);
+      expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 1 }]);
 
       const replacement = createPanel({ open: true });
       update(handle, { open: true, mounted: true, status: 'starting' });

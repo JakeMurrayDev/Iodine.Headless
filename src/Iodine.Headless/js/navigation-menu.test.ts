@@ -1567,12 +1567,13 @@ describe('the inline Viewport target revision', () => {
     rendered.commit(null);
     await settle();
 
-    viewportHandle().resync(9);
+    // C# counted a reopen and a close the page never showed: the count is a count of flips, so the menu is closed at 8.
+    viewportHandle().resync(8);
     await settle();
-    viewportHandle().resync(9);
+    viewportHandle().resync(8);
     await settle();
 
-    expect(rendered.twin.reported(VIEWPORT_EXIT_REPORT)).toEqual([{ revision: 6 }, { revision: 9 }]);
+    expect(rendered.twin.reported(VIEWPORT_EXIT_REPORT)).toEqual([{ revision: 6 }, { revision: 8 }]);
   });
 
   it('port: a resync after the menu reopened reports nothing, and the next exit carries its count', async () => {
@@ -1583,12 +1584,13 @@ describe('the inline Viewport target revision', () => {
     rendered.commit('item-1');
     await settle();
 
-    viewportHandle().resync(10);
+    // C# counted two changes more than the page showed; the menu is open at 9, as the page shows it.
+    viewportHandle().resync(9);
     await settle();
     rendered.commit(null);
     await settle();
 
-    expect(rendered.twin.reported(VIEWPORT_EXIT_REPORT)).toEqual([{ revision: 6 }, { revision: 11 }]);
+    expect(rendered.twin.reported(VIEWPORT_EXIT_REPORT)).toEqual([{ revision: 6 }, { revision: 10 }]);
   });
 });
 

@@ -633,7 +633,10 @@ public sealed class ToastRoot<TData> : PartBase<ToastRootState>
     private Task SyncTransitionsAsync()
     {
         bool open = Current.TransitionStatus != TransitionStatus.Ending;
-        if (transitionsHandle is not null && ToastPartHandle.SameElement(Element, transitionsElement) && transitionsSent?.Open == open)
+        // The review of 2026-12-03 (ADR 04 Amendments 2026-12-03): the count travels as the slow path sends it, so a reopen and a
+        // close between two after-renders (Server) reach the module with the options that follow.
+        if (transitionsHandle is not null && ToastPartHandle.SameElement(Element, transitionsElement) && transitionsSent?.Open == open
+            && transitionsSent.OpenRevision == openRevision)
         {
             return Task.CompletedTask;
         }

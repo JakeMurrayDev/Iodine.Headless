@@ -319,11 +319,13 @@ test.describe('<Accordion.Panel />', () => {
         await expect.poll(() => hold.held()).toBeGreaterThan(0);
       }
 
-      // The reopen's enter and the second exit outlast the title.
-      await page.addStyleTag({ content: '.transition-test-panel { transition-duration: 60s !important; }' });
+      // The second exit outlasts the title. The reopen's enter runs at its own speed and settles first: an exit that started
+      // from the enter's first height would have no height to transition and end at once.
+      await page.addStyleTag({ content: '.transition-test-panel[data-ending-style] { transition-duration: 60s !important; }' });
       await trigger.click();
       await expect(panel).toHaveAttribute('data-open', '');
       await expect(panel).not.toHaveAttribute('hidden');
+      await expect.poll(() => panel.evaluate((node) => node.style.getPropertyValue('--accordion-panel-height'))).toBe('auto');
       await trigger.click();
       await expect(panel).toHaveAttribute('data-ending-style', '');
 

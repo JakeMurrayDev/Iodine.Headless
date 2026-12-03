@@ -111,14 +111,13 @@ internal sealed class NavigationMenuTwin(IJSRuntime jsRuntime)
     }
 
     /// <summary>Receives the inline viewport target's finished exit.</summary>
-    /// <param name="payloadJson">The JSON of a <see cref="NavigationMenuExitCompletion"/>.</param>
+    /// <param name="payloadJson">The JSON <c>{"revision":n}</c>: the menu's count of open changes the exit belongs to.</param>
     /// <remarks>A report whose revision is not the menu's current <see cref="OpenRevision"/> is dropped, and the handle is sent the count.</remarks>
     /// <exception cref="System.Text.Json.JsonException">The payload is not valid.</exception>
     [JSInvokable]
     public void OnExitComplete(string payloadJson)
     {
-        NavigationMenuExitCompletion completion = Deserialize(payloadJson, IodineJsonContext.Default.NavigationMenuExitCompletion);
-        if (!DropsCompletion(OpenRevision, completion.Revision))
+        if (!DropsCompletion(OpenRevision, ReadRevision(payloadJson)))
         {
             ExitCompleted?.Invoke();
         }

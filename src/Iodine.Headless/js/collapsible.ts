@@ -281,8 +281,11 @@ interface SessionHost {
   readonly twinReference: DotNetTwin;
   /** Reports the end of an exit once per unmount. */
   completeExit(): void;
-  /** Counts an open change the element's machine applied (ADR 04 Amendments 2026-12-03). */
-  openChanged(): void;
+  /**
+   * Takes the open input a session applies: the applied batches', or the options' while no element is left. Its changes are
+   * counted across the sessions of the handle (ADR 04 Amendments 2026-12-03).
+   */
+  input(open: boolean): void;
   /** Reports the forced idle when it changes. */
   reportForcedIdle(forcedIdle: boolean): void;
   /** Reports the detected type when it changes. */
@@ -556,9 +559,6 @@ function createElementSession(element: HTMLElement, initialOptions: CollapsibleO
       if (!ready || disposed) {
         return;
       }
-      if (state.open !== previous.open) {
-        host.openChanged();
-      }
       pass(state);
       reportStatus(state, previous);
       // The end of an exit, whichever pass ended it: Base UI's setMounted(false), once per close (COL-STA-04).
@@ -569,6 +569,11 @@ function createElementSession(element: HTMLElement, initialOptions: CollapsibleO
   );
 
   const openInput = () => (options.openSelector ? element.matches(options.openSelector) : options.open);
+  // The input's changes are counted where it is set (ADR 04 Amendments 2026-12-03, the review of the same day).
+  const setOpenInput = (open: boolean) => {
+    host.input(open);
+    machine.setOpen(open);
+  };
 
   // ACC-STA-03/09: the status of a panel whose shared state has no root twin (an Accordion Item), what C# cannot evaluate
   // itself. The unset status is implied by `OnTransitionComplete`, and the `starting` of a panel that was not mounted is
@@ -600,11 +605,11 @@ function createElementSession(element: HTMLElement, initialOptions: CollapsibleO
   const stopObserving = options.openSelector
     ? observeOpenInput(element, options.openSelector, (open) => {
         if (!disposed) {
-          machine.setOpen(open);
+          setOpenInput(open);
         }
       })
     : null;
-  machine.setOpen(openInput());
+  setOpenInput(openInput());
 
   return {
     element,
@@ -621,7 +626,7 @@ function createElementSession(element: HTMLElement, initialOptions: CollapsibleO
       if (hiddenChanged) {
         render(machine);
       }
-      machine.setOpen(openInput());
+      setOpenInput(openInput());
     },
     dispose() {
       if (disposed) {
@@ -653,6 +658,7 @@ function createElementSession(element: HTMLElement, initialOptions: CollapsibleO
 function createMissingSession(initialOptions: CollapsibleOptions, host: SessionHost): Session {
   let completed = false;
   const check = (options: CollapsibleOptions) => {
+    host.input(options.open);
     if (!options.open && options.mounted && statusFromLiteral(options.status) === 'ending') {
       if (!completed) {
         completed = true;
@@ -723,7 +729,9 @@ export function attach(
   let reportedType: string | null = null;
   // ADR 04 Amendments 2026-12-03 (the pre-release audit's popup F3): the revision each exit report carries, kept across the
   // sessions of the elements the handle follows.
-  const revision = createCompletionRevision(options.openRevision ?? 0);
+  // The open input the handle's sessions last applied, and the revision each exit report carries.
+  let inputOpen = options.open;
+  const revision = createCompletionRevision(options.openRevision ?? 0, () => inputOpen);
 
   const host: SessionHost = {
     twin,
@@ -731,8 +739,11 @@ export function attach(
     completeExit() {
       twin.report('OnTransitionComplete', { open: false, revision: revision.stamp(false) });
     },
-    openChanged() {
-      revision.openChanged();
+    input(open) {
+      if (open !== inputOpen) {
+        inputOpen = open;
+        revision.openChanged();
+      }
     },
     reportForcedIdle(forcedIdle) {
       if (forcedIdle !== reportedForcedIdle) {
@@ -790,14 +801,16 @@ export function attach(
         return;
       }
       options = parseOptions<CollapsibleOptions>(nextOptionsJson);
-      revision.applyAt(options.openRevision ?? 0, apply);
+      revision.takeAt(options.openRevision ?? 0, apply);
     },
     resync(count: number) {
       queueMicrotask(() => {
         if (disposed) {
           return;
         }
-        revision.applyAt(count, apply);
+        if (!revision.takeAt(count, apply)) {
+          return;
+        }
         // A report C# dropped stands when no open change was applied since and the panel is still closed: C# counted a
         // change the page never showed.
         if (session.exited && revision.restamp(false, count)) {

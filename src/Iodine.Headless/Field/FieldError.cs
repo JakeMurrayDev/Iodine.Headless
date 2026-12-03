@@ -451,7 +451,9 @@ public sealed class FieldError : PartBase<FieldErrorState>
 
         if (transitionsHandle is not null)
         {
-            if (sentOptions!.Open != rendered)
+            // ADR 04 Amendments 2026-12-03 (the review of the same day): an input the options carry takes the count with them, so a
+            // close and a reopen between two after-renders (Server) do not leave the module on an older count.
+            if (sentOptions!.Open != rendered || sentOptions.OpenRevision != openRevision)
             {
                 sentOptions = NewOptions();
                 await transitionsHandle.UpdateAsync(sentOptions);

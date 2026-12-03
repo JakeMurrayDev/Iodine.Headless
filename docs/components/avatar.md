@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/avatar/page.mdx` |
 | Prefix | `AVA` |
 | Status | implemented |
-| Revised | 2026-12-02 |
+| Revised | 2026-12-03 |
 | Builds on | none |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [transitions-and-mounting](../architecture/transitions-and-mounting.md), [shared-utilities](../architecture/shared-utilities.md) |
@@ -378,6 +378,7 @@ Timing terms are those of conventions §4. The `<img>`'s enter/exit lifecycle is
   Source: `avatar/image/AvatarImage.tsx:136-145` (`enabled: !isVisible`). Test: [L4] `AvatarImage.test.tsx` "triggers enter animation via data-starting-style when mounting" (`getAnimations` never called).
 - **AVA-ANI-03** — MUST. When the status leaves `'loaded'` while the image is mounted, the image MUST enter `'ending'` in the same commit (preload mode: visible as `data-ending-style`), and the mounted flag MUST be cleared on animations finished for the `<img>` (TRN-ALG-03, inspection on the next frame); in preload mode the `<img>` is then removed (TRN-ANI-03). A return to `'loaded'` before that aborts the wait (TRN-STA-09). Server: relaxed, see §9.
   Source: `avatar/image/AvatarImage.tsx:136-145,154`, `internals/useOpenChangeComplete.tsx:15-27`. Test: [L4] `AvatarImage.test.tsx` "applies data-ending-style before unmount".
+  Port note (2026-12-03, the pre-release audit's popup F3 and its review; ADR 04 Amendments 2026-12-03): the completion clears the mounted flag only while the image is not loaded (`AvatarImage.tsx`: `if (!isVisible) setMounted(false)`). On Server an exit report that reached C# after the image loaded again would otherwise unmount it with the fallback hidden. Each exit report also carries the image's open revision, and a stale one is dropped (TRN-ANI-18). Test (added): [L2] `AvatarImageTests` "port: an exit completion that a second load and a second failure overtook keeps the image until the second exit ends", "port: an exit report that arrives once the image loaded again leaves the image mounted".
 - **AVA-ANI-04** — MUST. In kept-mounted mode, when the first re-derivation (AVA-ALG-02) of an Image instance finds the element already complete and loaded (cached image, or loaded before the client took over server HTML), the image MUST be shown without a `'starting'` phase (no `data-starting-style` at any point) — TRN-ANI-35.
   Source: `avatar/image/AvatarImage.tsx:85-89`. Test: [L4] `AvatarImage.test.tsx` "does not replay the enter animation for a cached image on hydration". Docs: `components/avatar/page.mdx` §Server rendering.
 - **AVA-ANI-05** — MUST. In kept-mounted mode a status change away from `'loaded'` MUST NOT produce `data-ending-style` (AVA-STA-07); the element instead shows `data-loading`/`data-error` immediately in the same commit, and the mounted flag is still cleared on animations finished so that the next transition to `'loaded'` plays `'starting'`.

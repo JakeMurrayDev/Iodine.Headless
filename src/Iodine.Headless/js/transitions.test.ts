@@ -1444,6 +1444,26 @@ describe('the completion revision of an options input', () => {
   });
 });
 
+// Found by the L4 run of the review's fix (popup.spec.ts PSH-STA-23 on WebAssembly): a close another part commits in its
+// after-render reaches the store's count before the popup renders it, so the popup's own after-render can send that count in
+// an update ahead of the batch that closes its element. A count the page does not show yet is not taken.
+describe('the completion revision of an update ahead of its batch', () => {
+  it('port: an update whose count is ahead of the batch that applies it keeps the count the page shows', async () => {
+    const fake = createFakeTwin();
+    const element = createElement();
+    element.toggleAttribute('data-open', true);
+    const options: Partial<TransitionsOptions> = { openSelector: '[data-open]' };
+    const handle = attachTo(element, fake, { ...options, open: true, mounted: true, openRevision: 1 });
+
+    // C# closed (count 2); the popup's update carries the count before the batch that closes its element.
+    update(handle, { ...options, open: false, openRevision: 2 });
+    element.toggleAttribute('data-open', false);
+    await flushTasks();
+
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
+  });
+});
+
 // The review of 2026-12-03. On WebAssembly C# runs inside the exit report: a consumer that reopens from
 // OnOpenChangeComplete(false) commits, renders and sends the reopen's update before the report returns, while the machine is
 // still in the pass that reported. That open belongs to the update's count, and the enter completes once, as Base UI's does.

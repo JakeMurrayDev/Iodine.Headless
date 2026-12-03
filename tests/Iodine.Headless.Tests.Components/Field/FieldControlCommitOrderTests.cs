@@ -250,8 +250,11 @@ public sealed class FieldControlCommitOrderTests : IDisposable
 
     // The second review of ADR 05 Amendments 2026-12-03, item 1b: a blur whose input does not show the consumer's value yet
     // (the consumer rewrote the edit) commits once a refresh has written it. A refocus and an edit inside that wait changed
-    // the value, and the commit then validated the rewritten value the edit had superseded. Base UI: change("A"),
-    // commit("A") (short), then change("AB") revalidates: valid.
+    // the value, and the commit then validated the rewritten value the edit had superseded. Base UI (FieldControl.tsx
+    // onBlur, useFieldValidation.ts commit and its revalidate pass): change("A"); the blur's touched, focused released and
+    // commit("A") (short: invalid); the refocus; change("AB"), whose revalidate pass finds the field invalid and "AB" not
+    // missing, clears the custom error and publishes valid with no error. The field ends touched, dirty, valid, filled and
+    // focused: data-touched, data-dirty, data-valid, data-filled and data-focused, and no data-invalid.
     [Fact(DisplayName = "port: a rewritten edit, its blur, a refocus and an edit before the blur's refresh answers end on the edit's revalidation")]
     [Trait("Requirement", "FLD-EVT-06")]
     [Trait("Requirement", "FFI-FRM-05")]
@@ -271,8 +274,43 @@ public sealed class FieldControlCommitOrderTests : IDisposable
         AfterRender(control);
         Report("sync", "AB", LastRevision());
 
-        Assert.DoesNotContain("A", validated);
-        Assert.NotEqual(false, field.State.Valid);
+        // Base UI's validator sees "A" only (the revalidate pass calls none); the superseded "A" is not validated here, and
+        // neither is the raw edit "a", which Base UI's input never shows.
+        Assert.Empty(validated);
+        AssertEndsValidated(field, "AB");
+    });
+
+    // Item 1b for the other commit that waits for its input, Enter outside a form (FLD-KEY-01). Base UI: change("A");
+    // Enter's touched and commit("A") (short: invalid); change("AB") revalidates: valid. The field ends touched, dirty, valid,
+    // filled and focused, as above.
+    [Fact(DisplayName = "port: a rewritten edit, Enter and another edit before Enter's refresh answers end on the edit's revalidation")]
+    [Trait("Requirement", "FLD-KEY-01")]
+    [Trait("Requirement", "FFI-FRM-05")]
+    public void A_rewritten_edit_Enter_and_another_edit_before_the_refresh_end_on_the_edit_revalidation() => dispatcher.Run(() =>
+    {
+        FieldRootContext field = Field(ValidationMode.OnBlur, value => value is string { Length: < 3 } ? "short" : null);
+        FieldControlBehavior control = Mount(field, string.Empty);
+
+        // The user types "a" and the consumer stores "A"; Enter comes while the input still shows "a".
+        Report("focus", string.Empty);
+        SetValue(control, "A");
+        Report("input", "a", 1);
+        Report(new FormControlReport
+        {
+            Type = "keydown",
+            Value = "a",
+            Validity = NativeValidity.Default,
+            Event = new EventSnapshot { Kind = EventKind.KeyboardEvent, Type = "keydown", Key = "Enter", Code = "Enter", Target = new EventTargetInfo { TagName = "INPUT" } },
+        });
+        SetValue(control, "AB");
+        Report("input", "ab", 2);
+        AfterRender(control);
+        Report("sync", "AB", LastRevision());
+
+        // Base UI's validator sees "A" only (the revalidate pass calls none); the superseded "A" is not validated here, and
+        // neither is the raw edit "a", which Base UI's input never shows.
+        Assert.Empty(validated);
+        AssertEndsValidated(field, "AB");
     });
 
     // The second review of ADR 05 Amendments 2026-12-03, item C (kept): ValueChanged is waited for up to its synchronous part,
@@ -383,6 +421,16 @@ public sealed class FieldControlCommitOrderTests : IDisposable
         AfterRender(control);
         validated.Clear();
         return control;
+    }
+
+    // Base UI's end state after a commit and a later change's revalidate pass: touched, dirty, valid, filled and focused (the
+    // snapshot every Field part projects to data-touched, data-dirty, data-valid, data-filled and data-focused, with no
+    // data-invalid or data-disabled), no error, and the later value as the validated one.
+    private static void AssertEndsValidated(FieldRootContext field, string value)
+    {
+        Assert.Equal(new FieldStateSnapshot(Disabled: false, Touched: true, Dirty: true, Valid: true, Filled: true, Focused: true), field.State);
+        Assert.Empty(field.ValidityData.Errors);
+        Assert.Equal(value, field.ValidityData.Value);
     }
 
     // A consumer handler that throws before any await.

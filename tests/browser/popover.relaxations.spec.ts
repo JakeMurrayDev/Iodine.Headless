@@ -61,4 +61,46 @@ test.describe('Popover: ADR 01 relaxation rows', () => {
       expectWithinLegs(ms, delay, 6);
     }
   });
+
+  // ADR 01's issue-247 row, generalized 2026-12-03 to every trigger anchor (the independent review's item 3; ADR 04
+  // Amendments 2026-12-03): a focus move out of the trigger before the popup's focus manager attaches is noted by the
+  // trigger's `interactions` handle and replayed by the focus manager at its attach, so the popover closes with focus-out
+  // there and the focus stays where it moved; Base UI closes in the microtask after the focus-out. The page moves the focus
+  // to `outside-target` in the open's batch (`aria-expanded`), and the figure runs to the popup leaving the document.
+  perDelay('a focus move out of the trigger before the focus manager attaches closes the popover at the attach', async ({ page, mode, delay }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'popover-focus', { popupInputs: true });
+
+    const measured = page.evaluate(() => new Promise<number>((resolve) => {
+      const trigger = document.querySelector('[data-fixture="popover-focus"] [aria-haspopup]') as HTMLElement;
+      let moved = 0;
+      let shown = false;
+      const observer = new MutationObserver(() => {
+        shown ||= document.querySelector('[data-testid="popup"]') !== null;
+        if (moved === 0 && trigger.getAttribute('aria-expanded') === 'true') {
+          (document.querySelector('[data-testid="outside-target"]') as HTMLElement).focus();
+          moved = performance.now();
+        }
+        if (moved !== 0 && shown && document.querySelector('[data-testid="popup"]') === null) {
+          observer.disconnect();
+          resolve(performance.now() - moved);
+        }
+      });
+      observer.observe(document, { childList: true, subtree: true, attributes: true });
+    }));
+    await page.getByRole('button', { name: 'Open' }).click();
+    const ms = Math.round(await measured);
+
+    test.info().annotations.push({ type: 'figure', description: `anchor focus-out before the focus manager attach ${mode} +${delay} ${JSON.stringify({ ms })}` });
+    await expect(page.getByTestId('outside-target')).toBeFocused();
+    await expect(fixture).toHaveAttribute('data-open-changes', 'true:trigger-press false:focus-out');
+    // At least six legs from the move: the open's acknowledgement, the `portal` attach and its answer, the focus manager's
+    // attach (which replays the noted focus-out), the `OnFocusOutClose` request and C#'s close render. Traced at 150 ms
+    // (2026-12-03), twelve: the page's sends came at 149, 467, 779, 1,087 and 1,417 ms (one leg, then four round trips
+    // of the popup's handles' attach chain), `OnFocusOutClose` at 1,420, the close render at 1,726 and the removal at
+    // 1,888. 1,859–1,867 ms at 150 ms, 653–679 at 50, 15–102 at 0.
+    expect(ms).toBeGreaterThanOrEqual(mode === 'server' ? legsFloor(delay, 6) : 0);
+    if (mode === 'server') {
+      expectWithinLegs(ms, delay, 12);
+    }
+  });
 });

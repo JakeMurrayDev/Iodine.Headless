@@ -1207,6 +1207,36 @@ describe('the trigger guards', () => {
     expect(claims).toEqual({ claimed: 1, released: 1 });
   });
 
+  // The final review: two guard closes in flight hold the one claim until both are answered, and an answer that says the
+  // close committed keeps it for the session's relay, which clears it with the committed state (the answer can reach the
+  // page before the closing render under back-pressure).
+  it('port: on Server, two guard closes in flight keep the session\'s close claimed until both are answered', () => {
+    const rendered = renderGuards();
+    const twin = createFakeTwin();
+    const handle = attachTo(rendered.trigger, triggerOptions, twin);
+
+    rendered.preGuard.focus();
+    rendered.trigger.focus();
+    rendered.preGuard.focus();
+    expect(claims).toEqual({ claimed: 1, released: 0 });
+
+    handle.update(JSON.stringify({ ...triggerOptions, trigger: { ...triggerOptions.trigger, answered: 1 } }));
+    expect(claims).toEqual({ claimed: 1, released: 0 });
+    handle.update(JSON.stringify({ ...triggerOptions, trigger: { ...triggerOptions.trigger, answered: 2 } }));
+    expect(claims).toEqual({ claimed: 1, released: 1 });
+  });
+
+  it('port: on Server, a guard close answered as committed keeps the session\'s close claimed for its relay', () => {
+    const rendered = renderGuards();
+    const twin = createFakeTwin();
+    const handle = attachTo(rendered.trigger, triggerOptions, twin);
+
+    rendered.preGuard.focus();
+    handle.update(JSON.stringify({ ...triggerOptions, trigger: { ...triggerOptions.trigger, answered: 1, answeredClose: true } }));
+
+    expect(claims).toEqual({ claimed: 1, released: 0 });
+  });
+
   it('port: on Server, focusing the pre-guard names it, focuses the tabbable before the trigger and reports the guard', () => {
     const rendered = renderGuards();
     const twin = createFakeTwin();

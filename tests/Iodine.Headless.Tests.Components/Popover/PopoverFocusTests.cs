@@ -187,6 +187,25 @@ public sealed class PopoverFocusTests : IDisposable
         Assert.Contains("\"answered\":1", test.LastPopupOptions("trigger") ?? string.Empty, StringComparison.Ordinal);
     }
 
+    // The final review: the answer carries the outcome, so the module keeps the claim for the session's relay of a committed
+    // close, whatever the order of the answer and the closing render.
+    [Fact(DisplayName = "port: a focused trigger guard's committed close is answered with its outcome in the trigger's popup options")]
+    [Trait("Requirement", "POP-FOC-04")]
+    [Trait("Requirement", "FLT-FOC-06")]
+    public async Task A_committed_trigger_guard_close_is_answered_with_its_outcome()
+    {
+        IRenderedComponent<PopupTestHost> cut = Render(new PopoverSpec());
+        await test.PressAsync(cut, "trigger-1", open: true);
+        PopupTwin twin = test.PopupTwinOf("trigger");
+
+        await cut.InvokeAsync(() => twin.OnGuardFocus("""{"guard":"before","event":{"kind":"FocusEvent","type":"focusin"}}"""));
+
+        Assert.Equal("false", cut.Find("[data-testid=\"trigger-1\"]").GetAttribute("aria-expanded"));
+        string options = test.LastPopupOptions("trigger") ?? string.Empty;
+        Assert.Contains("\"answered\":1", options, StringComparison.Ordinal);
+        Assert.Contains("\"answeredClose\":true", options, StringComparison.Ordinal);
+    }
+
     private JsonElement Options() => JsonDocument.Parse(test.LastFocusOptions() ?? "{}").RootElement;
 
     private IRenderedComponent<PopupTestHost> Render(PopoverSpec spec) => test.Render((builder, _) => PopoverTree.Build(builder, spec));

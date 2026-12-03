@@ -3396,6 +3396,25 @@ describe('FloatingFocusManager', () => {
       expect(document.activeElement).toBe(app.outside);
     });
 
+    // The final review: the focus manager's own focus-out close, dropped for the outside press's claim, came before the
+    // frame in Base UI (the microtask after the focusout); a canceled outside press leaves it to close the popup, and the
+    // frame then skips the closed popup. It is sent at the canceled answer, and the frame stays held for it.
+    it('port: a focus-out close dropped for another close in flight is sent once that close is canceled, ahead of the held initial focus', async () => {
+      const app = sessionApp();
+      app.reference.focus();
+      const manager = attachManager(app.floating, { modal: false, domReferenceId: 'reference', sessionToken: app.popup.token });
+      const release = claimSessionClose(getSession(app.popup.token)!)!;
+      await browserFocusMove(app.reference, app.outside);
+      await settle();
+      expect(manager.fake.reported(FOCUS_OUT_CLOSE_REPORT)).toHaveLength(0);
+
+      release();
+      await settle();
+
+      expect(manager.fake.reported(FOCUS_OUT_CLOSE_REPORT)).toHaveLength(1);
+      expect(document.activeElement).toBe(app.outside);
+    });
+
     it('port: a session close the consumer cancels runs the held initial focus at the session\'s answer', async () => {
       const app = sessionApp();
       app.reference.focus();

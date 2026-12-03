@@ -1548,6 +1548,38 @@ describe('useDismiss', () => {
       expect(popup.open).toBe(false);
     });
 
+    // The final review of 2026-12-03 (ADR 04 Amendments 2026-12-03): a close the session drops because another close is in
+    // flight (a trigger guard's, the focus manager's) runs in Base UI after that close was canceled, so here it is sent once
+    // the claimed close settles canceled; one that committed discards it, as Base UI's second close finds the popup closed.
+    it('port: an Escape dropped while another close of the session is in flight is sent once that close is canceled', () => {
+      const { popup } = renderApp({ escapeKey: true });
+      const release = claimSessionClose(getSession(popup.token)!)!;
+
+      keyDown(document.body);
+      expect(popup.open).toBe(true);
+      expect(popup.changes).toHaveLength(0);
+
+      release();
+      expect(popup.open).toBe(false);
+      expect(popup.changes.map((change) => change.details.reason)).toEqual(['escape-key']);
+    });
+
+    it('port: an Escape dropped while another close of the session is in flight is not sent once that close commits', { tags: ['coverage'] }, () => {
+      // The App helper's reason check would reject the other close's reason, so the popup is built here.
+      const popup = harness({ open: true });
+      popup.attachSession({ session: { dismiss: { escapeKey: true } } });
+      const reference = element('button');
+      popup.attachTrigger(reference);
+      popup.setReference(reference);
+      popup.attachFloating(element('div'));
+      claimSessionClose(getSession(popup.token)!);
+
+      keyDown(document.body);
+      popup.setOpen(false, 'focus-out');
+
+      expect(popup.changes.map((change) => change.details.reason)).toEqual(['focus-out']);
+    });
+
     // FLT-DIS-01, FLT-DIS-08 (issue 268; audit 2026-12-01, popup-floating F1, amended 2026-12-01): Base UI's dismissal is
     // armed in the open's commit, where its ref sets the floating element. The session learns the open before the popup's
     // floating handle attaches (a round trip or more later on Server), so it records the presses of that window and judges

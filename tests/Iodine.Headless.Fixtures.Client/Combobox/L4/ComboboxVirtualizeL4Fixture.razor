@@ -7,7 +7,9 @@
     The `combobox-virtualize` fixture (M5 track 10, issue 29; ADR 14's ADR 16 item, design point 1 (a)): a virtualized root
     over 1,000 items whose list is Blazor's `Virtualize` over the consumer's filtered items (passed back as `FilteredItems`),
     each an Item without `Index`, so it takes its position among the filtered values (CMB-API-22). A keyboard highlight is
-    revealed by `ScrollToItemAsync`, driven by `OnItemHighlighted`; each reveal is recorded as `data-reveals`. The root is
+    revealed by `ScrollToItemAsync`, driven by `OnItemHighlighted`; each reveal is recorded as `data-reveal-starts` when the
+    callback runs and as `data-reveals` once `ScrollToItemAsync` completes (when the scroll has converged, which can take
+    several round trips on Server). The root is
     named `fruit` inside a form, so its hidden input carries the form value.
 *@
 <FixtureContainer Name="combobox-virtualize" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync"
@@ -82,7 +84,9 @@
             return;
         }
 
+        string index = args.Details.Index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        Record("reveal-starts", index);
         await virtualize.ScrollToItemAsync(args.Details.Index);
-        Record("reveals", args.Details.Index.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Record("reveals", index);
     }
 }

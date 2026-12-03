@@ -1,9 +1,9 @@
 export { test, expect, type RenderMode, type Page } from './test';
-export { Fixture, fixtureUrl, gotoFixture } from './navigation';
+export { Fixture, fixtureUrl, gotoFixture, stallModule, type ModuleStall } from './navigation';
 export { delayCircuit, delayCircuitMessages, holdCircuit, type CircuitHold } from './circuit';
 export { throttleCpu } from './cpu';
 export { waitForPositioned } from './positioner';
-export { pressWhenShown } from './press';
+export { focusWhenExpanded, pressWhenOpened, pressWhenShown } from './press';
 export { advanceTime, readDiagnostics, sessionToken, type Diagnostic } from './session';
 export {
   externalLockers,

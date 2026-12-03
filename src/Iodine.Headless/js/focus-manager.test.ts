@@ -26,7 +26,7 @@ import {
 } from './focus-manager';
 import { attach as attachComposite, type CompositeOptions } from './composite';
 import { attach as attachPortal, getPortalState } from './portal';
-import { getSession, resetInteractionsForTest } from './interactions';
+import { claimSessionClose, getSession, resetInteractionsForTest } from './interactions';
 import { createPopupHarness, type PopupHarness } from './test-support/interactions-harness';
 import { resetFrameScheduler } from './transitions';
 import type { TwinHandle } from './twin';
@@ -1699,6 +1699,48 @@ describe('FloatingFocusManager', () => {
       expect(document.activeElement).toBe(app.one);
     });
 
+    // The review of 2026-12-03, item 2: Base UI's frame, with the popup still open, moved the focus in, and a focus move the
+    // user made after it is the last word. A held initial focus runs at C#'s answer only while the focus is where it was at
+    // the frame.
+    it('port: a canceled focus-out close does not run the held initial focus over a focus the user moved since the frame', async () => {
+      const app = renderApp({ modal: false });
+      const other = element('input', 'other');
+      document.body.append(other);
+      app.reference.focus();
+
+      const manager = app.open();
+      await browserFocusMove(app.reference, app.last);
+      await settle();
+      expect(manager.fake.reported(FOCUS_OUT_CLOSE_REPORT)).toHaveLength(1);
+      other.focus();
+      await settle();
+      expect(document.activeElement).toBe(other);
+
+      manager.update({ answered: 1 });
+      await settle();
+      expect(document.activeElement).toBe(other);
+    });
+
+    // The review of 2026-12-03, item 4: under render back-pressure on Server the closing batch can come after C#'s answer,
+    // so the answer says whether the close committed (`answeredClose`), and a committed close drops the held focus whatever
+    // the document still shows.
+    it('port: an answer that says the focus-out close committed drops the held initial focus before the closing batch', async () => {
+      const app = renderApp({ modal: false });
+      app.reference.focus();
+
+      const manager = app.open();
+      await browserFocusMove(app.reference, app.last);
+      await settle();
+      expect(document.activeElement).toBe(app.last);
+
+      manager.update({ answered: 1, answeredClose: true } as Partial<FocusManagerOptions>);
+      await settle();
+      expect(document.activeElement).toBe(app.last);
+      manager.popup.removeAttribute('data-open');
+      await settle();
+      expect(document.activeElement).toBe(app.last);
+    });
+
     // Issue 247 (design point 10c-4 (b) of M6 track 10, chosen by the user 2026-11-24): a reopened popup's handle attaches
     // after its render on Server; a focus-out of the reference in between, noted by the combobox input's module, is
     // replayed once by the handle's first open sync while focus is still outside, and a focus-in of the reference drops it.
@@ -3313,6 +3355,90 @@ describe('FloatingFocusManager', () => {
       popups.push(popup);
       return popup;
     }
+
+    // The review of 2026-12-03, item 1: a close the session's other modules asked for (the dismiss's outside press, an
+    // Escape) commits in Base UI before the initial focus's frame, which then skips the closed popup, and an outside press
+    // returns no focus while the pressed control has it. The frame holds the focus while any close the session claimed is
+    // in flight; the session's answer decides.
+    function sessionApp() {
+      const reference = element('button', 'reference', { id: 'reference' });
+      const outside = element('input', 'outside');
+      document.body.append(reference, outside);
+      const popup = sessionPopup({ open: true });
+      popup.attachSession();
+      popup.attachTrigger(reference);
+      popup.setReference(reference);
+      const floating = element('div', undefined, { 'data-open': '' });
+      const one = element('button', 'one');
+      floating.append(one);
+      document.body.append(floating);
+      return { reference, outside, popup, floating, one };
+    }
+
+    it('port: a press outside while the session\'s close is in flight keeps the focus on the pressed control through the close', async () => {
+      const app = sessionApp();
+      app.reference.focus();
+      const manager = attachManager(app.floating, { modal: false, domReferenceId: 'reference', sessionToken: app.popup.token });
+      // The dismiss's outside-press request, sent and unanswered.
+      expect(claimSessionClose(getSession(app.popup.token)!)).not.toBeNull();
+      await browserFocusMove(app.reference, app.outside);
+      await settle();
+
+      // The handle's own focus-out request is dropped for the dismiss's.
+      expect(manager.fake.reported(FOCUS_OUT_CLOSE_REPORT)).toHaveLength(0);
+      expect(document.activeElement).toBe(app.outside);
+
+      // C# commits the outside press: the session's relay, then the batch.
+      app.popup.setOpen(false, 'outside-press');
+      await settle();
+      app.floating.removeAttribute('data-open');
+      await settle();
+      expect(document.activeElement).toBe(app.outside);
+    });
+
+    it('port: a session close the consumer cancels runs the held initial focus at the session\'s answer', async () => {
+      const app = sessionApp();
+      app.reference.focus();
+      attachManager(app.floating, { modal: false, domReferenceId: 'reference', sessionToken: app.popup.token });
+      expect(claimSessionClose(getSession(app.popup.token)!)).not.toBeNull();
+      await browserFocusMove(app.reference, app.outside);
+      await settle();
+      expect(document.activeElement).toBe(app.outside);
+
+      // C# answers the request without a commit: the answered counter moves, the popup stays open.
+      app.popup.updateSession({ session: { open: true, activeTriggerId: app.reference.id, answered: 1 } });
+      await settle();
+      expect(document.activeElement).toBe(app.one);
+    });
+
+    // The review of 2026-12-03, item 3 (issue 247 generalized): on Server a popup's focus manager attaches after the open's
+    // render, and a focus-out of its trigger anchor in between met no listener, so the attach's initial focus pulled the
+    // focus back into a popup that stayed open. Base UI's listeners are attached in the open's commit. The session notes
+    // the focus-out of its anchor while it is open and no handle manages the anchor; the handle replays it at its attach.
+    it('port: a focus-out of the trigger anchor before the handle attaches closes the popup at the attach and leaves the focus where it moved', async () => {
+      const app = sessionApp();
+      app.reference.focus();
+      await browserFocusMove(app.reference, app.outside);
+      expect(document.activeElement).toBe(app.outside);
+
+      const manager = attachManager(app.floating, { modal: false, domReferenceId: 'reference', sessionToken: app.popup.token });
+      await settle();
+
+      expect(manager.fake.reported<FocusOutCloseRequest>(FOCUS_OUT_CLOSE_REPORT)).toHaveLength(1);
+      expect(document.activeElement).toBe(app.outside);
+    });
+
+    it('port: a modal popup does not replay a focus-out of its anchor made before its handle attached', { tags: ['coverage'] }, async () => {
+      const app = sessionApp();
+      app.reference.focus();
+      await browserFocusMove(app.reference, app.outside);
+
+      const manager = attachManager(app.floating, { modal: true, domReferenceId: 'reference', sessionToken: app.popup.token });
+      await settle();
+
+      expect(manager.fake.reported(FOCUS_OUT_CLOSE_REPORT)).toHaveLength(0);
+      expect(document.activeElement).toBe(app.one);
+    });
 
     // Issue 372 (design point 10l-1 (a), chosen by the user 2026-11-26): the `interactions` module marks an open requested
     // in the task of its session's close request; React's batching never commits that close and reopen, so Base UI's

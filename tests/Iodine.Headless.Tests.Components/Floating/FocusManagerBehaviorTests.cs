@@ -259,7 +259,7 @@ public sealed class FocusManagerBehaviorTests : IDisposable
         {
             // The consumer cancels: nothing renders.
             requests.Add(snapshot);
-            return Task.CompletedTask;
+            return Task.FromResult(false);
         });
         FocusManagerTwin twin = Twin();
 
@@ -289,7 +289,7 @@ public sealed class FocusManagerBehaviorTests : IDisposable
         {
             // The close's render: the part's parameter set sends the closed inputs before the batch.
             managed!.Instance.Behavior.SetInputs(managed.Instance.Inputs() with { Open = false, CloseEvent = focusOut });
-            return Task.CompletedTask;
+            return Task.FromResult(true);
         });
         FocusManagerTwin twin = Twin();
 
@@ -301,6 +301,29 @@ public sealed class FocusManagerBehaviorTests : IDisposable
         Assert.Contains("\"closeInteractionType\":", (string)updates[0].Arguments[0]!, StringComparison.Ordinal);
         Assert.DoesNotContain("\"answered\":1", (string)updates[0].Arguments[0]!, StringComparison.Ordinal);
         Assert.Contains("\"answered\":1", (string)updates[1].Arguments[0]!, StringComparison.Ordinal);
+    }
+
+    // The review of 2026-12-03, item 4: under render back-pressure on Server the closing batch can come after the answer,
+    // so the answer says whether the request closed the popup, from the part's close request.
+    [Fact(DisplayName = "port: the answer to a focus-out close says whether the request closed the popup")]
+    [Trait("Requirement", "FLT-FOC-06")]
+    [Trait("Requirement", "FLT-FOC-11")]
+    public async Task The_answer_to_a_focus_out_close_says_whether_it_closed()
+    {
+        bool close = false;
+        IRenderedComponent<TestFocusManaged> managed = await RenderAttachedAsync(onFocusOutClose: _ => Task.FromResult(close));
+        FocusManagerTwin twin = Twin();
+
+        await managed.InvokeAsync(() => twin.OnFocusOutClose($$"""{"event":{{FocusOutJson}},"interactionType":"keyboard"}"""));
+        close = true;
+        await managed.InvokeAsync(() => twin.OnFocusOutClose($$"""{"event":{{FocusOutJson}},"interactionType":"keyboard"}"""));
+
+        IReadOnlyList<JSRuntimeInvocation> updates = handle.Invocations["update"];
+        Assert.Equal(2, updates.Count);
+        Assert.Contains("\"answered\":1", (string)updates[0].Arguments[0]!, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"answeredClose\"", (string)updates[0].Arguments[0]!, StringComparison.Ordinal);
+        Assert.Contains("\"answered\":2", (string)updates[1].Arguments[0]!, StringComparison.Ordinal);
+        Assert.Contains("\"answeredClose\":true", (string)updates[1].Arguments[0]!, StringComparison.Ordinal);
     }
 
     [Fact(DisplayName = "port: the close type is classified when the close commits, from its snapshot and the type the module recorded")]
@@ -441,7 +464,7 @@ public sealed class FocusManagerBehaviorTests : IDisposable
     }
 #pragma warning restore BL0016
 
-    private async Task<IRenderedComponent<TestFocusManaged>> RenderAttachedAsync(Func<EventSnapshot, Task>? onFocusOutClose = null)
+    private async Task<IRenderedComponent<TestFocusManaged>> RenderAttachedAsync(Func<EventSnapshot, Task<bool>>? onFocusOutClose = null)
     {
         IRenderedComponent<TestFocusManaged> managed = test.Context.Render<TestFocusManaged>(p => p.Add(x => x.OnFocusOutClose, onFocusOutClose));
         await managed.Instance.Behavior.TwinAttached;

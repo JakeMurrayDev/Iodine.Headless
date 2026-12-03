@@ -1,4 +1,4 @@
-import { type Locator, type Page } from '@playwright/test';
+import { type Locator, type Page, type Route } from '@playwright/test';
 import type { RenderMode } from './test';
 
 /** The attribute every fixture container renders (ADR 06 §2). */
@@ -24,4 +24,43 @@ export async function gotoFixture(page: Page, mode: RenderMode, name: string): P
   const container = page.locator(Fixture.container(name));
   await page.locator(Fixture.interactive(name)).first().waitFor({ state: 'attached' });
   return container;
+}
+
+/** A module whose download a title holds (`stallModule`). */
+export interface ModuleStall {
+  /** How many requests for the module the page made. */
+  hits(): number;
+  /** Lets the held requests and every later one through. */
+  release(): Promise<void>;
+}
+
+/**
+ * Holds the page's requests for one of the library's JavaScript modules until `release()`, so the handles that import it
+ * attach late on both render modes (popover.spec.ts's `attach order` stall, shared). WebAssembly requests the
+ * fingerprinted URL (`name.<hash>.js`); the route matches both. Call it before the page's first navigation.
+ * @param page The page.
+ * @param module The module's file name without `.js`, such as `focus-manager`.
+ * @returns The stall.
+ */
+export async function stallModule(page: Page, module: string): Promise<ModuleStall> {
+  const held: Route[] = [];
+  let hits = 0;
+  let released = false;
+  await page.route(new RegExp(`/_content/Iodine\\.Headless/js/${module}(\\.[0-9a-z]+)?\\.js$`), (route) => {
+    hits += 1;
+    if (released) {
+      return route.continue();
+    }
+    held.push(route);
+    return undefined;
+  });
+  return {
+    hits: () => hits,
+    release: async () => {
+      released = true;
+      for (const route of held.splice(0)) {
+        await route.continue();
+      }
+    },
+  };
 }

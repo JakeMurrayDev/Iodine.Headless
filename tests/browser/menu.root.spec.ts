@@ -1,5 +1,5 @@
 import { type Locator } from '@playwright/test';
-import { delayCircuit, expect, holdCircuit, isScrollLocked, pressWhenShown, test, waitForPositioned, type Page, type RenderMode } from './helpers';
+import { delayCircuit, expect, focusWhenExpanded, holdCircuit, isScrollLocked, pressWhenShown, stallModule, test, waitForPositioned, type Page, type RenderMode } from './helpers';
 import { center, clickThrough, fire, holdClock, moveTo, positionerOf, parkPointer, pressCharacter, recorded, runClockUntil, touchTest, withClock } from './menu.helpers';
 import { gotoPopupFixture, openChanges, settle, type PopupFixtureOptions } from './suites/popupFixture';
 
@@ -1463,5 +1463,27 @@ test.describe('<Menu.Popup /> before the floating attach', () => {
 
     await expect(fixture).toHaveAttribute('data-open-changes', 'true:trigger-press false:outside-press');
     await expect(popup(page)).toHaveCount(0);
+  });
+});
+
+// FLT-FOC-11 (the review of 2026-12-03, item 3; ADR 04 Amendments 2026-12-03): Base UI's focus manager listens on the
+// trigger from the open's commit, so a non-modal menu closes on a focus move out of its trigger, and the focus stays there.
+// With js/focus-manager.js held the focus manager attaches late on both modes; before the fix the move met no listener and
+// the attach's initial focus pulled the focus back into a menu left open.
+test.describe('<Menu.Popup /> before its focus manager attaches', () => {
+  test('port: a focus move out of the trigger of a non-modal menu before the focus manager attaches closes it with focus-out and leaves the focus there', async ({ page, mode }) => {
+    const stalled = await stallModule(page, 'focus-manager');
+    const fixture = await render(page, mode, { modal: false, inputs: true });
+    const moved = focusWhenExpanded(page, '[data-testid="trigger"]', '[data-testid="after"]');
+
+    await trigger(page).click();
+    await moved;
+    await expect.poll(stalled.hits).toBeGreaterThan(0);
+    await stalled.release();
+
+    await expect(popup(page)).toHaveCount(0);
+    await expect(page.getByTestId('after')).toBeFocused();
+    await settle(fixture);
+    expect(await openChanges(fixture)).toEqual(['true:trigger-press', 'false:focus-out']);
   });
 });

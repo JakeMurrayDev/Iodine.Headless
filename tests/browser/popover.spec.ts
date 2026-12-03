@@ -1,5 +1,5 @@
 import { type Locator, type Route } from '@playwright/test';
-import { delayCircuit, expect, Fixture, fixtureUrl, holdCircuit, isScrollLocked, pointOf, pressWhenShown, readDiagnostics, test, testWithTouch, throttleCpu, touchDrag, type Page, type RenderMode } from './helpers';
+import { delayCircuit, expect, Fixture, fixtureUrl, focusWhenExpanded, holdCircuit, isScrollLocked, pointOf, pressWhenOpened, pressWhenShown, readDiagnostics, stallModule, test, testWithTouch, throttleCpu, touchDrag, type Page, type RenderMode } from './helpers';
 import { finishSwitchTransitions, recordSwitchTransitions, switchTransitions } from './helpers/switchTransitions';
 import { detachedTriggersConformanceTests } from './suites/detachedTriggersConformanceTests';
 import { popupConformanceTests } from './suites/popupConformanceTests';
@@ -1385,6 +1385,47 @@ test.describe('<Popover.Popup /> before the floating attach', () => {
 
     await expect(fixture).toHaveAttribute('data-open-changes', 'true:trigger-press false:outside-press');
     await expect(page.getByTestId('popover-popup')).toHaveCount(0);
+  });
+});
+
+// FLT-FOC-06, FLT-FOC-11 (the review of 2026-12-03; ADR 04 Amendments 2026-12-03). Base UI's focus manager listens on the
+// anchor and queues the initial focus in the open's commit, and a close commits before the initial focus's frame.
+test.describe('<Popover.Popup /> before its focus manager acts', () => {
+  // Item 3: with js/focus-manager.js held, the focus manager attaches late on both modes; a focus move out of the trigger
+  // in the open's batch met no listener, and the attach's initial focus pulled the focus back into a popover left open.
+  test('port: a focus move out of the trigger before the focus manager attaches closes the popover with focus-out and leaves the focus there', async ({ page, mode }) => {
+    const stalled = await stallModule(page, 'focus-manager');
+    const fixture = await gotoPopupFixture(page, mode, 'popover-focus', { popupInputs: true });
+    const moved = focusWhenExpanded(page, '[data-fixture="popover-focus"] [aria-haspopup]', '[data-testid="outside-target"]');
+
+    await page.getByRole('button', { name: 'Open' }).click();
+    await moved;
+    await expect.poll(stalled.hits).toBeGreaterThan(0);
+    await stalled.release();
+
+    await expect(page.getByTestId('popup')).toHaveCount(0);
+    await expect(page.getByTestId('outside-target')).toBeFocused();
+    await settle(fixture);
+    expect(await openChanges(fixture)).toEqual(['true:trigger-press', 'false:focus-out']);
+  });
+
+  // Item 1: a press on a focusable control outside a kept-mounted popover in the open's batch, before the initial focus's
+  // frame. The dismissal's close is in flight at that frame on Server (150 ms one way); Base UI's commits before it, the
+  // initial focus skips the closed popup and an outside press returns no focus while the pressed control has it.
+  test('port: a press on an outside control before the initial focus\'s frame keeps the focus on it as the popover closes', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    if (mode === 'server') {
+      await delayCircuit(page, 150);
+    }
+    const fixture = await gotoPopupFixture(page, mode, 'popover-focus', { popupInputs: true, keepMounted: true });
+    const pressed = pressWhenOpened(page, '[data-testid="popup"]', '[data-testid="outside-target"]');
+
+    await page.getByRole('button', { name: 'Open' }).click();
+    await pressed;
+
+    await expect(fixture).toHaveAttribute('data-open-changes', /^true:trigger-press false:/);
+    await expect(page.getByTestId('popup')).not.toHaveAttribute('data-open');
+    await settle(fixture);
+    await expect(page.getByTestId('outside-target')).toBeFocused();
   });
 });
 

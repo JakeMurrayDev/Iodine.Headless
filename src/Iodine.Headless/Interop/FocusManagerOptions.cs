@@ -145,6 +145,16 @@ internal sealed record FocusManagerOptions : TwinOptions
     /// </value>
     public int Answered { get; init; }
 
+    /// <summary>Gets a value indicating whether the request C# answered last closed the popup.</summary>
+    /// <value>
+    /// <see langword="true"/> when the focus-out close request <see cref="Answered"/> counts last committed the close;
+    /// otherwise, <see langword="false"/> (canceled, or no request yet), and then not sent. The module drops an initial focus
+    /// it held for that request at the answer, whether or not the closing batch has reached the page (ADR 04 Amendments
+    /// 2026-12-03).
+    /// </value>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AnsweredClose { get; init; }
+
     /// <inheritdoc />
     /// <remarks>The lists are compared by their items, so an unchanged render compares equal and sends no <c>update</c>.</remarks>
     public bool Equals(FocusManagerOptions? other)
@@ -174,7 +184,8 @@ internal sealed record FocusManagerOptions : TwinOptions
             && SameItems(InsideElementIds, other.InsideElementIds)
             && Equals(Relay, other.Relay)
             && string.Equals(SessionToken, other.SessionToken, StringComparison.Ordinal)
-            && Answered == other.Answered;
+            && Answered == other.Answered
+            && AnsweredClose == other.AnsweredClose;
     }
 
     /// <inheritdoc />
@@ -204,6 +215,7 @@ internal sealed record FocusManagerOptions : TwinOptions
         hash.Add(Relay);
         hash.Add(SessionToken, StringComparer.Ordinal);
         hash.Add(Answered);
+        hash.Add(AnsweredClose);
         hash.Add(InsideElements?.Count ?? -1);
         hash.Add(InsideElementIds?.Count ?? -1);
         return hash.ToHashCode();

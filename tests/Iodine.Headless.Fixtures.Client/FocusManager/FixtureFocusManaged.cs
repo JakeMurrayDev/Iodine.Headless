@@ -113,7 +113,7 @@ public sealed class FixtureFocusManaged : PartBase<EmptyState>
     /// <inheritdoc />
     protected override void OnInitialized()
     {
-        behavior = new FocusManagerBehavior(JSRuntime, InvokeAsync, snapshot => OnFocusOutClose.InvokeAsync(snapshot), DispatchExceptionAsync);
+        behavior = new FocusManagerBehavior(JSRuntime, InvokeAsync, RequestCloseAsync, DispatchExceptionAsync);
         base.OnInitialized();
     }
 
@@ -186,6 +186,13 @@ public sealed class FixtureFocusManaged : PartBase<EmptyState>
 
     /// <inheritdoc />
     protected override void BuildAfterElement(RenderTreeBuilder builder) => behavior!.BuildAfterElement(builder);
+
+    // The page's close: its render sets `Open` inside the callback's dispatch, so the result says whether it closed.
+    private async Task<bool> RequestCloseAsync(EventSnapshot snapshot)
+    {
+        await OnFocusOutClose.InvokeAsync(snapshot);
+        return !Open;
+    }
 
     private FocusManagerInputs Inputs() => new()
     {

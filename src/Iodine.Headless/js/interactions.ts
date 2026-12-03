@@ -20,7 +20,7 @@
 import { classifyClick, dispatchClickWithModifiers, type InteractionType } from './button';
 import { decide } from './decide';
 import { activeElement, closest, contains, getTarget, isElement, isHTMLElement, isMouseWithinBounds, observeBackdropInsertions, ownerDocument, ownerWindow, platform } from './dom';
-import { eventInfo } from './event-info';
+import { eventInfo, type EventInfo } from './event-info';
 import { cancelFrame, requestFrame } from './transitions';
 import {
   attachTarget,
@@ -1581,6 +1581,122 @@ export function claimSessionClose(session: InteractionSession): (() => void) | n
       record.closeInFlight = null;
     }
   };
+}
+
+/**
+ * Determines whether a close the session's modules asked for is in flight: claimed (`claimSessionClose`, every close
+ * request of this module's handles and the focus manager's focus-out) and not yet answered by C#.
+ * @param session The session.
+ * @returns `true` while such a close awaits C#'s answer.
+ */
+export function isSessionCloseInFlight(session: InteractionSession): boolean {
+  return (session as SessionRecord).closeInFlight !== null;
+}
+
+/**
+ * Subscribes to a session's applied changes: each update from C# once its state is applied (a commit's relay, an answered
+ * request), and a floating element or trigger attaching or detaching.
+ * @param session The session.
+ * @param listener Called after each change.
+ * @returns The unsubscribe function.
+ */
+export function subscribeSessionChange(session: InteractionSession, listener: () => void): () => void {
+  return onSessionChange(session as SessionRecord, listener);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The anchor's focus-out before the focus manager attaches (issue 247, generalized by the review of 2026-12-03, item 3;
+// ADR 04 Amendments 2026-12-03; FLT-FOC-11)
+// ---------------------------------------------------------------------------------------------------------------
+// Base UI's focus manager listens on the anchor from the open's commit. Here its handle attaches from the popup's
+// `OnAfterRender`, after the portal's move: on Server several legs after the open's render, so a focus-out of the anchor in
+// between met no listener, and the attach's initial focus pulled the focus back into a popup that stayed open. A focus-out
+// of an anchor no live focus-manager handle manages is noted here while its popup is open: by each trigger handle of a
+// session (below), and by a component module whose own element is the anchor (the combobox input). The next handle's first
+// open sync takes the note and replays the close if Base UI's would have closed (the focus is still outside, and the
+// focus-out had a related target). A focus-in of the anchor, or the open ending before any handle attached, drops it.
+
+/** A focus-out of an anchor no focus-manager handle observed. */
+export interface ReferenceFocusOut {
+  /** The `focusout` event's snapshot, the close's event. */
+  readonly event: EventInfo;
+  /** Whether the focus-out had a related target: Base UI's focus-out close needs one (FLT-FOC-11). */
+  readonly hadRelatedTarget: boolean;
+}
+
+const managedReferences = new Map<Element, number>();
+const pendingFocusOuts = new WeakMap<Element, ReferenceFocusOut>();
+
+/**
+ * Counts a focus-manager handle managing an anchor (its focus-out listener is live), or one letting it go.
+ * @param reference The anchor, or `null`.
+ * @param delta `1` when a handle takes the anchor, `-1` when it lets it go.
+ */
+export function manageReferenceFocusOut(reference: Element | null, delta: 1 | -1): void {
+  if (reference === null) {
+    return;
+  }
+  const count = (managedReferences.get(reference) ?? 0) + delta;
+  if (count > 0) {
+    managedReferences.set(reference, count);
+  } else {
+    managedReferences.delete(reference);
+  }
+}
+
+/**
+ * Notes a focus-out of a popup's anchor that no live focus-manager handle observes, for the next handle to replay.
+ * @param reference The anchor focus left.
+ * @param event The `focusout` event.
+ */
+export function noteReferenceFocusOut(reference: Element, event: FocusEvent): void {
+  if (!managedReferences.has(reference)) {
+    pendingFocusOuts.set(reference, { event: eventInfo(event), hadRelatedTarget: event.relatedTarget != null });
+  }
+}
+
+/**
+ * Drops a noted focus-out of an anchor: it took focus again, or its popup's open ended before a handle attached.
+ * @param reference The anchor.
+ */
+export function dropReferenceFocusOut(reference: Element): void {
+  pendingFocusOuts.delete(reference);
+}
+
+/**
+ * Takes the noted focus-out of an anchor, once: the first open sync of the handle that manages it.
+ * @param reference The anchor.
+ * @returns The note, or `undefined`.
+ */
+export function takeReferenceFocusOut(reference: Element): ReferenceFocusOut | undefined {
+  const note = pendingFocusOuts.get(reference);
+  pendingFocusOuts.delete(reference);
+  return note;
+}
+
+// A trigger handle notes its element's focus-out while the session's popup is open with it as the anchor: the state an
+// open in flight asks for counts (Base UI's store applies a press's open at once), and so does the open its batch rendered
+// (`aria-expanded`), which can land before the session's update.
+function createAnchorFocusOutController(context: HandleContext): Controller {
+  const { record } = context;
+  const element = context.element as HTMLElement;
+  const isOpenAnchor = (): boolean =>
+    (effectiveOpen(record) && effectiveReference(record) === element) || element.getAttribute('aria-expanded') === 'true';
+  const cleanup = mergeCleanups(
+    listen(element, 'focusout', (event: FocusEvent) => {
+      if (isOpenAnchor()) {
+        noteReferenceFocusOut(element, event);
+      }
+    }),
+    listen(element, 'focusin', () => dropReferenceFocusOut(element)),
+    // The open ended (committed closed, or C# answered the press without opening) before a handle took the note.
+    onSessionChange(record, () => {
+      if (!record.open && record.inFlight === null) {
+        dropReferenceFocusOut(element);
+      }
+    }),
+  );
+  return { dispose: cleanup };
 }
 
 /** A handle's channel to its twin, with the request path whose invocation settles once C# ran the request. */
@@ -6940,6 +7056,7 @@ function attachTrigger(element: HTMLElement, token: string, initialOptions: Inte
       createClientPointController,
       createHoveredLineController,
       createMenuTriggerController,
+      createAnchorFocusOutController,
     ],
     (options) => {
       const nextId = options.trigger?.triggerId ?? element.id;

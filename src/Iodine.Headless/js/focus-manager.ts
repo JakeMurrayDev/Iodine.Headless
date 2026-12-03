@@ -17,11 +17,15 @@ import {
   type CollapsedReopen,
   getNodeAncestors,
   getNodeChildren,
+  isSessionCloseInFlight,
   isVirtualClick,
   isVirtualPointerEvent,
   LIST_OPEN_FOCUS_KEY,
+  manageReferenceFocusOut,
   noteInitialFocusArmed,
   releaseSession,
+  subscribeSessionChange,
+  takeReferenceFocusOut,
   type InteractionSession,
   type ListOpenFocus,
   type SessionData,
@@ -784,6 +788,11 @@ export interface FocusManagerOptions extends TwinOptions {
   sessionToken?: string | null | undefined;
   /** How many of the module's requests C# has answered, canceled or not; the module asks again when it moves. */
   answered?: number | undefined;
+  /**
+   * Whether the request C# answered last closed the popup (ADR 04 Amendments 2026-12-03): a held initial focus is dropped
+   * at the answer, whether or not the closing batch has reached the page.
+   */
+  answeredClose?: boolean | undefined;
 }
 
 /** The focus-out close request; mirrors `FocusOutCloseRequest` in C#. */
@@ -945,43 +954,10 @@ function nearestInsideGuard(element: Element, direction: 'previousElementSibling
 }
 
 // Issue 247 (design point 10c-4 (b) of M6 track 10, chosen by the user 2026-11-24; FLT-FOC-11's focus-out close, AUT-KEY-04,
-// CMB-STA-21): a reopened popup's handle attaches a round trip after its render on Server, and a focus-out of its reference
-// in that window meets no listener. A component module that outlives the popup (the combobox input) notes the focus-out
-// here while no live handle manages the reference; the next handle's first open sync replays the close once, if focus is
-// still outside. A focus-in of the reference, or the end of the open before any handle attached, drops the note.
-const managedReferences = new Map<Element, number>();
-const pendingFocusOuts = new WeakMap<Element, EventInfo>();
-
-function manageReference(reference: Element | null, delta: 1 | -1): void {
-  if (reference === null) {
-    return;
-  }
-  const count = (managedReferences.get(reference) ?? 0) + delta;
-  if (count > 0) {
-    managedReferences.set(reference, count);
-  } else {
-    managedReferences.delete(reference);
-  }
-}
-
-/**
- * Notes a focus-out of a popup's reference that no live focus-manager handle observes, for the next handle to replay.
- * @param reference The reference element focus left.
- * @param event The `focusout` event.
- */
-export function noteReferenceFocusOut(reference: Element, event: FocusEvent): void {
-  if (!managedReferences.has(reference)) {
-    pendingFocusOuts.set(reference, eventInfo(event));
-  }
-}
-
-/**
- * Drops a noted focus-out of a reference: it took focus again, or its popup's open ended before a handle attached.
- * @param reference The reference element.
- */
-export function dropReferenceFocusOut(reference: Element): void {
-  pendingFocusOuts.delete(reference);
-}
+// CMB-STA-21), generalized by the review of 2026-12-03 (ADR 04 Amendments 2026-12-03): a focus-out of a popup's anchor that
+// no live handle observes is noted in the `interactions` module, by each trigger handle and by the combobox input, and the
+// next handle's first open sync takes the note. Re-exported for the combobox input, which imports them from here.
+export { dropReferenceFocusOut, noteReferenceFocusOut } from './interactions';
 
 // Feature-detects `focus({ preventScroll })` by focusing a detached element with a getter (FLT-FOC-08).
 function supportsPreventScroll(doc: Document): boolean {
@@ -1054,6 +1030,9 @@ export function attach(
   // manager's, so the manager follows it.
   let stopFollowingReference: (() => void) | null = null;
   let followedReference: Element | null = null;
+  // A held initial focus waits for the session's answer to a close it claimed (ADR 04 Amendments 2026-12-03).
+  let stopSessionChange: (() => void) | null = null;
+  let onSessionChanged = (): void => {};
   const joinSession = (): void => {
     const token = disposed ? null : (options.sessionToken ?? null);
     if (token === sessionToken) {
@@ -1062,6 +1041,8 @@ export function attach(
     if (session) {
       stopFollowingReference?.();
       stopFollowingReference = null;
+      stopSessionChange?.();
+      stopSessionChange = null;
       releaseSession(session);
     }
     session = token ? acquireSession(token) : null;
@@ -1075,6 +1056,7 @@ export function attach(
           sync();
         }
       });
+      stopSessionChange = subscribeSessionChange(joined, () => onSessionChanged());
     }
   };
   joinSession();
@@ -1615,11 +1597,14 @@ export function attach(
         sync: openedByVirtualPress,
         preventScroll,
         shouldFocus() {
-          // A focus-out close this handle asked for is committed in Base UI by now; C#'s answer decides here. Only a sent
-          // request holds: C# answers every one (FLT-FOC-11), and one the session dropped would never be answered.
-          if (open && !disposed && closeRequested) {
+          // A close this handle or another module of the session asked for is committed in Base UI by now; C#'s answer
+          // decides here. Only a sent request holds: C# answers every one (FLT-FOC-11 for the handle's own, the session's
+          // answered counter for the others), and one the session dropped would never be answered.
+          if (open && !disposed && closeInFlight()) {
+            // Base UI's frame would have moved the focus now; a later move of the user's is the last word.
+            const activeAtFrame = activeElement(doc);
             heldInitialFocus = () => {
-              if (shouldFocus()) {
+              if (activeElement(doc) === activeAtFrame && shouldFocus()) {
                 elToFocus.focus({ preventScroll });
               }
             };
@@ -1636,18 +1621,25 @@ export function attach(
     };
   };
 
-  // C# answered the focus-out close (ADR 04 Amendments 2026-12-03: after the close's render, so a committed close's
-  // batch has already removed the open state). The popup read from the document: the batch's observer may not have run.
+  // Whether a close this handle sent, or one the session claimed for another of its modules, awaits C#'s answer.
+  const closeInFlight = (): boolean => closeRequested || (session !== null && isSessionCloseInFlight(session));
+
+  // C# answered every close in flight (ADR 04 Amendments 2026-12-03). A committed close dropped the held focus already: the
+  // handle's own answer says so (`answeredClose`), the session's answer carries the committed state, and the close's batch
+  // tears the effect down. What is left is a canceled close, the popup still open: the focus runs as Base UI's frame would
+  // have moved it, unless the user has moved it since. The popup is read from the document as well: the batch's observer
+  // may not have run in this task.
   const runHeldInitialFocus = (): void => {
     const held = heldInitialFocus;
-    if (held === null || closeRequested) {
+    if (held === null || closeInFlight()) {
       return;
     }
     heldInitialFocus = null;
-    if (!disposed && popup.isConnected && popup.matches(openSelectorOf(options))) {
+    if (!disposed && popup.isConnected && popup.matches(openSelectorOf(options)) && (session === null || session.open)) {
       held();
     }
   };
+  onSessionChanged = runHeldInitialFocus;
 
   // The attach-order rule (design point 1's composite clause): a composite item renders `tabindex="-1"` until the
   // `composite` module attaches, so while initial focus holds the default it chose and nothing has been interacted with,
@@ -1944,18 +1936,27 @@ export function attach(
     // Issue 247: the handle manages its reference from here on, and a focus-out it could not observe is replayed once.
     const nextManagedReference = disposed || removed ? null : reference;
     if (nextManagedReference !== managedReference) {
-      manageReference(managedReference, -1);
+      manageReferenceFocusOut(managedReference, -1);
       managedReference = nextManagedReference;
-      manageReference(managedReference, 1);
+      manageReferenceFocusOut(managedReference, 1);
     }
-    // The first open sync consumes the note whether or not it replays it.
-    const pendingFocusOut = open && reference !== null ? pendingFocusOuts.get(reference) : undefined;
+    // The first open sync consumes the note whether or not it replays it. It replays what Base UI's listener would have
+    // closed (FLT-FOC-11): a non-modal manager or an untrapped combobox, a focus-out with a related target, and the focus
+    // still outside (the review of 2026-12-03, item 3).
+    const pendingFocusOut = open && reference !== null ? takeReferenceFocusOut(reference) : undefined;
     if (pendingFocusOut !== undefined && reference !== null) {
-      pendingFocusOuts.delete(reference);
       const focused = activeElement(ownerDocument(reference));
-      if (!disabled && closeOnFocusOut && !contains(reference, focused) && !contains(floating, focused) && !contains(portal, focused)) {
+      if (
+        !disabled &&
+        closeOnFocusOut &&
+        (untrapped || !modal) &&
+        pendingFocusOut.hadRelatedTarget &&
+        !contains(reference, focused) &&
+        !contains(floating, focused) &&
+        !contains(portal, focused)
+      ) {
         preventReturnFocus = true;
-        requestFocusOutClose(pendingFocusOut);
+        requestFocusOutClose(pendingFocusOut.event);
       }
     }
   };
@@ -2056,6 +2057,9 @@ export function attach(
       // A request C# answered, canceled or not, re-arms the focus-out close (ADR 04 Amendments 2026-10-27).
       if ((options.answered ?? 0) !== answered) {
         answered = options.answered ?? 0;
+        if (options.answeredClose === true) {
+          heldInitialFocus = null;
+        }
         closeRequested = false;
         releaseSessionClose?.();
         releaseSessionClose = null;

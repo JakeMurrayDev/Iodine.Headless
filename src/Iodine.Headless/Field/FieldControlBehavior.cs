@@ -694,7 +694,9 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
     // value's own reaction follows.
     private void RunWaitingCommit()
     {
-        if (waitingCommit is not { } waiting)
+        // The last review of ADR 05 Amendments 2026-12-03, item 2: a commit runs only once its states have arrived; what
+        // comes after it waits (RunControlledSequence, HandleReportAsync).
+        if (waitingCommit is not { Ready: true } waiting)
         {
             return;
         }
@@ -920,16 +922,26 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
             validationInput.Report(validity);
         }
 
-        if (waitingCommit is { Ready: false } earlier && StartsCommit(report))
+        // The last review of ADR 05 Amendments 2026-12-03, item 3: an Enter's deferred commit compares the form's submission
+        // count with the one at its keydown, so the count is the event's, whatever the keydown waits for below.
+        int submitCount = form.SubmitCount;
+        bool waited = false;
+        while (waitingCommit is { Ready: false } earlier && StartsCommit(report))
         {
             // The final review of ADR 05 Amendments 2026-12-03, item 4: Base UI ran the waiting commit first, so a later blur
-            // or Enter waits for its states, then reads the element as that answer left it.
+            // or Enter waits for its states, then reads the element as that answer left it. The last review, item 2: and
+            // for any commit started meanwhile by an event queued before it.
             await earlier.Done.ConfigureAwait(true);
             if (disposed)
             {
                 return;
             }
 
+            waited = true;
+        }
+
+        if (waited)
+        {
             report = report with { Value = lastValue };
         }
 
@@ -942,7 +954,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
                 await HandleBlurAsync(report).ConfigureAwait(true);
                 break;
             case "keydown":
-                await HandleKeyDownAsync(report).ConfigureAwait(true);
+                await HandleKeyDownAsync(report, submitCount).ConfigureAwait(true);
                 break;
             case "enter":
                 HandleEnter(report);
@@ -1110,7 +1122,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
 
     // FLD-KEY-01/04, FFI-ALG-16: the consumer's handler first; Enter on an input marks touched, then commits now or after the
     // module's 0 ms task unless the form submitted meanwhile.
-    private Task HandleKeyDownAsync(FormControlReport report)
+    private Task HandleKeyDownAsync(FormControlReport report, int submitCount)
     {
         EventSnapshot snapshot = report.Event ?? EventSnapshot.CreatePlaceholder();
         string? held = controlled.IsControlled ? Serialized : null;
@@ -1130,7 +1142,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
         if (report.SameForm && !snapshot.DefaultPrevented)
         {
             enterPending = true;
-            enterSubmitCount = form.SubmitCount;
+            enterSubmitCount = submitCount;
             return Task.CompletedTask;
         }
 

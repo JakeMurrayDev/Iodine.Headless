@@ -313,34 +313,45 @@ export function readNativeValidity(element: Element, formElement: HTMLFormElemen
 // attribute that drives constraint validation (type, required, pattern, the length and range limits); the value is assigned
 // from script, as React assigns it, so the length limits read as they would; a custom message someone else set is carried
 // over, and the field's own message is read out as `readNativeValidity` reads it. The copy is detached, so the element's
-// eligibility and `willValidate` (a disabled fieldset) are the element's.
+// eligibility and `willValidate` (a disabled fieldset) are the element's. The last review of the follow-up, item 4: a
+// select's copy is deep, so it keeps the options its value selects; a custom element (a name with a hyphen, or a built-in
+// customized with `is`) is not copied, since copying runs its constructor, which may throw (a failed upgrade); and item 1:
+// a copy that cannot be made or read gives no state. Without a state C# reads the live one, as before this protocol.
 /**
  * Reads the native validity an input would have with another value.
  * @param element The input.
  * @param value The value.
  * @param formElement The enclosing form's element, or `null`.
  * @returns The validity of a detached copy of the input holding the value; for an element without the constraint
- * validation API, its own validity.
+ * validation API, its own validity; `null` for a custom element or a copy that could not be read.
  */
-export function readDetachedValidity(element: Element, value: string, formElement: HTMLFormElement | null): NativeValidity {
+export function readDetachedValidity(element: Element, value: string, formElement: HTMLFormElement | null): NativeValidity | null {
   const live = readNativeValidity(element, formElement);
   if (!('validity' in element) || !('cloneNode' in element)) {
     return live;
   }
 
-  const copy = (element as HTMLInputElement).cloneNode(false) as HTMLInputElement;
-  copy.value = value;
-  if (live.customError) {
-    copy.setCustomValidity(live.validationMessage);
+  if (element.localName.includes('-') || element.hasAttribute('is')) {
+    return null;
   }
 
-  const result = { ...emptyValidity(), eligible: live.eligible, ownMessageInstalled: live.ownMessageInstalled } as NativeValidity;
-  for (const key of VALIDITY_KEYS) {
-    result[key] = copy.validity[key];
+  try {
+    const copy = (element as HTMLInputElement).cloneNode(element.localName === 'select') as HTMLInputElement;
+    copy.value = value;
+    if (live.customError) {
+      copy.setCustomValidity(live.validationMessage);
+    }
+
+    const result = { ...emptyValidity(), eligible: live.eligible, ownMessageInstalled: live.ownMessageInstalled } as NativeValidity;
+    for (const key of VALIDITY_KEYS) {
+      result[key] = copy.validity[key];
+    }
+    result.validationMessage = copy.validationMessage;
+    result.willValidate = live.willValidate;
+    return result;
+  } catch {
+    return null;
   }
-  result.validationMessage = copy.validationMessage;
-  result.willValidate = live.willValidate;
-  return result;
 }
 
 // FFI-FRM-08..10.
@@ -751,8 +762,9 @@ function attachControl(element: HTMLElement, initial: FormControlOptions, channe
     const shown = valueOf(element);
     const formElement = formById(element, next.formId);
     for (const value of next.value != null && next.value !== next.commitValue ? [next.commitValue, next.value] : [next.commitValue]) {
-      if (value !== shown) {
-        report('commit', undefined, { value, validity: readDetachedValidity(element, value, formElement) });
+      const validity = value === shown ? null : readDetachedValidity(element, value, formElement);
+      if (validity !== null) {
+        report('commit', undefined, { value, validity });
       }
     }
   }

@@ -3428,6 +3428,23 @@ describe('FloatingFocusManager', () => {
       expect(document.activeElement).toBe(app.outside);
     });
 
+    // FLT-ALG-22: a focus move to another registered trigger of the popup is no focus-out close in Base UI (the detached
+    // triggers of a non-modal dialog inside a popover, `dialog.spec.ts` "closes a nonmodal dialog on Escape from an
+    // inactive trigger inside a popover on every open"), so the replay judges the related target as the listener does.
+    it('port: a focus-out of the anchor to another registered trigger of the popup is not replayed at the attach', async () => {
+      const app = sessionApp();
+      const second = element('button', 'second', { id: 'second' });
+      document.body.append(second);
+      app.popup.attachTrigger(second);
+      app.reference.focus();
+      await browserFocusMove(app.reference, second);
+
+      const manager = attachManager(app.floating, { modal: false, domReferenceId: 'reference', sessionToken: app.popup.token });
+      await settle();
+
+      expect(manager.fake.reported(FOCUS_OUT_CLOSE_REPORT)).toHaveLength(0);
+    });
+
     it('port: a modal popup does not replay a focus-out of its anchor made before its handle attached', { tags: ['coverage'] }, async () => {
       const app = sessionApp();
       app.reference.focus();

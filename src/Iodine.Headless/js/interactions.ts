@@ -1058,6 +1058,7 @@ export function isTopmostOpenSession(session: InteractionSession): boolean {
 export function resetInteractionsForTest(): void {
   sessions.clear();
   delayGroups.clear();
+  managedReferences.clear();
   openCounter = 0;
   requestCounter = 0;
 }
@@ -1620,8 +1621,8 @@ export function subscribeSessionChange(session: InteractionSession, listener: ()
 export interface ReferenceFocusOut {
   /** The `focusout` event's snapshot, the close's event. */
   readonly event: EventInfo;
-  /** Whether the focus-out had a related target: Base UI's focus-out close needs one (FLT-FOC-11). */
-  readonly hadRelatedTarget: boolean;
+  /** The focus-out's related target, which the replay judges as Base UI's listener does (FLT-ALG-22); `null` closes nothing. */
+  readonly relatedTarget: Element | null;
 }
 
 const managedReferences = new Map<Element, number>();
@@ -1651,7 +1652,7 @@ export function manageReferenceFocusOut(reference: Element | null, delta: 1 | -1
  */
 export function noteReferenceFocusOut(reference: Element, event: FocusEvent): void {
   if (!managedReferences.has(reference)) {
-    pendingFocusOuts.set(reference, { event: eventInfo(event), hadRelatedTarget: event.relatedTarget != null });
+    pendingFocusOuts.set(reference, { event: eventInfo(event), relatedTarget: event.relatedTarget instanceof Element ? event.relatedTarget : null });
   }
 }
 
@@ -1676,7 +1677,8 @@ export function takeReferenceFocusOut(reference: Element): ReferenceFocusOut | u
 
 // A trigger handle notes its element's focus-out while the session's popup is open with it as the anchor: the state an
 // open in flight asks for counts (Base UI's store applies a press's open at once), and so does the open its batch rendered
-// (`aria-expanded`), which can land before the session's update.
+// (`aria-expanded`), which can land before the session's update. A bar menu's window before its focus manager arms is the
+// bar's (issue 367: the trigger's blur close is held there and re-judged at the arm), so it notes nothing then.
 function createAnchorFocusOutController(context: HandleContext): Controller {
   const { record } = context;
   const element = context.element as HTMLElement;
@@ -1684,7 +1686,7 @@ function createAnchorFocusOutController(context: HandleContext): Controller {
     (effectiveOpen(record) && effectiveReference(record) === element) || element.getAttribute('aria-expanded') === 'true';
   const cleanup = mergeCleanups(
     listen(element, 'focusout', (event: FocusEvent) => {
-      if (isOpenAnchor()) {
+      if (isOpenAnchor() && !unarmedBarOpens.has(record)) {
         noteReferenceFocusOut(element, event);
       }
     }),

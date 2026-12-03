@@ -1166,6 +1166,28 @@ export function attach(
 
   const getTabbableContent = (container: Element | null): FocusableElement[] => (container ? tabbable(container) : []);
 
+  // FLT-ALG-22 (FloatingFocusManager.tsx:478-500): whether focus moved to a node unrelated to the popup: not the anchor,
+  // the floating element or its portal, an inside element, a registered trigger, one of the popup's focus guards, or a
+  // node of the floating tree. The focus-out close's and the replayed anchor focus-out's judgment.
+  const isUnrelatedTarget = (relatedTarget: Element | null, reference: HTMLElement | null, floating: HTMLElement | null, portal: HTMLElement | null): boolean => {
+    const inside = insideElements(reference);
+    const isRelatedFocusGuard =
+      isFocusGuard(relatedTarget) &&
+      [beforeGuard(), afterGuard(), ...outsideGuards(portal), previousFocusableElement(reference), nextFocusableElement(reference)].includes(
+        relatedTarget as HTMLElement,
+      );
+    return !(
+      contains(reference, relatedTarget) ||
+      contains(floating, relatedTarget) ||
+      contains(relatedTarget, floating) ||
+      contains(portal, relatedTarget) ||
+      inside.some((element) => element === relatedTarget || contains(element, relatedTarget)) ||
+      (session?.triggerElements.hasMatchingElement((trigger) => contains(trigger, relatedTarget)) ?? false) ||
+      isRelatedFocusGuard ||
+      isInTree(relatedTarget)
+    );
+  };
+
   const recordInteractionType = (type: InteractionTypeLiteral): void => {
     if (type === lastInteractionType) {
       return;
@@ -1317,27 +1339,7 @@ export function attach(
       }
 
       queueMicrotask(() => {
-        const inside = insideElements(reference);
-        const isRelatedFocusGuard =
-          isFocusGuard(relatedTarget) &&
-          [
-            beforeGuard(),
-            afterGuard(),
-            ...outsideGuards(portal),
-            previousFocusableElement(reference),
-            nextFocusableElement(reference),
-          ].includes(relatedTarget);
-
-        const movedToUnrelatedNode = !(
-          contains(reference, relatedTarget) ||
-          contains(floating, relatedTarget) ||
-          contains(relatedTarget, floating) ||
-          contains(portal, relatedTarget) ||
-          inside.some((element) => element === relatedTarget || contains(element, relatedTarget)) ||
-          (session?.triggerElements.hasMatchingElement((trigger) => contains(trigger, relatedTarget)) ?? false) ||
-          isRelatedFocusGuard ||
-          isInTree(relatedTarget)
-        );
+        const movedToUnrelatedNode = isUnrelatedTarget(relatedTarget, reference, floating, portal);
 
         if (currentTarget === reference && floatingFocusElement) {
           handleTabIndex(floatingFocusElement);
@@ -1941,16 +1943,20 @@ export function attach(
       manageReferenceFocusOut(managedReference, 1);
     }
     // The first open sync consumes the note whether or not it replays it. It replays what Base UI's listener would have
-    // closed (FLT-FOC-11): a non-modal manager or an untrapped combobox, a focus-out with a related target, and the focus
-    // still outside (the review of 2026-12-03, item 3).
+    // closed (FLT-FOC-11, the review of 2026-12-03, item 3): a non-modal manager or an untrapped combobox, a focus-out
+    // whose related target is unrelated to the popup (FLT-ALG-22: a registered trigger, the tree, an inside element are
+    // not), and the focus still outside. Base UI's previously-focused exception is not read: the return-focus effect of
+    // this late attach has just recorded the element the focus moved to, which Base UI's commit-time effect never saw.
     const pendingFocusOut = open && reference !== null ? takeReferenceFocusOut(reference) : undefined;
     if (pendingFocusOut !== undefined && reference !== null) {
       const focused = activeElement(ownerDocument(reference));
+      const relatedTarget = pendingFocusOut.relatedTarget;
       if (
         !disabled &&
         closeOnFocusOut &&
         (untrapped || !modal) &&
-        pendingFocusOut.hadRelatedTarget &&
+        relatedTarget !== null &&
+        isUnrelatedTarget(relatedTarget, reference, floating, portal) &&
         !contains(reference, focused) &&
         !contains(floating, focused) &&
         !contains(portal, focused)

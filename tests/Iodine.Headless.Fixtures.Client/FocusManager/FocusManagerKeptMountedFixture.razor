@@ -12,13 +12,15 @@
     `?enabledWhileClosed=true` keeps the manager enabled while closed, as the parts' `!mounted` does for a kept-mounted
     popup through its close: the default's Disabled flip at a close travels in the `update` before the closing batch,
     which can land a frame earlier and release the marking there (M6 track 11, 2026-11-19; the orchestrator's grant).
+    `?modal=false` makes it non-modal, so focus leaving it asks C# to close it (FLT-FOC-11): the initial focus held by a
+    focus-out close in flight (FLT-FOC-06's port note of 2026-12-03).
 *@
 <FixtureContainer Name="focus-manager-kept-mounted" data-attached="@(Attached ? "true" : "false")" data-focus-out-closes="@FocusOutCloses" @onkeydown="OnKeyDown">
     <button type="button" id="fm-reference" data-reference @onclick="FromTrigger">Open</button>
     <button type="button" data-hover-open @onclick="HoverOpen">Hover open</button>
     <button type="button" data-target-two @onclick="@(() => initialFocusId = "fm-two")">Target two</button>
     <div data-outside><button type="button" data-outside-button>Outside</button></div>
-    <FixtureFocusManaged @ref="Popup" OnFocusOutClose="OnFocusOutClose" Open="IsOpen" Disabled="!enabled" InitialFocusId="@initialFocusId" DomReferenceId="fm-reference" OpenInteractionType="@OpenType" CloseEvent="@CloseEvent" PushBeforeRender="pushBeforeRender" data-popup>
+    <FixtureFocusManaged @ref="Popup" OnFocusOutClose="OnFocusOutClose" Open="IsOpen" Modal="@(ModalQuery ?? true)" Disabled="!enabled" InitialFocusId="@initialFocusId" DomReferenceId="fm-reference" OpenInteractionType="@OpenType" CloseEvent="@CloseEvent" PushBeforeRender="pushBeforeRender" data-popup>
         <button type="button" data-one>one</button>
         <button type="button" id="fm-two" data-two>two</button>
         <button type="button" data-close @onclick="Toggle">Close</button>
@@ -36,6 +38,9 @@
 
     [SupplyParameterFromQuery(Name = "enabledWhileClosed")]
     public bool EnabledWhileClosed { get; set; }
+
+    [SupplyParameterFromQuery(Name = "modal")]
+    public bool? ModalQuery { get; set; }
 
     private bool enabled => (IsOpen || EnabledWhileClosed) && !hovered;
 

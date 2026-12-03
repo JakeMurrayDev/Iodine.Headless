@@ -455,6 +455,30 @@ test.describe('focus manager', () => {
       expect(recorded.some((w) => w.target === 'outside' && w.name === 'aria-hidden' && w.value === 'true')).toBe(true);
     });
 
+    // FLT-FOC-06's port note of 2026-12-03 (the Combobox hidden-control flake): Base UI's initial focus runs a frame after
+    // the open and skips a popup that has closed by then (`shouldFocus`'s `openRef`), and a focus-out close commits in the
+    // microtask after the focusout. A focus move out of a non-modal popup between its open and that frame therefore keeps
+    // the focus where it moved. On Server the close commits a round trip later, after the frame. The page moves the focus
+    // out in the opening batch, after the module's own observer has run, as a consumer's code reacting to the open would.
+    test("port: a focus move out of a non-modal popup before its initial focus's frame keeps the focus, and the popup closes", { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+      const fixture = await gotoFocusManager(page, mode, 'focus-manager-kept-mounted', 'modal=false');
+      const popup = fixture.locator('[data-popup]');
+      await popup.evaluate((element) => {
+        const last = document.querySelector<HTMLElement>('[data-last]')!;
+        new MutationObserver(() => {
+          if (element.hasAttribute('data-open')) {
+            last.focus();
+          }
+        }).observe(element, { attributes: true, attributeFilter: ['data-open'] });
+      });
+
+      await fixture.locator('[data-reference]').click();
+
+      await expect(fixture).toHaveAttribute('data-focus-out-closes', '1');
+      await expect(popup).not.toHaveAttribute('data-open');
+      await expect(fixture.locator('[data-last]')).toBeFocused();
+    });
+
     test("port: this open's initial focus target is used", async ({ page, mode }) => {
       const fixture = await gotoFocusManager(page, mode, 'focus-manager-kept-mounted');
       await fixture.locator('[data-reference]').click();

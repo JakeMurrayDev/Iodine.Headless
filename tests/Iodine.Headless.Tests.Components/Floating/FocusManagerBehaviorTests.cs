@@ -275,6 +275,34 @@ public sealed class FocusManagerBehaviorTests : IDisposable
         Assert.Contains("\"answered\":2", (string)updates[1].Arguments[0]!, StringComparison.Ordinal);
     }
 
+    // FLT-FOC-06's port note of 2026-12-03 (ADR 04 Amendments 2026-12-03): the module holds an initial focus while its
+    // focus-out close awaits C#, and reads the answer against the popup's open state, so a committed close is answered after
+    // the update its render sends from the parameter set (on Server, after the batch that closes the popup).
+    [Fact(DisplayName = "port: a focus-out close that commits is answered after the update its close render sends")]
+    [Trait("Requirement", "FLT-FOC-06")]
+    [Trait("Requirement", "FLT-FOC-11")]
+    public async Task A_committed_focus_out_close_is_answered_after_the_update_its_render_sends()
+    {
+        EventSnapshot focusOut = new() { Kind = EventKind.FocusEvent, Type = "focusout" };
+        IRenderedComponent<TestFocusManaged>? managed = null;
+        managed = await RenderAttachedAsync(onFocusOutClose: _ =>
+        {
+            // The close's render: the part's parameter set sends the closed inputs before the batch.
+            managed!.Instance.Behavior.SetInputs(managed.Instance.Inputs() with { Open = false, CloseEvent = focusOut });
+            return Task.CompletedTask;
+        });
+        FocusManagerTwin twin = Twin();
+
+        await managed.InvokeAsync(() => twin.OnFocusOutClose($$"""{"event":{{FocusOutJson}},"interactionType":"keyboard"}"""));
+
+        Assert.Equal(1, managed.Instance.Behavior.Answered);
+        IReadOnlyList<JSRuntimeInvocation> updates = handle.Invocations["update"];
+        Assert.Equal(2, updates.Count);
+        Assert.Contains("\"closeInteractionType\":", (string)updates[0].Arguments[0]!, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"answered\":1", (string)updates[0].Arguments[0]!, StringComparison.Ordinal);
+        Assert.Contains("\"answered\":1", (string)updates[1].Arguments[0]!, StringComparison.Ordinal);
+    }
+
     [Fact(DisplayName = "port: the close type is classified when the close commits, from its snapshot and the type the module recorded")]
     [Trait("Requirement", "FLT-FOC-10")]
     public async Task The_close_type_is_classified_when_the_close_commits()

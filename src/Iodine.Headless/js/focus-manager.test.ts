@@ -1660,6 +1660,45 @@ describe('FloatingFocusManager', () => {
       expect(document.activeElement).toBe(app.last);
     });
 
+    // FLT-FOC-06's port note of 2026-12-03: Base UI's focus-out close commits in the microtask after the focusout, so the
+    // initial focus's frame finds the popup closed (`shouldFocus` reads `openRef`). C# answers the request later (a round
+    // trip on Server), so the frame holds the focus until the answer: the close's batch drops it.
+    it('port: a focus move out before the initial focus frame holds that focus while the focus-out close awaits C#, and the committed close drops it', async () => {
+      const app = renderApp({ modal: false });
+      app.reference.focus();
+
+      const manager = app.open();
+      await browserFocusMove(app.reference, app.last);
+      await settle();
+
+      expect(manager.fake.reported(FOCUS_OUT_CLOSE_REPORT)).toHaveLength(1);
+      expect(document.activeElement).toBe(app.last);
+
+      // C# answers after the close's render: the batch, then the answered counter.
+      manager.popup.removeAttribute('data-open');
+      await settle();
+      manager.update({ answered: 1 });
+      await settle();
+      expect(document.activeElement).toBe(app.last);
+    });
+
+    // A consumer's cancel keeps Base UI's popup open, so its initial focus runs at the frame; here it runs at the answer.
+    it('port: a focus-out close the consumer cancels runs the held initial focus at the answer', async () => {
+      const app = renderApp({ modal: false });
+      app.reference.focus();
+
+      const manager = app.open();
+      await browserFocusMove(app.reference, app.last);
+      await settle();
+
+      expect(manager.fake.reported(FOCUS_OUT_CLOSE_REPORT)).toHaveLength(1);
+      expect(document.activeElement).toBe(app.last);
+
+      manager.update({ answered: 1 });
+      await settle();
+      expect(document.activeElement).toBe(app.one);
+    });
+
     // Issue 247 (design point 10c-4 (b) of M6 track 10, chosen by the user 2026-11-24): a reopened popup's handle attaches
     // after its render on Server; a focus-out of the reference in between, noted by the combobox input's module, is
     // replayed once by the handle's first open sync while focus is still outside, and a focus-in of the reference drops it.

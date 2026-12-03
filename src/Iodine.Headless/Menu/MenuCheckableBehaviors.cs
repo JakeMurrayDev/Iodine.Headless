@@ -1,6 +1,7 @@
 using Iodine.Headless.Interop;
 using Iodine.Headless.Rendering;
 using Iodine.Headless.Store;
+using Iodine.Headless.Utilities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
@@ -118,10 +119,10 @@ internal sealed class MenuRadioGroupBehavior<TValue>
     /// <summary>Gets the group context its group label reads.</summary>
     public MenuGroupContext LabelContext => labelContext;
 
-    // A deterministic measure of the items' listener list's bookkeeping, which MenuRadioGroupListenerScalingTests reads
-    // instead of a wall time (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    // A deterministic measure of the items' listener list's bookkeeping, which MenuRadioGroupListenerTests reads instead of a
+    // wall time (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
     /// <summary>Gets the number of list slots the items' listener list's bookkeeping has touched since the group was created.</summary>
-    /// <value>One per item subscribed, plus every slot an unsubscription's scan and shift pass over.</value>
+    /// <value>One per item subscribed, looked up or unsubscribed, plus every slot a scan, a compaction or a re-indexing passes over.</value>
     internal long ListenerSlots => group.ListenerSlots;
 
     /// <summary>Reads whether <c>Value</c> was supplied, fixing control at the first call; call it from the part's <c>SetParametersAsync</c>.</summary>
@@ -173,12 +174,13 @@ internal sealed class MenuRadioGroupBehavior<TValue>
 
     private sealed class RadioContext(MenuRadioGroupBehavior<TValue> owner) : MenuRadioGroupContext<TValue>
     {
-        private readonly List<Action> listeners = [];
+        // ADR 16 (the listener lists, 2026-12-03): one listener per radio item, removed in O(1) amortized.
+        private readonly ListenerList<Action> listeners = new();
 
         /// <inheritdoc />
         public override bool Disabled => owner.disabled;
 
-        public long ListenerSlots { get; private set; }
+        public long ListenerSlots => listeners.TouchedSlots;
 
         /// <inheritdoc />
         public override bool IsSelected(TValue value) => owner.state is { } current && Equality.StrictEquals(current.Value, value);
@@ -197,24 +199,21 @@ internal sealed class MenuRadioGroupBehavior<TValue>
         /// <inheritdoc />
         public override IDisposable Subscribe(Action changed)
         {
-            ListenerSlots++;
             listeners.Add(changed);
             return new Listener(this, changed);
         }
 
         public void Notify()
         {
+            // The pass runs a copy of the list, as before: an item subscribed during it waits for the next change, and one
+            // unsubscribed during it still runs.
             foreach (Action listener in listeners.ToArray())
             {
                 listener();
             }
         }
 
-        private void Remove(Action listener)
-        {
-            ListenerSlots += listeners.Count;
-            listeners.Remove(listener);
-        }
+        private void Remove(Action listener) => listeners.Remove(listener);
 
         private sealed class Listener(RadioContext context, Action listener) : IDisposable
         {

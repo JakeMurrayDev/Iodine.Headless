@@ -1,3 +1,6 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
 namespace Iodine.Headless;
 
 // CMP §4.2.2, CMP-STA-19..21, CMP-ALG-30 (internals/useItemRegistry.ts:14-54): M5 track 12's design point 3 (a), settled by
@@ -12,10 +15,18 @@ internal sealed class KeyedItemRegistry<TKey, TItem>
 {
     private static readonly IReadOnlyDictionary<TKey, TItem> s_empty = new OrderedDictionary<TKey, TItem>();
 
-    private readonly OrderedDictionary<TKey, TItem> live = [];
-    private readonly Dictionary<TKey, Registration> owners = [];
+    // ADR 16 (Menu's filter items, 2026-12-03): the live map was an OrderedDictionary, whose Remove moves every entry after
+    // the removed one, so unmounting n items cost O(n²); Base UI's live map is a Map. The entries now keep their order in a
+    // list whose removed entries are tombstones, compacted in order once they are at least half of it, and each key knows its
+    // entry's slot, so a registration and a removal are O(1) amortized. The live values are a list rebuilt, in order, at the
+    // first read after a removal or a replacement.
+    private readonly List<Entry> entries = [];
+    private readonly Dictionary<TKey, Held> live = [];
+    private readonly List<TItem> liveValues = [];
     private readonly Action requestPublish;
     private bool publishRequested;
+    private bool liveValuesStale;
+    private int removed;
     private long registrySlots;
 
     /// <summary>Initializes a new instance of the <see cref="KeyedItemRegistry{TKey, TItem}"/> class.</summary>
@@ -25,16 +36,37 @@ internal sealed class KeyedItemRegistry<TKey, TItem>
     /// <summary>Gets the snapshot published at the latest batch boundary, in registration order.</summary>
     public IReadOnlyDictionary<TKey, TItem> Items { get; private set; } = s_empty;
 
-    /// <summary>Gets the live registry, including registrations whose snapshot has not been published yet.</summary>
-    public IReadOnlyDictionary<TKey, TItem> LiveItems => live;
+    /// <summary>Gets the number of live registrations, including those whose snapshot has not been published yet.</summary>
+    public int LiveCount => live.Count;
 
     /// <summary>Gets the live items in registration order, as a list an owner can index without a copy.</summary>
-    public IReadOnlyList<TItem> LiveValues => live.Values;
+    /// <value>A list that a later registration or removal does not change until it is read again through this property.</value>
+    public IReadOnlyList<TItem> LiveValues
+    {
+        get
+        {
+            if (liveValuesStale)
+            {
+                liveValuesStale = false;
+                liveValues.Clear();
+                registrySlots += entries.Count;
+                foreach (Entry entry in entries)
+                {
+                    if (entry.Live)
+                    {
+                        liveValues.Add(entry.Item);
+                    }
+                }
+            }
 
-    // A deterministic measure of the registry's bookkeeping, which KeyedItemRegistryScalingTests reads instead of a wall time
-    // (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+            return liveValues;
+        }
+    }
+
+    // A deterministic measure of the registry's bookkeeping, which MenuFilterScalingTests reads instead of a wall time (the
+    // StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
     /// <summary>Gets the number of entries the registry's bookkeeping has touched since it was created.</summary>
-    /// <value>One per registration, plus every entry a removal moves.</value>
+    /// <value>One per registration and removal, plus every entry a compaction or a rebuild of the live values passes over.</value>
     internal long RegistrySlots => registrySlots;
 
     /// <summary>Registers an item under a key, replacing the item a key already holds.</summary>
@@ -45,8 +77,24 @@ internal sealed class KeyedItemRegistry<TKey, TItem>
     {
         Registration registration = new(this, key);
         registrySlots++;
-        live[key] = item;
-        owners[key] = registration;
+        ref Held held = ref CollectionsMarshal.GetValueRefOrAddDefault(live, key, out bool exists);
+        if (exists)
+        {
+            // The key keeps its place, as an ordered map's does.
+            entries[held.Slot] = new Entry(key, item, Live: true);
+            liveValuesStale = true;
+        }
+        else
+        {
+            held.Slot = entries.Count;
+            entries.Add(new Entry(key, item, Live: true));
+            if (!liveValuesStale)
+            {
+                liveValues.Add(item);
+            }
+        }
+
+        held.Owner = registration;
         RequestPublish();
         return registration;
     }
@@ -61,7 +109,22 @@ internal sealed class KeyedItemRegistry<TKey, TItem>
         }
 
         publishRequested = false;
-        Items = live.Count == 0 ? s_empty : new OrderedDictionary<TKey, TItem>(live);
+        if (live.Count == 0)
+        {
+            Items = s_empty;
+            return true;
+        }
+
+        OrderedDictionary<TKey, TItem> snapshot = new(live.Count);
+        foreach (Entry entry in entries)
+        {
+            if (entry.Live)
+            {
+                snapshot.Add(entry.Key, entry.Item);
+            }
+        }
+
+        Items = snapshot;
         return true;
     }
 
@@ -79,14 +142,54 @@ internal sealed class KeyedItemRegistry<TKey, TItem>
     private void Unregister(Registration registration)
     {
         // CMP-STA-20: a register -> unregister -> register sequence leaves the key with its latest registration.
-        if (owners.TryGetValue(registration.Key, out Registration? owner) && ReferenceEquals(owner, registration))
+        ref Held held = ref CollectionsMarshal.GetValueRefOrNullRef(live, registration.Key);
+        if (Unsafe.IsNullRef(ref held) || !ReferenceEquals(held.Owner, registration))
         {
-            owners.Remove(registration.Key);
-            registrySlots += live.Count - live.IndexOf(registration.Key);
-            live.Remove(registration.Key);
-            RequestPublish();
+            return;
         }
+
+        registrySlots++;
+        entries[held.Slot] = default;
+        live.Remove(registration.Key);
+        removed++;
+        liveValuesStale = true;
+        CompactIfSparse();
+        RequestPublish();
     }
+
+    // The live entries keep their order; each key learns its entry's new slot.
+    private void CompactIfSparse()
+    {
+        if (removed * 2 < entries.Count)
+        {
+            return;
+        }
+
+        registrySlots += entries.Count;
+        int next = 0;
+        for (int i = 0; i < entries.Count; i++)
+        {
+            Entry entry = entries[i];
+            if (entry.Live)
+            {
+                CollectionsMarshal.GetValueRefOrNullRef(live, entry.Key).Slot = next;
+                entries[next++] = entry;
+            }
+        }
+
+        entries.RemoveRange(next, entries.Count - next);
+        removed = 0;
+    }
+
+    // A key's entry in registration order and the registration that holds the key.
+    private struct Held
+    {
+        public int Slot;
+        public Registration? Owner;
+    }
+
+    // A registered item, or a removed one's tombstone (the default, not live).
+    private readonly record struct Entry(TKey Key, TItem Item, bool Live);
 
     private sealed class Registration(KeyedItemRegistry<TKey, TItem> registry, TKey key) : IDisposable
     {

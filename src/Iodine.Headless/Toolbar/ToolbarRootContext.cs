@@ -1,3 +1,4 @@
+using Iodine.Headless.Utilities;
 using Microsoft.AspNetCore.Components;
 
 namespace Iodine.Headless;
@@ -10,8 +11,7 @@ namespace Iodine.Headless;
 /// <summary>The state a toolbar shares with the parts in its subtree.</summary>
 internal sealed class ToolbarRootContext : ICompositeLandedIdHost
 {
-    private readonly List<Action> listeners = [];
-    private long listenerSlots;
+    private readonly ListenerList<Action> listeners = new();
     private List<Task>? pendingItemAttaches;
     private bool rootAttaching;
 
@@ -39,11 +39,11 @@ internal sealed class ToolbarRootContext : ICompositeLandedIdHost
     /// <inheritdoc />
     public CompositeLandedIds LandedIds { get; } = new();
 
-    // A deterministic measure of the listener list's bookkeeping, which ToolbarListenerScalingTests reads instead of a wall time
+    // A deterministic measure of the listener list's bookkeeping, which ToolbarListenerTests reads instead of a wall time
     // (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
     /// <summary>Gets the number of list slots the listener list's bookkeeping has touched since the context was created.</summary>
-    /// <value>One per listener added, plus every slot a removal's scan and shift pass over.</value>
-    internal long ListenerSlots => listenerSlots;
+    /// <value>One per listener added, looked up or removed, plus every slot a scan for a listener, a compaction or a re-indexing passes over.</value>
+    internal long ListenerSlots => listeners.TouchedSlots;
 
     /// <summary>Throws the error of a part rendered outside a toolbar.</summary>
     /// <param name="context">The cascaded context, or <see langword="null"/>.</param>
@@ -74,19 +74,11 @@ internal sealed class ToolbarRootContext : ICompositeLandedIdHost
 
     /// <summary>Adds a listener that runs after every change of the toolbar's state.</summary>
     /// <param name="listener">The listener.</param>
-    public void AddListener(Action listener)
-    {
-        listenerSlots++;
-        listeners.Add(listener);
-    }
+    public void AddListener(Action listener) => listeners.Add(listener);
 
     /// <summary>Removes a listener added with <see cref="AddListener"/>.</summary>
     /// <param name="listener">The listener.</param>
-    public void RemoveListener(Action listener)
-    {
-        listenerSlots += listeners.Count;
-        listeners.Remove(listener);
-    }
+    public void RemoveListener(Action listener) => listeners.Remove(listener);
 
     // TLB-STA-04, TLB-DOM-08: a substituted part may render the DOM `disabled` property until its toolbar button's `button`
     // handle clears it (UBT-ALG-04), and the composite module skips a natively disabled item when it places the first tab
@@ -130,14 +122,12 @@ internal sealed class ToolbarRootContext : ICompositeLandedIdHost
 
     private void Notify()
     {
-        // A listener may remove itself or another (a part disposed by the render it triggers): iterating backwards with a
-        // bounds check never skips a listener that is still registered.
-        for (int i = listeners.Count - 1; i >= 0; i--)
+        // A listener may remove itself or another (a part disposed by the render it triggers), or add one: the pass
+        // runs, last added first, the listeners added before it began, and skips one removed before its turn
+        // (ListenerList, ADR 16).
+        foreach (Action listener in listeners.InReverse())
         {
-            if (i < listeners.Count)
-            {
-                listeners[i]();
-            }
+            listener();
         }
     }
 }

@@ -95,7 +95,7 @@ internal sealed class MenuFilterEngine
     public MenuFilterEngine(Action requestPublish) => registry = new KeyedItemRegistry<MenuFilterItem, MenuFilterItem>(requestPublish);
 
     /// <summary>Gets the number of registered items, updated as items register and unregister.</summary>
-    public int RegisteredCount => registry.LiveItems.Count;
+    public int RegisteredCount => registry.LiveCount;
 
     /// <summary>Gets the registered items, in registration order, including those registered since the last snapshot.</summary>
     public IReadOnlyList<MenuFilterItem> Items => registry.LiveValues;
@@ -107,7 +107,7 @@ internal sealed class MenuFilterEngine
     public bool HasVisibleSet => visibleItems is not null;
 
     /// <summary>Gets a value indicating whether the menu shows no item: no item registered and no visible set, or an empty visible set.</summary>
-    public bool IsEmpty => visibleItems is null ? registry.LiveItems.Count == 0 : visibleItems.Count == 0;
+    public bool IsEmpty => visibleItems is null ? registry.LiveCount == 0 : visibleItems.Count == 0;
 
     // STA-19: open and (Always, or true with a non-empty trimmed query).
     /// <summary>Determines whether the automatic highlight applies to the current query.</summary>
@@ -150,7 +150,7 @@ internal sealed class MenuFilterEngine
         {
             Publish(null);
             lastKnownVisible = -1;
-            if (autoHighlightEnabled && registry.LiveItems.Count > 0)
+            if (autoHighlightEnabled && registry.LiveCount > 0)
             {
                 return queryChanged || !pass.HasHighlight ? MenuFilterHighlight.First : MenuFilterHighlight.Keep;
             }
@@ -159,7 +159,7 @@ internal sealed class MenuFilterEngine
         }
 
         // :155-159 (STA-16): publishing an empty result before anything registered would hide every item as it arrives.
-        if (visibleItems is null && registry.LiveItems.Count == 0)
+        if (visibleItems is null && registry.LiveCount == 0)
         {
             return MenuFilterHighlight.Keep;
         }

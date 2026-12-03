@@ -11,10 +11,17 @@ namespace Iodine.Headless;
 /// <summary>Represents the filter half of a group in a filterable menu: its members and whether the query hides it.</summary>
 internal sealed class MenuFilterGroupContext : IDisposable
 {
-    private readonly List<Member> members = [];
     private readonly Action hiddenChanged;
     private readonly Member? inParent;
     private readonly RenderFragment<RenderFragment?> cascade;
+
+    // ADR 16 (a Menu filter group's members, 2026-12-03): the group kept its members in a List, rescanned for a visible one at
+    // every registration and every change of a member's visibility, and scanned by each removal, so n members cost O(n²) at
+    // mount, unmount and every query change. Each member now keeps the visibility it last reported, and the group counts its
+    // members and the visible ones; a member's visibility changes only through Changed (an item's SetVisible, a nested
+    // group's Hidden), which re-reads it.
+    private int memberCount;
+    private int visibleCount;
     private long memberSlots;
 
     /// <summary>Initializes a new instance of the <see cref="MenuFilterGroupContext"/> class.</summary>
@@ -40,7 +47,7 @@ internal sealed class MenuFilterGroupContext : IDisposable
     // A deterministic measure of the members' bookkeeping, which MenuFilterGroupScalingTests reads instead of a wall time (the
     // StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
     /// <summary>Gets the number of member slots the group's bookkeeping has touched since it was created.</summary>
-    /// <value>One per member registered, plus every member a recomputation reads and every slot a removal passes over.</value>
+    /// <value>One per member registered, per change a member reports and per member removed.</value>
     internal long MemberSlots => memberSlots;
 
     /// <inheritdoc />
@@ -53,7 +60,12 @@ internal sealed class MenuFilterGroupContext : IDisposable
     {
         Member member = new(this, visible);
         memberSlots++;
-        members.Add(member);
+        memberCount++;
+        if (member.IsVisible)
+        {
+            visibleCount++;
+        }
+
         Recompute();
         return member;
     }
@@ -65,13 +77,7 @@ internal sealed class MenuFilterGroupContext : IDisposable
 
     private void Recompute()
     {
-        bool hidden = members.Count > 0;
-        for (int i = 0; i < members.Count && hidden; i++)
-        {
-            memberSlots++;
-            hidden = !members[i].Visible();
-        }
-
+        bool hidden = memberCount > 0 && visibleCount == 0;
         if (hidden != Hidden)
         {
             Hidden = hidden;
@@ -88,14 +94,22 @@ internal sealed class MenuFilterGroupContext : IDisposable
         /// <summary>Gets the reader of the member's visibility.</summary>
         public Func<bool> Visible { get; } = visible;
 
+        /// <summary>Gets a value indicating whether the member was visible when it last registered or reported a change.</summary>
+        public bool IsVisible { get; private set; } = visible();
+
         /// <inheritdoc />
         public void Dispose()
         {
             if (!disposed)
             {
                 disposed = true;
-                owner.memberSlots += owner.members.Count;
-                owner.members.Remove(this);
+                owner.memberSlots++;
+                owner.memberCount--;
+                if (IsVisible)
+                {
+                    owner.visibleCount--;
+                }
+
                 owner.Recompute();
             }
         }
@@ -103,10 +117,20 @@ internal sealed class MenuFilterGroupContext : IDisposable
         /// <summary>Reports that the member's visibility changed.</summary>
         public void Changed()
         {
-            if (!disposed)
+            if (disposed)
             {
-                owner.Recompute();
+                return;
             }
+
+            owner.memberSlots++;
+            bool now = Visible();
+            if (now != IsVisible)
+            {
+                IsVisible = now;
+                owner.visibleCount += now ? 1 : -1;
+            }
+
+            owner.Recompute();
         }
     }
 }

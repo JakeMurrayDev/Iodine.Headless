@@ -32,10 +32,10 @@ internal sealed class FormScope : IFormScope
     /// <value>The version of the error map.</value>
     public int ErrorsVersion { get; private set; }
 
-    // A deterministic measure of the listener list's bookkeeping, which FormListenerScalingTests reads instead of a wall time (the
+    // A deterministic measure of the listener list's bookkeeping, which FormListenerTests reads instead of a wall time (the
     // StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
     /// <summary>Gets the number of list slots the listener list's bookkeeping has touched since the scope was created.</summary>
-    /// <value>One per listener added, plus every slot a removal or a notification's search for a moved listener passes over.</value>
+    /// <value>One per listener added, looked up or removed, plus every slot a scan for a listener, a compaction or a re-indexing passes over.</value>
     internal long ListenerSlots => listeners.Slots;
 
     // FRM-STA-02, FFI-EVT-04: replaced on an identity change, in OnParametersSet (ADR 05 §1).

@@ -238,13 +238,7 @@ public sealed class TabsList : PartBase<TabsListState>
 
         IReadOnlyList<CompositeItemBehavior> items = composite!.OrderedItems;
         List<TabsTabEntry> ordered = new(items.Count);
-        for (int i = 0; i < items.Count; i++)
-        {
-            if (listContext!.Find(items[i].Registration.Id) is { } tab)
-            {
-                ordered.Add(tab);
-            }
-        }
+        listContext!.FindAll(items, ordered);
 
         try
         {

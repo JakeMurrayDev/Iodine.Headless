@@ -73,6 +73,26 @@ public sealed class NumberFieldRefreshOrderTests : IDisposable
         Assert.True(validating.IsCompletedSuccessfully);
     });
 
+    // The integrator's L2 failure of 2026-12-03 (FieldNumberFieldTests "clears dirty after an empty text control returns to
+    // empty following a null-valued control", 3 of 3 full Release runs): the disposal posted the answer of the half's own
+    // attach refresh to the renderer's dispatcher, and under load that work held the dispatcher when the swapped-in control's
+    // input came, so the input ran after the title's assertion. The half's own waiters stop at a disposed half, so they are
+    // answered in the disposal; only a waiter outside the half (a form's submission, FieldRoot.ValidateAsync) resumes later.
+    [Fact(DisplayName = "port: a number field disposed with its own refresh pending leaves no work on the dispatcher")]
+    [Trait("Requirement", "FFI-FRM-04")]
+    public void A_number_field_disposed_with_its_own_refresh_pending_leaves_no_work_on_the_dispatcher() => host.Dispatcher.Run(() =>
+    {
+        FieldRootContext field = host.Field(ValidationMode.OnSubmit, _ => null);
+        NumberFieldField half = new(new DefaultFormScope(), host.JSRuntime, () => { }, RefreshOrderHost.Inline, _ => Task.CompletedTask);
+        half.Initialize(field);
+        half.SetParameters<double?>(null, false, null, null, null);
+        _ = half.AfterRenderAsync("input-1", true, s_hidden, null, 0, string.Empty, false);
+
+        half.Dispose();
+
+        Assert.Equal(0, host.Dispatcher.Pending);
+    });
+
     private NumberFieldField Mount(FieldRootContext field)
     {
         NumberFieldField half = new(new DefaultFormScope(), host.JSRuntime, () => { }, RefreshOrderHost.Inline, _ => Task.CompletedTask);

@@ -16,25 +16,27 @@ namespace Iodine.Headless;
 /// <summary>The refreshes a control owes its waiters, each answered in request order by the report that reaches its revision.</summary>
 internal sealed class RefreshRequests
 {
-    private Queue<(int Revision, TaskCompletionSource Source)>? pending;
+    private Queue<(int Revision, TaskCompletionSource Source, bool Shared)>? pending;
 
-    /// <summary>Adds a request, answered by the first report whose revision reaches <paramref name="revision"/>.</summary>
+    /// <summary>Adds a request of the control's own, answered by the first report whose revision reaches <paramref name="revision"/>.</summary>
     /// <param name="revision">The revision of the update that asks for the report.</param>
     /// <returns>A task that completes when the request is answered, after every request made before it.</returns>
-    public Task Add(int revision)
-    {
-        // Inline continuations (see the type's comment): no TaskCreationOptions.RunContinuationsAsynchronously.
-        TaskCompletionSource source = new();
-        (pending ??= new()).Enqueue((revision, source));
-        return source.Task;
-    }
+    public Task Add(int revision) => Enqueue(revision, shared: false);
+
+    /// <summary>
+    /// Adds a request someone outside the control waits on (a form's submission, <c>FieldRoot.ValidateAsync</c>, a group's
+    /// commit), answered as <see cref="Add"/>'s.
+    /// </summary>
+    /// <param name="revision">The revision of the update that asks for the report.</param>
+    /// <returns>A task that completes when the request is answered, after every request made before it.</returns>
+    public Task AddShared(int revision) => Enqueue(revision, shared: true);
 
     /// <summary>Answers, in request order, every request a report of <paramref name="revision"/> reaches.</summary>
     /// <param name="revision">The revision the report carries.</param>
     /// <remarks>A waiter that resumes here may add a request; the report does not answer it unless it reaches it.</remarks>
     public void Answer(int revision)
     {
-        while (pending is not null && pending.TryPeek(out (int Revision, TaskCompletionSource Source) head) && head.Revision <= revision)
+        while (pending is not null && pending.TryPeek(out (int Revision, TaskCompletionSource Source, bool Shared) head) && head.Revision <= revision)
         {
             pending.Dequeue();
             head.Source.TrySetResult();
@@ -57,10 +59,55 @@ internal sealed class RefreshRequests
         _ = AnswerLaterAsync(requests);
     }
 
-    private static async Task AnswerLaterAsync(Queue<(int Revision, TaskCompletionSource Source)> requests)
+    // The integrator's L2 failure of 2026-12-03: a disposal posted the answer of every request, the control's own included, to
+    // the dispatcher, and that work held the dispatcher when the next event came (under load, after a test's assertion). The
+    // control's own waiters stop at a disposed control, so they are answered in the disposal: nothing of the control runs
+    // after it. Only a waiter outside it resumes after the disposal's work, as AnswerAll's, on the dispatcher that disposed
+    // it (the disposal runs on the renderer's dispatcher, whose synchronization context the yield posts to; WebAssembly has
+    // the one thread).
+    /// <summary>
+    /// Answers every request made so far for a disposed control: its own now, in request order; those someone outside it
+    /// waits on once the current work has run, in request order.
+    /// </summary>
+    public void Release()
+    {
+        if (pending is not { Count: > 0 } requests)
+        {
+            return;
+        }
+
+        pending = null;
+        Queue<(int Revision, TaskCompletionSource Source, bool Shared)>? shared = null;
+        while (requests.TryDequeue(out (int Revision, TaskCompletionSource Source, bool Shared) head))
+        {
+            if (head.Shared)
+            {
+                (shared ??= new()).Enqueue(head);
+            }
+            else
+            {
+                head.Source.TrySetResult();
+            }
+        }
+
+        if (shared is not null)
+        {
+            _ = AnswerLaterAsync(shared);
+        }
+    }
+
+    private Task Enqueue(int revision, bool shared)
+    {
+        // Inline continuations (see the type's comment): no TaskCreationOptions.RunContinuationsAsynchronously.
+        TaskCompletionSource source = new();
+        (pending ??= new()).Enqueue((revision, source, shared));
+        return source.Task;
+    }
+
+    private static async Task AnswerLaterAsync(Queue<(int Revision, TaskCompletionSource Source, bool Shared)> requests)
     {
         await Task.Yield();
-        while (requests.TryDequeue(out (int Revision, TaskCompletionSource Source) head))
+        while (requests.TryDequeue(out (int Revision, TaskCompletionSource Source, bool Shared) head))
         {
             head.Source.TrySetResult();
         }

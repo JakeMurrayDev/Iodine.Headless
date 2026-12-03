@@ -575,6 +575,73 @@ describe('control', () => {
     ]);
   });
 
+  // The last review of ADR 05 Amendments 2026-12-03, item 1: a detached read that throws left the update without its sync,
+  // so the commit waiting for it never ran. It reports no state for that value, which C# then reads from the live state,
+  // and still answers with the sync.
+  it('reports no state for a value whose detached copy cannot be read, and still answers with the sync', () => {
+    const element = input('<input id="control" required value="" />');
+    const { handle, fake } = attachControl(element, { controlled: true, value: '', revision: 0 });
+    type(element, 'x');
+    element.cloneNode = () => {
+      throw new Error('the copy failed');
+    };
+
+    expect(() => handle.update(controlJson({ controlled: true, value: 'y', valueRevision: 0, revision: 1, commitValue: 'y' }))).not.toThrow();
+
+    expect(fake.reported<FormControlReport>('OnControlReport').slice(1).map((r) => [r.type, r.value, r.revision])).toEqual([['sync', 'x', 1]]);
+  });
+
+  // The last review of ADR 05 Amendments 2026-12-03, item 4: a shallow copy of a select has no options, so every value read
+  // as missing; a select's copy keeps its options.
+  it('reads a select\'s value from a copy that keeps its options', () => {
+    const element = input('<select id="control" required><option value="">none</option><option value="a">a</option><option value="b">b</option></select>') as unknown as HTMLSelectElement;
+    const { handle, fake } = attachControl(element, { controlled: true, value: '', revision: 0 });
+    element.value = 'a';
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+
+    handle.update(controlJson({ controlled: true, value: 'b', valueRevision: 0, revision: 1, commitValue: 'b' }));
+    handle.update(controlJson({ controlled: true, value: '', valueRevision: 0, revision: 2, commitValue: '' }));
+
+    expect(element.value).toBe('a');
+    const commits = fake.reported<FormControlReport>('OnControlReport').filter((r) => r.type === 'commit');
+    expect(commits.map((r) => [r.value, r.validity?.valid, r.validity?.valueMissing])).toEqual([
+      ['b', true, false],
+      ['', false, true],
+    ]);
+  });
+
+  // The last review of ADR 05 Amendments 2026-12-03, item 4: copying a custom element runs its constructor, which may throw
+  // (a failed upgrade). A custom element is not copied: no state of its own is reported, and C# reads the live state.
+  it('does not copy a custom element, and reports no state of its own for it', () => {
+    let constructed = 0;
+    class FormControlElement extends HTMLElement {
+      value = '';
+      readonly validity = { valid: true, valueMissing: false } as ValidityState;
+      readonly validationMessage = '';
+      readonly willValidate = true;
+
+      constructor() {
+        super();
+        constructed += 1;
+        if (constructed > 1) {
+          throw new Error('a failed upgrade');
+        }
+      }
+    }
+    customElements.define('iodine-form-control-test', FormControlElement);
+    document.body.innerHTML = '<iodine-form-control-test id="control"></iodine-form-control-test>';
+    const element = document.querySelector<HTMLElement>('#control')!;
+    const { handle, fake } = attachControl(element, { controlled: true, value: '', revision: 0 });
+    (element as unknown as { value: string }).value = 'x';
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+
+    handle.update(controlJson({ controlled: true, value: 'y', valueRevision: 0, revision: 1, commitValue: 'y' }));
+
+    expect(constructed).toBe(1);
+    expect(fake.reported<FormControlReport>('OnControlReport').filter((r) => r.type === 'commit')).toEqual([]);
+    expect(fake.reported<FormControlReport>('OnControlReport').at(-1)).toMatchObject({ type: 'sync', value: 'x', revision: 1 });
+  });
+
   it('answers a revision with a sync report', () => {
     const element = input();
     const { handle, fake } = attachControl(element, { revision: 0 });

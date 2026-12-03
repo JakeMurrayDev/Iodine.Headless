@@ -540,6 +540,90 @@ public sealed class FieldControlCommitOrderTests : IDisposable
         Assert.Equal(["Required"], field.ValidityData.Errors);
     });
 
+    // The last review of ADR 05 Amendments 2026-12-03, item 2: three blurs of one control inside a round trip. The second
+    // and third wait for the first blur's waiting commit; when it has run, the one resumed first starts a waiting commit of
+    // its own (the input shows the user's edit, not the consumer's "AB"), and the other ran that commit at once, against the
+    // edit's state, before its states arrived. It waits for them. Pattern [a-z]*: the user types "a" (the consumer stores
+    // "A") and blurs, refocuses, types "b" (the consumer stores "AB") and blurs, refocuses and blurs, all before the first
+    // blur's refresh reaches the module. Base UI: commit("A") fails; change("AB") finds the field invalid and "AB" not
+    // missing, so it publishes valid; the two blurs commit "AB", which fails: invalid, valid, invalid.
+    [Fact(DisplayName = "port: three blurs inside one round trip each wait for the states of the commit before them")]
+    [Trait("Requirement", "FLD-FOC-02")]
+    [Trait("Requirement", "FLD-FRM-17")]
+    public void Three_blurs_inside_one_round_trip_each_wait_for_the_states_of_the_commit_before_them() => dispatcher.Run(() =>
+    {
+        FieldRootContext field = Field(ValidationMode.OnBlur, _ => null);
+        FieldControlBehavior control = Mount(field, string.Empty);
+        List<bool?> verdicts = Verdicts(field);
+
+        Report("focus", string.Empty);
+        SetValue(control, "A");
+        Report("input", "a", 1);
+        Report("blur", "a");
+        int firstRefresh = LastRevision();
+        Report("focus", "a");
+        SetValue(control, "AB");
+        Report("input", "ab", 2);
+        int rollback = LastRevision();
+        Report("blur", "ab");
+        Report("focus", "ab");
+        Report("blur", "ab");
+
+        // The first blur's refresh reaches the module after the edit, so "A" is not written over it and is read from a copy;
+        // then the edit's rollback writes "AB", which every later answer shows.
+        Report("commit", "A", s_mismatch);
+        Report("sync", "ab", firstRefresh);
+        Report("sync", "AB", s_mismatch, rollback);
+        Report("sync", "AB", s_mismatch, LastRevision());
+        Report("sync", "AB", s_mismatch, LastRevision());
+
+        Assert.Equal([false, true, false], verdicts);
+        Assert.Equal(["Match the format"], field.ValidityData.Errors);
+    });
+
+    // The last review of ADR 05 Amendments 2026-12-03, item 3: an Enter in a form that waited for an earlier commit recorded the
+    // form's submission count when it resumed, after the implicit submission it caused, so its deferred commit (FLD-KEY-04)
+    // ran after that submission. Base UI records the count at the keydown, and the deferred commit sees the submission and
+    // does nothing.
+    [Fact(DisplayName = "port: an Enter that waits for an earlier commit skips its deferred commit after the submission it caused")]
+    [Trait("Requirement", "FLD-KEY-04")]
+    [Trait("Requirement", "FFI-ALG-16")]
+    public void An_Enter_that_waits_for_an_earlier_commit_skips_its_deferred_commit_after_the_submission_it_caused() => dispatcher.Run(() =>
+    {
+        FormScope form = new();
+        FieldRootContext field = new("base-ui-1", form, TimeProvider.System, RefreshOrderHost.Inline, _ => Task.CompletedTask);
+        field.SetParameters("field", false, false, null, null, args =>
+        {
+            validated.Add(args.Value);
+            return ValueTask.FromResult<FieldValidationResult?>(null);
+        }, ValidationMode.OnBlur, 0);
+        FieldControlBehavior control = Mount(field, string.Empty);
+
+        // The user types "a" (the consumer stores "A") and blurs while the input shows "a": the blur's commit waits.
+        Report("focus", string.Empty);
+        SetValue(control, "A");
+        Report("input", "a", 1);
+        Report("blur", "a");
+
+        // Refocused, Enter in the form: its keydown waits for that commit, and its implicit submission runs meanwhile.
+        Report("focus", "a");
+        Report(new FormControlReport
+        {
+            Type = "keydown",
+            Value = "a",
+            Validity = NativeValidity.Default,
+            SameForm = true,
+            Event = new EventSnapshot { Kind = EventKind.KeyboardEvent, Type = "keydown", Key = "Enter", Code = "Enter", Target = new EventTargetInfo { TagName = "INPUT" } },
+        });
+        form.BeginSubmit();
+        Report("sync", "A", LastRevision());
+
+        // The module's deferred commit after the implicit submission.
+        Report(new FormControlReport { Type = "enter", Value = "A", Validity = NativeValidity.Default, SameForm = true });
+
+        Assert.Equal(["A"], validated);
+    });
+
     // The final review of ADR 05 Amendments 2026-12-03, item 4: a second blur that arrives before the first blur's commit has
     // its state ran that commit against the state the first blur reported (the user's edit). It waits for the state instead.
     // Pattern [a-z]*: the user types "a" (valid), the consumer stores "A" (a mismatch). Base UI: both blurs commit "A",

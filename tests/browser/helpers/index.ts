@@ -1,6 +1,6 @@
 export { test, expect, type RenderMode, type Page } from './test';
 export { Fixture, fixtureUrl, gotoFixture } from './navigation';
-export { delayCircuit, delayCircuitMessages, holdCircuit, type CircuitHold } from './circuit';
+export { delayCircuit, delayCircuitMessages, gateCircuit, holdCircuit, type CircuitGate, type CircuitHold } from './circuit';
 export { throttleCpu } from './cpu';
 export { waitForPositioned } from './positioner';
 export { pressWhenShown } from './press';

@@ -222,3 +222,68 @@ export async function holdCircuit(
     },
   };
 }
+
+/** A gate on the Server circuit's messages to the page (`gateCircuit`). */
+export interface CircuitGate {
+  /** Holds every message to the page from now on, in order, until a `release` delivers it. */
+  hold(): void;
+  /** Waits until `count` held messages match. Fails when they have not within `maxMs` of the call. */
+  held(match: (text: string) => boolean, count?: number): Promise<void>;
+  /**
+   * Delivers the held messages before the `occurrence`-th one `before` matches, which stays held with every message after
+   * it (the gate keeps holding); without `before`, delivers them all and stops holding. Then waits until the page has run
+   * the tasks they queued (a page task after them).
+   */
+  release(before?: (text: string) => boolean, occurrence?: number): Promise<void>;
+}
+
+/**
+ * A gate the title opens in steps: it holds the Server circuit's messages to the page from `hold()` and delivers them, in
+ * order, a prefix at a time (`release(before)`), so the page acts between two messages the server sent back to back (the
+ * final review of ADR 05 Amendments 2026-12-03: the user's edit between a rewrite reaching the input and the refresh sent
+ * after it). Nothing is released on a timer. Call it before the page's first navigation.
+ */
+export async function gateCircuit(page: Page, maxMs = 5_000): Promise<CircuitGate> {
+  let holding = false;
+  const queue: { message: string | Buffer; text: string }[] = [];
+  let deliver: (message: string | Buffer) => void = () => {};
+  await page.routeWebSocket(/_blazor/, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => server.send(message));
+    deliver = (message) => socket.send(message);
+    server.onMessage((frame) => {
+      for (const message of typeof frame === 'string' ? [frame] : splitMessages(frame)) {
+        if (holding) {
+          queue.push({ message, text: textOf(message) });
+        } else {
+          socket.send(message);
+        }
+      }
+    });
+  });
+  return {
+    hold: () => {
+      holding = true;
+    },
+    held: async (match, count = 1) => {
+      const deadline = Date.now() + maxMs;
+      while (queue.filter((entry) => match(entry.text)).length < count) {
+        if (Date.now() > deadline) {
+          throw new Error(`gateCircuit: no held message matched within ${maxMs} ms`);
+        }
+        await new Promise<void>((resolve) => setTimeout(resolve, 20));
+      }
+    },
+    release: async (before, occurrence = 1) => {
+      let seen = 0;
+      const stop = before === undefined ? -1 : queue.findIndex((entry) => before(entry.text) && ++seen === occurrence);
+      for (const entry of queue.splice(0, stop < 0 ? queue.length : stop)) {
+        deliver(entry.message);
+      }
+      if (before === undefined) {
+        holding = false;
+      }
+      await page.evaluate(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+    },
+  };
+}

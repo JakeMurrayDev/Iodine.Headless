@@ -10,7 +10,10 @@
     (FieldRoot.test.tsx "does not adopt a native message as the message it displaced"); `controlled-blur` (2026-12-03, ADR 05
     Amendments 2026-12-03), a control whose value the page owns in an onBlur field whose validator rejects "bad", with a
     button after it; `controlled-normalize` (FLD-FRM-17), the same whose consumer trims the value in its blur handler, in a
-    field whose validator answers "spaces" for a value with a space, else "too short" below three characters.
+    field whose validator answers "spaces" for a value with a space, else "too short" below three characters;
+    `controlled-rewrite` (the final review of ADR 05 Amendments 2026-12-03, item 4), a required control with pattern [a-z]*
+    whose consumer stores each edit uppercased, so the rewrite fails the pattern the edit passed, in an onBlur field, with
+    one error per flag.
 *@
 <FixtureContainer Name="field-validation" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync">
     <button type="button" data-sync-button @onclick="() => Sync++">Sync</button>
@@ -53,6 +56,16 @@
         <button type="button" data-after>After</button>
     </div>
 
+    <div data-case="controlled-rewrite">
+        <FieldRoot ValidationMode="ValidationMode.OnBlur">
+            <FieldControl @ref="controlledRewriteControl" data-testid="control" required pattern="[a-z]*"
+                          Value="@rewriteValue" ValueChanged="@((string? value) => rewriteValue = value?.ToUpperInvariant())" />
+            <FieldError data-testid="missing" Match="ValidityFlag.ValueMissing">required</FieldError>
+            <FieldError data-testid="pattern" Match="ValidityFlag.PatternMismatch">format</FieldError>
+        </FieldRoot>
+        <button type="button" data-after>After</button>
+    </div>
+
     <div data-case="native-message">
         <FieldRoot ValidationMode="ValidationMode.OnChange" Validate="ValidateBad">
             <FieldControl @ref="nativeMessageControl" data-testid="control" type="email" />
@@ -68,13 +81,15 @@
     private FieldControl? nativeMessageControl;
     private FieldControl? controlledBlurControl;
     private FieldControl? controlledNormalizeControl;
+    private FieldControl? controlledRewriteControl;
+    private string? rewriteValue = string.Empty;
     private string? normalizeValue = string.Empty;
     private string? controlledValue = string.Empty;
     private bool disabled;
     private bool failing = true;
 
     /// <inheritdoc />
-    protected override IEnumerable<object?> Parts => [requiredControl, typeMismatchControl, disabledMessageControl, nativeMessageControl, controlledBlurControl, controlledNormalizeControl];
+    protected override IEnumerable<object?> Parts => [requiredControl, typeMismatchControl, disabledMessageControl, nativeMessageControl, controlledBlurControl, controlledNormalizeControl, controlledRewriteControl];
 
     private ValueTask<FieldValidationResult?> ValidateFailing(FieldValidationArguments arguments) =>
         new(failing ? "custom error" : null);

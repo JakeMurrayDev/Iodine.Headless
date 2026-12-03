@@ -1,5 +1,5 @@
 import { type Locator } from '@playwright/test';
-import { test, expect, fixtureUrl, Fixture, gotoFixture, type Page, type RenderMode } from './helpers';
+import { test, expect, fixtureUrl, Fixture, gateCircuit, gotoFixture, type Page, type RenderMode } from './helpers';
 import { gotoPopupFixture, openChanges, settle as settlePopup } from './suites/popupFixture';
 
 // The [L4] rows of docs/architecture/field-and-form-infrastructure.md (FFI) and docs/components/field.md (FLD): the titles
@@ -276,6 +276,46 @@ test.describe('Field', () => {
     await expect(control).toHaveValue('ab');
     await expect(control).toHaveAttribute('aria-invalid', 'true');
     await expect(scope.locator('[data-testid="error"]')).toHaveText('too short');
+  });
+
+  // FLD-FRM-17, FFI-FRM-05 (the final review of ADR 05 Amendments 2026-12-03, items 2 and 4; ADR 04 Amendments 2026-12-03):
+  // the user types "a", the consumer stores "A", which fails pattern [a-z]*, and the user blurs before the rewrite reaches
+  // the input, so the blur's commit waits for the state of "A". The circuit delivers the rewrite (whose own sync reports the
+  // input showing "A"), then holds the blur's refresh while the user refocuses and clears the input; when the refresh
+  // arrives the input shows "", so the module also reads the state of "A" from a detached copy. Base UI: commit("A") fails
+  // the pattern; the clear finds the field invalid and the value missing, so it commits "": required.
+  // Server-only: on WebAssembly C# renders the rewrite before the blur, so the title passes there on the base as well.
+  test('port: a rewrite that fails the pattern, a blur, a refocus and a clear before the blur\'s refresh end required', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    const gate = await gateCircuit(page);
+    const fixture = await gotoField(page, mode, 'field-validation');
+    const scope = fixture.locator('[data-case="controlled-rewrite"]');
+    const control = scope.locator('[data-testid="control"]');
+    await control.focus();
+
+    if (mode === 'server') {
+      gate.hold();
+    }
+    await control.press('a');
+    await scope.locator('[data-after]').focus();
+    if (mode === 'server') {
+      // The control's two updates: the rewrite's (a rollback of the edit, which writes "A") and the blur's refresh. The
+      // rewrite and everything before the refresh reach the page; the refresh stays held.
+      const update = (text: string) => text.includes('reportEvents');
+      await gate.held(update, 2);
+      await gate.release(update, 2);
+      await expect(control).toHaveValue('A');
+    }
+    await control.focus();
+    await control.press('End');
+    await control.press('Backspace');
+    if (mode === 'server') {
+      await gate.release();
+    }
+
+    await expect(control).toHaveValue('');
+    await expect(control).toHaveAttribute('aria-invalid', 'true');
+    await expect(scope.locator('[data-testid="missing"]')).toHaveText('required');
+    await expect(scope.locator('[data-testid="pattern"]')).toHaveCount(0);
   });
 
   test.describe('custom validity ownership', () => {

@@ -1,5 +1,5 @@
 import { type Locator } from '@playwright/test';
-import { delayCircuit, expect, test, type Page, type RenderMode } from './helpers';
+import { delayCircuit, expect, holdCircuit, test, type Page, type RenderMode } from './helpers';
 import { gotoPopupFixture } from './suites/popupFixture';
 
 // The [L4] rows of docs/components/combobox.md (M5 track 10, issue 174) on the `combobox-*` fixtures, every title on both
@@ -15,6 +15,36 @@ async function gotoCombobox(page: Page, mode: RenderMode, options: Record<string
 function input(page: Page): Locator {
   return page.getByTestId('input');
 }
+
+// Gap 14's last case (ADR 04 Amendments 2026-12-04): a press on a focusable control outside an open Combobox whose
+// outside-press closes the consumer cancels. Base UI dismisses a sloppy mouse press on its `pointerdown` and again on its
+// compatibility `mousedown` (CMB-DIS-01; useDismiss.ts:368-374, 586-612): the consumer cancels both, the `mousedown` then
+// moves the focus off the input, and the focus manager closes the untrapped combobox with focus-out in the microtask after
+// the `focusout` (FLT-FOC-11). On Server the `pointerdown`'s answer is held until the press is done, so the `mousedown`'s
+// close and the focus-out are made while that close is in flight and the session drops them; they are sent in order once
+// C# answers it canceled. Before, the `mousedown`'s close was ignored, the focus-out's was discarded at the answer, and
+// the list stayed open. WebAssembly answers inside each event, before the next.
+test.describe('Combobox outside press', () => {
+  test('port: a press on an outside control whose outside-press closes the consumer cancels closes the list with focus-out', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    const hold = await holdCircuit(page, {
+      armOn: (text) => text.includes('OnRequest') && text.includes('\\"reason\\":\\"outside-press\\"'),
+      from: () => true,
+    });
+    const fixture = await gotoCombobox(page, mode, { defaultOpen: true, cancelReason: 'outside-press' });
+    await expect(page.getByRole('listbox')).toBeVisible();
+    await input(page).focus();
+
+    hold.arm();
+    await page.getByTestId('after').click();
+    await expect(page.getByTestId('after')).toBeFocused();
+    if (mode === 'server') {
+      await hold.release();
+    }
+
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+    await expect(fixture).toHaveAttribute('data-open-changes', 'false:outside-press false:outside-press false:focus-out');
+  });
+});
 
 test.describe('Combobox typing and the list', () => {
   test('port: typing a query opens the popup and filters the list', async ({ page, mode }) => {

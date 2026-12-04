@@ -29,8 +29,8 @@ internal abstract class TooltipRootContext
 
     /// <summary>Runs the store's open-change sequence for a request of a part's browser-side behavior.</summary>
     /// <param name="request">The request.</param>
-    /// <returns>A task that completes when the sequence has run.</returns>
-    public abstract Task RequestAsync(OpenChangeRequest request);
+    /// <returns><see langword="true"/> if the store applied the change; <see langword="false"/> if it was canceled or not run.</returns>
+    public abstract Task<bool> RequestAsync(OpenChangeRequest request);
 
     /// <summary>Subscribes a part to the selections it reads.</summary>
     /// <param name="changed">Called when one of the selections changed, the part's <c>StateHasChanged</c>.</param>
@@ -170,7 +170,7 @@ internal sealed class TooltipRootContext<TPayload>(TooltipStore<TPayload> store)
     public override string? FloatingId => store.Popup.FloatingId;
 
     /// <inheritdoc />
-    public override Task RequestAsync(OpenChangeRequest request) => store.RequestAsync(request);
+    public override Task<bool> RequestAsync(OpenChangeRequest request) => store.RequestAsync(request);
 
     /// <inheritdoc />
     public override TooltipStoreView CreateView(Action changed, TooltipSelection selection) => new View(store, changed, selection);

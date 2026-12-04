@@ -154,21 +154,21 @@ internal abstract class NavigationMenuRootContext
 
     /// <summary>Routes an interactions request: an open names its trigger, whose Item's value it requests; a close requests <see langword="null"/>.</summary>
     /// <param name="request">The request.</param>
-    /// <returns>A task that completes when the request has run.</returns>
-    public abstract Task RouteAsync(OpenChangeRequest request);
+    /// <returns><see langword="true"/> if the store applied the change; <see langword="false"/> if it was canceled or not run.</returns>
+    public abstract Task<bool> RouteAsync(OpenChangeRequest request);
 
     // NAV-PTR-08; NavigationMenuTrigger.tsx:446-448: Base UI's `!nextOpen && value !== itemValue`, a close requested by a
     // trigger whose Item is not the open one changes nothing.
     /// <summary>Routes an interactions request a Trigger's own roles sent.</summary>
     /// <param name="item">The Trigger's Item.</param>
     /// <param name="request">The request.</param>
-    /// <returns>A task that completes when the request has run.</returns>
-    public Task RouteTriggerAsync(NavigationMenuItemContext item, OpenChangeRequest request)
+    /// <returns><see langword="true"/> if the store applied the change; <see langword="false"/> if it was canceled or not run.</returns>
+    public Task<bool> RouteTriggerAsync(NavigationMenuItemContext item, OpenChangeRequest request)
     {
         if (!request.Open && !item.IsActive)
         {
             request.Details.Cancel();
-            return Task.CompletedTask;
+            return InteractionsRequests.NotApplied;
         }
 
         return RouteAsync(request);
@@ -279,14 +279,14 @@ internal sealed class NavigationMenuRootContext<TValue> : NavigationMenuRootCont
     public override Task<bool> RequestCloseAsync(OpenChangeEventDetails details) => request(default, details);
 
     /// <inheritdoc />
-    public override Task RouteAsync(OpenChangeRequest request)
+    public override Task<bool> RouteAsync(OpenChangeRequest request)
     {
         // An inline Root (no Positioner) is open: its hover hook and safe polygon still run for the lock, and their requests
         // settle as canceled ones do, so the module's request in flight is answered.
         if (!InteractionsEnabled)
         {
             request.Details.Cancel();
-            return Task.CompletedTask;
+            return InteractionsRequests.NotApplied;
         }
 
         if (!request.Open)
@@ -303,7 +303,7 @@ internal sealed class NavigationMenuRootContext<TValue> : NavigationMenuRootCont
             }
         }
 
-        return Task.CompletedTask;
+        return InteractionsRequests.NotApplied;
     }
 
     // NAV-PTR-18, NAV-STA-06, NAV-KEY-01: the direction first, then the request, as Base UI's handleActivation sets the

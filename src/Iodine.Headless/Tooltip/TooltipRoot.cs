@@ -258,7 +258,7 @@ public sealed class TooltipRoot<TPayload> : ComponentBase, IAsyncDisposable
         return closing ? store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.Disabled)) : Task.CompletedTask;
     }
 
-    private Task RouteAsync(OpenChangeRequest request)
+    private Task<bool> RouteAsync(OpenChangeRequest request)
     {
         TooltipStore<TPayload> store = behavior.Store;
         if (request.InteractionType is { } interactionType)

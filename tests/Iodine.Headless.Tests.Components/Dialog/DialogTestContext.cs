@@ -123,9 +123,16 @@ public sealed class DialogTestContext : IDisposable
         cut.InvokeAsync(() => SessionTwin().Decide(InteractionsTwin.EscapePoint, EscapeJson));
 
     /// <summary>Reports a request of the session as the module does (an outside press, a Server Escape).</summary>
-    public Task RequestAsync<TComponent>(IRenderedComponent<TComponent> cut, bool open, string reason, string eventJson)
+    /// <returns>The request's answer: whether the store applied the change, or <see langword="null"/> while it runs.</returns>
+    public Task<bool?> RequestAsync<TComponent>(IRenderedComponent<TComponent> cut, bool open, string reason, string eventJson)
         where TComponent : Microsoft.AspNetCore.Components.IComponent =>
         cut.InvokeAsync(() => SessionTwin().OnRequest($$"""{"open":{{(open ? "true" : "false")}},"reason":"{{reason}}","event":{{eventJson}},"triggerId":null}"""));
+
+    /// <summary>Reports a request of the popup's floating handle as the module does.</summary>
+    /// <returns>The request's answer: whether the store applied the change, or <see langword="null"/> while it runs.</returns>
+    public Task<bool?> FloatingRequestAsync<TComponent>(IRenderedComponent<TComponent> cut, bool open, string reason, string eventJson)
+        where TComponent : Microsoft.AspNetCore.Components.IComponent =>
+        cut.InvokeAsync(() => FloatingTwin().OnRequest($$"""{"open":{{(open ? "true" : "false")}},"reason":"{{reason}}","event":{{eventJson}},"triggerId":null}"""));
 
     /// <summary>Reports the popup's finished enter or exit as the <c>transitions</c> module does (its handle reports completion).</summary>
     public Task CompletePopupTransitionAsync<TComponent>(IRenderedComponent<TComponent> cut, bool open)

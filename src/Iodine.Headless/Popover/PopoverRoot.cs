@@ -281,7 +281,7 @@ public sealed class PopoverRoot<TPayload> : ComponentBase, IAsyncDisposable
 
     // An interactions request (a press, a hover, Escape, an outside press, a focus-out): a press's interaction type is the
     // open method (PSH-PTR-01/02), written only while closed.
-    private Task RouteAsync(OpenChangeRequest request)
+    private Task<bool> RouteAsync(OpenChangeRequest request)
     {
         PopoverStore<TPayload> store = behavior.Store;
         if (request.InteractionType is { } type)

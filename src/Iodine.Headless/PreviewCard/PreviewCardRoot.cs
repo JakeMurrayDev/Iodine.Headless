@@ -220,7 +220,7 @@ public sealed class PreviewCardRoot<TPayload> : ComponentBase, IAsyncDisposable
     /// </remarks>
     public void Unmount() => ConsumerTasks.Observe(behavior.Store.UnmountAsync(), behavior.Store);
 
-    private Task RouteAsync(OpenChangeRequest request)
+    private Task<bool> RouteAsync(OpenChangeRequest request)
     {
         PreviewCardStore<TPayload> store = behavior.Store;
         if (request.InteractionType is { } interactionType)

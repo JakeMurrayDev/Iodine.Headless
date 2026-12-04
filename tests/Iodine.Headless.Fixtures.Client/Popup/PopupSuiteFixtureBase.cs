@@ -86,8 +86,9 @@ public abstract class PopupSuiteFixtureBase : ComponentBase
 
     /// <summary>
     /// Records the root's open change; cancels an open when the case asks (<c>cancelOpen=true</c>), cancels a close
-    /// (<c>cancelClose=true</c>), lets a close's keydown propagate (<c>allowPropagation=true</c>) or keeps every close
-    /// mounted until the root's unmount action (<c>retainEveryClose=true</c>).
+    /// (<c>cancelClose=true</c>) or a close with one reason (<c>cancelReason=</c> its literal, such as <c>outside-press</c>),
+    /// lets a close's keydown propagate (<c>allowPropagation=true</c>) or keeps every close mounted until the root's unmount
+    /// action (<c>retainEveryClose=true</c>).
     /// </summary>
     /// <param name="args">The root's callback arguments.</param>
     protected void RecordOpenChange(ValueChangeEventArgs<bool> args)
@@ -101,6 +102,12 @@ public abstract class PopupSuiteFixtureBase : ComponentBase
         // The Escape titles of tests/browser/interactions.spec.ts (M4 track 3): a close canceled, or one that lets the
         // keydown propagate.
         if (!args.Value && QueryFlag("cancelClose") == true)
+        {
+            args.Details.Cancel();
+        }
+
+        // ADR 04 Amendments 2026-12-04 (gap 14's last case): a consumer that cancels only the outside press's close.
+        if (!args.Value && Query("cancelReason") is { } reason && string.Equals(reason, args.Details.Reason.ToLiteral(), StringComparison.Ordinal))
         {
             args.Details.Cancel();
         }

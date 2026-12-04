@@ -1,6 +1,8 @@
+using System.Text.Json;
 using Iodine.Headless.Interop;
 using Bunit;
 using Microsoft.JSInterop;
+using Microsoft.JSInterop.Infrastructure;
 
 namespace Iodine.Headless.Tests.Components.Interop;
 
@@ -225,7 +227,11 @@ public sealed class InteractionsTwinContractTests
     {
         await using InteractionsTwin twin = new(new NoRuntime());
         List<InteractionsRequest> reported = [];
-        twin.RequestReported += reported.Add;
+        twin.RequestHandler = request =>
+        {
+            reported.Add(request);
+            return ValueTask.FromResult(true);
+        };
 
         twin.OnRequest($$"""{"open":true,"reason":"trigger-hover","event":{{ClickJson}},"triggerId":"base-ui-7","instant":true}""");
         twin.OnRequest("""{"open":false,"reason":"none","event":null,"triggerId":null}""");
@@ -240,6 +246,55 @@ public sealed class InteractionsTwinContractTests
         Assert.Null(reported[1].Event);
         Assert.Null(reported[1].TriggerId);
         Assert.False(reported[1].Instant);
+    }
+
+    // ADR 04 Amendments 2026-12-04 (gap 14's last case): the request's invocation answers with the store's result, which the
+    // module reads to know whether the close it had in flight committed.
+    [Fact(DisplayName = "port: OnRequest answers with the request handler's result, and false without a handler")]
+    public async Task OnRequest_answers_with_the_request_handler_s_result_and_false_without_one()
+    {
+        await using InteractionsTwin twin = new(new NoRuntime());
+        const string Close = """{"open":false,"reason":"outside-press","event":null,"triggerId":null}""";
+
+        Assert.False(twin.OnRequest(Close));
+
+        twin.RequestHandler = request => ValueTask.FromResult(!request.Open);
+        Assert.True(twin.OnRequest(Close));
+        Assert.False(twin.OnRequest("""{"open":true,"reason":"trigger-hover","event":null,"triggerId":null}"""));
+
+        // A request still running when the call returns answers nothing yet: its outcome is unknown to the module.
+        TaskCompletionSource<bool> running = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        twin.RequestHandler = _ => new ValueTask<bool>(running.Task);
+        Assert.Null(twin.OnRequest(Close));
+        running.SetResult(true);
+    }
+
+    // ADR 04 Amendments 2026-12-04, revised the same day: Blazor's dispatcher sends a JSInvokable's result inside the call
+    // when the method returns it, and continues a returned task on the current scheduler, a later turn (on WebAssembly a
+    // timer, which a page whose clock is frozen never fires). The module reads the answer to settle the close it had in
+    // flight, so the answer leaves inside the invocation, after the updates the request sent. The scheduler here runs a
+    // queued continuation only once the dispatch has returned, as WebAssembly's does.
+    [Fact(DisplayName = "port: OnRequest answers inside its invocation when the store ran the request there")]
+    public async Task OnRequest_answers_inside_its_invocation_when_the_store_ran_the_request_there()
+    {
+        DispatchRuntime runtime = new();
+        await using InteractionsTwin twin = new(runtime);
+        twin.RequestHandler = request => ValueTask.FromResult(!request.Open);
+        long id = Track(runtime.SerializerOptions, twin);
+        ConcurrentExclusiveSchedulerPair schedulers = new();
+        string args = JsonSerializer.Serialize(new[] { """{"open":false,"reason":"outside-press","event":null,"triggerId":null}""" });
+
+        string? insideTheCall = await Task.Factory.StartNew(
+            () =>
+            {
+                DotNetDispatcher.BeginInvokeDotNet(runtime, new DotNetInvocationInfo(null, nameof(InteractionsTwin.OnRequest), id, "1"), args);
+                return runtime.ResultJson;
+            },
+            CancellationToken.None,
+            TaskCreationOptions.None,
+            schedulers.ExclusiveScheduler);
+
+        Assert.Equal("true", insideTheCall);
     }
 
     [Fact]
@@ -534,6 +589,27 @@ public sealed class InteractionsTwinContractTests
         handle.SetupVoid("update", _ => true).SetVoidResult();
         handle.SetupVoid("dispose", _ => true).SetVoidResult();
         return (module, handle);
+    }
+
+    // Serializing a reference with the runtime's options tracks it there, as a call to JavaScript that passes it does.
+    private static long Track(JsonSerializerOptions options, InteractionsTwin twin)
+    {
+        using JsonDocument reference = JsonDocument.Parse(JsonSerializer.Serialize(DotNetObjectReference.Create(twin), options));
+        return reference.RootElement.GetProperty("__dotNetObject").GetInt64();
+    }
+
+    // A runtime that records the result Blazor's dispatcher sends back for a JSInvokable call.
+    private sealed class DispatchRuntime : JSRuntime
+    {
+        public string? ResultJson { get; private set; }
+
+        public JsonSerializerOptions SerializerOptions => JsonSerializerOptions;
+
+        protected override void BeginInvokeJS(long taskId, string identifier, string? argsJson, JSCallResultType resultType, long targetInstanceId) =>
+            throw new NotSupportedException();
+
+        protected override void EndInvokeDotNet(DotNetInvocationInfo invocationInfo, in DotNetInvocationResult invocationResult) =>
+            ResultJson = invocationResult.ResultJson;
     }
 
     private sealed class NoRuntime : IJSRuntime

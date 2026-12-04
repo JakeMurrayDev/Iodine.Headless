@@ -107,7 +107,7 @@ public sealed class InteractionsBehaviorTests : IDisposable
     public async Task A_session_joins_the_token_it_is_given_and_sends_the_relay_and_its_changes()
     {
         OpenChangeRelay relay = new(1, "trigger-press", EventKind.PointerEvent, "click", "mouse", "base-ui-5");
-        await using InteractionsSessionBehavior session = new(host.Context.JSInterop.JSRuntime, "base-ui-9", _ => Task.CompletedTask, _ => Task.CompletedTask)
+        await using InteractionsSessionBehavior session = new(host.Context.JSInterop.JSRuntime, "base-ui-9", _ => Task.FromResult(false), _ => Task.CompletedTask)
         {
             Open = true,
             Relay = relay,
@@ -129,13 +129,31 @@ public sealed class InteractionsBehaviorTests : IDisposable
         Assert.Equal("escape-key", update.GetProperty("relay").GetProperty("reason").GetString());
     }
 
+    // ADR 04 Amendments 2026-12-04 (the independent review's item 3): a route that throws before it returns a task fails the
+    // invocation, as before the answer existed, instead of an answer of null that hides the exception from everyone.
+    [Fact(DisplayName = "port: a session request whose route throws fails its invocation")]
+    public async Task A_session_request_whose_route_throws_fails_its_invocation()
+    {
+        await using InteractionsSessionBehavior session = new(
+            host.Context.JSInterop.JSRuntime,
+            "base-ui-9",
+            _ => throw new InvalidOperationException("The route failed."),
+            _ => Task.CompletedTask);
+        await session.AfterRenderAsync();
+
+        InvalidOperationException thrown = Assert.Throws<InvalidOperationException>(
+            () => host.SessionTwin.OnRequest("""{"open":false,"reason":"outside-press","event":null,"triggerId":null}"""));
+
+        Assert.Equal("The route failed.", thrown.Message);
+    }
+
     // ADR 04 Amendments 2026-12-01: a commit's relay set while a trigger's request runs answers it, so the update the root's
     // render sends carries the answer and the answer after the store's sequence sends nothing more (a committed request costs
     // no update of its own, as before the answer existed).
     [Fact]
     public async Task A_commit_relayed_while_a_trigger_request_runs_carries_its_answer_and_sends_no_update_of_its_own()
     {
-        await using InteractionsSessionBehavior session = new(host.Context.JSInterop.JSRuntime, "base-ui-9", _ => Task.CompletedTask, _ => Task.CompletedTask);
+        await using InteractionsSessionBehavior session = new(host.Context.JSInterop.JSRuntime, "base-ui-9", _ => Task.FromResult(false), _ => Task.CompletedTask);
         await session.AfterRenderAsync();
 
         session.BeginRun(5);

@@ -157,7 +157,8 @@ internal sealed class PopoverTestContext : IDisposable
     }
 
     /// <summary>Hovers a trigger as the module reports a hover open or leave.</summary>
-    public Task HoverAsync(IRenderedComponent<PopupTestHost> cut, string triggerId, bool open)
+    /// <returns>The request's answer: whether the store applied the change, or <see langword="null"/> while it runs.</returns>
+    public Task<bool?> HoverAsync(IRenderedComponent<PopupTestHost> cut, string triggerId, bool open)
     {
         string json = $$"""{"open":{{(open ? "true" : "false")}},"reason":"trigger-hover","event":{{Click()}},"triggerId":"{{triggerId}}"}""";
         InteractionsTwin twin = TriggerTwin(triggerId);
@@ -165,10 +166,20 @@ internal sealed class PopoverTestContext : IDisposable
     }
 
     /// <summary>Requests a change through the session, as the module reports Escape, an outside press or a focus-out.</summary>
-    public Task SessionRequestAsync(IRenderedComponent<PopupTestHost> cut, bool open, string reason, string? eventJson = null)
+    /// <returns>The request's answer: whether the store applied the change, or <see langword="null"/> while it runs.</returns>
+    public Task<bool?> SessionRequestAsync(IRenderedComponent<PopupTestHost> cut, bool open, string reason, string? eventJson = null)
     {
         string json = $$"""{"open":{{(open ? "true" : "false")}},"reason":"{{reason}}","event":{{eventJson ?? Click()}},"triggerId":null}""";
         InteractionsTwin twin = SessionTwin;
+        return cut.InvokeAsync(() => twin.OnRequest(json));
+    }
+
+    /// <summary>Requests a change through the Positioner's floating handle, as the module reports the popup's hover leave.</summary>
+    /// <returns>The request's answer: whether the store applied the change, or <see langword="null"/> while it runs.</returns>
+    public Task<bool?> FloatingRequestAsync(IRenderedComponent<PopupTestHost> cut, bool open, string reason)
+    {
+        string json = $$"""{"open":{{(open ? "true" : "false")}},"reason":"{{reason}}","event":{{Click()}},"triggerId":null}""";
+        InteractionsTwin twin = TwinOf(Interactions.Invocations["attach"].Last(attach => attach.Arguments[1] is string options && options.Contains("\"floating\":", StringComparison.Ordinal)));
         return cut.InvokeAsync(() => twin.OnRequest(json));
     }
 

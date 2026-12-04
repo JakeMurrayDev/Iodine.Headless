@@ -498,7 +498,7 @@ internal sealed class MenuRootBehavior<TPayload> : IAsyncDisposable
 
     // An interactions or list request (a press, a hover, Escape, an outside press, a focus-out, a navigation key): a
     // press's interaction type is the open method (PSH-PTR-01/02), written only while closed.
-    private Task RouteAsync(OpenChangeRequest request)
+    private Task<bool> RouteAsync(OpenChangeRequest request)
     {
         MenuStore<TPayload> store = root.Store;
         if (request.InteractionType is { } type)

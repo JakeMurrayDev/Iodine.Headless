@@ -32,7 +32,7 @@ namespace Iodine.Headless;
 internal sealed class InteractionsTriggerBehavior : IAsyncDisposable
 {
     private readonly IJSRuntime jsRuntime;
-    private readonly Func<OpenChangeRequest, Task> requestOpenChange;
+    private readonly Func<OpenChangeRequest, Task<bool>> requestOpenChange;
     private readonly Func<Exception, Task> dispatchException;
     private readonly EventCallback onClick;
     private readonly EventCallback onMouseDown;
@@ -44,7 +44,7 @@ internal sealed class InteractionsTriggerBehavior : IAsyncDisposable
 
     /// <summary>Initializes a new instance of the <see cref="InteractionsTriggerBehavior"/> class.</summary>
     /// <param name="jsRuntime">The runtime the twin imports its module through.</param>
-    /// <param name="requestOpenChange">Runs the popup store's open-change sequence for a request.</param>
+    /// <param name="requestOpenChange">Runs the popup store's open-change sequence for a request and returns whether the store applied it.</param>
     /// <param name="dispatchException">Routes an exception of a consumer handler that ran in a decision to the part.</param>
     /// <param name="onClick">The part's own <c>onclick</c> handler, which calls <see cref="HandleClickAsync"/>.</param>
     /// <param name="onMouseDown">
@@ -53,7 +53,7 @@ internal sealed class InteractionsTriggerBehavior : IAsyncDisposable
     /// </param>
     public InteractionsTriggerBehavior(
         IJSRuntime jsRuntime,
-        Func<OpenChangeRequest, Task> requestOpenChange,
+        Func<OpenChangeRequest, Task<bool>> requestOpenChange,
         Func<Exception, Task> dispatchException,
         EventCallback onClick,
         EventCallback onMouseDown = default)
@@ -64,7 +64,7 @@ internal sealed class InteractionsTriggerBehavior : IAsyncDisposable
         this.onClick = onClick;
         this.onMouseDown = onMouseDown;
         InteractionsTwin twin = new(jsRuntime);
-        twin.RequestReported += OnRequest;
+        twin.RequestHandler = OnRequest;
         twin.PressReported += OnPress;
         twin.PressDecider = DecidePress;
         attachment = new InteractionsAttachment(twin);
@@ -285,19 +285,21 @@ internal sealed class InteractionsTriggerBehavior : IAsyncDisposable
     // an accepted one is answered by its commit's relay. ADR 04 Amendments 2026-12-01: every request of the trigger's handle is
     // answered once its store ran it, by the number the module gave it (`Ran`), whatever came of it: committed, canceled,
     // dropped by a family guard, a change of nothing, or a sequence that threw. The counter keeps its 2026-11-11 rule.
-    private async Task RequestAsync(OpenChangeRequest request, int number, bool press)
+    // ADR 04 Amendments 2026-12-04: the store's result is returned once that answer is sent, without waiting for it, so the
+    // request's own answer (OnRequest's) reaches the module after it.
+    private async Task<bool> RequestAsync(OpenChangeRequest request, int number, bool press)
     {
         InteractionsSessionBehavior? session = InteractionsSessionBehavior.Find(jsRuntime, attachedToken ?? SessionToken);
         session?.BeginRun(number);
         try
         {
-            await requestOpenChange(request);
+            return await requestOpenChange(request);
         }
         finally
         {
             if (session is not null)
             {
-                await session.AnswerRunAsync(number, press && request.Details.IsCanceled);
+                _ = Observe(session.AnswerRunAsync(number, press && request.Details.IsCanceled));
             }
         }
     }
@@ -305,10 +307,8 @@ internal sealed class InteractionsTriggerBehavior : IAsyncDisposable
     private Task AnswerRunAsync(int number, bool moveAnswered) =>
         InteractionsSessionBehavior.Find(jsRuntime, attachedToken ?? SessionToken)?.AnswerRunAsync(number, moveAnswered) ?? Task.CompletedTask;
 
-    private void OnRequest(InteractionsRequest request)
-    {
-        _ = Observe(RequestAsync(InteractionsRequests.From(request), request.Request, press: false));
-    }
+    private ValueTask<bool> OnRequest(InteractionsRequest request) =>
+        InteractionsRequests.RunAsync(RequestAsync(InteractionsRequests.From(request), request.Request, press: false), dispatchException);
 
     private async Task Observe(Task task)
     {

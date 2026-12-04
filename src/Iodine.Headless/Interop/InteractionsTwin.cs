@@ -23,13 +23,22 @@ internal sealed class InteractionsTwin(IJSRuntime jsRuntime)
 
     private InteractionsPressing? pendingPress;
 
-    /// <summary>Occurs when the module requests an open-state change it decided without a decision point.</summary>
-    /// <remarks>The argument carries the requested state, the reason's literal, the event and the trigger's id.</remarks>
-    public event Action<InteractionsRequest>? RequestReported;
-
     /// <summary>Occurs when a press was not decided inside its dispatch.</summary>
     /// <remarks>The argument carries the open state the press computed, the trigger's id, how it happened and the event.</remarks>
     public event Action<InteractionsPress>? PressReported;
+
+    // ADR 04 Amendments 2026-12-04 (gap 14's last case): the request's answer is the store's result, which tells the module
+    // whether the close it had in flight committed (CollapsibleTwin.RevealRequestHandler's shape). It is returned, not a
+    // task: Blazor's dispatcher sends a returned value inside the call, after the updates the request sent, and continues a
+    // returned task in a later turn (on WebAssembly a timer, which a frozen page clock never fires).
+    /// <summary>Gets or sets the C# handler of an open-state change the module decided without a decision point.</summary>
+    /// <value>
+    /// A function that receives the request (the requested state, the reason's literal, the event and the trigger's id), runs
+    /// it through the popup's store, and returns whether the store applied the change: <see langword="false"/> for one the
+    /// consumer canceled, a gate declined, the store did not run or that failed. <see langword="null"/> answers
+    /// <see langword="false"/>.
+    /// </value>
+    public Func<InteractionsRequest, ValueTask<bool>>? RequestHandler { get; set; }
 
     /// <summary>Gets or sets the C# chain of the press decision point.</summary>
     /// <value>
@@ -55,14 +64,33 @@ internal sealed class InteractionsTwin(IJSRuntime jsRuntime)
     /// <value>The press, or <see langword="null"/> outside a press decision.</value>
     public InteractionsPressing? PendingPress => pendingPress;
 
-    /// <summary>Receives an open-state change the module requests.</summary>
+    /// <summary>Receives an open-state change the module requests and answers with the store's result.</summary>
     /// <param name="payloadJson">The JSON of an <see cref="InteractionsRequest"/>.</param>
+    /// <returns>
+    /// The answer of <see cref="RequestHandler"/> when the request ran inside the call, <see langword="null"/> while it is still
+    /// running (its outcome then unknown to the module), or <see langword="false"/> without a handler.
+    /// </returns>
     /// <exception cref="System.Text.Json.JsonException">The payload is not valid.</exception>
     [JSInvokable]
-    public void OnRequest(string payloadJson)
+    public bool? OnRequest(string payloadJson)
     {
         InteractionsRequest request = Deserialize(payloadJson, IodineJsonContext.Default.InteractionsRequest);
-        RequestReported?.Invoke(request);
+        if (RequestHandler is not { } handler)
+        {
+            return false;
+        }
+
+        ValueTask<bool> answer = handler(request);
+        if (answer.IsCompleted)
+        {
+            // A handler that failed inside the call (a route that threw before its store ran) fails the invocation, as
+            // before the answer existed; a failure of the store's run is answered by the handler.
+            return answer.Result;
+        }
+
+        // A request still running is consumed here; its handler dispatches its exceptions to the part.
+        _ = answer.AsTask();
+        return null;
     }
 
     /// <summary>Receives a press that was not decided inside its dispatch.</summary>

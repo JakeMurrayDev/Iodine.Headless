@@ -169,7 +169,7 @@ internal sealed class DialogRootBehavior<TPayload> : IAsyncDisposable
     /// <returns>A task that completes when the unmount cleanup has run.</returns>
     public Task UnmountAsync() => root.Store.UnmountAsync();
 
-    private Task RouteAsync(OpenChangeRequest request) => root.Store.RequestOpenAsync(request.Open, request.Details);
+    private Task<bool> RouteAsync(OpenChangeRequest request) => root.Store.RequestOpenAsync(request.Open, request.Details);
 
     private void OnCommitted()
     {

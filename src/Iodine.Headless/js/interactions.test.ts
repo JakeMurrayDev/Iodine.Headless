@@ -1616,6 +1616,173 @@ describe('useDismiss', () => {
       expect(popup.changes.map((change) => change.details.reason)).toEqual(['focus-out']);
     });
 
+    // ADR 04 Amendments 2026-12-04 (gap 14's last case): this module's own closes (an outside press, an Escape, a trigger's or
+    // the floating element's request) are answered with the store's result once C# ran them, so a close the session dropped
+    // meanwhile is sent once that answer says canceled, as Base UI runs it after the cancel, and a committed answer discards
+    // it. The deferred harness holds each request for its round trip and answers each channel as C# does: a session
+    // request's update (the answered counter) reaches the page before its answer, a trigger's moves only `ran`, and the
+    // floating element's request is answered by its invocation alone.
+    describe('port: a close dropped while the module\'s own close is in flight', () => {
+      const settle = async () => {
+        for (let tick = 0; tick < 4; tick += 1) {
+          await Promise.resolve();
+        }
+      };
+      const press = (target: EventTarget) => pointer(target, 'pointerdown', { pointerType: 'mouse', button: 0, buttons: 1 });
+
+      function render(cancel?: string, dismiss: DismissProps = {}) {
+        const popup = harness({ open: true, deferred: true, channelAnswers: true, onOpenChange: (open, details) => (!open && details.reason === cancel ? details.cancel() : undefined) });
+        popup.attachSession({ session: { dismiss } });
+        const reference = element('button');
+        popup.attachTrigger(reference, { trigger: { referencePress: true } });
+        popup.setReference(reference);
+        const floating = element('div');
+        popup.attachFloating(floating, { floating: { hover: {} } });
+        const outside = element('button');
+        const closes = () => popup.requests.filter((request) => request.method === 'OnRequest' && request.payload.open === false).map((request) => request.payload.reason);
+        const reasons = () => popup.changes.map((change) => change.details.reason);
+        return { popup, reference, floating, outside, closes, reasons };
+      }
+
+      it('port: a close dropped while the session\'s outside-press close is in flight is sent once C# answers that close canceled', async () => {
+        const { popup, reference, outside, closes, reasons } = render('outside-press');
+
+        press(outside);
+        press(reference);
+        expect(closes()).toEqual(['outside-press']);
+
+        popup.runRequests();
+        await settle();
+        expect(closes()).toEqual(['outside-press', 'trigger-press']);
+
+        popup.runRequests();
+        await settle();
+        expect(popup.open).toBe(false);
+        expect(reasons()).toEqual(['outside-press', 'trigger-press']);
+      });
+
+      it('port: a close dropped while a trigger\'s close is in flight is sent once C# answers that close canceled', async () => {
+        const { popup, reference, outside, closes, reasons } = render('trigger-press');
+
+        press(reference);
+        press(outside);
+        expect(closes()).toEqual(['trigger-press']);
+
+        popup.runRequests();
+        await settle();
+        expect(closes()).toEqual(['trigger-press', 'outside-press']);
+
+        popup.runRequests();
+        await settle();
+        expect(popup.open).toBe(false);
+        expect(reasons()).toEqual(['trigger-press', 'outside-press']);
+      });
+
+      it('port: a close dropped while the floating element\'s close is in flight is sent once C# answers that close canceled', async () => {
+        const popup = harness({ deferred: true, channelAnswers: true, onOpenChange: (open, details) => (!open && details.reason === 'trigger-hover' ? details.cancel() : undefined) });
+        popup.attachSession({ session: { dismiss: {} } });
+        const reference = element('button');
+        popup.attachTrigger(reference, { trigger: { hover: {} } });
+        popup.setReference(reference);
+        const floating = element('div');
+        popup.attachFloating(floating, { floating: { hover: {} } });
+        const outside = element('button');
+        popup.setOpen(true, 'trigger-hover', reference.id, 'mouseenter');
+        const closes = () => popup.requests.filter((request) => request.method === 'OnRequest' && request.payload.open === false).map((request) => request.payload.reason);
+
+        mouse(floating, 'mouseenter', { relatedTarget: reference });
+        mouse(floating, 'mouseleave', { relatedTarget: outside });
+        press(outside);
+        expect(closes()).toEqual(['trigger-hover']);
+
+        popup.runRequests();
+        await settle();
+        expect(closes()).toEqual(['trigger-hover', 'outside-press']);
+
+        popup.runRequests();
+        await settle();
+        expect(popup.open).toBe(false);
+        expect(popup.changes.map((change) => `${change.open}:${change.details.reason}`)).toEqual(['true:trigger-hover', 'false:trigger-hover', 'false:outside-press']);
+      });
+
+      // useDismiss.ts:368-374, 586-612: in sloppy mode the press's compatibility `mousedown` closes again after a `pointerdown`
+      // whose close was canceled, and an Escape closes after it; Base UI calls `onOpenChange` for each. The dismissal sends one
+      // close until C# answers (its disarm, ADR 04 Amendments 2026-10-27), so it keeps the others as drops meanwhile.
+      it('port: the dismissal\'s own press and Escape while its close is in flight are sent once C# answers that close canceled', async () => {
+        const { popup, outside, closes, reasons } = render('outside-press', { escapeKey: true });
+
+        press(outside);
+        mouse(outside, 'mousedown', { button: 0, buttons: 1, detail: 1 });
+        keyDown(document.body);
+        expect(closes()).toEqual(['outside-press']);
+
+        popup.runRequests();
+        await settle();
+        expect(closes()).toEqual(['outside-press', 'outside-press']);
+
+        popup.runRequests();
+        await settle();
+        expect(closes()).toEqual(['outside-press', 'outside-press', 'escape-key']);
+
+        popup.runRequests();
+        await settle();
+        expect(popup.open).toBe(false);
+        expect(reasons()).toEqual(['outside-press', 'outside-press', 'escape-key']);
+      });
+
+      // A controlled root whose page ignores the value: the store applies the close (its relay moves) and the popup stays open,
+      // so Base UI's next close runs against an open store and calls `onOpenChange` again.
+      it('port: a close dropped while the session\'s close is in flight is sent once C# answers that the close it applied left the popup open', async () => {
+        const popup = harness({ open: true, deferred: true, channelAnswers: true, keepOpen: true });
+        popup.attachSession({ session: { dismiss: {} } });
+        const reference = element('button');
+        popup.attachTrigger(reference, { trigger: { referencePress: true } });
+        popup.setReference(reference);
+        popup.attachFloating(element('div'));
+        const outside = element('button');
+        const closes = () => popup.requests.filter((request) => request.method === 'OnRequest' && request.payload.open === false).map((request) => request.payload.reason);
+
+        press(outside);
+        press(reference);
+        popup.runRequests();
+        await settle();
+
+        expect(popup.open).toBe(true);
+        expect(closes()).toEqual(['outside-press', 'trigger-press']);
+      });
+
+      it('port: a close dropped while the session\'s outside-press close is in flight is not sent once C# answers that close committed', { tags: ['coverage'] }, async () => {
+        const { popup, reference, outside, closes, reasons } = render();
+
+        press(outside);
+        press(reference);
+        popup.runRequests();
+        await settle();
+
+        expect(popup.open).toBe(false);
+        expect(closes()).toEqual(['outside-press']);
+        expect(reasons()).toEqual(['outside-press']);
+      });
+
+      // Under render back-pressure a Server render, and the session update in it, can come after the request's answer.
+      it('port: an answer that says the session\'s close committed, ahead of its closing update, keeps the close in flight until the update', async () => {
+        const { popup, reference, outside, closes, reasons } = render();
+
+        press(outside);
+        popup.holdingUpdates = true;
+        popup.runRequests();
+        await settle();
+        press(reference);
+        expect(closes()).toEqual(['outside-press']);
+
+        popup.holdingUpdates = false;
+        await settle();
+        expect(popup.open).toBe(false);
+        expect(closes()).toEqual(['outside-press']);
+        expect(reasons()).toEqual(['outside-press']);
+      });
+    });
+
     // FLT-DIS-01, FLT-DIS-08 (issue 268; audit 2026-12-01, popup-floating F1, amended 2026-12-01): Base UI's dismissal is
     // armed in the open's commit, where its ref sets the floating element. The session learns the open before the popup's
     // floating handle attaches (a round trip or more later on Server), so it records the presses of that window and judges

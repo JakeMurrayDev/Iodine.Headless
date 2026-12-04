@@ -758,8 +758,14 @@ interface SessionRecord extends InteractionSession {
   /** The answered-requests counter last applied. */
   answered: number;
   pending: PendingRequest | null;
-  /** The mark of the session's close request C# has not answered yet, or `null` (design point 13.9, gap 14). */
-  closeInFlight: object | null;
+  /** The session's close request C# has not answered yet, or `null` (design point 13.9, gap 14). */
+  closeInFlight: CloseClaim | null;
+  /**
+   * This module's own close whose claim a session update ended (the answered counter's re-arm, or a relay that left the
+   * popup open) before its invocation's answer said whether it closed the popup, or `null`; the drops wait for that answer
+   * (ADR 04 Amendments 2026-12-04).
+   */
+  closeAwaitingAnswer: CloseClaim | null;
   /** The dismissal sequence when C# committed a close this session had requested, or 0 (`nestedEscapeGateLifted`). */
   requestedCloseSequence: number;
   /** A press's open event recorded on its request, with the one it replaced, until C# commits or cancels the request. */
@@ -892,6 +898,7 @@ function createSessionRecord(token: string): SessionRecord {
     answered: 0,
     pending: null,
     closeInFlight: null,
+    closeAwaitingAnswer: null,
     requestedCloseSequence: 0,
     optimisticOpenEvent: null,
     pressOpen: null,
@@ -1105,7 +1112,8 @@ function applySessionOptions(record: SessionRecord, options: InteractionsOptions
   const reference = record.domReferenceElement;
   const answered = role.answered ?? 0;
   const answeredRequest = (relay !== null && relay.revision !== record.lastRevision) || answered !== record.answered;
-  const closeWasInFlight = record.closeInFlight !== null;
+  const claim = record.closeInFlight;
+  const closeWasInFlight = claim !== null;
   record.parentToken = role.parentToken ?? null;
   record.floatingId = role.floatingId ?? undefined;
   record.ending = role.ending === true;
@@ -1214,8 +1222,22 @@ function applySessionOptions(record: SessionRecord, options: InteractionsOptions
       record.droppedCloses.length = 0;
     }
   }
-  if (closeWasInFlight && record.closeInFlight === null) {
-    notifyCloseSettled(record, record.open ? 'unknown' : 'committed');
+  if (claim !== null && record.closeInFlight === null) {
+    settleEndedClaim(record, claim);
+  }
+}
+
+// A session update ended a claimed close: C# answered a request (the relay of a commit, or the answered counter, which a
+// request moves when it reaches C#, before its store runs). A committed closed state settles it as `committed`. This
+// module's own request otherwise settles with its invocation's answer, which C# sends after this update (ADR 04 Amendments
+// 2026-12-04): until then the drops wait; a claim of another module settles as `unknown`, as before.
+function settleEndedClaim(record: SessionRecord, claim: CloseClaim): void {
+  if (!record.open) {
+    notifyCloseSettled(record, 'committed');
+  } else if (claim.byRequest && claim.applied === undefined) {
+    record.closeAwaitingAnswer = claim;
+  } else {
+    notifyCloseSettled(record, outcomeOf(claim.applied));
   }
 }
 
@@ -1526,11 +1548,11 @@ function requestOpenChange(
   // second close (the reference press's `click` after its `pointerdown`, or the outside press after a focus-out close) is
   // a no-op on a store the first closed; on Server it would reach the store a round trip later. The boundary: from the
   // emission until C# answers, which is the first of a session update whose relay revision or answered counter moved
-  // (`applySessionOptions`) and the request's own invocation settling (a trigger's or the floating element's twin routes
-  // its request to the store directly, and a canceled one moves neither counter). Marked before the call, which
-  // WebAssembly answers inside it.
-  const release = open ? noRelease : claimSessionClose(record);
-  if (release === null) {
+  // (`applySessionOptions`) and the request's own invocation, which answers with the store's result (`answerClose`; a
+  // trigger's or the floating element's twin routes its request to the store directly, and a canceled one moves neither
+  // counter). Marked before the call, which WebAssembly answers inside it.
+  const claim = open ? null : claimClose(record, true);
+  if (!open && claim === null) {
     // Dropped: the caller does not disarm for a request it did not send. PR 400's verifier nit: nor is a dropped close a
     // close request of the task, so an open after it is no collapsed reopen. The final review of 2026-12-03: Base UI runs
     // this close after the first one; if C# cancels that one, this one is sent then.
@@ -1579,12 +1601,63 @@ function requestOpenChange(
   }
   noteCloseRequest(record);
   record.pending = { open, reason, event };
-  void channel.request(payload).catch(() => forgetRequest(record, number)).finally(release);
+  void channel.request(payload).then(
+    (applied) => answerClose(record, claim!, applied),
+    () => {
+      forgetRequest(record, number);
+      answerClose(record, claim!, undefined);
+    },
+  );
   return true;
 }
 
-// An open claims no close in flight.
-function noRelease(): void {}
+/**
+ * The session's one close in flight (design point 13.9, gap 14): claimed by a module that sends a close, and for this
+ * module's own requests, the answer their invocation brings (ADR 04 Amendments 2026-12-04).
+ */
+interface CloseClaim {
+  /** Whether the claim is this module's own request, whose invocation answers with the store's result. */
+  readonly byRequest: boolean;
+  /** The store's result once the request's invocation answered: whether it applied the close. */
+  applied?: boolean;
+}
+
+function claimClose(record: SessionRecord, byRequest: boolean): CloseClaim | null {
+  if (record.closeInFlight !== null) {
+    return null;
+  }
+  const claim: CloseClaim = { byRequest };
+  record.closeInFlight = claim;
+  return claim;
+}
+
+// ADR 04 Amendments 2026-12-04 (gap 14's last case): C# answers this module's own close with the store's result once the
+// request ran, after the update that answered it, so the page meets the answer with the state C# answered in. A close the
+// store did not apply, with the popup still open, sends the first close the session dropped meanwhile, as Base UI runs it
+// after a canceled one; a committed close discards them, as Base UI's later close finds the popup closed. A committed answer
+// that comes before its closing update (a render that back-pressure deferred) keeps the claim for the relay, so no second
+// close leaves in between. An invocation that failed says nothing (`unknown`).
+function answerClose(record: SessionRecord, claim: CloseClaim, applied: boolean | undefined): void {
+  const answer = typeof applied === 'boolean' ? applied : undefined;
+  if (record.closeInFlight === claim) {
+    if (answer === true && record.open) {
+      claim.applied = true;
+      return;
+    }
+    record.closeInFlight = null;
+    notifyCloseSettled(record, outcomeOf(answer));
+  } else if (record.closeAwaitingAnswer === claim) {
+    // The update that ended the claim, and every commit before the answer, are applied: a close the store applied with the
+    // popup still open (a controlled root that kept it open) leaves the popup open as a canceled one does, and Base UI's next
+    // close runs against that open store.
+    record.closeAwaitingAnswer = null;
+    notifyCloseSettled(record, answer === undefined ? 'unknown' : record.open ? 'canceled' : 'committed');
+  }
+}
+
+function outcomeOf(applied: boolean | undefined): CloseOutcome {
+  return applied === undefined ? 'unknown' : applied ? 'committed' : 'canceled';
+}
 
 /**
  * Claims the session's one close request in flight (design point 13.9 of M4 track 6, widened to the session by ADR 04
@@ -1597,23 +1670,23 @@ function noRelease(): void {}
  */
 export function claimSessionClose(session: InteractionSession): ((committed?: boolean) => void) | null {
   const record = session as SessionRecord;
-  if (record.closeInFlight !== null) {
+  const claim = claimClose(record, false);
+  if (claim === null) {
     return null;
   }
-  const mark = {};
-  record.closeInFlight = mark;
   return (committed?: boolean) => {
-    if (record.closeInFlight === mark) {
+    if (record.closeInFlight === claim) {
       record.closeInFlight = null;
-      notifyCloseSettled(record, committed === undefined ? 'unknown' : committed ? 'committed' : 'canceled');
+      notifyCloseSettled(record, outcomeOf(committed));
     }
   };
 }
 
 /**
- * How a claimed close ended: C# said it closed the popup or that it did not (the focus manager's and the trigger guards'
- * answers), or nothing says (this module's own requests are released when their invocation settles, which is C#'s receipt,
- * and the session's answered counter moves when a request arrives, before its store runs).
+ * How a claimed close ended: C# said it closed the popup or that it did not (this module's own requests, whose invocation
+ * answers with the store's result, ADR 04 Amendments 2026-12-04; the focus manager's and the trigger guards' answers), or
+ * nothing says (a claim a session update ended with the popup open, the answered counter moving when a request arrives,
+ * before its store runs; a request whose invocation failed).
  */
 type CloseOutcome = 'committed' | 'canceled' | 'unknown';
 
@@ -1671,12 +1744,14 @@ export function hasDroppedCloseBefore(session: InteractionSession, at: number): 
 
 /**
  * Determines whether a close the session's modules asked for is in flight: claimed (`claimSessionClose`, every close
- * request of this module's handles and the focus manager's focus-out) and not yet answered by C#.
+ * request of this module's handles and the focus manager's focus-out) and not yet answered by C#, or one of this module's
+ * own whose outcome its invocation's answer has yet to bring (ADR 04 Amendments 2026-12-04).
  * @param session The session.
  * @returns `true` while such a close awaits C#'s answer.
  */
 export function isSessionCloseInFlight(session: InteractionSession): boolean {
-  return (session as SessionRecord).closeInFlight !== null;
+  const record = session as SessionRecord;
+  return record.closeInFlight !== null || record.closeAwaitingAnswer !== null;
 }
 
 /**
@@ -1800,9 +1875,10 @@ interface HandleChannel extends TwinChannel {
   readonly numbered: boolean;
   /**
    * Sends a request to the twin's `OnRequest`, as `report` does.
-   * @returns The invocation, settled once C# ran the request, committed or canceled.
+   * @returns The invocation, settled once C# ran the request with the store's result: whether it applied the change (ADR 04
+   * Amendments 2026-12-04).
    */
-  request(payload: unknown): Promise<void>;
+  request(payload: unknown): Promise<boolean | undefined>;
   /**
    * Invokes one of the twin's report methods.
    * @returns The invocation, which rejects when the call cannot reach C#.
@@ -1813,7 +1889,7 @@ interface HandleChannel extends TwinChannel {
 function createHandleChannel(twin: DotNetTwin, numbered: boolean): HandleChannel {
   return Object.assign(createTwinChannel(twin), {
     numbered,
-    request: (payload: unknown) => twin.invokeMethodAsync<void>('OnRequest', JSON.stringify(payload)),
+    request: (payload: unknown) => twin.invokeMethodAsync<boolean | undefined>('OnRequest', JSON.stringify(payload)),
     invoke: (methodName: string, payload: unknown) => twin.invokeMethodAsync<void>(methodName, JSON.stringify(payload)),
   });
 }
@@ -2316,7 +2392,8 @@ function isEventWithinOwnElements(record: SessionRecord, event: Event): boolean 
  * Closes the popup on Escape: an open, enabled, not composing popup with no open descendant that keeps Escape asks
  * `escape` on its session's twin, then prevents the keydown and marks it taken as the verdict says (never marking it when
  * Escape bubbles), and on Server reports the close itself. A keydown another session took is left alone. A keydown this session already handled, or a second Escape
- * before the next open arrives, is left alone.
+ * before the next open arrives, is left alone; a top-level popup keeps one made while its own close is in flight as a drop,
+ * sent if C# answers that close canceled.
  */
 function closeOnEscapeKeyDown(record: SessionRecord, event: KeyboardEvent): void {
   if (event.key !== 'Escape') {
@@ -2357,7 +2434,21 @@ function closeOnEscapeKeyDown(record: SessionRecord, event: KeyboardEvent): void
     return;
   }
   const channel = record.channel;
-  if (channel === null || state.disarmed) {
+  if (channel === null) {
+    return;
+  }
+  if (state.disarmed) {
+    // ADR 04 Amendments 2026-12-04: a top-level popup's Escape while its own close is in flight is kept as a drop, sent once
+    // C# answers that close canceled, as Base UI's Escape after a canceled close closes. The keydown is left alone, as for
+    // a close that commits, the likelier answer; a nested popup's is the parent's (ADR 04 Amendments 2026-12-02).
+    if (record.closeInFlight !== null && record.parentToken === null) {
+      if (handled) {
+        handled.add(record.token);
+      } else {
+        (event as EscapeMarkedEvent)[escapeHandled] = new Set([record.token]);
+      }
+      requestOpenChange(record, channel, false, 'escape-key', event);
+    }
     return;
   }
   if (handled) {
@@ -2750,8 +2841,10 @@ function createSessionDismissController(context: HandleContext): Controller {
       }
 
       // FLT-DIS-11. The disarm (ADR 04 Amendments 2026-10-27): one close request until the relay brings the next open,
-      // so a press's compatibility `mousedown` does not request again before the commit arrives.
-      if (!state.disarmed) {
+      // so a press's compatibility `mousedown` does not request again before the commit arrives. While that close is in
+      // flight a second one is kept as a drop (ADR 04 Amendments 2026-12-04): Base UI's sloppy `mousedown` closes again
+      // after a canceled `pointerdown` close (useDismiss.ts:368-374, 586-612), and the drop is sent once C# answers so.
+      if (!state.disarmed || record.closeInFlight !== null) {
         const answeredBefore = record.answered;
         if (requestOpenChange(record, context.channel, false, 'outside-press', event) && record.answered === answeredBefore) {
           state.disarmed = true;

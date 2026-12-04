@@ -729,7 +729,7 @@ internal sealed class ComboboxInputBehavior : IAsyncDisposable
         return Task.CompletedTask;
     }, services.DispatchException);
 
-    private Task RouteAsync(OpenChangeRequest request)
+    private Task<bool> RouteAsync(OpenChangeRequest request)
     {
         ComboboxStore root = Store;
         if (request.InteractionType is { } type)

@@ -600,7 +600,7 @@ public sealed class SelectRoot<TValue> : ComponentBase, IAsyncDisposable
     }
 
     // An interactions or list request: a press's interaction type is the open method (PSH-PTR-01/02).
-    private Task RouteAsync(OpenChangeRequest request)
+    private Task<bool> RouteAsync(OpenChangeRequest request)
     {
         SelectStore<TValue> store = behavior.Store;
         if (request.InteractionType is { } type)

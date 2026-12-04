@@ -409,7 +409,7 @@ internal sealed class ComboboxTriggerBehavior : IAsyncDisposable
         await sync.SyncAsync(twin, target, options);
     }
 
-    private Task RouteAsync(OpenChangeRequest request)
+    private Task<bool> RouteAsync(OpenChangeRequest request)
     {
         ComboboxStore root = Store;
         if (request.InteractionType is { } type)

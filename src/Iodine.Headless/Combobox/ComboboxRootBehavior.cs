@@ -456,7 +456,7 @@ internal sealed class ComboboxRootBehavior<TValue> : IAsyncDisposable
         },
     };
 
-    private Task RouteAsync(OpenChangeRequest request) => root.Store.RequestOpenAsync(request.Open, request.Details);
+    private Task<bool> RouteAsync(OpenChangeRequest request) => root.Store.RequestOpenAsync(request.Open, request.Details);
 
     // Base UI's root renders the hidden input's serialized value with the selection (AriaCombobox.tsx:1690-1700); a selection
     // that renders no root here (the input inside the popup fills nothing) still reaches the form module's control.

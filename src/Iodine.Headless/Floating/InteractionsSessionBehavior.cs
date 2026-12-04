@@ -19,7 +19,7 @@ namespace Iodine.Headless;
 /// <remarks>
 /// Every request the session routes is answered with an update that moves <see cref="InteractionsSessionOptions.Answered"/>,
 /// sent once the store's sequence ran, so a root sets <see cref="Open"/> and <see cref="ActiveTriggerId"/> in its commit
-/// path, before its render.
+/// path, before its render; the request's own invocation then answers with the store's result.
 /// </remarks>
 internal sealed class InteractionsSessionBehavior : IAsyncDisposable
 {
@@ -29,7 +29,7 @@ internal sealed class InteractionsSessionBehavior : IAsyncDisposable
     private static readonly ConditionalWeakTable<IJSRuntime, Dictionary<string, InteractionsSessionBehavior>> s_sessions = new();
 
     private readonly IJSRuntime jsRuntime;
-    private readonly Func<OpenChangeRequest, Task> requestOpenChange;
+    private readonly Func<OpenChangeRequest, Task<bool>> requestOpenChange;
     private readonly Func<Exception, Task> dispatchException;
     private readonly InteractionsAttachment attachment;
     private int answered;
@@ -41,12 +41,12 @@ internal sealed class InteractionsSessionBehavior : IAsyncDisposable
     /// <summary>Initializes a new instance of the <see cref="InteractionsSessionBehavior"/> class with a token it draws.</summary>
     /// <param name="jsRuntime">The runtime the twin imports its module through.</param>
     /// <param name="idGenerator">The source of the session token.</param>
-    /// <param name="requestOpenChange">Runs the popup store's open-change sequence for a request.</param>
+    /// <param name="requestOpenChange">Runs the popup store's open-change sequence for a request and returns whether the store applied it.</param>
     /// <param name="dispatchException">Routes an exception of a request that ran in a decision to the part.</param>
     public InteractionsSessionBehavior(
         IJSRuntime jsRuntime,
         PartIdGenerator idGenerator,
-        Func<OpenChangeRequest, Task> requestOpenChange,
+        Func<OpenChangeRequest, Task<bool>> requestOpenChange,
         Func<Exception, Task> dispatchException)
         : this(jsRuntime, idGenerator.Next(), requestOpenChange, dispatchException)
     {
@@ -57,12 +57,12 @@ internal sealed class InteractionsSessionBehavior : IAsyncDisposable
     /// <summary>Initializes a new instance of the <see cref="InteractionsSessionBehavior"/> class with a given token.</summary>
     /// <param name="jsRuntime">The runtime the twin imports its module through.</param>
     /// <param name="token">The session token, such as the popup store's <c>SessionToken</c>.</param>
-    /// <param name="requestOpenChange">Runs the popup store's open-change sequence for a request.</param>
+    /// <param name="requestOpenChange">Runs the popup store's open-change sequence for a request and returns whether the store applied it.</param>
     /// <param name="dispatchException">Routes an exception of a request that ran in a decision to the part.</param>
     public InteractionsSessionBehavior(
         IJSRuntime jsRuntime,
         string token,
-        Func<OpenChangeRequest, Task> requestOpenChange,
+        Func<OpenChangeRequest, Task<bool>> requestOpenChange,
         Func<Exception, Task> dispatchException)
     {
         this.jsRuntime = jsRuntime;
@@ -70,7 +70,7 @@ internal sealed class InteractionsSessionBehavior : IAsyncDisposable
         this.dispatchException = dispatchException;
         Token = token;
         InteractionsTwin twin = new(jsRuntime);
-        twin.RequestReported += OnRequest;
+        twin.RequestHandler = OnRequest;
         twin.EscapeDecider = DecideEscape;
         attachment = new InteractionsAttachment(twin);
         Dictionary<string, InteractionsSessionBehavior> sessions = s_sessions.GetOrCreateValue(jsRuntime);
@@ -274,16 +274,21 @@ internal sealed class InteractionsSessionBehavior : IAsyncDisposable
         },
     };
 
-    private void OnRequest(InteractionsRequest request)
-    {
-        answered++;
-        _ = AnswerAsync(requestOpenChange(InteractionsRequests.From(request)));
-    }
-
     // Design point 10 of M4 track 3 (settled by the orchestrator 2026-10-27; ADR 01 Amendments 2026-10-27's commit-path
     // update): every routed request is answered, a canceled one too, so the module re-arms a session that requested a
     // close. The counter moves before the store's sequence runs, so a commit's render sends it with the committed state;
-    // a canceled request renders nothing, and this send carries it alone.
+    // a canceled request renders nothing, and the send below carries it alone. ADR 04 Amendments 2026-12-04 (gap 14's last
+    // case): the invocation then answers with the store's result, after that send and without waiting for it, so the
+    // module meets the answer with the state C# answered in.
+    private async ValueTask<bool> OnRequest(InteractionsRequest request)
+    {
+        answered++;
+        bool applied = await InteractionsRequests.RunAsync(requestOpenChange(InteractionsRequests.From(request)), dispatchException);
+        _ = Observe(attachment.SyncAsync(new InteractionsTarget(null, null, Token), Unchanged, BuildOptions));
+        return applied;
+    }
+
+    // WebAssembly only (the Escape decider): the request's answer is the verdict, and the update follows the store's sequence.
     private async Task AnswerAsync(Task request)
     {
         await Observe(request);
@@ -327,6 +332,31 @@ internal sealed class InteractionsSessionBehavior : IAsyncDisposable
 /// <summary>Maps the <c>interactions</c> module's request payloads onto the requests a popup store receives.</summary>
 internal static class InteractionsRequests
 {
+    // ADR 16 rule 7: one completed task, shared.
+    /// <summary>Gets the answer of a request the store did not run.</summary>
+    /// <value>A completed task whose result is <see langword="false"/>.</value>
+    public static Task<bool> NotApplied { get; } = Task.FromResult(false);
+
+    // ADR 04 Amendments 2026-12-04 (gap 14's last case): a request's answer is the store's result. A request that failed
+    // answers that it applied nothing, as the focus manager's and the trigger guards' answers do; its exception goes to
+    // the part, as the routing's observer sent it before, and a canceled task's is not dispatched.
+    /// <summary>Waits for a routed request and returns its answer.</summary>
+    /// <param name="run">The store's open-change sequence for the request.</param>
+    /// <param name="dispatchException">Routes the request's exception to the part.</param>
+    /// <returns>Whether the store applied the change; <see langword="false"/> when the request failed.</returns>
+    public static async ValueTask<bool> RunAsync(Task<bool> run, Func<Exception, Task> dispatchException)
+    {
+        try
+        {
+            return await run;
+        }
+        catch (Exception exception) when (!run.IsCanceled)
+        {
+            await dispatchException(exception);
+            return false;
+        }
+    }
+
     /// <summary>Maps a request the module reported.</summary>
     /// <param name="request">The payload.</param>
     /// <returns>The request, with the reason parsed and the trigger named by id.</returns>

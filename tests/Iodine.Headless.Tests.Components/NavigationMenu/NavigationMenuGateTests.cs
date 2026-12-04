@@ -138,7 +138,7 @@ public sealed class NavigationMenuGateTests : IDisposable
 
     // The floating role's request, as the interactions module reports a leave of the floating element: the inline
     // Viewport's (`"node":false`) or the Positioner's.
-    private Task<bool> FloatingRequestAsync(IRenderedComponent<NavigationMenuHarness> cut, bool inline, bool open, string reason)
+    private Task<bool?> FloatingRequestAsync(IRenderedComponent<NavigationMenuHarness> cut, bool inline, bool open, string reason)
     {
         string node = inline ? "\"node\":false" : "\"node\":true";
         JSRuntimeInvocation attach = test.Interactions.Invocations["attach"].Last(invocation =>

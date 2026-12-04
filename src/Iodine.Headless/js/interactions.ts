@@ -1636,8 +1636,9 @@ function claimClose(record: SessionRecord, byRequest: boolean): CloseClaim | nul
 // store did not apply, with the popup still open, sends the first close the session dropped meanwhile, as Base UI runs it
 // after a canceled one; a committed close discards them, as Base UI's later close finds the popup closed. A committed answer
 // that comes before its closing update (a render that back-pressure deferred) keeps the claim for the relay, so no second
-// close leaves in between. An invocation that failed says nothing (`unknown`).
-function answerClose(record: SessionRecord, claim: CloseClaim, applied: boolean | undefined): void {
+// close leaves in between. A request still running when the call returned (`null`), or an invocation that failed, says
+// nothing (`unknown`).
+function answerClose(record: SessionRecord, claim: CloseClaim, applied: boolean | null | undefined): void {
   const answer = typeof applied === 'boolean' ? applied : undefined;
   if (record.closeInFlight === claim) {
     if (answer === true && record.open) {
@@ -1875,10 +1876,10 @@ interface HandleChannel extends TwinChannel {
   readonly numbered: boolean;
   /**
    * Sends a request to the twin's `OnRequest`, as `report` does.
-   * @returns The invocation, settled once C# ran the request with the store's result: whether it applied the change (ADR 04
-   * Amendments 2026-12-04).
+   * @returns The invocation, settled with the store's result once C# ran the request inside the call (whether it applied the
+   * change), or with `null` while it still runs (ADR 04 Amendments 2026-12-04).
    */
-  request(payload: unknown): Promise<boolean | undefined>;
+  request(payload: unknown): Promise<boolean | null | undefined>;
   /**
    * Invokes one of the twin's report methods.
    * @returns The invocation, which rejects when the call cannot reach C#.
@@ -1889,7 +1890,7 @@ interface HandleChannel extends TwinChannel {
 function createHandleChannel(twin: DotNetTwin, numbered: boolean): HandleChannel {
   return Object.assign(createTwinChannel(twin), {
     numbered,
-    request: (payload: unknown) => twin.invokeMethodAsync<boolean | undefined>('OnRequest', JSON.stringify(payload)),
+    request: (payload: unknown) => twin.invokeMethodAsync<boolean | null | undefined>('OnRequest', JSON.stringify(payload)),
     invoke: (methodName: string, payload: unknown) => twin.invokeMethodAsync<void>(methodName, JSON.stringify(payload)),
   });
 }

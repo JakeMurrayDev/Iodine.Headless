@@ -233,8 +233,8 @@ public sealed class InteractionsTwinContractTests
             return ValueTask.FromResult(true);
         };
 
-        await twin.OnRequest($$"""{"open":true,"reason":"trigger-hover","event":{{ClickJson}},"triggerId":"base-ui-7","instant":true}""");
-        await twin.OnRequest("""{"open":false,"reason":"none","event":null,"triggerId":null}""");
+        twin.OnRequest($$"""{"open":true,"reason":"trigger-hover","event":{{ClickJson}},"triggerId":"base-ui-7","instant":true}""");
+        twin.OnRequest("""{"open":false,"reason":"none","event":null,"triggerId":null}""");
 
         Assert.Equal(2, reported.Count);
         Assert.True(reported[0].Open);
@@ -256,11 +256,17 @@ public sealed class InteractionsTwinContractTests
         await using InteractionsTwin twin = new(new NoRuntime());
         const string Close = """{"open":false,"reason":"outside-press","event":null,"triggerId":null}""";
 
-        Assert.False(await twin.OnRequest(Close));
+        Assert.False(twin.OnRequest(Close));
 
         twin.RequestHandler = request => ValueTask.FromResult(!request.Open);
-        Assert.True(await twin.OnRequest(Close));
-        Assert.False(await twin.OnRequest("""{"open":true,"reason":"trigger-hover","event":null,"triggerId":null}"""));
+        Assert.True(twin.OnRequest(Close));
+        Assert.False(twin.OnRequest("""{"open":true,"reason":"trigger-hover","event":null,"triggerId":null}"""));
+
+        // A request still running when the call returns answers nothing yet: its outcome is unknown to the module.
+        TaskCompletionSource<bool> running = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        twin.RequestHandler = _ => new ValueTask<bool>(running.Task);
+        Assert.Null(twin.OnRequest(Close));
+        running.SetResult(true);
     }
 
     // ADR 04 Amendments 2026-12-04, revised the same day: Blazor's dispatcher sends a JSInvokable's result inside the call

@@ -28,7 +28,9 @@ internal sealed class InteractionsTwin(IJSRuntime jsRuntime)
     public event Action<InteractionsPress>? PressReported;
 
     // ADR 04 Amendments 2026-12-04 (gap 14's last case): the request's answer is the store's result, which tells the module
-    // whether the close it had in flight committed (CollapsibleTwin.RevealRequestHandler's shape).
+    // whether the close it had in flight committed (CollapsibleTwin.RevealRequestHandler's shape). It is returned, not a
+    // task: Blazor's dispatcher sends a returned value inside the call, after the updates the request sent, and continues a
+    // returned task in a later turn (on WebAssembly a timer, which a frozen page clock never fires).
     /// <summary>Gets or sets the C# handler of an open-state change the module decided without a decision point.</summary>
     /// <value>
     /// A function that receives the request (the requested state, the reason's literal, the event and the trigger's id), runs
@@ -62,15 +64,31 @@ internal sealed class InteractionsTwin(IJSRuntime jsRuntime)
     /// <value>The press, or <see langword="null"/> outside a press decision.</value>
     public InteractionsPressing? PendingPress => pendingPress;
 
-    /// <summary>Receives an open-state change the module requests and answers once the store ran it.</summary>
+    /// <summary>Receives an open-state change the module requests and answers with the store's result.</summary>
     /// <param name="payloadJson">The JSON of an <see cref="InteractionsRequest"/>.</param>
-    /// <returns>The answer of <see cref="RequestHandler"/>, or <see langword="false"/> without one.</returns>
+    /// <returns>
+    /// The answer of <see cref="RequestHandler"/> when the request ran inside the call, <see langword="null"/> while it is still
+    /// running (its outcome then unknown to the module), or <see langword="false"/> without a handler.
+    /// </returns>
     /// <exception cref="System.Text.Json.JsonException">The payload is not valid.</exception>
     [JSInvokable]
-    public async Task<bool> OnRequest(string payloadJson)
+    public bool? OnRequest(string payloadJson)
     {
         InteractionsRequest request = Deserialize(payloadJson, IodineJsonContext.Default.InteractionsRequest);
-        return RequestHandler is { } handler && await handler(request);
+        if (RequestHandler is not { } handler)
+        {
+            return false;
+        }
+
+        ValueTask<bool> answer = handler(request);
+        if (answer.IsCompletedSuccessfully)
+        {
+            return answer.Result;
+        }
+
+        // The handler dispatches the request's exceptions to the part; a request still running is consumed here.
+        _ = answer.AsTask();
+        return null;
     }
 
     /// <summary>Receives a press that was not decided inside its dispatch.</summary>

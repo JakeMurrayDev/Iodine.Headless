@@ -18,6 +18,7 @@ import {
   getNodeAncestors,
   getNodeChildren,
   hasDroppedCloseBefore,
+  hasListFloating,
   isSessionCloseInFlight,
   isVirtualClick,
   isVirtualPointerEvent,
@@ -27,6 +28,7 @@ import {
   noteInitialFocusArmed,
   releaseSession,
   subscribeCloseSettled,
+  subscribeListFloating,
   takeReferenceFocusOut,
   type InteractionSession,
   type ListOpenFocus,
@@ -700,6 +702,13 @@ export function resetFocusManagerState(): void {
 
 const FOCUSABLE_ATTRIBUTE = 'data-base-ui-focusable';
 const FOCUS_GUARD_ATTRIBUTE = 'data-base-ui-focus-guard';
+
+// ADR 04 Amendments 2026-12-05: a list floating handle that never attaches (an attach lost or failed) must not keep the
+// initial focus out of the popup for ever, as the `composite` module bounds the keys it holds for an unattached list
+// (HELD_KEYS_LIMIT_MS): past this bound, counted from the held frame, the initial focus runs as it would have without the
+// wait.
+/** The longest the initial focus waits for the popup's list floating handle, in milliseconds. */
+const LIST_WAIT_LIMIT_MS = 5_000;
 const CLICK_TRIGGER_ATTRIBUTE = 'data-base-ui-click-trigger';
 const PORTAL_ATTRIBUTE = 'data-base-ui-portal';
 const TYPEABLE_SELECTOR =
@@ -795,6 +804,11 @@ export interface FocusManagerOptions extends TwinOptions {
    * at the answer, whether or not the closing batch has reached the page.
    */
   answeredClose?: boolean | undefined;
+  /**
+   * Whether the popup's list attaches a floating handle in the session (Menu, Select): the initial focus waits for one to
+   * be attached, so the popup's keys meet the list once it holds the focus (ADR 04 Amendments 2026-12-05).
+   */
+  initialFocusAwaitsList?: boolean | undefined;
 }
 
 /** The focus-out close request; mirrors `FocusOutCloseRequest` in C#. */
@@ -1032,7 +1046,8 @@ export function attach(
   // manager's, so the manager follows it.
   let stopFollowingReference: (() => void) | null = null;
   let followedReference: Element | null = null;
-  // A held initial focus waits for the session's answer to a close it claimed (ADR 04 Amendments 2026-12-03).
+  // A held initial focus waits for the session's answer to a close it claimed (ADR 04 Amendments 2026-12-03), and for the
+  // popup's list floating handle (Amendments 2026-12-05).
   let stopSessionChange: (() => void) | null = null;
   let onSessionChanged = (): void => {};
   const joinSession = (): void => {
@@ -1058,7 +1073,12 @@ export function attach(
           sync();
         }
       });
-      stopSessionChange = subscribeCloseSettled(joined, () => onSessionChanged());
+      const stopCloseSettled = subscribeCloseSettled(joined, () => onSessionChanged());
+      const stopListFloating = subscribeListFloating(joined, () => onSessionChanged());
+      stopSessionChange = () => {
+        stopCloseSettled();
+        stopListFloating();
+      };
     }
   };
   joinSession();
@@ -1086,6 +1106,10 @@ export function attach(
   let heldInitialFocus: (() => void) | null = null;
   // The page's time of the held frame: a close the session dropped before it is sent first, and the focus waits for it.
   let heldAt = 0;
+  // ADR 04 Amendments 2026-12-05: the bound on the initial focus's wait for the popup's list floating handle, and whether it
+  // ran out in this open.
+  let listWait: ReturnType<typeof setTimeout> | null = null;
+  let listWaitExpired = false;
   // The inside guards whose VoiceOver role has been written.
   const swappedGuards = new WeakSet<Element>();
   let guardListeners: { element: HTMLElement; listener: (event: FocusEvent) => void }[] = [];
@@ -1608,7 +1632,9 @@ export function attach(
           // A close this handle or another module of the session asked for is committed in Base UI by now; C#'s answer
           // decides here. Only a sent request holds: C# answers every one (FLT-FOC-11 for the handle's own, the session's
           // answered counter for the others), and one the session dropped would never be answered.
-          if (open && !disposed && closeInFlight()) {
+          // ADR 04 Amendments 2026-12-05: Base UI's frame finds the list's props on the popup, so a key the user presses once
+          // the focus is in meets the list; here the focus waits for the list's floating handle to attach.
+          if (open && !disposed && (closeInFlight() || awaitsList())) {
             // Base UI's frame would have moved the focus now; a later move of the user's is the last word.
             const activeAtFrame = activeElement(doc);
             heldAt = performance.now();
@@ -1617,6 +1643,13 @@ export function attach(
                 elToFocus.focus({ preventScroll });
               }
             };
+            if (awaitsList() && listWait === null) {
+              listWait = setTimeout(() => {
+                listWait = null;
+                listWaitExpired = true;
+                runHeldInitialFocus();
+              }, LIST_WAIT_LIMIT_MS);
+            }
             return false;
           }
           return shouldFocus();
@@ -1627,11 +1660,25 @@ export function attach(
     return () => {
       stopRepick?.();
       heldInitialFocus = null;
+      clearListWait();
     };
   };
 
   // Whether a close this handle sent, or one the session claimed for another of its modules, awaits C#'s answer.
   const closeInFlight = (): boolean => closeRequested || (session !== null && isSessionCloseInFlight(session));
+
+  // Whether the popup's list floating handle, which handles the popup's keys, has yet to attach (ADR 04 Amendments
+  // 2026-12-05), within the wait's bound.
+  const awaitsList = (): boolean =>
+    options.initialFocusAwaitsList === true && session !== null && !hasListFloating(session) && !listWaitExpired;
+
+  const clearListWait = (): void => {
+    if (listWait !== null) {
+      clearTimeout(listWait);
+      listWait = null;
+    }
+    listWaitExpired = false;
+  };
 
   // C# answered every close in flight (ADR 04 Amendments 2026-12-03). A committed close dropped the held focus already: the
   // handle's own answer says so (`answeredClose`), the session's answer carries the committed state, and the close's batch
@@ -1640,10 +1687,11 @@ export function attach(
   // may not have run in this task.
   const runHeldInitialFocus = (): void => {
     const held = heldInitialFocus;
-    if (held === null || closeInFlight() || (session !== null && hasDroppedCloseBefore(session, heldAt))) {
+    if (held === null || closeInFlight() || awaitsList() || (session !== null && hasDroppedCloseBefore(session, heldAt))) {
       return;
     }
     heldInitialFocus = null;
+    clearListWait();
     if (!disposed && popup.isConnected && popup.matches(openSelectorOf(options)) && (session === null || session.open)) {
       held();
     }
@@ -2089,6 +2137,7 @@ export function attach(
       }
       disposed = true;
       heldInitialFocus = null;
+      clearListWait();
       stopObserving();
       sync();
       joinSession();

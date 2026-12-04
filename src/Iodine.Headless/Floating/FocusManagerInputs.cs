@@ -103,6 +103,14 @@ internal sealed record FocusManagerInputs
     /// <value>The token, or <see langword="null"/>, the default, for none.</value>
     public string? SessionToken { get; init; }
 
+    // ADR 04 Amendments 2026-12-05 (CTX-KEY-05, MNU-KEY-11, CMP-KEY-24).
+    /// <summary>Gets a value indicating whether the popup's list attaches a floating handle in the session, which the initial focus waits for.</summary>
+    /// <value>
+    /// <see langword="true"/> for a popup whose list handles the popup's keys (Menu, Select); the default is
+    /// <see langword="false"/>.
+    /// </value>
+    public bool InitialFocusAwaitsList { get; init; }
+
     /// <inheritdoc />
     public bool Equals(FocusManagerInputs? other)
     {
@@ -127,7 +135,8 @@ internal sealed record FocusManagerInputs
             && SameElements(InsideElements, other.InsideElements)
             && SameIds(InsideElementIds, other.InsideElementIds)
             && Equals(Relay, other.Relay)
-            && string.Equals(SessionToken, other.SessionToken, StringComparison.Ordinal);
+            && string.Equals(SessionToken, other.SessionToken, StringComparison.Ordinal)
+            && InitialFocusAwaitsList == other.InitialFocusAwaitsList;
     }
 
     /// <inheritdoc />
@@ -155,6 +164,7 @@ internal sealed record FocusManagerInputs
         hash.Add(InsideElementIds?.Count ?? -1);
         hash.Add(Relay);
         hash.Add(SessionToken, StringComparer.Ordinal);
+        hash.Add(InitialFocusAwaitsList);
         return hash.ToHashCode();
     }
 

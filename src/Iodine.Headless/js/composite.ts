@@ -33,6 +33,7 @@ import {
   isVirtualPointerEvent,
   LIST_OPEN_FOCUS_KEY,
   noteCloseRequest,
+  noteListFloating,
   releaseSession,
   type InteractionSession,
   type ListOpenFocus,
@@ -4448,6 +4449,9 @@ function attachList(
   if (registry) {
     syncOpenAndMount(state, handle);
     replayHeldKeys(state, session);
+    // ADR 04 Amendments 2026-12-05: the popup's keys meet the list from here on, so a focus manager holding its initial
+    // focus for it (`initialFocusAwaitsList`) runs it now, as Base UI's frame finds the list's props on the popup.
+    noteListFloating(session, element, true);
   } else {
     session.dataRef.current.orientation = orientationOf(handle.list());
     writeHighlight(state, handle);
@@ -4525,6 +4529,9 @@ function attachList(
       state.handles.delete(handle);
       if (referencePart) {
         state.references.delete(referencePart);
+      }
+      if (registry) {
+        noteListFloating(session, element, false);
       }
       if (registry && state.floating === floatingPart) {
         state.stopWaitForShow?.();

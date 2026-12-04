@@ -702,6 +702,10 @@ export function resetFocusManagerState(): void {
 
 const FOCUSABLE_ATTRIBUTE = 'data-base-ui-focusable';
 const FOCUS_GUARD_ATTRIBUTE = 'data-base-ui-focus-guard';
+const CLICK_TRIGGER_ATTRIBUTE = 'data-base-ui-click-trigger';
+const PORTAL_ATTRIBUTE = 'data-base-ui-portal';
+const TYPEABLE_SELECTOR =
+  "input:not([type='hidden']):not([disabled]),[contenteditable]:not([contenteditable='false']),textarea:not([disabled])";
 
 // ADR 04 Amendments 2026-12-05: a list floating handle that never attaches (an attach lost or failed) must not keep the
 // initial focus out of the popup for ever, as the `composite` module bounds the keys it holds for an unattached list
@@ -709,10 +713,6 @@ const FOCUS_GUARD_ATTRIBUTE = 'data-base-ui-focus-guard';
 // wait.
 /** The longest the initial focus waits for the popup's list floating handle, in milliseconds. */
 const LIST_WAIT_LIMIT_MS = 5_000;
-const CLICK_TRIGGER_ATTRIBUTE = 'data-base-ui-click-trigger';
-const PORTAL_ATTRIBUTE = 'data-base-ui-portal';
-const TYPEABLE_SELECTOR =
-  "input:not([type='hidden']):not([disabled]),[contenteditable]:not([contenteditable='false']),textarea:not([disabled])";
 
 /** The interaction type literals (Base UI's `InteractionType`); `''` when none is known. */
 export type InteractionTypeLiteral = 'mouse' | 'touch' | 'pen' | 'keyboard' | '';
@@ -1608,7 +1608,7 @@ export function attach(
       const openedByVirtualPress = openEvent?.type === 'mousedown' && isVirtualClick(openEvent as MouseEvent);
 
       const preventScroll = elToFocus === floatingFocusElement;
-      const shouldFocus = (): boolean => {
+      const shouldFocus = (element: FocusableElement = elToFocus): boolean => {
         // A popup that closed before this runs (tabbing out of a kept-mounted popup) does not pull focus back.
         if (!open || disposed) {
           return false;
@@ -1620,7 +1620,7 @@ export function attach(
 
         const currentActiveElement = activeElement(doc);
         const focusMovedInside =
-          currentActiveElement !== elToFocus && contains(floatingFocusElement, currentActiveElement);
+          currentActiveElement !== element && contains(floatingFocusElement, currentActiveElement);
 
         return !focusMovedInside;
       };
@@ -1637,19 +1637,24 @@ export function attach(
           if (open && !disposed && (closeInFlight() || awaitsList())) {
             // Base UI's frame would have moved the focus now; a later move of the user's is the last word.
             const activeAtFrame = activeElement(doc);
+            const heldForList = awaitsList();
             heldAt = performance.now();
             heldInitialFocus = () => {
-              if (activeElement(doc) === activeAtFrame && shouldFocus()) {
-                elToFocus.focus({ preventScroll });
+              if (activeElement(doc) !== activeAtFrame) {
+                return;
+              }
+              // Base UI's frame picks its default with the list's props applied (a tab stop the list writes); a focus held
+              // for the list picks it again now that the list has attached.
+              let next = elToFocus;
+              if (heldForList && !target) {
+                focusableElements = null;
+                next = getDefaultFocusElement();
+              }
+              if (shouldFocus(next)) {
+                next.focus({ preventScroll: next === floatingFocusElement });
               }
             };
-            if (awaitsList() && listWait === null) {
-              listWait = setTimeout(() => {
-                listWait = null;
-                listWaitExpired = true;
-                runHeldInitialFocus();
-              }, LIST_WAIT_LIMIT_MS);
-            }
+            armListWait();
             return false;
           }
           return shouldFocus();
@@ -1672,6 +1677,17 @@ export function attach(
   const awaitsList = (): boolean =>
     options.initialFocusAwaitsList === true && session !== null && !hasListFloating(session) && !listWaitExpired;
 
+  // Starts the wait's bound while the held focus waits for the list, once.
+  const armListWait = (): void => {
+    if (listWait === null && awaitsList()) {
+      listWait = setTimeout(() => {
+        listWait = null;
+        listWaitExpired = true;
+        runHeldInitialFocus();
+      }, LIST_WAIT_LIMIT_MS);
+    }
+  };
+
   const clearListWait = (): void => {
     if (listWait !== null) {
       clearTimeout(listWait);
@@ -1687,7 +1703,15 @@ export function attach(
   // may not have run in this task.
   const runHeldInitialFocus = (): void => {
     const held = heldInitialFocus;
-    if (held === null || closeInFlight() || awaitsList() || (session !== null && hasDroppedCloseBefore(session, heldAt))) {
+    if (held === null) {
+      return;
+    }
+    // A focus held for a close may come to wait for the list too (its handle detached meanwhile): the bound covers it.
+    if (awaitsList()) {
+      armListWait();
+      return;
+    }
+    if (closeInFlight() || (session !== null && hasDroppedCloseBefore(session, heldAt))) {
       return;
     }
     heldInitialFocus = null;
@@ -1712,6 +1736,11 @@ export function attach(
       const next = getTabbableContent(floatingFocusElement)[0] || floatingFocusElement;
       if (!untouched || !open || disposed) {
         stop();
+        return;
+      }
+      // ADR 04 Amendments 2026-12-05: while the initial focus waits for the list, no focus moves in; the held focus picks
+      // its default when the list attaches.
+      if (awaitsList()) {
         return;
       }
       if (next !== chosen) {
@@ -2120,6 +2149,7 @@ export function attach(
         answered = options.answered ?? 0;
         if (options.answeredClose === true) {
           heldInitialFocus = null;
+          clearListWait();
         }
         closeRequested = false;
         releaseSessionClose?.(options.answeredClose === true);

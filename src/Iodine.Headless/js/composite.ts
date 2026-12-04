@@ -4449,9 +4449,6 @@ function attachList(
   if (registry) {
     syncOpenAndMount(state, handle);
     replayHeldKeys(state, session);
-    // ADR 04 Amendments 2026-12-05: the popup's keys meet the list from here on, so a focus manager holding its initial
-    // focus for it (`initialFocusAwaitsList`) runs it now, as Base UI's frame finds the list's props on the popup.
-    noteListFloating(session, element, true);
   } else {
     session.dataRef.current.orientation = orientationOf(handle.list());
     writeHighlight(state, handle);
@@ -4594,6 +4591,12 @@ function attachList(
     return true;
   };
   element[attachedHandle] = twinHandle;
+  // ADR 04 Amendments 2026-12-05: the popup's keys meet the list from here on, so a focus manager holding its initial focus
+  // for it (`initialFocusAwaitsList`) runs it now, as Base UI's frame finds the list's props on the popup. Last, so the
+  // focus that runs meets a handle fully attached.
+  if (registry) {
+    noteListFloating(session, element, true);
+  }
   return disposeOnLost(channel, twinHandle);
 }
 

@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/switch/page.mdx` |
 | Prefix | `SWT` |
 | Status | implemented |
-| Revised | 2026-11-23 |
+| Revised | 2026-12-03 |
 | Builds on | none |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [button-behavior](../architecture/button-behavior.md), [field-and-form-infrastructure](../architecture/field-and-form-infrastructure.md), [shared-utilities](../architecture/shared-utilities.md) |
@@ -451,6 +451,7 @@ Mechanism: [FFI](../architecture/field-and-form-infrastructure.md). This section
   Port note 2026-10-22: re-tagged from L2, because every cited title builds `FormData` in a browser (`it.skipIf(isJSDOM)`; ADR 06 §1, ADR 13 §3).
 - **SWT-FRM-06** — MUST. Within a `Field.Root`, the switch MUST register as the field's control with value = `checked`, control element = root, and name = `name` prop; it MUST unregister while disabled and on unmount. Server: relaxed, see §9.
   Source: `switch/root/SwitchRoot.tsx:94`, `internals/field-register-control/useRegisterFieldControl.ts:21-45`. Test: [L2] `SwitchRoot.test.tsx` "prop: validationMode=onSubmit" (field validated on submit), "validates once when changed by the user" (`validate` receives `true`).
+  Port note 2026-12-03 (the second review of ADR 05 Amendments 2026-12-03, item A): as CHK-FRM-06's note of this date (`CheckableFieldBehavior`). Test (added): [L2] `CheckableRefreshOrderTests` "port: a $part's toggle and its blur before the render leave a submission's read in place" (the switch case; coverage).
 - **SWT-FRM-07** — MUST. The field's dirty baseline (`initialValue`) MUST be the `checked` value at the switch's first registration within that field and MUST NOT be re-captured on later changes.
   Source: `internals/field-register-control/useFieldControlRegistration.ts:86-103`. Test: [L2] `SwitchRoot.test.tsx` "[data-dirty]".
 - **SWT-FRM-08** — MUST. With `required` and unchecked, submitting an enclosing `Form` MUST mark the field invalid with native `valueMissing` (`aria-invalid="true"` on the root; `Field.Error match="valueMissing"` rendered), MUST prevent the submit, and MUST focus the root.
@@ -462,6 +463,8 @@ Mechanism: [FFI](../architecture/field-and-form-infrastructure.md). This section
   Source: `switch/root/SwitchRoot.tsx:100-105`, `internals/useValueChanged.ts:10-16`. Test: [L2] `SwitchRoot.test.tsx` "revalidates when a controlled value changes externally".
 - **SWT-FRM-11** — MUST. In validation mode `onBlur`, blurring the root MUST run a full validation of the hidden input's current `checked` (native constraints then `validate`); changing the value alone MUST NOT mark the field invalid.
   Source: `switch/root/SwitchRoot.tsx:139-141`. Test: [L2] `SwitchRoot.test.tsx` "prop: validationMode=onBlur". Docs: CHANGELOG v1.8.0 "Fix controlled blur validation and stale filled state".
+  Port note 2026-12-03 (the field and form audit's F11, 2026-12-01; a fidelity fix, FFI-FRM-03's note of this date): as CHK-FRM-11's note of this date (`CheckableFieldBehavior`). Test (added): [L2] `CheckableRefreshOrderTests` "port: a $part's toggle and its blur's commit that wait on one refresh keep the commit's verdict" (`switch`; red on `main`).
+  Port note 2026-12-03 (ADR 05 Amendments 2026-12-03, the follow-up of the field and form audit's F11, as corrected the same day by its review; a fidelity fix): as CHK-FRM-11's second note of this date. Test (added): [L4] `switch.spec.ts` "port: a toggle and a blur right after it keep the blur commit's error" (before the follow-up 10 of 10 red on Server, green on WebAssembly; after it 10 of 10 green on both; on `main` red on both).
 - **SWT-FRM-12** — MUST. In validation mode `onSubmit`, after the first submit every toggle MUST re-validate (so a required switch flips between invalid and valid as it is toggled off and on).
   Source: `field/root/FieldRoot.tsx:88-92`, `field/root/useFieldValidation.ts:356-364`. Test: [L2] `SwitchRoot.test.tsx` "prop: validationMode=onSubmit".
 - **SWT-FRM-13** — MUST. On every change of `checked`, any external `Form` error registered under the effective name MUST be cleared (removing `aria-invalid` and the `Field.Error` content).

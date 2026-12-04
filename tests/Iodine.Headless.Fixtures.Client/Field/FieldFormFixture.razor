@@ -60,6 +60,23 @@
         </Form>
     </div>
 
+    <div data-case="registration-gated" data-submits="@gatedSubmits" data-values="@gatedValues">
+        <Form OnFormSubmit="args => { gatedSubmits++; gatedValues = JoinLists(args.Values); }">
+            <FieldRoot Name="@gatedName">
+                <CheckboxGroup DefaultValue="@(["apple"])">
+                    <FieldItem>
+                        <CheckboxRoot @ref="gatedApple" Value="apple" />
+                    </FieldItem>
+                    <FieldItem>
+                        <CheckboxRoot @ref="gatedBanana" Value="banana" />
+                    </FieldItem>
+                </CheckboxGroup>
+            </FieldRoot>
+            <button type="button" @onclick="() => gatedName = null">Clear name</button>
+            <button type="submit">submit</button>
+        </Form>
+    </div>
+
     <div data-case="normalized" data-calls="@string.Join('|', normalizedCalls)">
         <FieldRoot ValidationMode="ValidationMode.OnBlur" Validate="ValidateEmail">
             <FieldControl @ref="normalizedControl" data-testid="control" @bind-Value="normalized" @onblur="() => normalized = normalized?.Trim()" />
@@ -151,6 +168,11 @@
     private bool unmountedChecked = true;
     private int unmountedSubmits;
     private string controlNameValues = string.Empty;
+    private CheckboxRoot? gatedApple;
+    private CheckboxRoot? gatedBanana;
+    private string? gatedName = "fruits";
+    private int gatedSubmits;
+    private string gatedValues = "none";
     private string? normalized = string.Empty;
     private string? normalizedAsync = string.Empty;
     private string? reset = string.Empty;
@@ -167,7 +189,7 @@
     [
         suppressedControl, styleLabel, styleControl, unmountedForm, unmountedFirst, unmountedSecond, controlNameForm, controlNameFirst,
         controlNameSecond, normalizedControl, asyncControl, resetControl, enterSubmitsForm, enterSubmitsControl, enterNoSubmitForm,
-        enterNoSubmitControl, enterDisabledForm, enterDisabledControl, enterLatestForm, enterLatestControl,
+        enterNoSubmitControl, enterDisabledForm, enterDisabledControl, enterLatestForm, enterLatestControl, gatedApple, gatedBanana,
     ];
 
     private static string Flag(bool? value) => value switch
@@ -176,6 +198,10 @@
         false => "false",
         null => "null",
     };
+
+    // A submitted list value as its items joined with commas, the rest as Join writes them.
+    private static string JoinLists(FormValues values) => string.Join('&', values.Select(pair =>
+        $"{pair.Key}={(pair.Value is IEnumerable<string> items ? string.Join(',', items) : pair.Value)}"));
 
     private static string Join(FormValues values) => string.Join('&', values.Select(pair => $"{pair.Key}={pair.Value}"));
 

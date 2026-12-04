@@ -13,7 +13,8 @@ namespace Iodine.Headless;
 // §4. Decision 12 of the M5 plan and ADR 08 Amendments 2026-11-03 (3) (chosen by the user 2026-11-03): an elementless
 // ComponentBase over MenuRootBehavior<NoPayload>("ContextMenu"), never a MenuRoot (ADR 16 rule 10). It resolves its menu's
 // parent from its own ContextMenuRootContext with no enclosing menu (CTX-STR-03, Base UI's `MenuRootContext.Provider
-// value={undefined}`), so Menu's behaviours take the context-menu branches: modal (CTX-STA-05), the 500 ms grace (DIS-01),
+// value={undefined}`), inside a menubar too (MenuRoot.tsx:283-294; CTX-STR-07's note of 2026-12-01), so Menu's behaviours
+// take the context-menu branches: modal (CTX-STA-05), the 500 ms grace (DIS-01),
 // no arrow-key open, return focus without a trigger, `fixed` positioning. No Modal, Handle, TriggerId, DefaultTriggerId,
 // PayloadContent or CloseParentOnEsc (ADR 08 Amendments 2026-11-03 (3); CTX-API-03..05, EDGE-03). The root's handle on the
 // `context-menu` module (design points 1 (a), 2 (a) of M5 track 7) arms the release, sets the origin anchor and receives
@@ -184,8 +185,11 @@ public sealed class ContextMenuRoot : ComponentBase, IAsyncDisposable
         ContextMenuRootContext rootContext = context!;
         rootContext.Enclosing = EnclosingParent;
 
-        // CTX-STR-03: no enclosing menu, so a context menu is never a submenu of a menu it is rendered in.
-        MenuParent parent = MenuParent.Resolve(isSubmenu: false, enclosingMenu: null, rootContext);
+        // CTX-STR-03: no enclosing menu, so a context menu is never a submenu of a menu it is rendered in. CTX-STR-07 as
+        // corrected on 2026-12-01 (CTX §16 Q15; the ContextMenu and Menubar audit's F1): the store's parent is the context
+        // menu's own context, as MenuRoot.tsx:283-294's layout effect sets it, even inside a menubar; the menubar first
+        // resolved by MenuRoot.tsx:94-122 stays the Root's position, which only the Portal's owner role reads.
+        MenuParent parent = MenuParent.OfContextMenuRoot(rootContext);
         behavior!.ApplyParameters(
             new MenuRootParameters<NoPayload>(
                 new PopupRootParameters<NoPayload>(DefaultOpen, DefaultTriggerId: null, Handle: null, OnOpenChange, OpenChanged, OnOpenChangeComplete, CloseOnActiveTriggerUnmount: true, ChildContent, PayloadContent: null),
@@ -199,6 +203,7 @@ public sealed class ContextMenuRoot : ComponentBase, IAsyncDisposable
             parent,
             FloatingParent,
             DirectionContext);
+        behavior.Store.SetPositionParent(MenuParent.Resolve(isSubmenu: false, enclosingMenu: null, rootContext));
     }
 
     /// <inheritdoc />

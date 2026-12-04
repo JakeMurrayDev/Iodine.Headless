@@ -9,11 +9,34 @@
     The `menu-perf` fixture (tests/browser/menu.others.spec.ts, M5 track 6): the "perf: does not rerender menu items
     unnecessarily" titles of MenuItem.test.tsx, MenuCheckboxItem.test.tsx and MenuRadioItem.test.tsx. An open menu of four items
     (`kind=item|checkbox|radio`) whose render functions count their runs. `data-renders` shows the counts, read in the fixture's
-    render, before the items that render re-renders; `data-popup-attached` marks the attached popup.
+    render, before the items that render re-renders; `data-popup-attached` marks the attached popup. `filter=true` is
+    MenuFilterRoot.test.tsx's "does not rerender unaffected items when the highlight moves" tree instead (2026-12-01): a
+    filterable menu, held open, with the input "Filter actions" and a list of Rename (`item-1`) and Delete (`item-2`);
+    `data-popup-attached` then also waits for the input's and the list's `menu-filter` handles.
 *@
 <FixtureContainer Name="menu-perf" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync"
                   data-popup-attached="@(popupAttached ? "true" : "false")" data-renders="@string.Join(' ', renders)">
     <button type="button" data-sync-button data-key-control @onclick="() => Sync++" @onkeydown="OnShift(() => Sync++)">Sync</button>
+    @if (Query("filter") == "true")
+    {
+        <MenuFilterProvider>
+            <MenuRoot TPayload="NoPayload" @ref="root" Open="true">
+                <MenuPortal>
+                    <MenuPositioner>
+                        <MenuPopup @ref="popup">
+                            <MenuInput aria-label="Filter actions" @ref="input" />
+                            <MenuList @ref="list">
+                                <MenuItem id="item-1" RenderFunction="@(Counting<MenuItemState>(0))">Rename</MenuItem>
+                                <MenuItem id="item-2" RenderFunction="@(Counting<MenuItemState>(1))">Delete</MenuItem>
+                            </MenuList>
+                        </MenuPopup>
+                    </MenuPositioner>
+                </MenuPortal>
+            </MenuRoot>
+        </MenuFilterProvider>
+    }
+    else
+    {
     <MenuRoot TPayload="NoPayload" @ref="root" Open="true">
         <MenuPortal>
             <MenuPositioner>
@@ -48,6 +71,7 @@
             </MenuPositioner>
         </MenuPortal>
     </MenuRoot>
+    }
 </FixtureContainer>
 
 @code {
@@ -56,6 +80,8 @@
     private bool popupAttached;
     private MenuRoot<NoPayload>? root;
     private MenuPopup? popup;
+    private MenuInput? input;
+    private MenuList? list;
 
     protected override IEnumerable<Task> Attachments => [root?.SessionAttached ?? Task.CompletedTask];
 
@@ -65,6 +91,8 @@
         if (!popupAttached && popup is { } mounted && RendererInfo.IsInteractive)
         {
             await mounted.TwinAttached;
+            await (input?.FilterAttached ?? Task.CompletedTask);
+            await (list?.FilterAttached ?? Task.CompletedTask);
             popupAttached = true;
             StateHasChanged();
         }

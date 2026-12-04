@@ -13,11 +13,15 @@ internal static class FocusGuard
     /// <summary>Renders one focus guard, in a region of its own so every guard of a part shares its sequence numbers.</summary>
     /// <param name="builder">The render tree builder of the part.</param>
     /// <param name="type">The guard's <c>data-type</c>, such as <c>outside</c> for a portal's; <see langword="null"/> for none.</param>
-    public static void Render(RenderTreeBuilder builder, string? type = null)
+    /// <param name="tabbable">
+    /// Whether the guard is in the tab order (<c>tabindex="0"</c>, the default) or out of it (<c>tabindex="-1"</c>): the toast
+    /// viewport renders its guards out of it until its module makes them tabbable at F6 (audit F2 of the Toast track).
+    /// </param>
+    public static void Render(RenderTreeBuilder builder, string? type = null, bool tabbable = true)
     {
         builder.OpenRegion(0);
         builder.OpenElement(0, "span");
-        builder.AddAttribute(1, "tabindex", "0");
+        builder.AddAttribute(1, "tabindex", tabbable ? "0" : "-1");
         builder.AddAttribute(2, PopupMarkerAttributes.FocusGuard, string.Empty);
         if (type is not null)
         {

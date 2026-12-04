@@ -1,6 +1,7 @@
 using System.Globalization;
 using Iodine.Headless.Interop;
 using Iodine.Headless.Rendering;
+using Iodine.Headless.Utilities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 
@@ -29,7 +30,7 @@ namespace Iodine.Headless;
 //   root runs it: inside the navigate decision on WebAssembly, from the module's handled-key report on Server. Any other
 //   key reaches the part's own handler, which skips a key a decision already ran (the one-shot marker).
 /// <summary>The composite item mechanism of one part: its registration with the nearest composite root and its initial <c>tabindex</c>.</summary>
-internal sealed class CompositeItemBehavior : IDisposable
+internal sealed class CompositeItemBehavior : IDisposable, IRegistrationSlot
 {
     private readonly CompositeRootContext root;
     private readonly EventCallback onKeyDown;
@@ -69,9 +70,16 @@ internal sealed class CompositeItemBehavior : IDisposable
     /// <value><see langword="true"/> while the module's highlight is on this item; <see langword="false"/> before any report.</value>
     public bool Highlighted { get; private set; }
 
+    /// <inheritdoc />
+    public int RegistrationSlot { get; set; } = -1;
+
     /// <summary>Gets a value indicating whether the root runs the consumer's key handler of this item.</summary>
     /// <value><see langword="true"/> when the part declines the consumer's <c>onkeydown</c> and the consumer supplied one.</value>
     internal bool HasKeyHandler => onKeyDown.HasDelegate && consumerKeyDown.IsHandler;
+
+    /// <summary>Gets or sets the slot of the item's first occurrence in its root's reported order.</summary>
+    /// <value>The slot, or -1 while the reported order does not hold the item.</value>
+    internal int OrderedSlot { get; set; } = -1;
 
     /// <inheritdoc />
     public void Dispose()

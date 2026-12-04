@@ -1,3 +1,4 @@
+using Iodine.Headless.Utilities;
 using Microsoft.Extensions.Logging;
 
 namespace Iodine.Headless;
@@ -30,7 +31,9 @@ namespace Iodine.Headless;
 public abstract class PopupHandle<TPayload>
 {
     private readonly List<IPopupStore<TPayload>> attachedStores = [];
-    private readonly List<Action> storeListeners = [];
+    // ADR 16 (the listener lists' follow-up, 2026-12-04): one listener per detached trigger of the handle (a table's rows can
+    // share one), removed in O(1) amortized.
+    private readonly ListenerList<Action> storeListeners = new();
     private readonly string componentName;
     private readonly bool throwOnMissingTrigger;
     private IPopupStore<TPayload>? attachedStore;
@@ -68,6 +71,12 @@ public abstract class PopupHandle<TPayload>
 
     /// <summary>Gets a value indicating whether more than one root attached since the last overlap check.</summary>
     internal bool OverlapCheckPending => overlapCheckPending;
+
+    // A deterministic measure of the store listeners' bookkeeping, one listener per detached trigger, which
+    // PopupHandleListenerTests reads instead of a wall time (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the store listeners' bookkeeping has touched since the handle was created.</summary>
+    /// <value>One per listener added, looked up or removed, plus every slot a scan for a listener, a compaction or a re-indexing passes over.</value>
+    internal long StoreListenerSlots => storeListeners.TouchedSlots;
 
     // PSH-ALG-06 openByTrigger, PSH-STA-38, PSH-EVT-06, PSH-EDGE-02..05.
     /// <summary>Opens the popup of the root that uses this handle.</summary>
@@ -224,7 +233,8 @@ public abstract class PopupHandle<TPayload>
         }
 
         attachedStore = store;
-        // A listener may unsubscribe itself while being notified; iterate a snapshot.
+        // A listener may unsubscribe itself while being notified; iterate a snapshot, so a trigger subscribed during the pass
+        // waits for the next change and one unsubscribed during it still runs.
         foreach (Action listener in storeListeners.ToArray())
         {
             listener();

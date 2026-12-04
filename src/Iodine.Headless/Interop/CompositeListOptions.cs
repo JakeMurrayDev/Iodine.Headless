@@ -161,6 +161,16 @@ internal sealed record CompositeListOptions
     /// <summary>Gets the number of items of a windowed list, of which only some are rendered and registered.</summary>
     /// <value>The count, or <see langword="null"/>, the default, for the registered items.</value>
     public int? ItemCount { get; init; }
+
+    // The audit of 2026-12-01 (Select F3; SEL-STA-09, SEL-FOC-11): Select's trigger focus force-mounts the closed list, whose
+    // handle attaches some round trips later on Server; the module holds the typeahead keys pressed meanwhile.
+    /// <summary>Gets a value indicating whether the list's floating element mounts while the list is closed.</summary>
+    /// <value>
+    /// <see langword="true"/> for a list mounted while closed, as Select's trigger focus mounts its list; the default is
+    /// <see langword="false"/>, which is not sent.
+    /// </value>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool MountsWhileClosed { get; init; }
 }
 
 // ADR 04 Amendments 2026-11-03 (2): a C#-origin highlight goes through `update` with a revision, so a stale echo is

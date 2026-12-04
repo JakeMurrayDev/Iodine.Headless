@@ -25,6 +25,9 @@ internal sealed class ComboboxPortalBehavior : IAsyncDisposable
 
     private RenderFragment? consumerContent;
 
+    // The test-forensics audit's F10: the portal's own renders do not run the consumer's content again.
+    private readonly ComboboxContentBoundary.Wrapper boundary = new();
+
     /// <summary>Initializes a new instance of the <see cref="ComboboxPortalBehavior"/> class.</summary>
     /// <param name="services">The part's services.</param>
     public ComboboxPortalBehavior(ComboboxPartServices services)
@@ -75,6 +78,7 @@ internal sealed class ComboboxPortalBehavior : IAsyncDisposable
         portal.NodeId = nodeId;
         portalContext.KeepMounted = keepMounted;
         consumerContent = childContent;
+        boundary.Invalidate();
         return portal.CascadeContent(cascadedContent);
     }
 
@@ -103,7 +107,7 @@ internal sealed class ComboboxPortalBehavior : IAsyncDisposable
         builder.OpenComponent<CascadingValue<ComboboxPortalContext>>(0);
         builder.AddComponentParameter(1, nameof(CascadingValue<ComboboxPortalContext>.Value), portalContext);
         builder.AddComponentParameter(2, nameof(CascadingValue<ComboboxPortalContext>.IsFixed), true);
-        builder.AddComponentParameter(3, nameof(CascadingValue<ComboboxPortalContext>.ChildContent), consumerContent);
+        builder.AddComponentParameter(3, nameof(CascadingValue<ComboboxPortalContext>.ChildContent), boundary.Wrap(consumerContent));
         builder.CloseComponent();
     }
 }
@@ -204,7 +208,7 @@ internal sealed class ComboboxBackdropBehavior : IAsyncDisposable
         }
 
         PopupLifecycleState lifecycle = Store.Lifecycle;
-        TransitionsOptions options = new() { Open = lifecycle.EffectiveOpen, Mounted = lifecycle.Mounted, Status = lifecycle.DerivedTransitionStatus, OpenSelector = "[data-open]" };
+        TransitionsOptions options = new() { Open = lifecycle.EffectiveOpen, Mounted = lifecycle.Mounted, Status = lifecycle.DerivedTransitionStatus, OpenSelector = TransitionsOpenMarker.DataOpenSelector };
         if (transitions is null)
         {
             transitions = new TransitionsTwin(services.JSRuntime);
@@ -238,6 +242,8 @@ internal sealed class ComboboxPositionerBehavior : IAsyncDisposable
     private readonly InteractionsFloatingBehavior floating;
 
     private readonly PopupModuleAttachment module;
+
+    private readonly ComboboxContentBoundary.Wrapper boundary = new();
 
     private ComboboxStore? store;
 
@@ -301,10 +307,15 @@ internal sealed class ComboboxPositionerBehavior : IAsyncDisposable
     /// <returns>The content inside both cascades.</returns>
     public RenderFragment Cascade(RenderFragment? content)
     {
-        if (cascade is null || !ReferenceEquals(cascadedContent, content))
+        // The test-forensics audit's F10: the positioner's own renders do not run the consumer's content again. Called at
+        // each parameter set, after which the content runs again (ComboboxContentBoundary); the boundary's fragment is one
+        // delegate, so the cascades are built once, not per content.
+        boundary.Invalidate();
+        RenderFragment? inner = boundary.Wrap(content);
+        if (cascade is null || !ReferenceEquals(cascadedContent, inner))
         {
-            cascadedContent = content;
-            RenderFragment shared = positioner.Context.Cascade(content);
+            cascadedContent = inner;
+            RenderFragment shared = positioner.Context.Cascade(inner);
             ComboboxPositionerContext marker = familyContext ??= new ComboboxPositionerContext(positioner.Context);
             cascade = builder =>
             {
@@ -497,7 +508,7 @@ internal sealed class ComboboxPopupBehavior : IAsyncDisposable
     public ComboboxPopupBehavior(ComboboxPartServices services)
     {
         this.services = services;
-        focus = new FocusManagerBehavior(services.JSRuntime, services.InvokeAsync, snapshot => Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut, snapshot)));
+        focus = new FocusManagerBehavior(services.JSRuntime, services.InvokeAsync, snapshot => Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut, snapshot)), services.DispatchException);
     }
 
     /// <summary>Gets the root's store.</summary>
@@ -694,6 +705,7 @@ internal sealed class ComboboxPopupBehavior : IAsyncDisposable
 
         return new FocusManagerInputs
         {
+            OpenSelector = TransitionsOpenMarker.DataOpenSelector,
             Open = lifecycle.EffectiveOpen,
             Modal = modal,
             Disabled = !lifecycle.Mounted,
@@ -752,7 +764,9 @@ internal sealed class ComboboxPopupBehavior : IAsyncDisposable
         {
             transitions = new TransitionsTwin(services.JSRuntime);
             transitions.StatusChanged += change => Store.MirrorStatus(change.Status);
-            transitions.TransitionCompleted += opened => _ = Observe(services.InvokeAsync(() => Store.CompleteTransitionAsync(opened)));
+            transitions.TransitionCompleted += opened => ConsumerTasks.Observe(services.InvokeAsync, () => Store.CompleteTransitionAsync(opened), services.DispatchException);
+            // ADR 04 Amendments 2026-12-03: a completion of an open state the popup has left is dropped.
+            transitions.OpenRevision = () => Store.OpenRevision;
             sentTransitions = options;
             transitionsHandle = await transitions.AttachAsync(element, options);
 
@@ -784,8 +798,9 @@ internal sealed class ComboboxPopupBehavior : IAsyncDisposable
             Mounted = lifecycle.Mounted,
             Status = lifecycle.DerivedTransitionStatus,
             ReportOpenComplete = true,
-            OpenSelector = "[data-open]",
+            OpenSelector = TransitionsOpenMarker.DataOpenSelector,
             UnmountRequests = lifecycle.UnmountRequests,
+            OpenRevision = Store.OpenRevision,
             DisableTransitionWhileStarting = true,
         };
     }
@@ -809,23 +824,13 @@ internal sealed class ComboboxPopupBehavior : IAsyncDisposable
         {
             // ComboboxInternalDismissButton.tsx:28: close-press with the button as its trigger.
             twin = new ComboboxTwin(services.JSRuntime);
-            twin.DismissPressed += snapshot => _ = Observe(services.InvokeAsync(
-                () => Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.ClosePress, snapshot, new EventTrigger(Store.State.ElementIds.EndDismiss, null)))));
+            twin.DismissPressed += snapshot => ConsumerTasks.Observe(
+                services.InvokeAsync,
+                () => Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.ClosePress, snapshot, new EventTrigger(Store.State.ElementIds.EndDismiss, null))),
+                services.DispatchException);
         }
 
         await twinSync.SyncAsync(twin, element, options);
-    }
-
-    private async Task Observe(Task task)
-    {
-        try
-        {
-            await task;
-        }
-        catch (Exception exception) when (!task.IsCanceled)
-        {
-            await services.DispatchException(exception);
-        }
     }
 }
 

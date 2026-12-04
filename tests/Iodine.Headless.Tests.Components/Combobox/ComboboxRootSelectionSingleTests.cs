@@ -371,7 +371,7 @@ public sealed class ComboboxRootSelectionSingleTests : IDisposable
     private Task PressInputAsync(IRenderedComponent<ComboboxRoot<Fruit>> cut)
     {
         string id = cut.Find("[data-testid=input]").Id!;
-        JSRuntimeInvocation attach = test.Interactions.Invocations["attach"].Last(invocation => invocation.Arguments[1] is string json && json.Contains("\"triggerId\":\"" + id + "\"", StringComparison.Ordinal));
+        JSRuntimeInvocation attach = test.Snap(test.Interactions, "attach").Last(invocation => invocation.Arguments[1] is string json && json.Contains("\"triggerId\":\"" + id + "\"", StringComparison.Ordinal));
         InteractionsTwin twin = ((DotNetObjectReference<InteractionsTwin>)attach.Arguments[2]!).Value;
         return cut.InvokeAsync(() => twin.OnRequest($$"""{"open":true,"reason":"input-press","event":{{ComboboxTestContext.Click}},"triggerId":"{{id}}"}"""));
     }
@@ -379,7 +379,7 @@ public sealed class ComboboxRootSelectionSingleTests : IDisposable
     private Task ReportOrderAsync(IRenderedComponent<ComboboxRoot<Fruit>> cut)
     {
         string ids = string.Join(",", cut.FindAll("[role=option]").Select(option => System.Text.Json.JsonSerializer.Serialize(option.Id)));
-        JSRuntimeInvocation attach = test.Composite.Invocations["attach"].Last(invocation => invocation.Arguments[1] is string json && json.Contains("\"reportItems\":true", StringComparison.Ordinal));
+        JSRuntimeInvocation attach = test.Snap(test.Composite, "attach").Last(invocation => invocation.Arguments[1] is string json && json.Contains("\"reportItems\":true", StringComparison.Ordinal));
         CompositeTwin twin = ((DotNetObjectReference<CompositeTwin>)attach.Arguments[2]!).Value;
         return cut.InvokeAsync(() => twin.OnItemsChange("{\"ids\":[" + ids + "]}"));
     }

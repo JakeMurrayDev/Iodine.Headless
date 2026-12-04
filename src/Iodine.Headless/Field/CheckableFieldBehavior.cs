@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using Iodine.Headless.Interop;
+using Iodine.Headless.Utilities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.JSInterop;
@@ -25,7 +26,7 @@ namespace Iodine.Headless;
 //   inputs instead (checkbox-group §8, FFI-FRM-24); a commit it starts refreshes every member's input.
 // - ADR 05 Amendments 2026-10-22: EditContext participation through the checked expression.
 /// <summary>The field behavior of a control backed by a hidden checkbox input.</summary>
-internal sealed class CheckableFieldBehavior : IDisposable
+internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource, IRegistrationSlot
 {
     private const string BlurReport = "blur";
     private const string FocusReport = "focus";
@@ -51,6 +52,7 @@ internal sealed class CheckableFieldBehavior : IDisposable
     private readonly Action fieldChanged;
     private readonly Action<FormControlReport> reported;
     private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly RefreshRequests refreshes = new();
     private FieldRootContext? fieldScope;
     private FieldItemContext? item;
     private bool itemDisables;
@@ -59,6 +61,7 @@ internal sealed class CheckableFieldBehavior : IDisposable
     private IFormScope form;
     private CheckableFieldParameters parameters;
     private bool? syncedChecked;
+    private bool? renderedChecked;
     private bool claimRegistered;
     private bool hadExplicitId;
     private FieldControlRegistration? sentRegistration;
@@ -75,12 +78,11 @@ internal sealed class CheckableFieldBehavior : IDisposable
     private string? focusTarget;
     private string? fallbackLabelId;
     private int revision;
-    private int refreshRevision;
-    private TaskCompletionSource? refreshSource;
     private RenderKey renderedKey;
     private bool rendered;
     private bool initialized;
     private bool disposed;
+    private int groupMemberSlot = -1;
 
     /// <summary>Initializes a new instance of the <see cref="CheckableFieldBehavior"/> class.</summary>
     /// <param name="ownId">The id the control's labelable element renders when neither its field nor the consumer gives one.</param>
@@ -97,10 +99,10 @@ internal sealed class CheckableFieldBehavior : IDisposable
         this.jsRuntime = jsRuntime;
         this.stateHasChanged = stateHasChanged;
         this.dispatchException = dispatchException;
-        validationInput = new FieldValidationInput(_ => SendInputOptions());
+        validationInput = new FieldValidationInput(input => SendInputOptions(input.Reinstalling));
         participation = new EditContextParticipation(OnEditContextMessages);
         getValue = () => Box(parameters.Checked);
-        refresh = RefreshAsync;
+        refresh = RefreshSharedAsync;
         fieldChanged = OnFieldChanged;
         reported = report => _ = invoke(() => Observe(HandleReportAsync(report)));
     }
@@ -158,6 +160,13 @@ internal sealed class CheckableFieldBehavior : IDisposable
     /// <value>The field's snapshot with the control's effective disabled state.</value>
     public FieldStateSnapshot Snapshot => (fieldScope?.State ?? FieldStateSnapshot.Default) with { Disabled = EffectiveDisabled };
 
+    // FFI-FRM-04 (audit F4): C# renders the hidden input's checked state, and the after-render that follows the browser's
+    // acknowledgement of that render registers it, so until then a checked state C# set may be in neither the element nor
+    // the registration. The second review of ADR 05 Amendments 2026-12-03, item A: the state that after-render saw, not the
+    // value reaction's, which a commit runs before it.
+    /// <inheritdoc />
+    bool? IFieldControlSource.ElementBehind => renderedChecked is bool rendered && rendered != parameters.Checked;
+
     /// <summary>Gets a value indicating whether the control is inside a field.</summary>
     /// <value><see langword="true"/> when a <see cref="FieldRoot"/> encloses it.</value>
     public bool InField => fieldScope is not null;
@@ -165,6 +174,18 @@ internal sealed class CheckableFieldBehavior : IDisposable
     /// <summary>Gets or sets the refresh a commit the control starts runs, when it is a member of a group.</summary>
     /// <value>The group's refresh of its members' inputs, or <see langword="null"/> to refresh the control's own input.</value>
     public Func<Task>? GroupRefresh { get; set; }
+
+    /// <summary>Gets or sets the work a commit the control starts runs first, when it is a member of a group that owns the value.</summary>
+    /// <value>The group's flush of the value reaction it owes, or <see langword="null"/>.</value>
+    public Action? GroupValueReaction { get; set; }
+
+    /// <summary>Gets or sets the part's sending of its hidden input's state, which its after-render sends before the value reaction.</summary>
+    /// <value>The part's work, or <see langword="null"/>.</value>
+    public Action? SyncInput { get; set; }
+
+    /// <summary>Gets or sets the identity the control registered with its checkbox group, which the group's form projection lists.</summary>
+    /// <value>The identity, or <see langword="null"/> for a member without one, which the projection never lists.</value>
+    public string? GroupIdentity { get; set; }
 
     /// <summary>Gets a value indicating whether the control shows its value as ticked.</summary>
     /// <value>The value the control last took.</value>
@@ -178,6 +199,14 @@ internal sealed class CheckableFieldBehavior : IDisposable
     /// <value>The attach task, for the fixtures.</value>
     public Task TwinAttached => attachedSource.Task;
 
+    // The control's slot in its checkbox group's member registry.
+    /// <inheritdoc />
+    int IRegistrationSlot.RegistrationSlot
+    {
+        get => groupMemberSlot;
+        set => groupMemberSlot = value;
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {
@@ -187,6 +216,7 @@ internal sealed class CheckableFieldBehavior : IDisposable
         }
 
         disposed = true;
+        refreshes.Release();
         Unmount();
         participation.Dispose();
         fieldScope?.RemoveListener(fieldChanged);
@@ -207,7 +237,7 @@ internal sealed class CheckableFieldBehavior : IDisposable
 
     /// <summary>Brings the hidden input's native state up to date from the browser.</summary>
     /// <returns>A task that completes when the input has reported, or at once before it is attached.</returns>
-    public Task RefreshInputAsync() => RefreshAsync();
+    public Task RefreshInputAsync() => RefreshSharedAsync();
 
     /// <summary>Takes the cascaded scopes; called once, when the part initializes.</summary>
     /// <param name="fieldContext">The nearest field, or <see langword="null"/>.</param>
@@ -297,6 +327,7 @@ internal sealed class CheckableFieldBehavior : IDisposable
         }
 
         focusTarget = rootId;
+        renderedChecked = parameters.Checked;
         if (fieldScope is null)
         {
             ObserveValue();
@@ -323,19 +354,23 @@ internal sealed class CheckableFieldBehavior : IDisposable
     }
 
     // DP6 (settled by the orchestrator 2026-10-22 under ADR 04 §3's one-way contract): a commit reads the hidden input's
-    // native state from a fresh report.
-    private Task RefreshAsync()
+    // native state from a fresh report. Audit F11: each request is answered in request order (RefreshRequests).
+    private Task RefreshAsync() => RefreshAsync(shared: false);
+
+    // The registration's refresh: a form's submission or FieldRoot.ValidateAsync waits on it (RefreshRequests.Release).
+    private Task RefreshSharedAsync() => RefreshAsync(shared: true);
+
+    private Task RefreshAsync(bool shared)
     {
         if (inputHandle is null)
         {
             return Task.CompletedTask;
         }
 
-        refreshSource ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         revision++;
-        refreshRevision = revision;
+        Task answered = shared ? refreshes.AddShared(revision) : refreshes.Add(revision);
         SendInputOptions();
-        return refreshSource.Task;
+        return answered;
     }
 
     private RenderKey CurrentKey() => fieldScope is null
@@ -520,6 +555,33 @@ internal sealed class CheckableFieldBehavior : IDisposable
         }
     }
 
+    // ADR 05 Amendments 2026-12-03: Base UI reacts to a value in the commit that stores it, before any later event; the port
+    // reacts after the render that shows it, a round trip after the event on Server. A commit runs the reaction it finds still
+    // owed first, for the value C# holds, so the change's validation (and its refresh request) precedes the commit's, and a
+    // later change reacts after it.
+    // The part's after-render sends the hidden input's state (its `checked`, which a request C# made has not written yet)
+    // before the reaction refreshes it; the flush does the same. A group's member runs its group's flush.
+    /// <summary>Runs now the value reaction the after-render owes for the control's value, when one is owed.</summary>
+    private void FlushValueReaction()
+    {
+        if (GroupValueReaction is { } group)
+        {
+            group();
+            return;
+        }
+
+        if (fieldScope is null || disposed || !parameters.Enabled || !parameters.OwnsValue || syncedChecked is not bool synced || synced == parameters.Checked)
+        {
+            return;
+        }
+
+        SyncInput?.Invoke();
+        using (fieldScope.Batch())
+        {
+            ObserveValue();
+        }
+    }
+
     private async Task CommitAfterRefreshAsync(object? value)
     {
         await (GroupRefresh ?? refresh)().ConfigureAwait(true);
@@ -612,6 +674,7 @@ internal sealed class CheckableFieldBehavior : IDisposable
         TwinHandle<FormOptions>? inputReleased = inputHandle;
         rootHandle = null;
         inputHandle = null;
+        refreshes.AnswerAll();
         sentRootOptions = null;
         sentInputOptions = null;
         if (rootReleased is not null)
@@ -625,14 +688,15 @@ internal sealed class CheckableFieldBehavior : IDisposable
         }
     }
 
-    private void SendInputOptions()
+    // Audit F15: a reinstall of the field's own message is sent even with equal options (FieldControlBehavior's rule).
+    private void SendInputOptions(bool force = false)
     {
         if (inputHandle is null)
         {
             return;
         }
 
-        if (!InputOptionsChanged())
+        if (!InputOptionsChanged() && !force)
         {
             return;
         }
@@ -710,11 +774,7 @@ internal sealed class CheckableFieldBehavior : IDisposable
                     validationInput.Report(validity);
                 }
 
-                if (refreshSource is { } source && report.Revision >= refreshRevision)
-                {
-                    refreshSource = null;
-                    source.TrySetResult();
-                }
+                refreshes.Answer(report.Revision);
 
                 break;
             case BlurReport:
@@ -741,6 +801,7 @@ internal sealed class CheckableFieldBehavior : IDisposable
                 return Task.CompletedTask;
         }
 
+        FlushValueReaction();
         using (fieldScope!.Batch())
         {
             fieldScope.SetTouched(true);

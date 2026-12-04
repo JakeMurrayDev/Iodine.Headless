@@ -162,6 +162,11 @@ public sealed class TabsRoot<TValue> : PartBase<TabsRootState>
     /// <inheritdoc />
     protected override TabsRootState State => state!;
 
+    // For TabsPanelScalingTests: the context whose listener calls and lookups the test counts.
+    /// <summary>Gets the context the root cascades to its parts.</summary>
+    /// <value>Set when the root initializes.</value>
+    internal TabsRootContext<TValue> SharedContext => context!;
+
     /// <inheritdoc />
     public override Task SetParametersAsync(ParameterView parameters)
     {
@@ -421,7 +426,11 @@ public sealed class TabsRoot<TValue> : PartBase<TabsRootState>
     private bool UpdateState()
     {
         Orientation orientation = context!.Orientation;
-        TabsActivationDirection direction = context.Direction;
+        // ADR 16 rule 8 (the Tabs, ScrollArea and OtpField audit of 2026-12-01, F6; ScrollArea's precedent): the direction is
+        // written by the `tabs` module and frozen in this part's render, so the state mirrors it only for a state function
+        // that reads it; otherwise a change of the mirror would render this part for nothing.
+        bool readsState = ClassValue is not null || StyleValue is not null || RenderFunction is not null;
+        TabsActivationDirection direction = readsState ? context.Direction : TabsActivationDirection.None;
         if (state is { } current && current.Orientation == orientation && current.TabActivationDirection == direction)
         {
             return false;

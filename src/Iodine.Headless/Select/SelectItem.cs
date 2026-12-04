@@ -114,7 +114,8 @@ internal sealed class SelectItemContext
 // - `Selected` through a per-item selector over the value counter (SEL-STA-03), so a value change renders only the items
 //   whose `Selected` changed (ADR 16 rules 8, 9; the brief's render-count claim).
 // - No C# `onclick`: the `select` module classifies each click and activates through `activate` (Deliverable 7), where the
-//   item's declined consumer `onclick` runs (SEL-PTR-11).
+//   item's declined consumer `onclick` runs (SEL-PTR-11); a click the item ignores runs that `onclick` alone (SEL-PTR-08,
+//   the Select audit's F8).
 /// <summary>Represents an item of a select's list, Base UI's <c>Select.Item</c>, rendered as a <c>div</c> with <c>role="option"</c>.</summary>
 /// <typeparam name="TValue">The type of the select's values.</typeparam>
 public sealed class SelectItem<TValue> : PartBase<SelectItemState>
@@ -346,10 +347,13 @@ public sealed class SelectItem<TValue> : PartBase<SelectItemState>
     protected override bool ForwardsConsumerHandler(string eventName) =>
         !string.Equals(eventName, "onclick", StringComparison.Ordinal) && button!.ForwardsConsumerHandler(eventName) && (item?.ForwardsConsumerHandler(eventName) ?? true);
 
+    // SEL-PTR-08 (the Select audit's F8, 2026-12-01): Base UI merges the consumer's onClick ahead of the item's own
+    // (SelectItem.tsx:170-193, mergeProps right to left), so it runs for a click the item then ignores too.
     /// <summary>Runs the item's activation: the consumer's <c>onclick</c>, then the commit unless it called <c>PreventPartHandler()</c>.</summary>
     /// <param name="snapshot">The click that activated the item.</param>
+    /// <param name="commit"><see langword="false"/> for a click the item ignores: only the consumer's <c>onclick</c> runs.</param>
     /// <returns><see langword="true"/> when the consumer vetoed the activation.</returns>
-    internal async Task<bool> ActivateAsync(EventSnapshot snapshot)
+    internal async Task<bool> ActivateAsync(EventSnapshot snapshot, bool commit)
     {
         if (consumerClick.HasDelegate)
         {
@@ -361,7 +365,11 @@ public sealed class SelectItem<TValue> : PartBase<SelectItemState>
             }
         }
 
-        await store!.CommitSelectionAsync(registration!, snapshot);
+        if (commit)
+        {
+            await store!.CommitSelectionAsync(registration!, snapshot);
+        }
+
         return false;
     }
 

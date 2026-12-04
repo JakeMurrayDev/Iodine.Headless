@@ -22,7 +22,7 @@ namespace Iodine.Headless;
 /// <param name="RootId">The root's own generated id; <see cref="IMenuState.RootId"/> reads the parent chain.</param>
 /// <param name="ListElementId">The id of a mounted <c>MenuList</c>, or <see langword="null"/>.</param>
 /// <param name="InstantType">The stored instant type, before the public value hides <see cref="MenuInstantType.TriggerChange"/> while closed.</param>
-/// <param name="OpenChangeReason">The reason of the last applied open change, or <see langword="null"/> after the menu unmounted.</param>
+/// <param name="OpenChangeReason">The reason of the last applied open change, or <see langword="null"/> before any; it outlives the unmount, as Base UI's Menu keeps <c>lastOpenChangeReason</c>.</param>
 /// <param name="CloseDelay">The active trigger's close delay in milliseconds.</param>
 /// <param name="AdaptiveOrigin">Whether a viewport is mounted, which positions the menu by its edges instead of a transform.</param>
 /// <param name="HighlightItemOnHover">The root's <c>HighlightItemOnHover</c>.</param>

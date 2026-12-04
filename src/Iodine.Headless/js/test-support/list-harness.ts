@@ -25,7 +25,13 @@ import { createPopupHarness, type HarnessOptions, type PopupHarness } from './in
 /** One report a list handle sent, as C# received it. */
 export interface ListReport {
   method: string;
-  payload: Record<string, unknown>;
+  /** The report's payload; a list's highlight report of several moves is their array, in order. */
+  payload: Record<string, unknown> | Array<Record<string, unknown>>;
+}
+
+/** The moves a highlight report carries: its one payload, or each of a report of several moves. */
+function movesOf(payload: ListReport['payload']): CompositeListHighlightReport[] {
+  return (Array.isArray(payload) ? payload : [payload]) as unknown as CompositeListHighlightReport[];
 }
 
 export interface ListHarnessOptions {
@@ -46,8 +52,8 @@ export interface ListHarnessOptions {
    * the items stay the host's children and reach their row only through their assigned slot.
    */
   slottedRows?: boolean;
-  /** The registration fields C# sends for an item beyond its id. */
-  itemRegistration?: (index: number, label: string) => Partial<CompositeItemRegistration>;
+  /** The registration fields C# sends for an item beyond its id; `element` is the rendered item, at `index` in the DOM. */
+  itemRegistration?: (index: number, label: string, element: HTMLElement) => Partial<CompositeItemRegistration>;
   /** The reference element: a button (the default) or an input. */
   reference?: 'button' | 'input';
   /** The floating element's role; `menu` by default. */
@@ -92,10 +98,19 @@ export interface ListHarness {
   readonly matches: CompositeListMatchReport[];
   /** The item element at an index of the rendered items. */
   item(index: number): HTMLElement;
-  /** Sends every handle an `update` whose list options merge `list` (a re-render of the Root). */
+  /** Sends every handle an `update` whose list options merge `list` (a re-render of the Root), with the registrations when they changed. */
   update(list: Partial<CompositeListOptions>): void;
   /** Commits an open change C# started. */
   setOpen(open: boolean, reason?: string): void;
+  /** Mounts the popup while it is closed and keeps it mounted, as Select's force-mount on the trigger's focus does. */
+  forceMount(): void;
+  /** Tells the floating handle that the family applied its first order report, as C# does for a list that mounts while closed. */
+  applyOrder(): void;
+  /**
+   * Renders the popup's list element as the open's render does, without attaching its handle: on Server the attach follows
+   * a round trip later; `setOpen(true)` then attaches the handle to this element.
+   */
+  showList(): HTMLElement;
   /** Re-renders the items with new labels, sending the floating handle's registrations. */
   setItems(items: string[]): void;
   /** Disposes the handles and removes the elements. */
@@ -127,6 +142,8 @@ export function createListHarness(options: ListHarnessOptions = {}): ListHarness
   let floating: HTMLElement | null = null;
   let floatingHandle: TwinHandle | null = null;
   let mounted = false;
+  let forceMounted = false;
+  let orderApplied = false;
 
   const reference = document.createElement(options.reference ?? 'button');
   reference.id = `${popup.token}-reference`;
@@ -158,18 +175,35 @@ export function createListHarness(options: ListHarnessOptions = {}): ListHarness
       : Array.from(floating.querySelectorAll<HTMLElement>('[data-list-item]'), (element, index) => ({
           id: element.id,
           tabIndex: null,
-          ...options.itemRegistration?.(index, labels[index]!),
+          ...options.itemRegistration?.(index, labels[index]!, element),
         }));
 
-  const floatingOptions = (): string =>
-    JSON.stringify({ ...commonOptions(), floating: {}, items: registrations(), ...(options.reportItems ? { reportItems: true } : {}) });
+  // C# sends the registrations with the attach and then only when they changed; an update that changes none sends the
+  // options alone (the audit of 2026-12-01, Composite F3).
+  let sentRegistrations: string | null = null;
+  const floatingOptions = (attaching = false): string => {
+    const items = registrations();
+    const sent = JSON.stringify(items);
+    const json: Record<string, unknown> = {
+      ...commonOptions(),
+      floating: {},
+      ...(options.reportItems ? { reportItems: true } : {}),
+      ...(orderApplied ? { orderApplied: true } : {}),
+    };
+    delete json['items'];
+    if (attaching || sent !== sentRegistrations) {
+      json['items'] = items;
+      sentRegistrations = sent;
+    }
+    return JSON.stringify(json);
+  };
 
   const referenceOptions = (): string => JSON.stringify({ ...commonOptions(), reference: {}, ...options.referenceExtra });
 
-  const record = (method: string, payload: Record<string, unknown>): void => {
+  const record = (method: string, payload: ListReport['payload']): void => {
     reports.push({ method, payload });
     if (method === LIST_HIGHLIGHT_REPORT) {
-      activeIndex = (payload as unknown as CompositeListHighlightReport).index;
+      activeIndex = movesOf(payload).at(-1)?.index ?? null;
     } else if (method === LIST_OPEN_REQUEST_REPORT) {
       const request = payload as unknown as CompositeListOpenRequestReport;
       popup.setOpen(request.open, request.reason, request.triggerId);
@@ -249,19 +283,27 @@ export function createListHarness(options: ListHarnessOptions = {}): ListHarness
     }
   };
 
+  // The list element of an open render whose handle has not attached yet (showList).
+  let shown: HTMLElement | null = null;
+  const createList = (): HTMLElement => {
+    const element = document.createElement('div');
+    element.id = `${popup.token}-floating`;
+    element.setAttribute('role', options.floatingRole ?? 'menu');
+    element.setAttribute('tabindex', '-1');
+    renderItems(element);
+    container.appendChild(element);
+    return element;
+  };
+
   // C#'s render after a commit: the popup mounts with the open, unmounts with the close (unless kept mounted).
   const render = (): void => {
-    const shouldMount = popup.open || options.keepMounted === true;
+    const shouldMount = popup.open || options.keepMounted === true || forceMounted;
     if (shouldMount && !mounted) {
       mounted = true;
-      floating = document.createElement('div');
-      floating.id = `${popup.token}-floating`;
-      floating.setAttribute('role', options.floatingRole ?? 'menu');
-      floating.setAttribute('tabindex', '-1');
-      renderItems(floating);
-      container.appendChild(floating);
+      floating = shown ?? createList();
+      shown = null;
       popup.attachFloating(floating);
-      floatingHandle = attach(floating, floatingOptions(), twin);
+      floatingHandle = attach(floating, floatingOptions(true), twin);
     } else if (!shouldMount && mounted) {
       mounted = false;
       floatingHandle?.dispose();
@@ -290,7 +332,7 @@ export function createListHarness(options: ListHarnessOptions = {}): ListHarness
       return activeIndex;
     },
     get highlights() {
-      return reports.filter((report) => report.method === LIST_HIGHLIGHT_REPORT).map((report) => report.payload as unknown as CompositeListHighlightReport);
+      return reports.filter((report) => report.method === LIST_HIGHLIGHT_REPORT).flatMap((report) => movesOf(report.payload));
     },
     get openRequests() {
       return reports.filter((report) => report.method === LIST_OPEN_REQUEST_REPORT).map((report) => report.payload as unknown as CompositeListOpenRequestReport);
@@ -314,6 +356,18 @@ export function createListHarness(options: ListHarnessOptions = {}): ListHarness
       popup.setOpen(open, reason);
       render();
     },
+    forceMount() {
+      forceMounted = true;
+      render();
+    },
+    applyOrder() {
+      orderApplied = true;
+      floatingHandle?.update(floatingOptions());
+    },
+    showList() {
+      shown ??= createList();
+      return shown;
+    },
     setItems(items) {
       labels = items;
       if (floating) {
@@ -322,6 +376,7 @@ export function createListHarness(options: ListHarnessOptions = {}): ListHarness
       }
     },
     dispose() {
+      shown?.remove();
       floatingHandle?.dispose();
       referenceHandle.dispose();
       popup.dispose();

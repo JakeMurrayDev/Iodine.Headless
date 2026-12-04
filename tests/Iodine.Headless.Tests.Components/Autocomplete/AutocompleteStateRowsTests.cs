@@ -55,4 +55,18 @@ public sealed class AutocompleteStateRowsTests : IDisposable
         (LogLevel _, string message) = Assert.Single(logger.Entries);
         Assert.StartsWith("A component is changing the controlled value state of Autocomplete to be uncontrolled.\n", message, StringComparison.Ordinal);
     }
+
+    // The Autocomplete audit's F12 (2026-12-01; AUT-EDGE-01): AutocompleteRoot.tsx keeps its text in
+    // `React.useState(defaultValue)`, which reads the default once and never warns about a later one.
+    [Fact(DisplayName = "port: a DefaultValue that changes after the first render logs nothing and changes nothing")]
+    [Trait("Requirement", "AUT-EDGE-01")]
+    public void A_default_value_that_changes_logs_nothing()
+    {
+        IRenderedComponent<AutocompleteHarness> cut = test.Context.Render<AutocompleteHarness>(p => p.Add(x => x.RootParameters, new Dictionary<string, object?> { ["Items"] = s_items, ["DefaultValue"] = "a" }));
+
+        cut.Render(p => p.Add(x => x.RootParameters, new Dictionary<string, object?> { ["Items"] = s_items, ["DefaultValue"] = "b" }));
+
+        Assert.Empty(logger.Entries);
+        Assert.Equal("a", cut.Instance.Root!.Store.State.InputValue);
+    }
 }

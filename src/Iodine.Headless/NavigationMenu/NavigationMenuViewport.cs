@@ -34,6 +34,7 @@ public sealed class NavigationMenuViewport : PartBase<EmptyState>
     private StoreSelection<NavigationMenuStoreState, string?>? activeTriggerId;
     private RenderFragment? consumerContent;
     private ElementReference? target;
+    private NavigationMenuOptions? moduleOptions;
     private bool disposed;
 
     /// <summary>Initializes a new instance of the <see cref="NavigationMenuViewport"/> class.</summary>
@@ -84,8 +85,9 @@ public sealed class NavigationMenuViewport : PartBase<EmptyState>
     {
         root = NavigationMenuRootContext.Require(RootContext);
         module = new NavigationMenuModule(JSRuntime);
-        module.Twin.ViewportInertChanged += inert => _ = InvokeAsync(() => root.Store.SetViewportInert(inert));
-        module.Twin.ExitCompleted += () => _ = InvokeAsync(CompleteExitAsync);
+        module.Twin.ViewportInertChanged += inert => NavigationMenuReports.Observe(InvokeAsync(() => root.Store.SetViewportInert(inert)), DispatchExceptionAsync);
+        module.Twin.ExitCompleted += () => NavigationMenuReports.Observe(InvokeAsync(CompleteExitAsync), DispatchExceptionAsync);
+        module.Twin.OpenRevision = () => root.Store.OpenRevision;
         if (!HasPositioner)
         {
             floating = new InteractionsFloatingBehavior(JSRuntime, request => root.RouteAsync(request), DispatchExceptionAsync);
@@ -97,6 +99,9 @@ public sealed class NavigationMenuViewport : PartBase<EmptyState>
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
+        // NAV-ARIA-06, F2 (2026-12-01): registered while the Viewport renders, so the render that mounts it gives the owner
+        // its `aria-owns` and keeps the Trigger's hover role (Base UI's ref sets viewportElement in that commit).
+        root!.Store.RegisterViewportId(this, Id);
         if (!HasPositioner)
         {
             consumerContent = ChildContent;
@@ -113,7 +118,6 @@ public sealed class NavigationMenuViewport : PartBase<EmptyState>
             return;
         }
 
-        menu.Store.SetViewportId(Id);
         menu.SetViewportTarget(HasPositioner ? element : target);
         await PopupPortalContext.WhenMoved(Portal);
         if (disposed)
@@ -121,7 +125,7 @@ public sealed class NavigationMenuViewport : PartBase<EmptyState>
             return;
         }
 
-        Task moduleSync = module!.SyncAsync(element, new NavigationMenuOptions { Part = NavigationMenuTwin.ViewportPart, HasPositioner = HasPositioner }, menu.RootElement);
+        Task moduleSync = module!.SyncAsync(element, ModuleOptions(menu, element), menu.RootElement);
         if (floating is not null)
         {
             SetFloatingOptions();
@@ -142,7 +146,7 @@ public sealed class NavigationMenuViewport : PartBase<EmptyState>
             if (root is not null)
             {
                 root.SetViewportTarget(null);
-                root.Store.SetViewportId(null);
+                root.Store.ReleaseViewportId(this);
             }
 
             if (module is not null)
@@ -228,6 +232,19 @@ public sealed class NavigationMenuViewport : PartBase<EmptyState>
         {
             floating.Options = new InteractionsFloatingOptions { Node = false, Hover = active ? new InteractionsFloatingHoverOptions(delay) : null };
         }
+    }
+
+    // ADR 04 Amendments 2026-12-03: the menu's count travels with the attach, and again only with another option's change, so
+    // an open change costs no update; the module counts the open changes the Root's batches bring after it. The final review
+    // of the same day: an attach, the first or one to a new element, carries the count of now, never the first options'.
+    private NavigationMenuOptions ModuleOptions(NavigationMenuRootContext menu, ElementReference element)
+    {
+        if (moduleOptions is not { } options || options.HasPositioner != HasPositioner || !module!.IsAttachedTo(element))
+        {
+            moduleOptions = options = new NavigationMenuOptions { Part = NavigationMenuTwin.ViewportPart, HasPositioner = HasPositioner, OpenRevision = menu.Store.OpenRevision };
+        }
+
+        return options;
     }
 
     // NavigationMenuRoot.tsx:160-170: the target's exit completes the close, unless the opt-out holds (NAV-EVT-05).

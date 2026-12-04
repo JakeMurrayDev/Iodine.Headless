@@ -36,6 +36,7 @@ internal sealed class ComboboxRootBehavior<TValue> : IAsyncDisposable
     private readonly PopupLifecycleRootBehavior<ComboboxStore<TValue>, ComboboxStoreState> root;
     private readonly RenderFragment content;
     private readonly Action onCommitted;
+    private readonly RefreshRequests refreshes = new();
     private InteractionsSessionBehavior? session;
     private ListNavigationBehavior? list;
     private SelectorSubscription<ComboboxStoreState>? committed;
@@ -54,10 +55,6 @@ internal sealed class ComboboxRootBehavior<TValue> : IAsyncDisposable
     // Revisions sent only to ask for a fresh report of the hidden input's native state.
     private int formRefreshes;
 
-    private int refreshRevision;
-
-    private TaskCompletionSource? refreshSource;
-
     private (bool Required, bool Disabled, bool ReadOnly) sentConstraints;
     private InteractionsDismissOptions? dismiss;
     private DismissKey dismissKey;
@@ -75,7 +72,7 @@ internal sealed class ComboboxRootBehavior<TValue> : IAsyncDisposable
         this.jsRuntime = jsRuntime;
         this.invokeAsync = invokeAsync;
         this.dispatchException = dispatchException;
-        root = new((popupId, token, logger) => new ComboboxStore<TValue>(ComboboxStoreState.Initial(popupId, ids!.Next(), ComboboxSelectionMode.Single), family, token, logger), requestRender);
+        root = new((popupId, token, logger) => new ComboboxStore<TValue>(ComboboxStoreState.Initial(popupId, ids!.Next(), ComboboxSelectionMode.Single), family, token, logger), requestRender, dispatchException);
         content = BuildContent;
         onCommitted = OnCommitted;
     }
@@ -125,7 +122,7 @@ internal sealed class ComboboxRootBehavior<TValue> : IAsyncDisposable
 
         disposed = true;
         committed?.Dispose();
-        refreshSource?.TrySetResult();
+        refreshes.AnswerAll();
         fieldBehavior?.Dispose();
         root.Dispose();
         list?.Dispose();
@@ -355,14 +352,14 @@ internal sealed class ComboboxRootBehavior<TValue> : IAsyncDisposable
             {
                 if (!report.DefaultPrevented)
                 {
-                    _ = ObserveAsync(invokeAsync(() => root.Store.HandleAutofillAsync(report.Text, report.Event)));
+                    ConsumerTasks.Observe(invokeAsync, () => root.Store.HandleAutofillAsync(report.Text, report.Event), dispatchException);
                 }
             };
-            formTwin.ControlReported += report => _ = ObserveAsync(invokeAsync(() =>
+            formTwin.ControlReported += report => ConsumerTasks.Observe(invokeAsync, () =>
             {
                 OnControlReport(report);
                 return Task.CompletedTask;
-            }));
+            }, dispatchException);
             formRevision = 1;
             sentConstraints = Constraints(store.State);
             formOptions = FormOptionsOf(serialized, focusTarget);
@@ -409,7 +406,8 @@ internal sealed class ComboboxRootBehavior<TValue> : IAsyncDisposable
     }
 
     // DP6 (the checkable controls' and Select's refresh): a commit reads the hidden input's native state from a fresh report.
-    // Only a field reads it, and only `required` constrains the hidden input.
+    // Only a field reads it, and only `required` constrains the hidden input. Audit F11: each request is answered in request
+    // order (RefreshRequests).
     private Task RefreshFormAsync()
     {
         if (formHandle is null || disposed || fieldBehavior is not { InField: true } || !root.Store.State.Required)
@@ -417,11 +415,10 @@ internal sealed class ComboboxRootBehavior<TValue> : IAsyncDisposable
             return Task.CompletedTask;
         }
 
-        refreshSource ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         formRefreshes++;
-        refreshRevision = formRevision + formRefreshes;
+        Task answered = refreshes.Add(formRevision + formRefreshes);
         _ = ObserveAsync(SyncFormAsync());
-        return refreshSource.Task;
+        return answered;
     }
 
     private void OnControlReport(FormControlReport report)
@@ -436,11 +433,7 @@ internal sealed class ComboboxRootBehavior<TValue> : IAsyncDisposable
             fieldBehavior?.ReportValidity(validity);
         }
 
-        if (refreshSource is { } source && report.Revision >= refreshRevision)
-        {
-            refreshSource = null;
-            source.TrySetResult();
-        }
+        refreshes.Answer(report.Revision);
     }
 
     private static (bool Required, bool Disabled, bool ReadOnly) Constraints(ComboboxStoreState state) => (state.Required, state.Disabled, state.ReadOnly);
@@ -463,7 +456,7 @@ internal sealed class ComboboxRootBehavior<TValue> : IAsyncDisposable
         },
     };
 
-    private Task RouteAsync(OpenChangeRequest request) => root.Store.RequestOpenAsync(request.Open, request.Details);
+    private Task<bool> RouteAsync(OpenChangeRequest request) => root.Store.RequestOpenAsync(request.Open, request.Details);
 
     // Base UI's root renders the hidden input's serialized value with the selection (AriaCombobox.tsx:1690-1700); a selection
     // that renders no root here (the input inside the popup fills nothing) still reaches the form module's control.

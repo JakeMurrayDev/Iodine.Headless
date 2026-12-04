@@ -76,6 +76,34 @@ public sealed class ComboboxItemTests : IDisposable
         Assert.Equal(["banana", "apple", "cherry"], cut.Instance.Highlighted);
     }
 
+    // Audit F9 (2026-12-01; ADR 16): ComboboxItem.tsx:111-135 has each item compare its own value with the selection, O(1) per
+    // item; the port re-scanned the whole registry for every item whose value changed, so a positional list that the consumer
+    // filters while open cost n × O(n) comparisons per keystroke. Dropping the first of 1,000 items moves every value.
+    [Fact(DisplayName = "port: a positional list whose every value moves while open re-asserts the selection in linear time")]
+    [Trait("Requirement", "CMB-STA-25")]
+    public async Task A_positional_list_whose_every_value_moves_reasserts_the_selection_in_linear_time()
+    {
+        string[] values = [.. Enumerable.Range(0, 1000).Select(i => "v" + i.ToString(System.Globalization.CultureInfo.InvariantCulture))];
+        long comparisons = 0;
+        Func<string, string, bool> equal = (item, value) =>
+        {
+            comparisons++;
+            return item == value;
+        };
+        IRenderedComponent<ComboboxPositionalHarness> cut = test.Context.Render<ComboboxPositionalHarness>(p => p
+            .Add(x => x.Values, values)
+            .Add(x => x.RootParameters, new Dictionary<string, object?> { ["DefaultValue"] = "v999", ["IsItemEqualToValue"] = equal }));
+        string ids = string.Join(",", cut.FindAll("[role=option]").Select(option => System.Text.Json.JsonSerializer.Serialize(option.Id)));
+        await cut.InvokeAsync(() => TwinWith("\"reportItems\":true").OnItemsChange("{\"ids\":[" + ids + "]}"));
+        Assert.Equal(999, cut.Instance.Root!.Store.State.SelectedIndex);
+
+        comparisons = 0;
+        cut.Render(p => p.Add(x => x.Values, values[1..]));
+
+        Assert.Equal(998, cut.Instance.Root!.Store.State.SelectedIndex);
+        Assert.True(comparisons < 10 * values.Length, $"{comparisons} comparisons for {values.Length} items");
+    }
+
     // ADR 08 Amendments 2026-11-03 (2): an omitted Value is told by whether it was supplied, and stands for Base UI's
     // `null` (ComboboxItem.tsx:44), which compareItemEquality matches only to a null selection (itemEquality.ts:17-19).
     [Fact(DisplayName = "port: an item without a Value is the null item, not default(TValue), under a value-type root")]
@@ -344,7 +372,7 @@ public sealed class ComboboxItemTests : IDisposable
 
     private CompositeTwin TwinWith(string marker)
     {
-        JSRuntimeInvocation attach = test.Composite.Invocations["attach"].Last(invocation => invocation.Arguments[1] is string json && json.Contains(marker, StringComparison.Ordinal));
+        JSRuntimeInvocation attach = test.Snap(test.Composite, "attach").Last(invocation => invocation.Arguments[1] is string json && json.Contains(marker, StringComparison.Ordinal));
         return ((DotNetObjectReference<CompositeTwin>)attach.Arguments[2]!).Value;
     }
 

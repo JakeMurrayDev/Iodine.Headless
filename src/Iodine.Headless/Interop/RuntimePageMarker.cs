@@ -71,8 +71,8 @@ internal static class RuntimePageMarker
     {
         try
         {
-            IJSObjectReference twin = await jsRuntime.InvokeAsync<IJSObjectReference>("import", "./_content/Iodine.Headless/js/dom.js").ConfigureAwait(false);
-            await twin.InvokeVoidAsync("markRuntime", kind, scope).ConfigureAwait(false);
+            IJSObjectReference twin = await jsRuntime.InvokeAsync<IJSObjectReference>("import", "./_content/Iodine.Headless/js/dom.js");
+            await twin.InvokeVoidAsync("markRuntime", kind, scope);
         }
         catch (JSDisconnectedException)
         {

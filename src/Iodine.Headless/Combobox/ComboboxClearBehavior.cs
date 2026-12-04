@@ -15,7 +15,7 @@ namespace Iodine.Headless;
 /// <summary>The behavior of a combobox-family clear button: its visibility, its transitions and its clear request.</summary>
 internal sealed class ComboboxClearBehavior : IAsyncDisposable
 {
-    private const string OpenSelector = "[data-visible]";
+    private const string OpenSelector = TransitionsOpenMarker.DataVisibleSelector;
 
     private readonly ComboboxPartServices services;
 
@@ -61,6 +61,9 @@ internal sealed class ComboboxClearBehavior : IAsyncDisposable
 
     private bool disposed;
 
+    // ADR 04 Amendments 2026-12-03: how many times the visibility changed.
+    private int openRevision;
+
     /// <summary>Initializes a new instance of the <see cref="ComboboxClearBehavior"/> class.</summary>
     /// <param name="services">The part's services.</param>
     /// <param name="developmentLog">The button mechanism's development log.</param>
@@ -70,16 +73,16 @@ internal sealed class ComboboxClearBehavior : IAsyncDisposable
     {
         this.services = services;
         button = new ButtonBehavior(services.JSRuntime, services.Logger, developmentLog, services.Ids, services.RequestRender, services.DispatchException, onKeyDown, onKeyUp);
-        onStatus = change => _ = Observe(services.InvokeAsync(() =>
+        onStatus = change => ConsumerTasks.Observe(services.InvokeAsync, () =>
         {
             Mirror(change.Status, change.Mounted);
             return Task.CompletedTask;
-        }));
-        onCompleted = open => _ = Observe(services.InvokeAsync(() =>
+        }, services.DispatchException);
+        onCompleted = open => ConsumerTasks.Observe(services.InvokeAsync, () =>
         {
             Complete(open);
             return Task.CompletedTask;
-        }));
+        }, services.DispatchException);
     }
 
     /// <summary>Gets the root's store.</summary>
@@ -173,6 +176,7 @@ internal sealed class ComboboxClearBehavior : IAsyncDisposable
         {
             initialized = true;
             visible = next;
+            openRevision = OpenRevisions.Next(openRevision, next);
             (mounted, status) = TransitionStatusRules.Initial(next, enableIdleState: false, animateInitialOpen: false);
             return;
         }
@@ -180,6 +184,7 @@ internal sealed class ComboboxClearBehavior : IAsyncDisposable
         if (next != visible)
         {
             visible = next;
+            openRevision = OpenRevisions.Next(openRevision, next);
             ApplyVisibility();
         }
     }
@@ -286,7 +291,7 @@ internal sealed class ComboboxClearBehavior : IAsyncDisposable
             // With OpenSelector the module reads the visibility from the applied batch; only KeepMounted is sent again.
             if (sentTransitions!.KeepMounted != keepMounted)
             {
-                sentTransitions = sentTransitions with { KeepMounted = keepMounted };
+                sentTransitions = sentTransitions with { KeepMounted = keepMounted, OpenRevision = openRevision };
                 await transitionsHandle.UpdateAsync(sentTransitions);
             }
 
@@ -298,6 +303,7 @@ internal sealed class ComboboxClearBehavior : IAsyncDisposable
             transitions = new TransitionsTwin(services.JSRuntime);
             transitions.StatusChanged += onStatus;
             transitions.TransitionCompleted += onCompleted;
+            transitions.OpenRevision = () => openRevision;
         }
 
         // Mounted and Status are what the element was rendered with, read on attach only.
@@ -308,6 +314,7 @@ internal sealed class ComboboxClearBehavior : IAsyncDisposable
             Status = renderedStatus,
             KeepMounted = keepMounted,
             OpenSelector = OpenSelector,
+            OpenRevision = openRevision,
         };
         transitionsHandle = await transitions.AttachAsync(target, sentTransitions);
         attached.TrySetResult();
@@ -360,18 +367,6 @@ internal sealed class ComboboxClearBehavior : IAsyncDisposable
         status = next;
         mounted = nextMounted;
         services.RequestRender();
-    }
-
-    private async Task Observe(Task task)
-    {
-        try
-        {
-            await task;
-        }
-        catch (Exception exception) when (!task.IsCanceled)
-        {
-            await services.DispatchException(exception);
-        }
     }
 
     // CMB-ANI-04 (useOpenChangeComplete): the exit finished, so the element unmounts (unless kept) and its status is unset.

@@ -10,16 +10,29 @@
     tall, `overflow-y: auto`, holding the sticky up arrow (`data-testid="up"`, kept mounted), a 400 px spacer (no
     registered items) and the sticky down arrow (`data-testid="down"`, kept mounted). The trigger sits at the page's
     origin so the popup, unaligned, opens below it.
+    `case=items` (the Select audit's F1, 2026-12-01): the same popup over twelve 30 px items ("Item 0" to "Item 11") in place
+    of the spacer, with `HighlightItemOnHover` false, so only the keyboard and the arrows move the highlight.
 *@
 <FixtureContainer Name="select-nav-arrow" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync"
                   data-open-changes="@OpenChanges">
-    <SelectRoot TValue="string" @ref="root" Open="true" OnOpenChange="RecordOpenChange">
+    <SelectRoot TValue="string" @ref="root" Open="true" HighlightItemOnHover="@(Case != "items")" OnOpenChange="RecordOpenChange">
         <SelectTrigger @ref="trigger" data-testid="trigger">Open</SelectTrigger>
         <SelectPortal>
             <SelectPositioner @ref="positioner" AlignItemWithTrigger="false">
                 <SelectPopup data-testid="popup" style="position: relative; z-index: 1; width: 160px; max-height: 200px; height: 200px; overflow-y: auto; box-sizing: border-box">
                     <SelectScrollUpArrow KeepMounted="true" data-testid="up" style="position: sticky; top: 0; height: 12px; display: block; background: #ddd" />
-                    <div style="height: 400px"></div>
+                    @if (Case == "items")
+                    {
+                        @for (int i = 0; i < 12; i++)
+                        {
+                            string value = "item-" + i;
+                            <SelectItem @key="value" Value="@value" style="height: 30px; box-sizing: border-box">@("Item " + value[5..])</SelectItem>
+                        }
+                    }
+                    else
+                    {
+                        <div style="height: 400px"></div>
+                    }
                     <SelectScrollDownArrow KeepMounted="true" data-testid="down" style="position: sticky; bottom: 0; height: 12px; display: block; background: #ddd" />
                 </SelectPopup>
             </SelectPositioner>

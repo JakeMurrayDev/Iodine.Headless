@@ -341,6 +341,64 @@ public sealed class NavigationMenuRootTests : IDisposable
         Assert.Empty(cut.Instance.Changes);
     }
 
+    // The pre-release audit's popup F3, every consumer of the transitions module's completion (ADR 04 Amendments
+    // 2026-12-03): on Server the first exit's end can reach C# after C# applied a second open change and a third, whose
+    // batches the page had not applied when it reported. The revisions are the part's count of open changes: the module
+    // stamps the last count it received plus the changes it applied since.
+    [Fact(DisplayName = "port: an exit completion that a reopen and a second close overtook keeps the content and the popup until the second exit ends")]
+    [Trait("Requirement", "NAV-ANI-18")]
+    [Trait("Requirement", "TRN-ANI-18")]
+    public async Task An_exit_completion_that_a_reopen_and_a_second_close_overtook_keeps_the_content_and_the_popup()
+    {
+        BunitJSModuleInterop transitions = ReportFailureProbes.RecordTransitions(test.Context.JSInterop);
+        IRenderedComponent<NavigationMenuHarness> cut = test.Render(p => p.Add(x => x.Controlled, true).Add(x => x.Value, "item-1"));
+        await cut.Instance.SetValueAsync(null);
+        await cut.Instance.SetValueAsync("item-1");
+        await cut.Instance.SetValueAsync(null);
+        TransitionsTwin popup = await cut.InvokeAsync(() => TransitionsProbes.TwinOf(transitions, cut.FindComponent<NavigationMenuPopup>().Instance.Element!.Value));
+        TransitionsTwin content = await cut.InvokeAsync(() => TransitionsProbes.TwinOf(transitions, ContentOf(cut, "content-item-1").Element!.Value));
+
+        // The first close's end: each attached at count 1, the open state it was first shown in (open at mount), one change applied since.
+        await cut.InvokeAsync(() => content.OnTransitionComplete("""{"open":false,"revision":2}"""));
+        await cut.InvokeAsync(() => popup.OnTransitionComplete("""{"open":false,"revision":2}"""));
+        Assert.True(cut.Instance.Root!.Store.State.Mounted);
+        Assert.NotEmpty(cut.FindAll("[data-testid=\"content-item-1\"]"));
+        Assert.DoesNotContain(false, cut.Instance.Completions);
+
+        await cut.InvokeAsync(() => content.OnTransitionComplete("""{"open":false,"revision":4}"""));
+        await cut.InvokeAsync(() => popup.OnTransitionComplete("""{"open":false,"revision":4}"""));
+        cut.WaitForAssertion(() => Assert.False(cut.Instance.Root!.Store.State.Mounted));
+    }
+
+    private static NavigationMenuContent ContentOf(IRenderedComponent<NavigationMenuHarness> cut, string testId) =>
+        cut.FindComponents<NavigationMenuContent>()
+            .First(part => part.Instance.AdditionalAttributes is { } attributes && attributes.TryGetValue("data-testid", out object? id) && (string?)id == testId)
+            .Instance;
+
+    // The pre-release audit's popup F3, extended to the inline Viewport's target (ADR 04 Amendments 2026-12-03): on Server the end of a first
+    // close can reach C# after C# committed a reopen and a second close the page had not applied when it reported. The
+    // revisions are the store's count of effective open changes: the module stamps the last count it received plus the open changes it applied since.
+    [Fact(DisplayName = "port: an inline viewport's exit completion that a reopen and a second close overtook keeps the menu mounted until the second exit ends")]
+    [Trait("Requirement", "NAV-EVT-05")]
+    [Trait("Requirement", "TRN-ANI-18")]
+    public async Task An_inline_viewports_exit_completion_that_a_reopen_and_a_second_close_overtook_keeps_the_menu_mounted()
+    {
+        IRenderedComponent<NavigationMenuHarness> cut = test.Render(p => p.Add(x => x.Controlled, true).Add(x => x.Value, "item-1").Add(x => x.Inline, true));
+        await cut.Instance.SetValueAsync(null);
+        await cut.Instance.SetValueAsync("item-1");
+        await cut.Instance.SetValueAsync(null);
+        NavigationMenuTwin twin = cut.FindComponent<NavigationMenuViewport>().Instance.ModuleTwin;
+
+        // The first close's end: attached at count 1, the open state it was first shown in (open at mount), one change applied since.
+        await cut.InvokeAsync(() => twin.OnExitComplete("""{"revision":2}"""));
+        Assert.True(cut.Instance.Root!.Store.State.Mounted);
+        Assert.DoesNotContain(false, cut.Instance.Completions);
+
+        await cut.InvokeAsync(() => twin.OnExitComplete("""{"revision":4}"""));
+        cut.WaitForAssertion(() => Assert.False(cut.Instance.Root!.Store.State.Mounted));
+        Assert.Equal([false], cut.Instance.Completions);
+    }
+
     [Fact(DisplayName = "keeps content mounted inside the popup when closed if the portal is kept mounted")]
     [Trait("Requirement", "NAV-API-15")]
     [Trait("Requirement", "NAV-DOM-16")]
@@ -806,6 +864,26 @@ public sealed class NavigationMenuRootTests : IDisposable
         Assert.DoesNotContain("\"reason\":\"trigger-hover\"", test.LastSessionOptions(), StringComparison.Ordinal);
     }
 
+    // ADR 04 Amendments 2026-12-01 (the effective open state; the review of 2026-12-01): a hover on the item already open
+    // changes nothing and relays nothing, and a controlled open the page does not follow relays nothing either. The session
+    // answers each request's number all the same, so the module's request in flight ends at C#'s answer.
+    [Fact(DisplayName = "port: a trigger request that commits no relay, on the open item or for a controlled value the page ignores, is answered by its number")]
+    [Trait("Requirement", "NAV-STA-01")]
+    public async Task A_trigger_request_that_commits_no_relay_is_answered_by_its_number()
+    {
+        IRenderedComponent<NavigationMenuHarness> cut = test.Render();
+        await test.HoverAsync(cut, "trigger-item-1", open: true, request: 1);
+        Assert.Contains("\"ran\":1", test.LastSessionOptions(), StringComparison.Ordinal);
+
+        await test.HoverAsync(cut, "trigger-item-1", open: true, request: 2);
+        Assert.Contains("\"ran\":2", test.LastSessionOptions(), StringComparison.Ordinal);
+
+        IRenderedComponent<NavigationMenuHarness> controlled = test.Render(p => p.Add(x => x.Controlled, true).Add(x => x.FollowControlled, false));
+        await test.HoverAsync(controlled, "trigger-item-1", open: true, request: 3);
+        Assert.Equal("false", Expanded(controlled, "trigger-item-1"));
+        Assert.Contains("\"ran\":3", test.LastSessionOptions(), StringComparison.Ordinal);
+    }
+
     [Fact(DisplayName = "the session joins the enclosing menu's tree and enables the dismissal only while a positioner is registered or closed")]
     [Trait("Requirement", "NAV-STA-08")]
     [Trait("Requirement", "NAV-PTR-16")]
@@ -834,8 +912,12 @@ public sealed class NavigationMenuRootTests : IDisposable
 
         string options = test.LastTriggerOptions(first);
         Assert.DoesNotContain("\"restMs\":", options, StringComparison.Ordinal);
-        Assert.Contains("\"toggle\":true", options, StringComparison.Ordinal);
-        Assert.Contains("\"toggle\":false", test.LastTriggerOptions(cut.Find("[data-testid=\"trigger-item-2\"]").Id!), StringComparison.Ordinal);
+        // ADR 04 Amendments 2026-12-02 (NAV-PTR-05): whether a trigger is active is read in the browser as its press begins,
+        // the session's effective reference, so every trigger's click role carries the same options, active or not.
+        string second = test.LastTriggerOptions(cut.Find("[data-testid=\"trigger-item-2\"]").Id!);
+        Assert.Contains("\"click\":{\"toggleActive\":true,\"patientClick\":true}", options, StringComparison.Ordinal);
+        Assert.Contains("\"click\":{\"toggleActive\":true,\"patientClick\":true}", second, StringComparison.Ordinal);
+        Assert.Contains("\"activeTriggerId\":\"" + first + "\"", test.LastSessionOptions(), StringComparison.Ordinal);
     }
 
     [Fact(DisplayName = "the Root's module handle carries the mounted state and the close reason, and focus-out reports are answered")]

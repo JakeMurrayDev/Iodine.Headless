@@ -29,6 +29,7 @@ public sealed class CheckboxTestContext : IDisposable
     public CheckboxTestContext()
     {
         Context.Services.AddIodineHeadless();
+        Context.UseInteractiveRendererInfo();
         Context.Services.AddSingleton<ILogger<CheckboxRoot>>(Logger);
         ButtonModule = Context.JSInterop.SetupModule(ButtonModulePath);
         ButtonHandle = SetupHandle(ButtonModule);
@@ -157,7 +158,7 @@ public sealed class CheckboxTestContext : IDisposable
         where TComponent : IComponent
     {
         TransitionsTwin twin = TransitionsTwin();
-        return cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false}"""));
+        return cut.InvokeAsync(() => twin.ReportCompletion(open: false));
     }
 
     /// <summary>The <see cref="FormTwin"/> of the box attached last (a field label's twin is skipped).</summary>

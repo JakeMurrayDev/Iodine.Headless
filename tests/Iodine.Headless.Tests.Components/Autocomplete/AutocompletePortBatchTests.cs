@@ -155,6 +155,34 @@ public sealed class AutocompletePortBatchTests : IDisposable
 
     private static string Text(IRenderedComponent<AutocompleteHarness> cut) => cut.Instance.Root!.Store.State.InputValue;
 
+    // ADR 04 Amendments 2026-12-03: the moves the list's keys made while its registry was stale come as one report, their
+    // array in order; Base UI calls onItemHighlighted on every keyboard move, and the inline completion follows each.
+    [Fact(DisplayName = "port: a highlight report of several moves calls OnItemHighlighted for each in order, and the completion ends on the last")]
+    [Trait("Requirement", "AUT-API-15")]
+    [Trait("Requirement", "AUT-STA-05")]
+    [Trait("Requirement", "CMP-EVT-04")]
+    public async Task A_highlight_report_of_several_moves_calls_OnItemHighlighted_for_each_in_order()
+    {
+        List<string?> highlights = [];
+        IRenderedComponent<AutocompleteHarness> cut = Render(new()
+        {
+            ["Items"] = s_items,
+            ["DefaultOpen"] = true,
+            ["Mode"] = AutocompleteMode.Both,
+            ["OnItemHighlighted"] = EventCallback.Factory.Create<AutocompleteItemHighlightedEventArgs<string>>(this, args => highlights.Add(args.Value)),
+        });
+        string key = ComboboxTestContext.Key("ArrowDown");
+        string Move(int index, string name, int act) => $$"""{"index":{{index}},"itemId":"{{cut.Find("[data-testid=item-" + name + "]").Id}}","event":{{key}},"revision":1000,"act":{{act}}}""";
+        string json = "[" + Move(0, "apple", 1) + "," + Move(1, "banana", 2) + "," + Move(2, "cherry", 3) + "]";
+        JSRuntimeInvocation attach = test.Composite.Invocations["attach"].Last(invocation => invocation.Arguments[1] is string options && options.Contains("\"virtual\":true", StringComparison.Ordinal));
+        CompositeTwin twin = ((DotNetObjectReference<CompositeTwin>)attach.Arguments[2]!).Value;
+
+        await cut.InvokeAsync(() => twin.OnListHighlight(json));
+
+        Assert.Equal(["apple", "banana", "cherry"], highlights);
+        Assert.Equal("cherry", Text(cut));
+    }
+
     private IRenderedComponent<AutocompleteHarness> Render(Dictionary<string, object?> parameters) =>
         test.Context.Render<AutocompleteHarness>(p => p.Add(x => x.RootParameters, parameters));
 

@@ -19,6 +19,12 @@ internal sealed record MenuFilterOptions : TwinOptions
     /// <summary>Gets the count of committed values C# has sent, which tells a new commit from a repeated one; the Input's.</summary>
     public int? ValueRevision { get; init; }
 
+    /// <summary>
+    /// Gets the number of the last typed edit whose request C# has run and rendered, or <see langword="null"/> before the
+    /// first; the Input's, which then runs again a navigation key pressed before it whose highlighted item the edit removed.
+    /// </summary>
+    public int? InputAck { get; init; }
+
     /// <summary>Gets a value indicating whether the menu is open; the Input's and the Trigger's.</summary>
     public bool? Open { get; init; }
 

@@ -86,6 +86,10 @@ internal interface IDialogRootContext
     /// <summary>Gets a value indicating whether the current close keeps the dialog mounted until the unmount action runs.</summary>
     bool PreventUnmountingOnClose { get; }
 
+    // ADR 04 Amendments 2026-12-03: the popup's transitions handle stamps its completions with it.
+    /// <summary>Gets the number of times the dialog's effective open state has changed.</summary>
+    int OpenRevision { get; }
+
     /// <summary>Subscribes a part to the fields it renders.</summary>
     /// <param name="fields">The fields.</param>
     /// <param name="changed">Called when at least one of <paramref name="fields"/> changed, such as the part's <c>StateHasChanged</c>.</param>

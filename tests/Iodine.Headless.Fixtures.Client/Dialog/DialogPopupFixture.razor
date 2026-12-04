@@ -11,9 +11,15 @@
       `outside-before` and `outside-after` buttons; `modal=trap-focus` with `defaultOpen`;
     - `case=outside-initial`: a modal dialog with a backdrop whose popup's InitialFocus is the page's `initial-outside`
       input and, with `final=true`, whose FinalFocus is `final-outside`.
+    - `case=keys` (the composite keys inside a popup, 2026-12-01): a modal dialog, trigger "Open", whose popup
+      `dialog-popup` has a consumer onkeydown recorded in `data-popup-keys` and holds a NumberField (default 5, min 0,
+      max 10) with its input `number-input`, then an input `consumer-input` whose consumer onkeydown is recorded in
+      `data-input-keys`; `data-keys-attached` is `true` once the NumberField's module attached after the open.
 *@
 <FixtureContainer Name="dialog-popup" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync" data-case="@Case"
-                  data-open-changes="@OpenChanges" data-open-change-completes="@OpenChangeCompletes">
+                  data-open-changes="@OpenChanges" data-open-change-completes="@OpenChangeCompletes"
+                  data-popup-keys="@string.Join(' ', popupKeys)" data-input-keys="@string.Join(' ', inputKeys)"
+                  data-keys-attached="@(keysAttached ? "true" : "false")">
     <style>
         [data-base-ui-portal] [role="dialog"] { position: relative; z-index: 1; }
         [data-fixture="dialog-popup"] input, [data-fixture="dialog-popup"] button { position: relative; z-index: 1; }
@@ -66,6 +72,21 @@
             </DialogPortal>
         </DialogRoot>
     }
+    else if (Case == "keys")
+    {
+        <DialogRoot TPayload="NoPayload" @ref="root" OnOpenChange="RecordOpenChange">
+            <DialogTrigger @ref="trigger">Open</DialogTrigger>
+            <DialogPortal>
+                <DialogPopup data-testid="dialog-popup" @onkeydown="e => popupKeys.Add(e.Key)">
+                    <NumberFieldRoot DefaultValue="5" Min="0" Max="10">
+                        <NumberFieldInput @ref="numberInput" data-testid="number-input" aria-label="Quantity" />
+                    </NumberFieldRoot>
+                    <input data-testid="consumer-input" @onkeydown="e => inputKeys.Add(e.Key)" />
+                    <Iodine.Headless.Fixtures.Client.DrawerFixtures.AfterRenderSignal Rendered="OnKeysRendered" />
+                </DialogPopup>
+            </DialogPortal>
+        </DialogRoot>
+    }
     <input data-testid="final-outside" @ref="finalOutside" />
     <button type="button" data-testid="outside-after">Outside after</button>
 </FixtureContainer>
@@ -78,6 +99,10 @@
     private ModalValue? modal;
     private bool defaultOpen;
     private bool trapFocus;
+    private readonly List<string> popupKeys = [];
+    private readonly List<string> inputKeys = [];
+    private NumberFieldInput? numberInput;
+    private bool keysAttached;
 
     protected override IEnumerable<Task> Attachments => [trigger?.TwinAttached ?? Task.CompletedTask, root?.SessionAttached ?? Task.CompletedTask];
 
@@ -86,5 +111,17 @@
         trapFocus = Query("modal") == "trap-focus";
         modal = trapFocus ? ModalValue.TrapFocus : false;
         defaultOpen = QueryFlag("defaultOpen") == true;
+    }
+
+    // The NumberField mounts with the popup, in a later batch than the fixture: its attach is awaited from inside the popup.
+    private async Task OnKeysRendered()
+    {
+        if (numberInput is { } input)
+        {
+            await input.TwinAttached;
+        }
+
+        keysAttached = true;
+        StateHasChanged();
     }
 }

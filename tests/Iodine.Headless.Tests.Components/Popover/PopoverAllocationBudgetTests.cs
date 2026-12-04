@@ -21,6 +21,11 @@ public sealed class PopoverAllocationBudgetTests : IDisposable
     // budget in the collection measures; 1544 in 3 of 3 runs.
     private const long RerenderBudgetBytes = 1544;
 
+    // Audit 2026-12-01 (popover-tooltip F9; .NET 11, Release, arm64, the class alone): 1984 bytes in 4 of 4 runs with the
+    // trigger's hover options cached on their inputs, Blazor's own cost of four renders of the trigger; 2560 bytes in 2 of 2
+    // runs before, two option records per render built and compared.
+    private const long HoverTriggerRerendersBudgetBytes = 1984;
+
     private readonly PopoverTestContext test = new();
 
     /// <inheritdoc />
@@ -44,6 +49,44 @@ public sealed class PopoverAllocationBudgetTests : IDisposable
 
         Assert.Equal(updates, test.InteractionsHandle.Invocations["update"].Count);
         AllocationSampler.AssertWithinBudget(allocated, RerenderBudgetBytes, "a re-render");
+    }
+
+    // Audit 2026-12-01 (popover-tooltip F9): a trigger with OpenOnHover builds its hover options in OnParametersSet and in
+    // OnAfterRenderAsync. ADR 16 rule 7: they are built only when one of their inputs changed, as TooltipTrigger's are, so
+    // four renders of the trigger with unchanged parameters allocate no option record.
+    [Fact(DisplayName = "port: four re-renders of a trigger that opens on hover, with unchanged parameters, send nothing and stay within their budget")]
+    [Trait("Requirement", "ADR16-7")]
+    public void Rerenders_of_a_trigger_that_opens_on_hover_send_nothing_and_stay_within_their_budget()
+    {
+        RenderFragment content = HoverContent;
+        IRenderedComponent<PopoverRoot<NoPayload>> cut = test.Context.Render<PopoverRoot<NoPayload>>(p => p.AddChildContent(content));
+        IRenderedComponent<PopoverTrigger<NoPayload>> trigger = cut.FindComponent<PopoverTrigger<NoPayload>>();
+        void RenderFourTimes()
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                trigger.Render();
+            }
+        }
+
+        for (int i = 0; i < 5; i++)
+        {
+            RenderFourTimes();
+        }
+
+        int updates = test.InteractionsHandle.Invocations["update"].Count;
+        long allocated = AllocationSampler.LeastOfFive(RenderFourTimes);
+
+        Assert.Equal(updates, test.InteractionsHandle.Invocations["update"].Count);
+        AllocationSampler.AssertWithinBudget(allocated, HoverTriggerRerendersBudgetBytes, "four re-renders of a trigger that opens on hover");
+    }
+
+    private static void HoverContent(RenderTreeBuilder builder)
+    {
+        builder.OpenComponent<PopoverTrigger<NoPayload>>(0);
+        builder.AddComponentParameter(1, nameof(PopoverTrigger<NoPayload>.OpenOnHover), true);
+        builder.AddComponentParameter(2, nameof(PopoverTrigger<NoPayload>.ChildContent), (RenderFragment)(b => b.AddContent(0, "Toggle")));
+        builder.CloseComponent();
     }
 
     private static void Content(RenderTreeBuilder builder)

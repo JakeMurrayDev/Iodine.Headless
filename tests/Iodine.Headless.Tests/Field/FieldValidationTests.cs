@@ -172,6 +172,49 @@ public sealed class FieldValidationTests
         Assert.Equal("error", harness.Field.ValidityData.Error);
     }
 
+    // FieldRoot.test.tsx "should debounce validation for field-aware controls" (2026-12-02, untested citations): a
+    // field-aware control (Checkbox.Root) registers its own value and commits a change as CheckableFieldBehavior does,
+    // through the field's change entry point, which waits for the debounce.
+    [Fact(DisplayName = "should debounce validation for field-aware controls")]
+    [Trait("Coverage", "citations-2026-12-02")]
+    [Trait("Requirement", "FFI-FRM-02")]
+    [Trait("Requirement", "FLD-API-06")]
+    public void Should_debounce_validation_for_field_aware_controls()
+    {
+        List<object?> validated = [];
+        FieldHarness harness = new(ValidationMode.OnChange, Sync(args =>
+        {
+            validated.Add(args.Value);
+            return args.Value is true ? "error" : null;
+        }), debounce: 100);
+        bool isChecked = false;
+        object box = new();
+        harness.Field.RegisterControl(box, new FieldControlRegistration("box", null, false, () => isChecked, "box", null));
+
+        isChecked = true;
+        using (FieldRootContext.BatchScope batch = harness.Field.Batch())
+        {
+            harness.Field.SetFilled(true);
+            harness.Field.ClearErrors();
+            harness.Field.SetDirty(true);
+            harness.Field.Validation.Change(true);
+        }
+
+        Assert.Empty(validated);
+        Assert.False(harness.AriaInvalid);
+
+        harness.Clock.Advance(TimeSpan.FromMilliseconds(99));
+
+        Assert.Empty(validated);
+        Assert.False(harness.AriaInvalid);
+
+        harness.Clock.Advance(TimeSpan.FromMilliseconds(1));
+
+        Assert.Equal([true], validated);
+        Assert.True(harness.AriaInvalid);
+        Assert.Equal("error", harness.Field.ValidityData.Error);
+    }
+
     [Fact(DisplayName = "drops a pending debounced validation when the control unmounts")]
     [Trait("Requirement", "FFI-FRM-15")]
     [Trait("Requirement", "FLD-FRM-04")]

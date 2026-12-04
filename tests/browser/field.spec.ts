@@ -1,5 +1,5 @@
 import { type Locator } from '@playwright/test';
-import { test, expect, fixtureUrl, Fixture, gotoFixture, type Page, type RenderMode } from './helpers';
+import { test, expect, fixtureUrl, Fixture, gateCircuit, gotoFixture, type Page, type RenderMode } from './helpers';
 import { gotoPopupFixture, openChanges, settle as settlePopup } from './suites/popupFixture';
 
 // The [L4] rows of docs/architecture/field-and-form-infrastructure.md (FFI) and docs/components/field.md (FLD): the titles
@@ -18,7 +18,8 @@ type FixtureName =
   | 'field-edit-form'
   | 'field-error'
   | 'field-custom-validity'
-  | 'field-form';
+  | 'field-form'
+  | 'field-null-dirty';
 
 /** Opens a Field fixture and waits until every control and label has the form module attached. */
 async function gotoField(page: Page, mode: RenderMode, name: FixtureName, query = ''): Promise<Locator> {
@@ -228,6 +229,133 @@ test.describe('Field', () => {
       await expect(control).toHaveAttribute('data-invalid', '');
       await expect(control).toHaveAttribute('aria-invalid', 'true');
     });
+
+    // FLD-EVT-06, FFI-FRM-03 (ADR 05 Amendments 2026-12-03): Base UI validates a controlled value's change after its commit,
+    // before a later blur, and commits in the blur, so the commit's verdict stands. The port validates the change after the
+    // render that shows the consumer's value, a round trip after the input on Server, so a blur inside that round trip
+    // committed first and the late change's revalidate pass cleared the commit's error. Server-only bug: on WebAssembly the
+    // consumer's render and its after-render run inside the input event.
+    test('port: a controlled edit and a blur right after it keep the blur commit\'s error', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+      const fixture = await gotoField(page, mode, 'field-validation');
+      const scope = fixture.locator('[data-case="controlled-blur"]');
+      const control = scope.locator('[data-testid="control"]');
+      await control.focus();
+
+      await scope.evaluate((element) => {
+        const typed = element.querySelector<HTMLInputElement>('[data-testid="control"]')!;
+        typed.value = 'bad';
+        typed.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'bad' }));
+        element.querySelector<HTMLElement>('[data-after]')!.focus();
+      });
+
+      await expect(control).toHaveValue('bad');
+      await expect(control).toHaveAttribute('aria-invalid', 'true');
+      await expect(scope.locator('[data-testid="error"]')).toHaveText('custom error');
+    });
+  });
+
+  // FLD-FRM-17 with FLD-EVT-06 (ADR 05 Amendments 2026-12-03): the consumer's blur handler trims the typed " ab " while the
+  // typed value's change validation is still on its way (on Server it starts after the render that shows the value, a round
+  // trip after the input). Base UI validates " ab " in the input, commits " ab " at the blur, then validates the trimmed
+  // "ab" once more, so the verdict is the trimmed value's: "too short". Coverage: green on the base and with the commit's wait
+  // removed, on both modes, since the trimmed value's recommit runs last either way; the title guards that the wait (which
+  // here runs the recommit at once) keeps it so.
+  test('port: a controlled edit the blur handler normalizes right after it ends on the normalized value\'s verdict', { tag: '@coverage' }, async ({ page, mode }) => {
+    const fixture = await gotoField(page, mode, 'field-validation');
+    const scope = fixture.locator('[data-case="controlled-normalize"]');
+    const control = scope.locator('[data-testid="control"]');
+    await control.focus();
+
+    await scope.evaluate((element) => {
+      const typed = element.querySelector<HTMLInputElement>('[data-testid="control"]')!;
+      typed.value = ' ab ';
+      typed.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: ' ab ' }));
+      element.querySelector<HTMLElement>('[data-after]')!.focus();
+    });
+
+    await expect(control).toHaveValue('ab');
+    await expect(control).toHaveAttribute('aria-invalid', 'true');
+    await expect(scope.locator('[data-testid="error"]')).toHaveText('too short');
+  });
+
+  // FLD-FRM-17, FFI-FRM-05 (the final review of ADR 05 Amendments 2026-12-03, items 2 and 4; ADR 04 Amendments 2026-12-03):
+  // the user types "a", the consumer stores "A", which fails pattern [a-z]*, and the user blurs before the rewrite reaches
+  // the input, so the blur's commit waits for the state of "A". The circuit delivers the rewrite (whose own sync reports the
+  // input showing "A"), then holds the blur's refresh while the user refocuses and clears the input; when the refresh
+  // arrives the input shows "", so the module also reads the state of "A" from a detached copy. Base UI: commit("A") fails
+  // the pattern; the clear finds the field invalid and the value missing, so it commits "": required.
+  // Server-only: on WebAssembly C# renders the rewrite before the blur, so the title passes there on the base as well.
+  test('port: a rewrite that fails the pattern, a blur, a refocus and a clear before the blur\'s refresh end required', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    const gate = await gateCircuit(page);
+    const fixture = await gotoField(page, mode, 'field-validation');
+    const scope = fixture.locator('[data-case="controlled-rewrite"]');
+    const control = scope.locator('[data-testid="control"]');
+    await control.focus();
+
+    if (mode === 'server') {
+      gate.hold();
+    }
+    await control.press('a');
+    await scope.locator('[data-after]').focus();
+    if (mode === 'server') {
+      // The control's two updates: the rewrite's (a rollback of the edit, which writes "A") and the blur's refresh. The
+      // rewrite and everything before the refresh reach the page; the refresh stays held.
+      const update = (text: string) => text.includes('reportEvents');
+      await gate.held(update, 2);
+      await gate.release(update, 2);
+      await expect(control).toHaveValue('A');
+    }
+    await control.focus();
+    await control.press('End');
+    await control.press('Backspace');
+    if (mode === 'server') {
+      await gate.release();
+    }
+
+    await expect(control).toHaveValue('');
+    await expect(control).toHaveAttribute('aria-invalid', 'true');
+    await expect(scope.locator('[data-testid="missing"]')).toHaveText('required');
+    await expect(scope.locator('[data-testid="pattern"]')).toHaveCount(0);
+  });
+
+  // FLD-FRM-17, FFI-FRM-32 (the gap found with the final review of ADR 05 Amendments 2026-12-03, fixed by the coordinator's
+  // decision): the user types "abc" and blurs; the consumer's blur handler stores "ABC", which fails pattern [a-z]*. The
+  // circuit holds everything the server sends from the blur, so the user refocuses and clears the input before the render
+  // of "ABC" comes back; that render's update then asks the module for the state of "ABC", which the input no longer shows,
+  // and the module reads it from a detached copy. Base UI: commit("abc") passes; the microtask's commit("ABC") fails the
+  // pattern; the clear finds the field invalid and the value missing, so it commits "": required.
+  // Server-only: on WebAssembly the normalization renders before the user's next event, so the title passes there on the
+  // base as well.
+  test('port: a blur handler\'s normalization, a refocus and a clear inside the blur\'s round trip end required', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    const gate = await gateCircuit(page);
+    const fixture = await gotoField(page, mode, 'field-validation');
+    const scope = fixture.locator('[data-case="controlled-blur-upper"]');
+    const control = scope.locator('[data-testid="control"]');
+    await control.focus();
+    await control.pressSequentially('abc');
+    await settle(fixture);
+
+    if (mode === 'server') {
+      gate.hold();
+    }
+    await scope.locator('[data-after]').focus();
+    if (mode === 'server') {
+      // The server answered the blur (its render of "ABC" among the held messages).
+      await gate.held(() => true);
+    }
+    // One edit clears it, as Base UI's input would have been cleared from "ABC" (removing a character at a time would pass
+    // through values whose revalidate pass publishes valid, FFI-FRM-05).
+    await control.focus();
+    await control.press('ControlOrMeta+a');
+    await control.press('Backspace');
+    if (mode === 'server') {
+      await gate.release();
+    }
+
+    await expect(control).toHaveValue('');
+    await expect(control).toHaveAttribute('aria-invalid', 'true');
+    await expect(scope.locator('[data-testid="missing"]')).toHaveText('required');
+    await expect(scope.locator('[data-testid="pattern"]')).toHaveCount(0);
   });
 
   test.describe('custom validity ownership', () => {
@@ -343,6 +471,24 @@ test.describe('Field', () => {
       await expect(scope.locator('[data-testid="error"]')).toHaveCount(0);
     });
 
+    // FFI-FRM-08..10 (useFieldValidation.ts:167-173, the field and form audit's F15): a failing commit installs the field's own
+    // message, so a message a script put in its place is displaced again by the next failing change.
+    test('port: installs its own message again over one set outside the field when it fails again', async ({ page, mode }) => {
+      const fixture = await gotoField(page, mode, 'field-custom-validity');
+      const scope = fixture.locator('[data-case="reinstalls"]');
+      const control = scope.locator('[data-testid="control"]');
+
+      await control.fill('a');
+      await expect.poll(() => validationMessage(control)).toBe('custom error');
+      await setCustomValidity(control, 'external error');
+
+      await control.fill('ab');
+      await expect(scope.locator('[data-testid="error"]')).toHaveText('custom error');
+      await settle(fixture);
+
+      expect(await validationMessage(control)).toBe('custom error');
+    });
+
     test('restores a message its own one displaced', async ({ page, mode }) => {
       const fixture = await gotoField(page, mode, 'field-custom-validity');
       const scope = fixture.locator('[data-case="restores"]');
@@ -388,6 +534,26 @@ test.describe('Field', () => {
 
       await scope.getByRole('button', { name: 'submit' }).click();
       await expect(scope).toHaveAttribute('data-form-submits', '1');
+    });
+
+    // FFI-FRM-09 (2026-12-02): the field's own message moves off the first radio when another input of the field holds a
+    // message set outside it, and that message is the field's error.
+    test('keeps a message set outside the field on another input of the same field', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await gotoField(page, mode, 'field-custom-validity');
+      const scope = fixture.locator('[data-case="radio-other-input"]');
+      const cats = scope.locator('input[type="radio"]').nth(0);
+      const dogs = scope.locator('input[type="radio"]').nth(1);
+
+      await scope.getByRole('button', { name: 'validate' }).click();
+      await expect.poll(() => validationMessage(cats)).toBe('custom error');
+
+      await setCustomValidity(dogs, 'external error');
+      await scope.locator('[data-testid="dogs"]').click();
+
+      await expect.poll(() => validationMessage(cats)).toBe('');
+      expect(await validationMessage(dogs)).toBe('external error');
+      await expect(scope).toHaveAttribute('data-custom-error', 'true');
+      await expect(scope).toHaveAttribute('data-errors', 'external error');
     });
 
     test('does not write its own message to a barred control', async ({ page, mode }) => {
@@ -483,6 +649,37 @@ test.describe('Field', () => {
 
       await expect(plain).toHaveValue('second');
       expect(await plain.evaluate((input) => (input as HTMLInputElement).defaultValue)).toBe('');
+    });
+  });
+
+  // FFI-STA-04, FFI-STA-05 (FieldRoot.test.tsx; the field and form audit's F9): a control whose initial value is null is
+  // pristine again when it returns to null.
+  test.describe('[data-dirty] with a null initial value', () => {
+    test('should clear [data-dirty] when a null-valued control returns to its empty initial value', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await gotoField(page, mode, 'field-null-dirty');
+      const scope = fixture.locator('[data-case="number"]');
+      const root = scope.getByTestId('root');
+      const control = scope.getByTestId('control');
+      await expect(root).not.toHaveAttribute('data-dirty');
+
+      await control.fill('5');
+      await expect(root).toHaveAttribute('data-dirty', '');
+
+      await control.fill('');
+      await expect(root).not.toHaveAttribute('data-dirty');
+    });
+
+    test('should clear [data-dirty] when a Select returns to its null initial value', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await gotoField(page, mode, 'field-null-dirty');
+      const scope = fixture.locator('[data-case="select"]');
+      const root = scope.getByTestId('root');
+      await expect(root).not.toHaveAttribute('data-dirty');
+
+      await scope.getByText('set', { exact: true }).click();
+      await expect(root).toHaveAttribute('data-dirty', '');
+
+      await scope.getByText('clear', { exact: true }).click();
+      await expect(root).not.toHaveAttribute('data-dirty');
     });
   });
 
@@ -752,6 +949,24 @@ test.describe('Field', () => {
       await expect(scope).toHaveAttribute('data-submits', '2');
     });
 
+    // FFI-FRM-17 (2026-12-02): a CheckboxGroup's boxes register through their Field.Items; once the field's name is
+    // removed the group's value has no key, so the submission is empty. The clicks follow each other with no barrier.
+    test('excludes registration-gated controls from onFormSubmit when their field name is removed', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await gotoField(page, mode, 'field-form');
+      const scope = fixture.locator('[data-case="registration-gated"]');
+
+      await scope.getByRole('button', { name: 'submit' }).click();
+
+      await expect(scope).toHaveAttribute('data-submits', '1');
+      await expect(scope).toHaveAttribute('data-values', 'fruits=apple');
+
+      await scope.getByRole('button', { name: 'Clear name' }).click();
+      await scope.getByRole('button', { name: 'submit' }).click();
+
+      await expect(scope).toHaveAttribute('data-submits', '2');
+      await expect(scope).toHaveAttribute('data-values', '');
+    });
+
     test('uses the Field.Control name for form submission and form validation values', async ({ page, mode }) => {
       const fixture = await gotoField(page, mode, 'field-form');
       const scope = fixture.locator('[data-case="control-name"]');
@@ -907,9 +1122,159 @@ test.describe('useLabel', () => {
         await settlePopup(fixture);
         expect(await openChanges(fixture)).toEqual([]);
       });
+
+      // FFI-PTR-04 (2026-12-02, untested citations): Blazor renders into the document, so the spec moves the field into an
+      // open shadow root first, as "preserves native label activation inside a shadow root" does; with an outer matching
+      // id an unrelated input in the document carries the trigger's id.
+      for (const outerMatchingId of [false, true]) {
+        test(`focuses the trigger in its shadow root without opening the popup (outer matching ID: ${outerMatchingId})`, { tag: '@coverage' }, async ({ page, mode }) => {
+          const fixture = await gotoPopupFixture(page, mode, fixtureName, label ? { label } : {});
+          await settlePopup(fixture);
+          const host = await moveIntoShadowRoot(fixture, outerMatchingId);
+
+          await host.getByText('Country', { exact: true }).click();
+
+          const state = await host.evaluate((element) => {
+            const trigger = element.shadowRoot!.querySelector('[role="combobox"]');
+            return {
+              shadowActive: element.shadowRoot!.activeElement === trigger,
+              documentActive: document.activeElement === element,
+              expanded: trigger?.getAttribute('aria-expanded') ?? null,
+            };
+          });
+          expect(state).toEqual({ shadowActive: true, documentActive: true, expanded: 'false' });
+          await settlePopup(fixture);
+          expect(await openChanges(fixture)).toEqual([]);
+        });
+      }
     });
   }
+
+  // FFI-PTR-04, FFI-ALG-08 (2026-12-02): a Combobox without a Field (`?field=none`), its label moved into a shadow root.
+  test('focuses a control in the light DOM from a label in a shadow root', { tag: '@coverage' }, async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'combobox-use-label', { field: 'none' });
+    // Every attach of the first render lands before the spec moves the parts.
+    await settlePopup(fixture);
+    await fixture.getByText('Country', { exact: true }).evaluate((label) => {
+      const host = document.createElement('div');
+      host.setAttribute('data-label-host', '');
+      label.parentElement!.appendChild(host);
+      const container = document.createElement('div');
+      const shadowRoot = host.attachShadow({ mode: 'open' });
+      shadowRoot.appendChild(container);
+      // Registered as the portal module registers a shadow root it moves nodes into (ADR 04 Amendments 2026-10-28).
+      (((globalThis as unknown as Record<symbol, Map<Node, number> | undefined>)[Symbol.for('iodine.shadowRoots')] ??= new Map()).set(shadowRoot, 1));
+      container.appendChild(label);
+    });
+
+    await page.locator('[data-label-host]').getByText('Country', { exact: true }).click();
+
+    await expect(page.getByRole('combobox')).toBeFocused();
+  });
+
+  test('focuses a control in an ancestor shadow root from a label in a nested shadow root', { tag: '@coverage' }, async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'combobox-use-label', { field: 'none' });
+    // Every attach of the first render lands before the spec moves the parts.
+    await settlePopup(fixture);
+    const trigger = page.getByRole('combobox');
+    await fixture.getByText('Country', { exact: true }).evaluate((label, triggerId) => {
+      const trigger = document.getElementById(triggerId)!;
+      const outerHost = document.createElement('div');
+      outerHost.setAttribute('data-outer-host', '');
+      const outerShadowRoot = outerHost.attachShadow({ mode: 'open' });
+      const outerContainer = document.createElement('div');
+      const innerHost = document.createElement('div');
+      const innerContainer = document.createElement('div');
+      const innerShadowRoot = innerHost.attachShadow({ mode: 'open' });
+      innerShadowRoot.appendChild(innerContainer);
+      outerShadowRoot.append(outerContainer, innerHost);
+      // Registered as the portal module registers a shadow root it moves nodes into (ADR 04 Amendments 2026-10-28).
+      const roots = (globalThis as unknown as Record<symbol, Map<Node, number> | undefined>)[Symbol.for('iodine.shadowRoots')] ??= new Map();
+      roots.set(outerShadowRoot, 1);
+      roots.set(innerShadowRoot, 1);
+      label.parentElement!.appendChild(outerHost);
+      innerContainer.appendChild(label);
+      outerContainer.appendChild(trigger);
+    }, await trigger.getAttribute('id') ?? 'country');
+
+    await page.locator('[data-outer-host]').getByText('Country', { exact: true }).click();
+
+    const focused = await page.locator('[data-outer-host]').evaluate((host) => {
+      const active = host.shadowRoot!.activeElement;
+      return active?.getAttribute('role') === 'combobox' && active === host.shadowRoot!.querySelector('[role="combobox"]');
+    });
+    expect(focused).toBe(true);
+  });
+
+  // FFI-PTR-01 (2026-12-02): Base UI renders into a container that is not in the document. A Blazor root renders into
+  // the document, so the spec takes the rendered field out of it before the label's click.
+  test('does not throw when a label is clicked in a detached React root', { tag: '@coverage' }, async ({ page, mode }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const fixture = await gotoPopupFixture(page, mode, 'select-use-label', { label: 'field' });
+    // Every attach of the first render lands before the spec moves the parts.
+    await settlePopup(fixture);
+
+    const windowErrors = await fixture.getByText('Country', { exact: true }).evaluate(async (label) => {
+      const trigger = document.querySelector('[role="combobox"]')!;
+      let root: Element = label;
+      while (!root.contains(trigger)) {
+        root = root.parentElement!;
+      }
+      root.remove();
+      const caught: string[] = [];
+      const handleError = (event: ErrorEvent) => {
+        event.preventDefault();
+        caught.push(event.message);
+      };
+      window.addEventListener('error', handleError);
+      try {
+        (label as HTMLElement).click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      } finally {
+        window.removeEventListener('error', handleError);
+      }
+      return caught;
+    });
+    await settlePopup(fixture);
+
+    expect(windowErrors).toEqual([]);
+    expect(errors).toEqual([]);
+  });
 });
+
+/**
+ * Moves the element that holds both the label "Country" and the trigger into an open shadow root whose host takes its
+ * place; with `outerMatchingId`, an unrelated input with the trigger's id goes before the host, in the document.
+ */
+async function moveIntoShadowRoot(fixture: Locator, outerMatchingId: boolean): Promise<Locator> {
+  await fixture.getByText('Country', { exact: true }).evaluate((label, outer) => {
+    const trigger = document.querySelector('[role="combobox"]')!;
+    let root: Element = label;
+    while (!root.contains(trigger)) {
+      root = root.parentElement!;
+    }
+    const host = document.createElement('div');
+    host.setAttribute('data-shadow-host-of', 'use-label');
+    root.parentElement!.insertBefore(host, root);
+    if (outer) {
+      const input = document.createElement('input');
+      input.id = trigger.id;
+      input.setAttribute('aria-label', 'Unrelated control');
+      host.parentElement!.insertBefore(input, host);
+    }
+    const container = document.createElement('div');
+    const shadowRoot = host.attachShadow({ mode: 'open' });
+    shadowRoot.appendChild(container);
+    // Blazor resolves an element reference in the document only; the port resolves one inside a shadow root the portal
+    // module registered (ADR 04 Amendments 2026-10-28), the one way it places parts in a shadow root. The spec's move
+    // stands in for Base UI's portal into the shadow root, so it registers the root the same way, and a part that mounts
+    // after the move (the Select's popup, on the trigger's first focus) attaches as it would there.
+    (((globalThis as unknown as Record<symbol, Map<Node, number> | undefined>)[Symbol.for('iodine.shadowRoots')] ??= new Map()).set(shadowRoot, 1));
+    container.appendChild(root);
+  }, outerMatchingId);
+  return fixture.page().locator('[data-shadow-host-of="use-label"]');
+}
 
 // FieldRoot.test.tsx's Select title (M5 track 9, final review B2), on the prerendered `field-select-prerender` fixture. Base
 // UI reads the server markup, hydrates and toggles; here the static response is the server markup and the page is the
@@ -936,5 +1301,34 @@ test.describe('<Field.Root />', () => {
 
     await fixture.getByRole('button', { name: 'Toggle' }).click();
     await expect(fixture.getByTestId('checkbox')).toHaveAttribute('aria-labelledby', labelId!);
+  });
+
+  // FLD-EDGE-09 (the field and form audit's F9): with no label, the static response carries no association.
+  test('does not set `aria-labelledby` during SSR when Field.Label is absent', { tag: '@coverage' }, async ({ page, mode }) => {
+    const html = await (await page.request.get(fixtureUrl(mode, 'field-label-prerender'))).text();
+    const absent = html.slice(html.indexOf('data-case="absent"'), html.indexOf('data-case="removed"'));
+    const triggerTag = absent.match(/<[a-z]+[^>]*data-testid="trigger"[^>]*>/)?.[0];
+
+    expect(triggerTag).toBeTruthy();
+    expect(triggerTag).not.toContain('aria-labelledby');
+  });
+
+  // FLD-ARIA-01, FLD-ARIA-06 (the field and form audit's F9), read as the title above it (issue 227's deviation): the static
+  // response already carries the association to the present label; once the label is removed, so is the reference.
+  test('removes `aria-labelledby` when Field.Label is removed after hydration', { tag: '@coverage' }, async ({ page, mode }) => {
+    const html = await (await page.request.get(fixtureUrl(mode, 'field-label-prerender'))).text();
+    const removed = html.slice(html.indexOf('data-case="removed"'));
+    const labelId = removed.match(/<div[^>]*data-testid="label"[^>]*>/)?.[0].match(/ id="([^"]+)"/)?.[1];
+    expect(labelId).toBeTruthy();
+    expect(removed.match(/<[a-z]+[^>]*data-testid="trigger"[^>]*>/)?.[0]).toContain(`aria-labelledby="${labelId}"`);
+
+    const fixture = await gotoFixture(page, mode, 'field-label-prerender');
+    const scope = fixture.locator('[data-case="removed"]');
+    await expect(scope.getByTestId('trigger')).toHaveAttribute('aria-labelledby', labelId!);
+
+    await scope.getByRole('button', { name: 'Remove Label' }).click();
+
+    await expect(scope.getByTestId('label')).toHaveCount(0);
+    await expect(scope.getByTestId('trigger')).not.toHaveAttribute('aria-labelledby');
   });
 });

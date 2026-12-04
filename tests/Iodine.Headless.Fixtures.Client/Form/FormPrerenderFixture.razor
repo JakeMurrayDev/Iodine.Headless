@@ -1,0 +1,16 @@
+@namespace Iodine.Headless.Fixtures.Client.FormFixtures
+@using Iodine.Headless
+
+@*
+    The `form-prerender` fixture (tests/browser/form.spec.ts), prerendered (the field and form audit's F6): a Form with no
+    `method` or `action` around a named control and a submit button. Before the runtime takes over, the page is the static
+    response; a native submission of it would navigate to `?name=…` with no validation (`novalidate`, no form module yet).
+*@
+<FixtureContainer Name="form-prerender">
+    <Form data-testid="form">
+        <FieldRoot Name="name">
+            <FieldControl data-testid="name" required />
+        </FieldRoot>
+        <button type="submit">Submit</button>
+    </Form>
+</FixtureContainer>

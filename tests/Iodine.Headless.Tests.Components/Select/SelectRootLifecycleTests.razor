@@ -849,6 +849,46 @@
         Assert.False(StoreOf<string>(cut).State.ScrollDownArrowVisible);
     }
 
+    // The pre-release audit's popup F3, every consumer of the transitions module's completion (ADR 04 Amendments
+    // 2026-12-03): on Server the first exit's end can reach C# after C# applied a second open change and a third, whose
+    // batches the page had not applied when it reported. The revisions are the arrow's count of visibility changes: the
+    // module stamps the last count it received plus the changes it applied since.
+    [Fact(DisplayName = "port: an exit completion that a second scroll and a second end overtook keeps the scroll arrow until the second exit ends")]
+    [Trait("Requirement", "SEL-ANI-07")]
+    [Trait("Requirement", "TRN-ANI-18")]
+    public async Task An_exit_completion_that_a_second_scroll_and_a_second_end_overtook_keeps_the_scroll_arrow()
+    {
+        BunitJSModuleInterop transitions = ReportFailureProbes.RecordTransitions(JSInterop);
+        cut = RenderSelect(@<SelectRoot TValue="string">
+            <SelectTrigger>Open</SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner AlignItemWithTrigger="false">
+                    <SelectPopup>
+                        <SelectScrollUpArrow data-testid="up" />
+                        <SelectList>
+                            <SelectItem Value="@("one")">One</SelectItem>
+                            <SelectItem Value="@("two")">Two</SelectItem>
+                        </SelectList>
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+        await OpenAsync(cut);
+        SelectTwin select = SelectTwinOf("\"part\":\"positioner\"")!;
+        await cut.InvokeAsync(() => select.OnArrowsChange("""{"up":true,"down":false}"""));
+        await cut.InvokeAsync(() => select.OnArrowsChange("""{"up":false,"down":false}"""));
+        await cut.InvokeAsync(() => select.OnArrowsChange("""{"up":true,"down":false}"""));
+        await cut.InvokeAsync(() => select.OnArrowsChange("""{"up":false,"down":false}"""));
+        TransitionsTwin twin = await cut.InvokeAsync(() => TransitionsProbes.TwinWhere(transitions, json => json.Contains("\"openSelector\":\"[data-visible]\"", StringComparison.Ordinal)));
+
+        // The first end's exit: attached at count 1, one change applied since.
+        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":2}"""));
+        Assert.Single(cut.FindAll("[data-testid=up]"));
+
+        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":4}"""));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid=up]")));
+    }
+
     // The Tab press, the real focus and the module-written `tabindex="0"` of the focused option are L4; C# renders the
     // options with `tabindex="-1"` and the popup open or closed.
     [Fact(DisplayName = "does not leave a tabbable option while closed and kept mounted after tabbing out")]

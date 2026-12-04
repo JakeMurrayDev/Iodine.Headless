@@ -1,0 +1,17 @@
+@namespace Iodine.Headless.Tests.Components
+@*
+    useToastManager.test.tsx's "keeps multiple providers isolated when one provider updates": two providers with no manager
+    of their own, each with its ProviderContents. `Manager` (a port title) passes one manager to both.
+*@
+
+<ToastProvider TData="NoPayload" Manager="Manager">
+    <ToastProviderContents Label="first" Title="First toast" />
+</ToastProvider>
+<ToastProvider TData="NoPayload" Manager="Manager">
+    <ToastProviderContents Label="second" Title="Second toast" />
+</ToastProvider>
+
+@code {
+    [Parameter]
+    public ToastManager<NoPayload>? Manager { get; set; }
+}

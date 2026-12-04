@@ -1,7 +1,8 @@
 @namespace Iodine.Headless.Tests.Components
 @* MenuFilterRoot.test.tsx's "closes the submenu when the query filters out its trigger" tree (MNU-STA-25): a filterable
    menu whose list holds Rename and an open filterable submenu (trigger "Move to folder", whose list holds Documents).
-   `OnSubmenuOpenChange` receives the submenu's open requests; `CancelSubmenuClose` cancels its closes. *@
+   `OnSubmenuOpenChange` receives the submenu's open requests; `CancelSubmenuClose` cancels its closes. `Isolated` renders
+   the submenu behind a parameterless component instead (`MenuFilterIsolatedSubmenu`, no recorded requests). *@
 <MenuFilterProvider>
     <MenuRoot TPayload="NoPayload" DefaultOpen="true">
         <MenuTrigger TPayload="NoPayload">Actions</MenuTrigger>
@@ -11,6 +12,12 @@
                     <MenuInput aria-label="Filter actions" />
                     <MenuList>
                         <MenuItem>Rename</MenuItem>
+                        @if (Isolated)
+                        {
+                            <MenuFilterIsolatedSubmenu />
+                        }
+                        else
+                        {
                         <MenuFilterProvider>
                             <MenuSubmenuRoot DefaultOpen="true" OnOpenChange="OnSubmenuOpen">
                                 <MenuSubmenuTrigger Delay="0">Move to folder</MenuSubmenuTrigger>
@@ -26,6 +33,7 @@
                                 </MenuPortal>
                             </MenuSubmenuRoot>
                         </MenuFilterProvider>
+                        }
                     </MenuList>
                 </MenuPopup>
             </MenuPositioner>
@@ -39,6 +47,9 @@
 
     [Parameter]
     public bool CancelSubmenuClose { get; set; }
+
+    [Parameter]
+    public bool Isolated { get; set; }
 
     private void OnSubmenuOpen(ValueChangeEventArgs<bool> args)
     {

@@ -468,6 +468,29 @@ public sealed class ContextMenuTests : BunitContext
             .Where(argument => argument.StartsWith("{\"part\":\"trigger\"", StringComparison.Ordinal));
 
     // The latest positioning options sent for the menu of a session token: the positioner's attach or update naming it.
+    // CTX-STR-07, CTX §16 Q15 as corrected on 2026-12-01 (the ContextMenu and Menubar audit's F1): MenuRoot.tsx:94-122 gives
+    // a context menu inside a menubar the bar as its parent for its first render only; the layout effect of
+    // MenuRoot.tsx:283-294 sets its store's parent to the context menu's own context, which the Positioner and the Popup read
+    // (MenuPositioner.tsx:61, MenuPopup.tsx:60). So it keeps the context-menu placement and modality, its own root id, and
+    // the bar never hears it.
+    [Fact(DisplayName = "port: a context menu inside a menubar stays a context menu and leaves the bar alone")]
+    [Trait("Requirement", "CTX-STR-07")]
+    [Trait("Requirement", "CTX-POS-05")]
+    [Trait("Requirement", "MBR-STA-04")]
+    public void A_context_menu_inside_a_menubar_stays_a_context_menu()
+    {
+        IRenderedComponent<ContextMenuInMenubarHost> cut = Render<ContextMenuInMenubarHost>();
+        ContextMenuRoot root = cut.FindComponent<ContextMenuRoot>().Instance;
+
+        Assert.Equal(MenuParentKind.ContextMenu, root.Store.State.Parent.Kind);
+        Assert.Equal(root.Context.RootId, cut.Find("[data-testid=\"context-popup\"]").GetAttribute("data-rootownerid"));
+        string positioning = PositioningOptions(root.Store.SessionToken);
+        Assert.Contains("\"sideOffset\":-5", positioning, StringComparison.Ordinal);
+        Assert.Contains("\"alignOffset\":2", positioning, StringComparison.Ordinal);
+        Assert.Contains("\"rootBoundary\":\"layoutViewport\"", positioning, StringComparison.Ordinal);
+        Assert.False(cut.Find("[role=\"menubar\"]").HasAttribute("data-has-submenu-open"));
+    }
+
     private string PositioningOptions(string? token) =>
         JSInterop.Invocations
             .SelectMany(invocation => invocation.Arguments.OfType<string>())

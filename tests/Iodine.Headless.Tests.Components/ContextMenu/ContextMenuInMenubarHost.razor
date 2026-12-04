@@ -1,0 +1,23 @@
+@namespace Iodine.Headless.Tests.Components
+@* CTX §16 Q15's tree (menubar.md §16 Q7): a Menubar (`bar`) holding the bar menu File and a context menu open at its first
+   render, whose popup (`context-popup`) holds an item. *@
+<Menubar id="bar">
+    <MenuRoot TPayload="NoPayload">
+        <MenuTrigger TPayload="NoPayload" data-testid="file">File</MenuTrigger>
+        <MenuPortal>
+            <MenuPositioner>
+                <MenuPopup data-testid="file-popup" />
+            </MenuPositioner>
+        </MenuPortal>
+    </MenuRoot>
+    <ContextMenuRoot DefaultOpen="true">
+        <ContextMenuTrigger data-testid="context-trigger">Area</ContextMenuTrigger>
+        <ContextMenuPortal>
+            <ContextMenuPositioner>
+                <ContextMenuPopup data-testid="context-popup">
+                    <ContextMenuItem>Copy</ContextMenuItem>
+                </ContextMenuPopup>
+            </ContextMenuPositioner>
+        </ContextMenuPortal>
+    </ContextMenuRoot>
+</Menubar>

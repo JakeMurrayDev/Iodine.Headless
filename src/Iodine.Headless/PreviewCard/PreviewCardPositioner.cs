@@ -239,6 +239,9 @@ public sealed class PreviewCardPositioner : PartBase<PreviewCardPositionerState>
     internal Task TwinAttached => behavior?.TwinAttached ?? Task.CompletedTask;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
+
+    /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The positioner is placed outside a <see cref="PreviewCardRoot{TPayload}"/> or a <see cref="PreviewCardPortal"/>.</exception>
     protected override void OnInitialized()
     {
@@ -360,7 +363,7 @@ public sealed class PreviewCardPositioner : PartBase<PreviewCardPositionerState>
         }
     }
 
-    private Task RequestAsync(OpenChangeRequest request) => root!.RequestAsync(request);
+    private Task<bool> RequestAsync(OpenChangeRequest request) => root!.RequestAsync(request);
 
     // ADR 16: the options object is rebuilt only when the close delay changes, so an unchanged render sends nothing.
     private InteractionsFloatingOptions HoverFloating(int closeDelay)

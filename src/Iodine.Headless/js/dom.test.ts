@@ -32,6 +32,7 @@ import {
   isShadowRoot,
   markLiveRegion,
   normalizeScrollOffset,
+  observeBackdropInsertions,
   observeIntersection,
   observeResize,
   ownerDocument,
@@ -39,11 +40,13 @@ import {
   ownerWindow,
   platform,
   probeImage,
+  readDefaultLocale,
   valueToPercent,
   type DomOptions,
   type ImageLoadingStatus,
   isElementVisible,
   isHiddenByStyles,
+  cutoutPolygon,
 } from './dom';
 import type { TwinHandle } from './twin';
 import { createFakeTwin } from './test-support/fake-twin';
@@ -79,6 +82,21 @@ function defineSizes(element: HTMLElement, sizes: Partial<Record<'offsetWidth' |
     Object.defineProperty(element, name, { configurable: true, value });
   }
 }
+
+// 2026-12-01 (the audit's AUT F10 and NUM F3): the locale Base UI's undefined `locale` resolves to, which BrowserCulture reads.
+describe('readDefaultLocale', () => {
+  it("port: returns the locale Intl uses when none is given", () => {
+    expect(readDefaultLocale()).toBe(new Intl.NumberFormat().resolvedOptions().locale);
+  });
+
+  it("port: falls back to the navigator's language when Intl cannot answer, and to an empty string", () => {
+    const throwing = { NumberFormat: function NumberFormat() { throw new RangeError('no default locale'); } } as unknown as Pick<typeof Intl, 'NumberFormat'>;
+
+    expect(readDefaultLocale(throwing, { language: 'tr-TR' })).toBe('tr-TR');
+    expect(readDefaultLocale(null, { language: 'cs-CZ' })).toBe('cs-CZ');
+    expect(readDefaultLocale(null, null)).toBe('');
+  });
+});
 
 describe('platform', () => {
   const data = (userAgent: string, platformString: string, maxTouchPoints = 0) => ({ userAgent, platform: platformString, maxTouchPoints });
@@ -1827,3 +1845,92 @@ describe('text-control helpers', () => {
   });
 });
 
+
+// The infrastructure audit's F8 (2026-12-01, ADR 16): the backdrop observer (issue 242, issue 363) watches the whole
+// document, so it must cost nothing once no popup or menu trigger uses it, and a rendered subtree must not be searched once
+// per level. Blazor inserts an element before its children, so each element of a new subtree is its own added node.
+describe('backdrop insertions', () => {
+  function insertNestedChain(depth: number): HTMLElement {
+    const root = document.createElement('div');
+    document.body.appendChild(root);
+    let parent = root;
+    for (let level = 1; level < depth; level += 1) {
+      const child = document.createElement('div');
+      parent.appendChild(child);
+      parent = child;
+    }
+    return parent;
+  }
+
+  it('port: once its last user releases it, the observer searches no inserted node', async () => {
+    const release = observeBackdropInsertions(document);
+    release();
+    const search = vi.spyOn(Element.prototype, 'querySelector');
+    const searchAll = vi.spyOn(Element.prototype, 'querySelectorAll');
+
+    insertNestedChain(1000);
+    await Promise.resolve();
+
+    expect(search).not.toHaveBeenCalled();
+    expect(searchAll).not.toHaveBeenCalled();
+  });
+
+  it('port: a subtree inserted one element at a time is searched once, at its root', async () => {
+    const release = observeBackdropInsertions(document);
+    const search = vi.spyOn(Element.prototype, 'querySelector');
+    const searchAll = vi.spyOn(Element.prototype, 'querySelectorAll');
+
+    insertNestedChain(1000);
+    await Promise.resolve();
+
+    expect(search.mock.calls.length + searchAll.mock.calls.length).toBeLessThanOrEqual(1);
+    release();
+  });
+
+  // A guard of the cut the base already made (a coverage title; the release is called only where it exists): red with a
+  // planted fault that checks the batch's added roots alone.
+  it('port: a backdrop at the bottom of a subtree inserted one element at a time, or inside a moved subtree, is cut', { tags: ['coverage'] }, async () => {
+    const release: unknown = observeBackdropInsertions(document);
+    const trigger = createElementWithRect({ x: 10, y: 20, width: 30, height: 40 });
+    trigger.id = 'cutout-target';
+    document.body.appendChild(trigger);
+
+    const deep = insertNestedChain(50);
+    const nested = document.createElement('div');
+    nested.setAttribute('data-iodine-cutout', 'cutout-target');
+    deep.appendChild(nested);
+
+    const moved = document.createElement('section');
+    const inner = document.createElement('div');
+    const movedBackdrop = document.createElement('div');
+    movedBackdrop.setAttribute('data-iodine-cutout', 'cutout-target');
+    inner.appendChild(movedBackdrop);
+    moved.appendChild(inner);
+    deep.appendChild(moved);
+    await Promise.resolve();
+
+    const cut = cutoutPolygon({ left: 10, top: 20, right: 40, bottom: 60 });
+    expect(nested.style.clipPath).toBe(cut);
+    expect(movedBackdrop.style.clipPath).toBe(cut);
+    if (typeof release === 'function') {
+      release();
+    }
+  });
+
+  it('port: the observer stays while any user holds it, and a release is idempotent', async () => {
+    const first = observeBackdropInsertions(document);
+    const second = observeBackdropInsertions(document);
+    first();
+    first();
+    const trigger = createElementWithRect({ x: 1, y: 2, width: 3, height: 4 });
+    trigger.id = 'held-target';
+    document.body.appendChild(trigger);
+    const backdrop = document.createElement('div');
+    backdrop.setAttribute('data-iodine-cutout', 'held-target');
+    document.body.appendChild(backdrop);
+    await Promise.resolve();
+    second();
+
+    expect(backdrop.style.clipPath).toBe(cutoutPolygon({ left: 1, top: 2, right: 4, bottom: 6 }));
+  });
+});

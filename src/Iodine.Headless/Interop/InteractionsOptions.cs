@@ -77,6 +77,17 @@ internal sealed record InteractionsSessionOptions
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int Answered { get; init; }
 
+    // ADR 04 Amendments 2026-12-01 (the effective open state): the module counts a trigger's request in flight until C# has
+    // run it. The answer is a high-water mark, so two answers sent in one update lose no number, and the update that carries it
+    // carries the commit's relay when the request committed one.
+    /// <summary>Gets the number of the last trigger request the popup ran, committed or not.</summary>
+    /// <value>
+    /// The highest <see cref="InteractionsRequest.Request"/> or <see cref="InteractionsPress.Request"/> the popup's store has
+    /// run, every lower number included; the default 0 is not sent.
+    /// </value>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int Ran { get; init; }
+
     /// <summary>Gets the dismissal configuration.</summary>
     /// <value>The configuration, or <see langword="null"/> when nothing dismisses the popup.</value>
     public InteractionsDismissOptions? Dismiss { get; init; }
@@ -124,6 +135,16 @@ internal sealed record InteractionsDismissOptions
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Topmost { get; init; }
 
+    // DLG-KEY-04 (useDialogRoot.ts:28,84; ADR 04 Amendments 2026-12-02).
+    /// <summary>Gets a value indicating whether <see cref="EscapeKey"/> is <see langword="false"/> only as a dialog's topmost gate, its open nested dialogs.</summary>
+    /// <value>
+    /// <see langword="true"/> while a dialog has open nested dialogs: the module keeps its Escape listener and lifts the gate
+    /// once every popup nested in it has a close in flight, before this record's next update; the default
+    /// <see langword="false"/> is not sent.
+    /// </value>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool NestedEscapeGate { get; init; }
+
     // M5 track 2 (ADR 04 Amendments 2026-11-03 (7)): NavigationMenu's cross-menu outside press (NavigationMenuList.tsx:54-65),
     // a branch of FLT-DIS-09.
     /// <summary>Gets the selector of the elements a press inside which is not outside the popup.</summary>
@@ -152,13 +173,14 @@ internal sealed record InteractionsDismissOptions
         && PrimaryButtonOnly == other.PrimaryButtonOnly
         && SingleTouch == other.SingleTouch
         && Topmost == other.Topmost
+        && NestedEscapeGate == other.NestedEscapeGate
         && string.Equals(OutsidePressExemptSelector, other.OutsidePressExemptSelector, StringComparison.Ordinal)
         && OutsidePressGrace == other.OutsidePressGrace
         && (ReferenceEquals(OutsidePressExemptIds, other.OutsidePressExemptIds) || (OutsidePressExemptIds is not null && other.OutsidePressExemptIds is not null && OutsidePressExemptIds.SequenceEqual(other.OutsidePressExemptIds, StringComparer.Ordinal)))
         && (ReferenceEquals(OwnBackdropIds, other.OwnBackdropIds) || (OwnBackdropIds is not null && other.OwnBackdropIds is not null && OwnBackdropIds.SequenceEqual(other.OwnBackdropIds, StringComparer.Ordinal)));
 
     /// <inheritdoc />
-    public override int GetHashCode() => HashCode.Combine(EscapeKey, OutsidePress, OutsidePressEvent, BubblesEscapeKey, BubblesOutsidePress, PrimaryButtonOnly, SingleTouch, HashCode.Combine(Topmost, OutsidePressExemptSelector, OutsidePressGrace));
+    public override int GetHashCode() => HashCode.Combine(EscapeKey, OutsidePress, OutsidePressEvent, BubblesEscapeKey, BubblesOutsidePress, PrimaryButtonOnly, SingleTouch, HashCode.Combine(Topmost, NestedEscapeGate, OutsidePressExemptSelector, OutsidePressGrace));
 }
 
 /// <summary>The press type an outside press is read as: <c>intentional</c> (a click whose press began inside the open popup's lifetime) or <c>sloppy</c> (the press itself).</summary>
@@ -250,6 +272,16 @@ internal sealed record InteractionsClickOptions
     /// <summary>Gets a value indicating whether a repeated press closes the popup.</summary>
     /// <value><see langword="false"/> to keep it open; <see langword="null"/>, the default, toggles.</value>
     public bool? Toggle { get; init; }
+
+    // NAV-PTR-05, NAV-PTR-07 (ADR 04 Amendments 2026-12-02): NavigationMenuTrigger.tsx's `toggle: isActiveItem`, decided in the
+    // browser, which knows the switch it just requested before C# has answered it.
+    /// <summary>Gets a value indicating whether a repeated press closes only on the session's active trigger, which the module reads as the press begins.</summary>
+    /// <value>
+    /// <see langword="true"/> for a navigation menu's trigger, whose <see cref="Toggle"/> is then not read; the default
+    /// <see langword="false"/> is not sent.
+    /// </value>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ToggleActive { get; init; }
 
     /// <summary>Gets a value indicating whether strictly mouse-like presses are ignored.</summary>
     /// <value><see langword="true"/> to ignore them; the default <see langword="false"/> is not sent.</value>

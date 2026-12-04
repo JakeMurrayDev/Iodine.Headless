@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using Bunit;
+using Iodine.Headless.Interop;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.Web;
@@ -8,6 +9,7 @@ using Microsoft.AspNetCore.Components.Web.HtmlRendering;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.JSInterop;
 
 // Family tests use the project's root namespace.
 namespace Iodine.Headless.Tests.Components;
@@ -203,6 +205,45 @@ public sealed class ComboboxCreateItemsIntegrationTests : IDisposable
 
         Assert.Equal("Carol", cut.InputText());
         Assert.Equal([s_users[2]], labelled.Distinct());
+    }
+
+    // Issue 470: AriaCombobox.tsx derives the labels on every render, so a new collection over the same values relabels the
+    // filtered items although the filter keeps them in the same order (CMB-API-32, CMB-KEY-12; still lazy, DP 10-467a (a)).
+    [Fact(DisplayName = "port: relabels the filtered items when a new collection keeps the same values")]
+    [Trait("Requirement", "CMB-API-32")]
+    [Trait("Requirement", "CMB-KEY-12")]
+    public void Relabels_the_filtered_items_when_a_new_collection_keeps_the_same_values()
+    {
+        ComboboxItemCollection<User, int> english = ComboboxItems.Create<User, int>(s_users, user => user.Id, user => user.Name);
+        IRenderedComponent<ComboboxTypedHarness<int>> cut = Render<int>(new() { ["Items"] = english }, p => p.Add(x => x.WithTrigger, true));
+        Assert.Equal(["Alice", "Bob", "Carol"], cut.Instance.Root!.Store.FilteredLabels);
+
+        ComboboxItemCollection<User, int> spanish = ComboboxItems.Create<User, int>(s_users, user => user.Id, user => user.Id == 1 ? "Alicia" : user.Name);
+        cut.Render(p => p.Add(x => x.RootParameters, new Dictionary<string, object?> { ["Items"] = spanish }));
+
+        Assert.Equal(["Alicia", "Bob", "Carol"], cut.Instance.Root!.Store.FilteredLabels);
+        Assert.Equal(["Alicia", "Bob", "Carol"], cut.Instance.Root!.Store.TriggerTypeahead!.Labels);
+    }
+
+    // Audit F5 (2026-12-01; ADR 16, DP 10-467a): Base UI computes the closed trigger's labels on the trigger's focus or press
+    // only (AriaCombobox.tsx:593-600, ComboboxTrigger.tsx:176,202) and sends them nowhere; the trigger's typeahead runs only
+    // while closed. So filtering while open sends the trigger's handle no labels; the close sends the current ones once.
+    [Fact(DisplayName = "port: filtering while open sends the trigger no typeahead labels")]
+    [Trait("Requirement", "CMB-KEY-12")]
+    [Trait("Requirement", "CMB-API-32")]
+    public async Task Filtering_while_open_sends_the_trigger_no_typeahead_labels()
+    {
+        User[] users = [.. Enumerable.Range(1, 50).Select(id => new User(id, "user " + id.ToString(System.Globalization.CultureInfo.InvariantCulture)))];
+        ComboboxItemCollection<User, int> items = ComboboxItems.Create<User, int>(users, user => user.Id, user => user.Name);
+        IRenderedComponent<ComboboxTypedHarness<int>> cut = Render<int>(new() { ["Items"] = items }, p => p.Add(x => x.WithTrigger, true));
+        await cut.PressTriggerAsync(test);
+        Assert.True(cut.Instance.Root!.Store.IsOpen);
+        int updates = test.Snap(test.CompositeHandle, "update").Length;
+
+        await cut.TypeAsync(test, "user 1");
+        await cut.TypeAsync(test, "user 12");
+
+        Assert.DoesNotContain(test.Snap(test.CompositeHandle, "update").Skip(updates), update => update.Arguments[0] is string json && json.Contains("\"labels\":[", StringComparison.Ordinal));
     }
 
     // createItems.test.tsx (2026-11-30, M6 lane B, issue 467): an external grouped result of source items is a grouped
@@ -902,6 +943,65 @@ public sealed class ComboboxCreateItemsIntegrationTests : IDisposable
         Assert.Equal(2, cut.Instance.ValueChanges[^1].Value);
     }
 
+    // ADR 04 Amendments 2026-12-03: the composite module reports the moves its keys made while the virtualized window had not
+    // caught up as one message, their array in order; Base UI calls onItemHighlighted on every keyboard move (useCombobox's
+    // onNavigate per keydown), with the value at the move's index whether or not its item is rendered.
+    [Fact(DisplayName = "port: a highlight report of several moves calls OnItemHighlighted for each in order, items the virtualized list has not rendered included")]
+    [Trait("Requirement", "CMB-API-37")]
+    [Trait("Requirement", "CMB-EVT-05")]
+    [Trait("Requirement", "CMP-EVT-04")]
+    public async Task A_highlight_report_of_several_moves_calls_OnItemHighlighted_for_each_in_order()
+    {
+        IRenderedComponent<ComboboxTypedHarness<int>> cut = Render<int>(new() { ["Items"] = UserItems(s_users), ["Virtualized"] = true, ["DefaultOpen"] = true }, p => p
+            .Add(x => x.ItemText, UserName)
+            .Add(x => x.Window, 1));
+        Assert.Single(cut.FindAll("[role=option]"));
+        int before = cut.Instance.Highlighted.Count;
+        string key = ComboboxTestContext.Key("ArrowDown");
+        string json = $$"""[{"index":0,"itemId":"{{cut.Option("Alice").Id}}","event":{{key}},"revision":1000,"act":1},{"index":1,"itemId":null,"event":{{key}},"revision":1000,"act":2},{"index":2,"itemId":null,"event":{{key}},"revision":1000,"act":3}]""";
+        JSRuntimeInvocation attach = test.Snap(test.Composite, "attach").Last(invocation => invocation.Arguments[1] is string options && options.Contains("\"virtual\":true", StringComparison.Ordinal));
+        CompositeTwin twin = ((DotNetObjectReference<CompositeTwin>)attach.Arguments[2]!).Value;
+
+        await cut.InvokeAsync(() => twin.OnListHighlight(json));
+
+        Assert.Equal([1, 2, 3], cut.Instance.Highlighted.Skip(before));
+    }
+
+    // The review of the move queue (2026-12-03), item 1: the composite module reports a move made before it had C#'s close
+    // clear under the revision it was made under (decision 6), and the list's mirror rejects a report older than its
+    // request, so a closed Combobox raises no OnItemHighlighted for keys the module could not report before the close.
+    [Fact(DisplayName = "port: a highlight report of moves made before the close's clear raises no OnItemHighlighted on the closed Combobox")]
+    [Trait("Requirement", "CMB-EVT-05")]
+    [Trait("Requirement", "CMP-STA-32")]
+    [Trait("Requirement", "CMP-EVT-04")]
+    public async Task A_highlight_report_of_moves_made_before_the_close_raises_no_OnItemHighlighted()
+    {
+        IRenderedComponent<ComboboxTypedHarness<int>> cut = Render<int>(new() { ["Items"] = UserItems(s_users), ["Virtualized"] = true, ["DefaultOpen"] = true }, p => p
+            .Add(x => x.ItemText, UserName)
+            .Add(x => x.Window, 1)
+            .Add(x => x.WithTrigger, true));
+        await cut.HighlightAsync(test, 0, "Alice");
+        Assert.Equal(1, cut.Instance.Highlighted[^1]);
+        string triggerId = cut.Find("[data-testid=trigger]").Id!;
+        JSRuntimeInvocation trigger = test.Snap(test.Interactions, "attach").Last(invocation => invocation.Arguments[1] is string json && json.Contains("\"triggerId\":\"" + triggerId + "\"", StringComparison.Ordinal));
+        InteractionsTwin interactions = ((DotNetObjectReference<InteractionsTwin>)trigger.Arguments[2]!).Value;
+        await cut.InvokeAsync(() => interactions.OnRequest($$"""{"open":false,"reason":"trigger-press","event":{{ComboboxTestContext.Click}},"triggerId":"{{triggerId}}"}"""));
+        await cut.InvokeAsync(() => cut.Instance.Root!.Store.CompleteTransitionAsync(false));
+        Assert.False(cut.Instance.Root!.Store.IsOpen);
+        // The close's clear: a request with no index (null is not written).
+        Assert.Contains(test.Snap(test.CompositeHandle, "update"), update => update.Arguments[0] is string json && json.Contains("\"highlight\":{\"revision\":", StringComparison.Ordinal));
+        int before = cut.Instance.Highlighted.Count;
+        string key = ComboboxTestContext.Key("ArrowDown");
+        string json = $$"""[{"index":1,"itemId":null,"event":{{key}},"revision":0,"act":2},{"index":2,"itemId":null,"event":{{key}},"revision":0,"act":3}]""";
+        // The list unmounted with the close, so the report comes through the input's handle of the list.
+        JSRuntimeInvocation attach = test.Snap(test.Composite, "attach").Last(invocation => invocation.Arguments[1] is string options && options.Contains("\"virtual\":true", StringComparison.Ordinal) && !options.Contains("\"floating\":{", StringComparison.Ordinal));
+        CompositeTwin twin = ((DotNetObjectReference<CompositeTwin>)attach.Arguments[2]!).Value;
+
+        await cut.InvokeAsync(() => twin.OnListHighlight(json));
+
+        Assert.Equal(before, cut.Instance.Highlighted.Count);
+    }
+
     private static ComboboxItemCollection<User, int> UserItems(User[] users) => ComboboxItems.Create<User, int>(users, user => user.Id, user => user.Name);
 
     private static ComboboxItemCollection<ApiUser, string> ApiUserItems(ApiUser[] users) => ComboboxItems.Create<ApiUser, string>(users, user => user.Id, user => user.Name);
@@ -937,7 +1037,7 @@ public sealed class ComboboxCreateItemsIntegrationTests : IDisposable
     private string LastListNavigationOptions()
     {
         string last = string.Empty;
-        foreach (JSRuntimeInvocation attach in test.Composite.Invocations["attach"])
+        foreach (JSRuntimeInvocation attach in test.Snap(test.Composite, "attach"))
         {
             if (attach.Arguments[1] is string json && json.Contains("\"virtual\":true", StringComparison.Ordinal))
             {
@@ -945,7 +1045,7 @@ public sealed class ComboboxCreateItemsIntegrationTests : IDisposable
             }
         }
 
-        foreach (JSRuntimeInvocation update in test.CompositeHandle.Invocations["update"])
+        foreach (JSRuntimeInvocation update in test.Snap(test.CompositeHandle, "update"))
         {
             if (update.Arguments[0] is string json && json.Contains("\"virtual\":true", StringComparison.Ordinal))
             {

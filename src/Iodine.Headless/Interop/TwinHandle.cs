@@ -62,7 +62,11 @@ internal sealed class TwinHandle<TOptions> : IAsyncDisposable
     internal int PartUpdates { get; private set; }
 
     /// <inheritdoc />
-    /// <remarks>Calls the module's <c>dispose</c> and releases the JavaScript reference. Idempotent: a second call does nothing.</remarks>
+    /// <remarks>
+    /// Calls the module's <c>dispose</c> and releases the JavaScript reference. Idempotent: a second call does nothing. A
+    /// handle whose <c>attach</c> failed has nothing in JavaScript to dispose; its failure belongs to the attach's caller,
+    /// so the disposal completes quietly (audit F10).
+    /// </remarks>
     public async ValueTask DisposeAsync()
     {
         if (disposed)
@@ -73,16 +77,16 @@ internal sealed class TwinHandle<TOptions> : IAsyncDisposable
         disposed = true;
         owner.Remove(Key);
 
-        IJSObjectReference? handle = await reference.ConfigureAwait(false);
-        if (handle is null)
+        await ((Task)reference).ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+        if (!reference.IsCompletedSuccessfully || reference.Result is not { } handle)
         {
             return;
         }
 
         try
         {
-            await handle.InvokeVoidAsync("dispose").ConfigureAwait(false);
-            await handle.DisposeAsync().ConfigureAwait(false);
+            await handle.InvokeVoidAsync("dispose");
+            await handle.DisposeAsync();
         }
         catch (JSDisconnectedException)
         {
@@ -108,7 +112,7 @@ internal sealed class TwinHandle<TOptions> : IAsyncDisposable
             return null;
         }
 
-        IJSObjectReference? handle = await reference.ConfigureAwait(false);
+        IJSObjectReference? handle = await reference;
         if (handle is null)
         {
             return null;
@@ -116,7 +120,7 @@ internal sealed class TwinHandle<TOptions> : IAsyncDisposable
 
         try
         {
-            string? json = await handle.InvokeAsync<string?>(identifier).ConfigureAwait(false);
+            string? json = await handle.InvokeAsync<string?>(identifier);
             return json is null ? null : JsonSerializer.Deserialize(json, resultTypeInfo);
         }
         catch (JSDisconnectedException)
@@ -128,6 +132,38 @@ internal sealed class TwinHandle<TOptions> : IAsyncDisposable
         {
             // PR 380's verifier nit 4: a dispose overtook the read; the module's handle or the reference is gone.
             return null;
+        }
+    }
+
+    // ADR 04 Amendments 2026-12-03: the `transitions` handle's `resync`, sent only when the twin dropped a completion.
+    /// <summary>Calls a method of the module's handle that takes one number and answers nothing.</summary>
+    /// <param name="identifier">The name of the handle's method.</param>
+    /// <param name="argument">The number to pass.</param>
+    /// <returns>A task that completes when the call has been made; a no-op once disposed, once the circuit is gone, or when a dispose overtakes it.</returns>
+    public async Task InvokeVoidAsync(string identifier, int argument)
+    {
+        if (disposed)
+        {
+            return;
+        }
+
+        IJSObjectReference? handle = await reference;
+        if (handle is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await handle.InvokeVoidAsync(identifier, argument);
+        }
+        catch (JSDisconnectedException)
+        {
+            // The circuit is gone; the browser has already discarded the module and its handles.
+        }
+        catch (Exception exception) when (disposed && exception is JSException or ObjectDisposedException)
+        {
+            // A dispose overtook the call; the module's handle or the reference is gone.
         }
     }
 
@@ -159,7 +195,7 @@ internal sealed class TwinHandle<TOptions> : IAsyncDisposable
             return;
         }
 
-        IJSObjectReference? handle = await reference.ConfigureAwait(false);
+        IJSObjectReference? handle = await reference;
         if (handle is null)
         {
             return;
@@ -169,6 +205,11 @@ internal sealed class TwinHandle<TOptions> : IAsyncDisposable
         {
             // ADR 04 Amendments 2026-10-27: the references follow the options string only when there are some; Amendments
             // 2026-10-28: their capture ids follow them when one of them is an element.
+            // ADR 04 Amendments 2026-12-01 (the tail await, combined with the infrastructure audit's F9): the `update` is
+            // issued here, on the caller's context; the await is the method's last act and its continuation runs only the catch
+            // filters below, so it does not capture the context. On Server a captured continuation allocated on every send, a
+            // combobox keystroke's acknowledgement included (combobox.virtualize.spec.ts's budget, ADR 16 rule 7); every
+            // caller that awaits this resumes on its own context.
             string json = JsonSerializer.Serialize(options, optionsTypeInfo);
             object[]? argument = references?.ToArgument();
             string?[]? captures = TwinReferences.CaptureIds(elementCaptureId: null, references);

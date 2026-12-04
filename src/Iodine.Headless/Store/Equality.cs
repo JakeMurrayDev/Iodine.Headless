@@ -7,9 +7,11 @@ namespace Iodine.Headless.Store;
 /// Provides the store's equality: JavaScript's <c>Object.is</c>, decided by the static type.
 /// </summary>
 /// <remarks>
-/// The comparison never boxes a value.
-/// Value types compare by value: the built-in numeric types, <see cref="bool"/>, <see cref="char"/> and their nullable forms
-/// with their equality operator, every other value type through <see cref="EqualityComparer{T}.Default"/>. A floating-point
+/// The comparison itself never boxes a value.
+/// Value types compare by value: the built-in numeric types, <see cref="bool"/>, <see cref="char"/>, <see cref="Guid"/>,
+/// <see cref="DateTime"/>, <see cref="DateTimeOffset"/>, <see cref="TimeSpan"/>, <see cref="DateOnly"/>,
+/// <see cref="TimeOnly"/> and their nullable forms with their equality operator, every other value type through
+/// <see cref="EqualityComparer{T}.Default"/> (which the WebAssembly interpreter boxes for a user-defined struct). A floating-point
 /// <c>NaN</c> equals <c>NaN</c> and <c>0</c> differs from <c>-0</c>, as in <c>Object.is</c>. <see cref="string"/> compares by ordinal
 /// value. Every other reference type, records included, compares by reference, never structurally. A value whose static
 /// type is <see cref="object"/> or an interface compares by reference even when it holds a boxed value.
@@ -343,6 +345,81 @@ public static class Equality
         if (typeof(T) == typeof(nuint?))
         {
             equal = Unsafe.As<T, nuint?>(ref left) == Unsafe.As<T, nuint?>(ref right);
+            return true;
+        }
+
+        // The infrastructure audit's F12 (2026-12-01): the BCL value types a part selects besides the primitives. Each
+        // operator is the type's own Equals, so the result is EqualityComparer<T>.Default's: DateTime compares ticks and not
+        // Kind, DateTimeOffset compares the instant and not the offset.
+        if (typeof(T) == typeof(Guid))
+        {
+            equal = Unsafe.As<T, Guid>(ref left) == Unsafe.As<T, Guid>(ref right);
+            return true;
+        }
+
+        if (typeof(T) == typeof(Guid?))
+        {
+            equal = Unsafe.As<T, Guid?>(ref left) == Unsafe.As<T, Guid?>(ref right);
+            return true;
+        }
+
+        if (typeof(T) == typeof(DateTime))
+        {
+            equal = Unsafe.As<T, DateTime>(ref left) == Unsafe.As<T, DateTime>(ref right);
+            return true;
+        }
+
+        if (typeof(T) == typeof(DateTime?))
+        {
+            equal = Unsafe.As<T, DateTime?>(ref left) == Unsafe.As<T, DateTime?>(ref right);
+            return true;
+        }
+
+        if (typeof(T) == typeof(DateTimeOffset))
+        {
+            equal = Unsafe.As<T, DateTimeOffset>(ref left) == Unsafe.As<T, DateTimeOffset>(ref right);
+            return true;
+        }
+
+        if (typeof(T) == typeof(DateTimeOffset?))
+        {
+            equal = Unsafe.As<T, DateTimeOffset?>(ref left) == Unsafe.As<T, DateTimeOffset?>(ref right);
+            return true;
+        }
+
+        if (typeof(T) == typeof(TimeSpan))
+        {
+            equal = Unsafe.As<T, TimeSpan>(ref left) == Unsafe.As<T, TimeSpan>(ref right);
+            return true;
+        }
+
+        if (typeof(T) == typeof(TimeSpan?))
+        {
+            equal = Unsafe.As<T, TimeSpan?>(ref left) == Unsafe.As<T, TimeSpan?>(ref right);
+            return true;
+        }
+
+        if (typeof(T) == typeof(DateOnly))
+        {
+            equal = Unsafe.As<T, DateOnly>(ref left) == Unsafe.As<T, DateOnly>(ref right);
+            return true;
+        }
+
+        if (typeof(T) == typeof(DateOnly?))
+        {
+            equal = Unsafe.As<T, DateOnly?>(ref left) == Unsafe.As<T, DateOnly?>(ref right);
+            return true;
+        }
+
+        if (typeof(T) == typeof(TimeOnly))
+        {
+            equal = Unsafe.As<T, TimeOnly>(ref left) == Unsafe.As<T, TimeOnly>(ref right);
+            return true;
+        }
+
+        if (typeof(T) == typeof(TimeOnly?))
+        {
+            equal = Unsafe.As<T, TimeOnly?>(ref left) == Unsafe.As<T, TimeOnly?>(ref right);
             return true;
         }
 

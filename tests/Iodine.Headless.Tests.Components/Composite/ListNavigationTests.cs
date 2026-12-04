@@ -158,6 +158,30 @@ public sealed class ListNavigationTests : IDisposable
         Assert.True(cut.FindComponents<TestListItem>()[2].Instance.Highlighted);
     }
 
+    // The audit of 2026-12-01 (Composite F3; ADR 04 §3's one message per state change, ADR 16 rule 7): the item registrations go
+    // out only when they changed. A C# highlight request (Combobox's automatic highlight, Select's selected item) and an
+    // option change send the options alone, which keep the registrations the module has; an item change sends them all.
+    [Fact(DisplayName = "port: a C# highlight request and an option change send no item registrations, and an item change sends them all")]
+    [Trait("Requirement", "CMP-STA-10")]
+    [Trait("Requirement", "CMP-STA-32")]
+    public void A_highlight_request_and_an_option_change_send_no_registrations_and_an_item_change_sends_them_all()
+    {
+        IRenderedComponent<TestListRoot> cut = Context.Render<TestListRoot>(p => p.AddChildContent(Handles(3)));
+        cut.WaitForAssertion(() => Assert.Equal(2, host.Attaches.Count));
+        Assert.Equal(3, CompositeTestContext.ItemIds(FloatingOptions()).Length);
+
+        cut.InvokeAsync(() => cut.Instance.List.RequestHighlightAsync(2));
+        cut.Render(p => p.Add(x => x.Orientation, "horizontal").AddChildContent(Handles(3)));
+
+        Assert.Equal(4, host.UpdateOptions.Count);
+        Assert.All(host.UpdateOptions, json => Assert.False(CompositeTestContext.Parse(json).TryGetProperty("items", out _), json));
+
+        cut.Render(p => p.Add(x => x.Orientation, "horizontal").AddChildContent(Handles(4)));
+
+        string added = Assert.Single(host.UpdateOptions.Skip(4));
+        Assert.Equal(CompositeTestContext.RenderedItemIds(cut), CompositeTestContext.ItemIds(added));
+    }
+
     [Fact(DisplayName = "a list's open and close requests run the family's sequence with their reason and trigger, and a closed match raises Matched")]
     [Trait("Requirement", "CMP-EVT-06")]
     [Trait("Requirement", "CMP-EVT-07")]

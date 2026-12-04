@@ -86,6 +86,33 @@ public sealed class AutocompleteAutoHighlightTests : IDisposable
         Assert.Equal([("b", EventReason.InputChange)], cut.Instance.ValueChanges);
     }
 
+    // The Autocomplete audit's F4 (2026-12-01; AriaCombobox.tsx:1104-1227): a typed query writes the highlight's index only
+    // (`store.set('activeIndex', 0)`), and the reconciliation emits only when the highlighted item changed. So a Backspace
+    // that keeps banana first emits nothing, and the completion it cleared stays cleared: the text can be shortened.
+    [Fact(DisplayName = "port: with the inline completion and AutoHighlight, a Backspace that keeps the first match shortens the text")]
+    [Trait("Requirement", "AUT-STA-05")]
+    [Trait("Requirement", "AUT-STA-12")]
+    public async Task A_backspace_that_keeps_the_first_match_shortens_the_text()
+    {
+        List<string?> highlights = [];
+        IRenderedComponent<AutocompleteHarness> cut = Render(new()
+        {
+            ["Items"] = s_items,
+            ["DefaultOpen"] = true,
+            ["Mode"] = AutocompleteMode.Both,
+            ["AutoHighlight"] = (AutoHighlightValue?)true,
+            ["OnItemHighlighted"] = Microsoft.AspNetCore.Components.EventCallback.Factory.Create<AutocompleteItemHighlightedEventArgs<string>>(this, args => highlights.Add(args.Value)),
+        });
+
+        await TypeAsync(cut, "b");
+        Assert.Equal("banana", cut.Instance.Root!.Store.State.InputValue);
+
+        await TypeAsync(cut, "banan");
+
+        Assert.Equal("banan", cut.Instance.Root!.Store.State.InputValue);
+        Assert.Equal(["banana"], highlights);
+    }
+
     // §16 Q3, AUT-STA-08 (ComboboxItem.tsx:110-135; design point 1 (ii), settled by the orchestrator 2026-11-12): without
     // `Items`, a mounted Item equal to the activated value registers its index as the selected index, which an opening arrow
     // with AutoHighlight highlights; no Item is ever selected.

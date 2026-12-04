@@ -17,8 +17,8 @@ import {
   validateMinimumDistance,
   type SliderOptions,
 } from './slider';
-import type { DecisionPolicy, TwinHandle } from './twin';
-import { createFakeTwin, type FakeTwin } from './test-support/fake-twin';
+import type { TwinHandle } from './twin';
+import { createFakeTwin, type FakeTwin, type FakeTwinOptions } from './test-support/fake-twin';
 
 describe('roundValueToStep', () => {
   it('preserves precision from the step origin', () => {
@@ -303,7 +303,7 @@ interface Mounted {
   fake: FakeTwin;
   handle: TwinHandle;
   captured: number[];
-  update(overrides: Partial<SliderOptions>): void;
+  update(overrides: Partial<SliderOptions> & Record<string, unknown>): void;
 }
 
 const mountedHandles: TwinHandle[] = [];
@@ -345,7 +345,7 @@ function baseOptions(count: number, overrides: Partial<SliderOptions>): SliderOp
 }
 
 // A 100 px control at the origin with 10 px thumbs centred on their values.
-function mount(overrides: Partial<SliderOptions> = {}, twinOptions: { synchronous?: boolean; verdict?: DecisionPolicy } = {}): Mounted {
+function mount(overrides: Partial<SliderOptions> = {}, twinOptions: FakeTwinOptions = {}): Mounted {
   const values = overrides.values ?? [25];
   const root = document.createElement('div');
   const control = document.createElement('div');
@@ -382,7 +382,8 @@ function mount(overrides: Partial<SliderOptions> = {}, twinOptions: { synchronou
     handle,
     captured,
     update(next) {
-      options = { ...options, ...next };
+      // `rollback` and `stale` belong to one update, as C# sends them; the other options persist.
+      options = { ...options, rollback: false, stale: false, ...next };
       handle.update(JSON.stringify(options), [control]);
     },
   };
@@ -393,6 +394,7 @@ interface Request {
   activeThumbIndex: number;
   values: number[];
   revision: number;
+  baseRevision: number;
 }
 
 function pointer(target: EventTarget, type: string, clientX: number, init: PointerEventInit = {}): PointerEvent {
@@ -552,13 +554,31 @@ describe('slider module', () => {
   });
 
   it('port: the press decision answering stop keeps the gesture from starting', () => {
-    const { control, fake } = mount({ pressHandler: true }, { synchronous: true, verdict: 'stop' });
+    const { control, fake } = mount({ pressHandler: true }, { synchronous: true, verdict: 'stop', handovers: ['OnPressHandover'] });
 
     pointer(control, 'pointerdown', 80);
 
     expect(fake.decisions.map((d) => d.point)).toEqual([PRESS_POINT]);
     expect(fake.reported('OnGesture')).toEqual([]);
     expect(fake.reported('OnValueRequest')).toEqual([]);
+  });
+
+  // F8 of the slider audit (2026-12-01): on WebAssembly the press is handed over before the decision, so the consumer's
+  // handler receives the coordinates, the button and the pointer; the decision runs before the part's guards (Base UI's
+  // mergeProps order), so a press the part ignores (a right button) still reaches it.
+  it('port: hands the press over before the press decision, for every button', () => {
+    const { control, fake } = mount({ pressHandler: true }, { synchronous: true, handovers: ['OnPressHandover'] });
+
+    pointer(control, 'pointerdown', 80, { pointerId: 7 });
+    pointer(document, 'pointerup', 80);
+    pointer(control, 'pointerdown', 40, { button: 2, buttons: 2 });
+
+    expect(fake.decisions.map((d) => d.point)).toEqual([PRESS_POINT, PRESS_POINT]);
+    expect(fake.handovers.map((h) => h.payload)).toMatchObject([
+      { clientX: 80, clientY: 5, button: 0, pointerId: 7 },
+      { clientX: 40, clientY: 5, button: 2, pointerId: 1 },
+    ]);
+    expect(fake.reported<Request>('OnValueRequest').map((r) => r.values[0])).toEqual([80]);
   });
 
   it('port: the key decision answering stop leaves the key to the browser', () => {
@@ -638,5 +658,188 @@ describe('slider module', () => {
     inputs[0]!.dispatchEvent(new Event('input', { bubbles: true }));
 
     expect(fake.reported<Request>('OnValueRequest')).toMatchObject([{ reason: 'input-change', values: [60] }]);
+  });
+
+  // F1 of the slider audit (2026-12-01): each request names the last update the module applied, the value it was computed
+  // on, so C# can tell a candidate computed on a value it refused.
+  it('port: a request carries the revision of the last update the module applied', () => {
+    const { inputs, fake, update } = mount();
+
+    key(inputs[0]!, 'ArrowRight');
+    update({ values: [26], revision: 1 });
+    key(inputs[0]!, 'ArrowRight');
+    key(inputs[0]!, 'ArrowRight');
+
+    expect(fake.reported<Request>('OnValueRequest').map((r) => [r.revision, r.baseRevision])).toEqual([
+      [1, 0],
+      [2, 1],
+      [3, 1],
+    ]);
+  });
+
+  // F1: Base UI computes both keys from 25, so a consumer that cancels 26 sees 26 twice and the value stays 25. C# refuses
+  // the first and drops the second, computed on the refused 26; the module computes its newest dropped act again.
+  it('port: a key computed on a refused value is computed again from the restored value once C# drops it', () => {
+    const { thumbs, inputs, fake, update } = mount();
+    key(inputs[0]!, 'ArrowRight');
+    key(inputs[0]!, 'ArrowRight');
+
+    update({ values: [25], revision: 1, rollback: true });
+    expect(thumbs[0]!.style.getPropertyValue('inset-inline-start')).toBe('25%');
+    update({ values: [25], revision: 2, stale: true });
+
+    expect(fake.reported<Request>('OnValueRequest')).toMatchObject([
+      { reason: 'keyboard', values: [26], revision: 1, baseRevision: 0 },
+      { reason: 'keyboard', values: [27], revision: 2, baseRevision: 0 },
+      { reason: 'keyboard', values: [26], revision: 3, baseRevision: 2 },
+    ]);
+    expect(thumbs[0]!.style.getPropertyValue('inset-inline-start')).toBe('26%');
+    expect(inputs[0]!.value).toBe('26');
+  });
+
+  // Review of the F1 fix: a `stale` answer that went out late, merged into the answer to an act the module made after the
+  // rollback (which C# judged and accepted), must not make the module compute that accepted act again. Coverage against
+  // main, which never computes an act again; red against 0796b014.
+  it('port: a stale flag on the answer to an act made after the rollback computes nothing again', { tags: ['coverage'] }, () => {
+    const { thumbs, inputs, fake, update } = mount();
+    key(inputs[0]!, 'ArrowRight');
+    key(inputs[0]!, 'ArrowRight');
+    update({ values: [25], revision: 1, rollback: true });
+    key(inputs[0]!, 'ArrowLeft');
+
+    update({ values: [24], revision: 3, stale: true });
+
+    expect(fake.reported<Request>('OnValueRequest').map((r) => r.values[0])).toEqual([26, 27, 24]);
+    expect(thumbs[0]!.style.getPropertyValue('inset-inline-start')).toBe('24%');
+  });
+
+  // Review of the F4 fix: a consumer `data-index` on the Root is not a thumb element. Coverage against main, which takes the
+  // input's parent; red against 0796b014.
+  it('port: a data-index on the root does not make the root the thumb element', { tags: ['coverage'] }, () => {
+    const root = document.createElement('div');
+    root.setAttribute('data-index', '0');
+    const control = document.createElement('div');
+    control.getBoundingClientRect = () => rect(0, 0, 100, 10);
+    const thumb = document.createElement('div');
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.id = 'input-0';
+    thumb.append(input);
+    control.append(thumb);
+    root.append(control);
+    document.body.append(root);
+    mountedHandles.push(attach(root, JSON.stringify(baseOptions(1, {})), createFakeTwin().twin, [control]));
+
+    key(input, 'ArrowRight');
+
+    expect(thumb.style.getPropertyValue('inset-inline-start')).toBe('26%');
+    expect(root.style.getPropertyValue('inset-inline-start')).toBe('');
+  });
+
+  it('port: a dropped act that a later act superseded is not computed again', { tags: ['coverage'] }, () => {
+    const { inputs, fake, update } = mount();
+    key(inputs[0]!, 'ArrowRight');
+    key(inputs[0]!, 'ArrowRight');
+    update({ values: [25], revision: 1, rollback: true });
+    key(inputs[0]!, 'ArrowLeft');
+
+    update({ values: [25], revision: 2, stale: true });
+
+    expect(fake.reported<Request>('OnValueRequest').map((r) => r.values[0])).toEqual([26, 27, 24]);
+  });
+
+  // F1, failure scenario 2: a refused move, then a swap computed on its optimistic value. Base UI computes the swap from the
+  // values at the press and keeps it; the restored pressed thumb must not outlive the swap C# accepts.
+  it('port: a swap computed on a refused move is computed again and keeps the swapped thumb pressed and focused', () => {
+    const { thumbs, inputs, fake, update } = mount({ values: [20, 40], range: true, collision: 'swap' });
+    pointer(thumbs[0]!, 'pointerdown', 20);
+    pointer(document.body, 'pointermove', 30);
+    pointer(document.body, 'pointermove', 50);
+    expect(document.activeElement).toBe(inputs[1]);
+
+    update({ values: [20, 40], revision: 1, rollback: true });
+    update({ values: [20, 40], revision: 2, stale: true });
+    expect(document.activeElement).toBe(inputs[1]);
+    update({ values: [40, 50], revision: 3 });
+    pointer(document.body, 'pointermove', 45);
+
+    expect(fake.reported<Request>('OnValueRequest').map((r) => [r.activeThumbIndex, r.values])).toEqual([
+      [0, [30, 40]],
+      [1, [40, 50]],
+      [1, [40, 50]],
+      [1, [40, 45]],
+    ]);
+  });
+
+  // F2 of the slider audit: Base UI re-reads the live values for the collision algorithm on every render
+  // (`useValueAsRef(values)`), so a value C# applied mid-gesture is the next move's baseline.
+  it('port: a move after C# grew the values mid-gesture starts from the grown values', () => {
+    const { thumbs, fake, update } = mount({ values: [10, 20], range: true });
+    pointer(thumbs[1]!, 'pointerdown', 20);
+    pointer(document.body, 'pointermove', 40);
+
+    update({
+      values: [10, 20, 30],
+      revision: 1,
+      thumbs: [0, 1, 2].map((i) => ({ inputId: `input-${i}`, disabled: false })),
+    });
+    pointer(document.body, 'pointermove', 25);
+
+    expect(fake.reported<Request>('OnValueRequest').at(-1)).toMatchObject({ activeThumbIndex: 1, values: [10, 25, 30] });
+  });
+
+  // F4 of the slider audit: the input may be any descendant of the thumb element (SLD-STR-02); a render function that wraps
+  // the content in an inner element must not make the module position that inner element.
+  it('port: positions the thumb element that carries the thumb\'s index, not the input\'s parent', () => {
+    const root = document.createElement('div');
+    const control = document.createElement('div');
+    control.getBoundingClientRect = () => rect(0, 0, 100, 10);
+    const thumb = document.createElement('div');
+    thumb.setAttribute('data-index', '0');
+    const knob = document.createElement('span');
+    knob.style.cssText = 'display: block';
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.id = 'input-0';
+    knob.append(input);
+    thumb.append(knob);
+    control.append(thumb);
+    root.append(control);
+    document.body.append(root);
+    const fake = createFakeTwin();
+    const options = baseOptions(1, {});
+    mountedHandles.push(attach(root, JSON.stringify(options), fake.twin, [control]));
+
+    key(input, 'ArrowRight');
+
+    expect(thumb.style.getPropertyValue('inset-inline-start')).toBe('26%');
+    expect(knob.style.getPropertyValue('position')).toBe('');
+    expect(knob.style.getPropertyValue('display')).toBe('block');
+  });
+
+  // F5 of the slider audit: in an inset mode every `update` re-created a ResizeObserver per element, each delivering an
+  // initial notification (a full refresh); Base UI attaches them once per element.
+  it('port: an update that leaves the elements unchanged observes the inset elements once', () => {
+    let constructed = 0;
+    class CountingResizeObserver {
+      constructor() {
+        constructed += 1;
+      }
+      observe(): void {}
+      disconnect(): void {}
+    }
+    vi.stubGlobal('ResizeObserver', CountingResizeObserver);
+    try {
+      const { update } = mount({ values: [20, 50], range: true, inset: true });
+      expect(constructed).toBe(3);
+
+      for (let i = 0; i < 5; i += 1) {
+        update({ revision: 0 });
+      }
+
+      expect(constructed).toBe(3);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

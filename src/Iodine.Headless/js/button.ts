@@ -22,6 +22,7 @@ import { isHTMLElement, ownerWindow } from './dom';
 import { eventInfo, type EventInfo } from './event-info';
 import {
   createTwinChannel,
+  disposeOnLost,
   parseOptions,
   resolveElement,
   type DotNetTwin,
@@ -699,7 +700,7 @@ export function attach(
   checkDisabledElement();
   bindInput();
 
-  return {
+  return disposeOnLost(twin, {
     update(nextOptionsJson: string) {
       if (disposed) {
         return;
@@ -727,5 +728,5 @@ export function attach(
       hold.dispose();
       bindInput();
     },
-  };
+  });
 }

@@ -135,16 +135,14 @@ function fireScroll(page: Page, testId: string) {
 
 test.describe('Select.Popup', () => {
   // SEL-EDGE-12, SEL-KEY-03, SEL-KEY-14 (SelectPopup.test.tsx:43-88).
+  // SEL-KEY-14's port note of 2026-12-01 (the Dialog audit's F1): Base UI's `onToolbarKeyDown` is a React handler above the
+  // popup, which React's stop hides the key from. The port's popup marks the composite keys for the composites around it
+  // instead of ending the native event (so Blazor's dispatcher at the document still runs the handlers inside the popup),
+  // so a listener on the toolbar's element hears the key while the toolbar's navigation skips it: the observable stop is
+  // the toolbar's focus, which the key would otherwise move to "Next".
   test('keeps arrow keys inside the popup when the trigger lives in a toolbar', async ({ page, mode }) => {
     const fixture = await gotoPopupFixture(page, mode, 'select-aligned-focus', { case: 'toolbar' });
     const trigger = triggerOf(page);
-    await page.evaluate(() => {
-      const w = window as unknown as { toolbarKeydowns: number };
-      w.toolbarKeydowns = 0;
-      document.querySelector('[data-testid="toolbar"]')!.addEventListener('keydown', () => {
-        w.toolbarKeydowns += 1;
-      });
-    });
     await trigger.focus();
 
     // Opening with the keyboard moves focus onto the selected item inside the popup.
@@ -152,18 +150,17 @@ test.describe('Select.Popup', () => {
     await expect(page.getByRole('listbox')).toBeVisible();
     await expect(option(page, 'a')).toBeFocused();
 
-    // Enter isn't a composite key, so opening legitimately reaches the toolbar.
-    await page.evaluate(() => {
-      (window as unknown as { toolbarKeydowns: number }).toolbarKeydowns = 0;
-    });
-
     // A horizontal toolbar navigates with ArrowRight. While the select popup owns focus that key belongs to the popup, so it
     // must not bubble out and move focus off the toolbar button.
     await page.keyboard.press('ArrowRight');
     await settle(fixture);
 
-    expect(await page.evaluate(() => (window as unknown as { toolbarKeydowns: number }).toolbarKeydowns)).toBe(0);
+    await expect(option(page, 'a')).toBeFocused();
     await expect(page.getByTestId('next')).not.toBeFocused();
+
+    // The control: the toolbar is live, so the same key dispatched on its own element, outside the popup, moves it.
+    await page.getByTestId('toolbar').evaluate((element) => element.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'ArrowRight' })));
+    await expect(page.getByTestId('next')).toBeFocused();
   });
 
   // SEL-KEY-03, SEL-KEY-06 (SelectPopup.test.tsx:90-124).

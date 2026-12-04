@@ -293,6 +293,9 @@ public sealed class SelectPositioner : PartBase<SelectPositionerState>
     internal PositionerBehavior Behavior => positioner!;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
+
+    /// <inheritdoc />
     public override Task SetParametersAsync(ParameterView parameters)
     {
         ChildContent = null;
@@ -323,8 +326,10 @@ public sealed class SelectPositioner : PartBase<SelectPositionerState>
             current.SetScrollArrowVisible(up: false, visibility.Down);
         });
         twin.Placed += () => _ = InvokeAsync(current.HighlightFirstItemAfterPlacementAsync);
-        twin.WindowResized += snapshot => _ = InvokeAsync(() => current.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.WindowResize, snapshot)));
-        twin.ActivationReported += activation => _ = InvokeAsync(() => current.ActivateItemAsync(activation.ItemId, activation.Event ?? EventSnapshot.CreatePlaceholder()));
+        // The sweep of 2026-12-02 (ADR 05 Amendments 2026-12-02): a report's failure, the consumer's OnOpenChange,
+        // onclick or OnValueChange among it, reaches the part instead of a discarded task.
+        twin.WindowResized += snapshot => InvokeObserved(() => current.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.WindowResize, snapshot)));
+        twin.ActivationReported += activation => InvokeObserved(() => current.ActivateItemAsync(activation.ItemId, activation.Event ?? EventSnapshot.CreatePlaceholder(), activation.Ignored));
         twin.ActivationDecider = DecideActivation;
         base.OnInitialized();
     }
@@ -518,7 +523,7 @@ public sealed class SelectPositioner : PartBase<SelectPositionerState>
             return DecisionPolicy.Run;
         }
 
-        Task<bool> activation = store!.ActivateItemAsync(pending.ItemId, snapshot);
+        Task<bool> activation = store!.ActivateItemAsync(pending.ItemId, snapshot, pending.Ignored);
         if (activation.IsCompletedSuccessfully)
         {
             return activation.Result ? DecisionPolicy.Stop : DecisionPolicy.Run;

@@ -27,7 +27,7 @@ internal sealed class SelectStore<TValue> : SelectStore
     private static readonly bool s_nullableValue = ValueNull.IsNull(default(TValue));
 
     private readonly Dictionary<string, SelectItemRegistration<TValue>> items = new(StringComparer.Ordinal);
-    private readonly List<SelectItemRegistration<TValue>> registrationOrder = [];
+    private readonly RegistrationOrder<SelectItemRegistration<TValue>> registrationOrder = new();
     private string[] orderedIds = [];
     private ItemSlot<TValue>[] slots = [];
     private int publishedCount;
@@ -54,8 +54,8 @@ internal sealed class SelectStore<TValue> : SelectStore
     public SelectStore(string floatingId, string sessionToken, ILogger? logger)
         : base(floatingId, sessionToken, logger)
     {
-        ValueState = new Controlled<TValue>("Select", "value", logger);
-        ValuesState = new Controlled<IReadOnlyList<TValue>>("Select", "value", logger);
+        ValueState = new Controlled<TValue>("Select", "value", logger, this);
+        ValuesState = new Controlled<IReadOnlyList<TValue>>("Select", "value", logger, this);
     }
 
     /// <summary>Gets the single-mode value's controlled-or-uncontrolled state.</summary>
@@ -114,6 +114,12 @@ internal sealed class SelectStore<TValue> : SelectStore
 
     /// <summary>Gets the item values in rendered order.</summary>
     public ReadOnlySpan<ItemSlot<TValue>> Slots => slots;
+
+    // A deterministic measure of the registration order's bookkeeping, which SelectRegistryScalingTests reads instead of a
+    // wall time (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the registration order's bookkeeping has touched since the store was created.</summary>
+    /// <value>One per membership test, registration and removal, plus every slot a compaction passes over.</value>
+    internal long RegistrySlots => registrationOrder.TouchedSlots;
 
     /// <summary>Records whether the root's default value was supplied at its first parameter set.</summary>
     /// <param name="supplied">Whether <c>DefaultValue</c> was supplied.</param>
@@ -187,10 +193,7 @@ internal sealed class SelectStore<TValue> : SelectStore
     public void Register(SelectItemRegistration<TValue> registration)
     {
         items[registration.Id] = registration;
-        if (!registrationOrder.Contains(registration))
-        {
-            registrationOrder.Add(registration);
-        }
+        registrationOrder.Add(registration);
     }
 
     /// <summary>Unregisters an item, unless another registration has since taken its id.</summary>
@@ -224,23 +227,40 @@ internal sealed class SelectStore<TValue> : SelectStore
         }
     }
 
-    // An item's value changed in place (SelectItem.tsx:80-115's claim on a value change): its slot, then the claim.
+    // An item's value changed in place (SelectItem.tsx:80-115's claim on a value change): its slot, then the claim. The
+    // Select audit's F6 (2026-12-01; ADR 16): a consumer that builds its item values anew on each render re-values every
+    // item, so the per-item work is O(1) in single mode, as Base UI's effect is: the item's index is the one the last order
+    // report gave it, and the value's match moves with this one item, rescanned only when this item held it and lost it.
     /// <summary>Applies an item's changed value to the rendered-order values and runs its claim.</summary>
     /// <param name="registration">The item's registration.</param>
     public void ItemValueChanged(SelectItemRegistration<TValue> registration)
     {
-        int index = IndexOf(registration.Id);
-        if (index < 0)
+        int index = registration.Index;
+        if (index < 0 || index >= orderedIds.Length || !string.Equals(orderedIds[index], registration.Id, StringComparison.Ordinal))
         {
             return;
         }
 
-        slots[index] = registration.Slot;
-        Claim(index, registration.Slot);
+        ItemSlot<TValue> slot = registration.Slot;
+        slots[index] = slot;
+        bool selected = IsSelected(slot);
+        Claim(index, slot, selected);
 
         // Issue 311: a re-valued item may make the value match another item or none (SelectItem.tsx:108-114's claim and
-        // SelectRoot.tsx:264-270's clear), whether or not the selected index moved.
-        textIndex = FindSelectionIndex();
+        // SelectRoot.tsx:264-270's clear), whether or not the selected index moved. The match is the first selected item in
+        // rendered order (FindSelectionIndex), which every other write keeps current, so only this item can move it.
+        if (selected)
+        {
+            if (textIndex is not int match || index < match)
+            {
+                textIndex = index;
+            }
+        }
+        else if (textIndex == index)
+        {
+            textIndex = FindSelectionIndex();
+        }
+
         RefreshTexts();
     }
 
@@ -265,7 +285,14 @@ internal sealed class SelectStore<TValue> : SelectStore
         orderedIds = nextIds;
         slots = nextSlots;
         int previousCount = publishedCount;
-        publishedCount = nextIds.Length;
+
+        // The review of the F5 fix (2026-12-01): an empty report while items are still registered is stale. On Server the
+        // module's report of items a batch replaced arrives after C# rendered their successors, and joins to none of them;
+        // Base UI's map never holds that state (it changes from the old items to the new ones in one commit). Such a report
+        // reconciles nothing, and the map size it would publish is not taken, so the report of the new items is a change
+        // from the old, non-empty map.
+        bool stale = nextIds.Length == 0 && items.Count > 0;
+        publishedCount = stale ? previousCount : nextIds.Length;
 
         // The items whose index or value changed claim the selected index, in rendered order.
         for (int i = 0; i < nextSlots.Length; i++)
@@ -288,8 +315,11 @@ internal sealed class SelectStore<TValue> : SelectStore
             TouchText();
         }
 
+        // The Select audit's F5 (2026-12-01; the orchestrator's decision: reproduce Base UI): an emptied list reconciles too.
+        // Base UI's value registry keeps its length when its items unmount (`delete values[index]`, SelectItem.tsx:72-78), so
+        // a map change to an empty map after a non-empty one finds no value and resets it (SelectPositioner.tsx:141-194).
         Task pending = HighlightFirstItemIfPendingAsync();
-        if (!changed || previousCount == 0 || nextSlots.Length == 0)
+        if (!changed || previousCount == 0 || stale)
         {
             return pending;
         }
@@ -303,15 +333,25 @@ internal sealed class SelectStore<TValue> : SelectStore
         }
     }
 
+    // The Select audit's F4 (2026-12-01; SEL-PTR-08, SEL-PTR-12, SEL-EVT-04): Base UI's single-mode activation closes inside
+    // the click, and its Positioner is inert from that commit (SelectItem.tsx:146-149, SelectPositioner.tsx:132), so no later
+    // click reaches an item of the closed popup. On Server the close reaches the browser a round trip later, and a click in
+    // that window (the second of a double click) is reported here after the close: it activates nothing, its consumer
+    // onclick included, as an inert item hears no click.
     /// <inheritdoc />
-    public override Task<bool> ActivateItemAsync(string itemId, EventSnapshot snapshot)
+    public override Task<bool> ActivateItemAsync(string itemId, EventSnapshot snapshot, bool ignored = false)
     {
-        if (Find(itemId) is not { } registration)
+        if (!State.Lifecycle.EffectiveOpen || Find(itemId) is not { } registration)
         {
             return Task.FromResult(false);
         }
 
-        return registration.Activate is { } activate ? activate(snapshot) : CommitAndRunAsync(registration, snapshot);
+        if (registration.Activate is { } activate)
+        {
+            return activate(snapshot, !ignored);
+        }
+
+        return ignored ? Task.FromResult(false) : CommitAndRunAsync(registration, snapshot);
     }
 
     // SEL-FRM-18 (SelectRoot.tsx:536-563): the first item, in rendered order (registration order before the list's first
@@ -592,7 +632,10 @@ internal sealed class SelectStore<TValue> : SelectStore
     }
 
     // SEL-STA-05/06 (SelectItem.tsx:80-115): single mode claims for a matching item; multiple mode resolves the anchor.
-    private void Claim(int index, in ItemSlot<TValue> slot)
+    private void Claim(int index, in ItemSlot<TValue> slot) => Claim(index, slot, !State.Multiple && IsSelected(slot));
+
+    // `selected` is the item's IsSelected, which single mode's claim reads.
+    private void Claim(int index, in ItemSlot<TValue> slot, bool selected)
     {
         SelectStoreState state = State;
         int? next = state.SelectedIndex;
@@ -600,7 +643,7 @@ internal sealed class SelectStore<TValue> : SelectStore
         {
             next = slot.Present ? ItemEquality.ResolveSelectedIndex(index, slot.Value, slots, Values, Comparer, state.SelectedIndex) : state.SelectedIndex;
         }
-        else if (IsSelected(slot))
+        else if (selected)
         {
             next = index;
         }
@@ -611,10 +654,11 @@ internal sealed class SelectStore<TValue> : SelectStore
         }
     }
 
-    // SEL-STA-12/13 (SelectPositioner.tsx:141-194).
+    // SEL-STA-12/13 (SelectPositioner.tsx:141-194). SEL-STA-14's "value registry is empty" is a list whose items all lack a
+    // value; an emptied list is not empty there (F5 above).
     private async Task ReconcileAsync()
     {
-        if (!AnyPresent())
+        if (slots.Length > 0 && !AnyPresent())
         {
             return;
         }
@@ -714,23 +758,10 @@ internal sealed class SelectStore<TValue> : SelectStore
             yield break;
         }
 
-        for (int i = 0; i < registrationOrder.Count; i++)
+        foreach (SelectItemRegistration<TValue> registration in registrationOrder)
         {
-            yield return registrationOrder[i];
+            yield return registration;
         }
-    }
-
-    private int IndexOf(string id)
-    {
-        for (int i = 0; i < orderedIds.Length; i++)
-        {
-            if (string.Equals(orderedIds[i], id, StringComparison.Ordinal))
-            {
-                return i;
-            }
-        }
-
-        return -1;
     }
 
     // SEL-POS-07 step 2's references: the selected item's text, else the first item's; the counter tells the
@@ -770,7 +801,7 @@ internal sealed class SelectStore<TValue> : SelectStore
 /// <summary>What a select item registers with its store: its id, its value and what activation and placement read.</summary>
 /// <typeparam name="TValue">The type of the select's values.</typeparam>
 /// <param name="id">The id the item renders.</param>
-internal sealed class SelectItemRegistration<TValue>(string id)
+internal sealed class SelectItemRegistration<TValue>(string id) : IRegistrationSlot
 {
     /// <summary>Gets the id the item renders.</summary>
     public string Id { get; } = id;
@@ -790,6 +821,12 @@ internal sealed class SelectItemRegistration<TValue>(string id)
     /// <summary>Gets or sets the item's index in rendered order, or -1 before the list reported it.</summary>
     public int Index { get; set; } = -1;
 
-    /// <summary>Gets or sets the item's activation: its consumer <c>onclick</c>, then the commit; the result is whether the consumer vetoed it.</summary>
-    public Func<EventSnapshot, Task<bool>>? Activate { get; set; }
+    /// <inheritdoc />
+    public int RegistrationSlot { get; set; } = -1;
+
+    /// <summary>
+    /// Gets or sets the item's activation: its consumer <c>onclick</c>, then the commit when the second argument is
+    /// <see langword="true"/>; the result is whether the consumer vetoed it.
+    /// </summary>
+    public Func<EventSnapshot, bool, Task<bool>>? Activate { get; set; }
 }

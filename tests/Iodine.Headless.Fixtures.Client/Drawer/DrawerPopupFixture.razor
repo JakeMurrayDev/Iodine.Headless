@@ -11,7 +11,10 @@
       disabled");
     - `case=composite`: an open non-modal drawer whose portal's container is the page's `wrapper` element, so its keydowns
       bubble to the wrapper's native listener as React's portal bubbles them to the wrapper's `onKeyDown` ("stops composite
-      navigation keys from escaping the popup"); the popup holds the input "Field".
+      navigation keys from escaping the popup"); the popup holds the input "Field". Since 2026-12-01 (DLG-KEY-09's port
+      note, the Dialog audit's F1) the wrapper sits in a vertical ToolbarRoot between its buttons "Before" and "After", the
+      composite handler the stop hides the keys from: the popup marks them for the composites around it and no longer ends
+      the native event, so a plain listener above it hears them.
     - `case=watcher` (M6 track 8c, added 2026-11-21): DrawerRoot.test.tsx's CloseWatcher trees. An open drawer whose popup
       (`popup`) reads "step N" (N from 2). `cancel` names what `OnOpenChange` does: `always` cancels every request, `first`
       only the first, `steps` cancels while N > 0 and steps N down (a cancel that does not take, a request that cannot be
@@ -42,16 +45,20 @@
     }
     else if (Case == "composite")
     {
-        <div id="drawer-wrapper" data-testid="wrapper"></div>
-        <DrawerRoot TPayload="NoPayload" @ref="root" Open="true" Modal="false" OnOpenChange="RecordOpenChange">
-            <DrawerPortal Container="@("#drawer-wrapper")">
-                <DrawerViewport>
-                    <DrawerPopup @ref="popup" data-testid="popup">
-                        <input aria-label="Field" />
-                    </DrawerPopup>
-                </DrawerViewport>
-            </DrawerPortal>
-        </DrawerRoot>
+        <ToolbarRoot @ref="toolbar" Orientation="Orientation.Vertical">
+            <ToolbarButton @ref="before">Before</ToolbarButton>
+            <div id="drawer-wrapper" data-testid="wrapper"></div>
+            <DrawerRoot TPayload="NoPayload" @ref="root" Open="true" Modal="false" OnOpenChange="RecordOpenChange">
+                <DrawerPortal Container="@("#drawer-wrapper")">
+                    <DrawerViewport>
+                        <DrawerPopup @ref="popup" data-testid="popup">
+                            <input aria-label="Field" />
+                        </DrawerPopup>
+                    </DrawerViewport>
+                </DrawerPortal>
+            </DrawerRoot>
+            <ToolbarButton @ref="after">After</ToolbarButton>
+        </ToolbarRoot>
     }
     else
     {
@@ -80,6 +87,9 @@
     private DrawerRoot<NoPayload>? root;
     private DrawerTrigger<NoPayload>? trigger;
     private DrawerPopup? popup;
+    private ToolbarRoot? toolbar;
+    private ToolbarButton? before;
+    private ToolbarButton? after;
     private bool watcherMounted = true;
     private bool watcherOpen = true;
     private int step = 2;
@@ -87,7 +97,14 @@
     private string lastCanceled = "";
 
     protected override IEnumerable<Task> Attachments =>
-        [trigger?.TwinAttached ?? Task.CompletedTask, root?.SessionAttached ?? Task.CompletedTask, popup?.TwinAttached ?? Task.CompletedTask];
+    [
+        trigger?.TwinAttached ?? Task.CompletedTask,
+        root?.SessionAttached ?? Task.CompletedTask,
+        popup?.TwinAttached ?? Task.CompletedTask,
+        toolbar?.TwinAttached ?? Task.CompletedTask,
+        before?.TwinAttached ?? Task.CompletedTask,
+        after?.TwinAttached ?? Task.CompletedTask,
+    ];
 
     private RenderFragment WatcherParts => @<DrawerPortal>
         <DrawerViewport>

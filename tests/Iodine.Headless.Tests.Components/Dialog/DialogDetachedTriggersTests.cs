@@ -120,6 +120,7 @@ public sealed class DialogDetachedTriggersTests : IDisposable
             JsonElement dismiss = LastDismiss(help.Id!);
             Assert.False(dismiss.TryGetProperty("escapeKey", out _));
             Assert.False(dismiss.TryGetProperty("outsidePress", out _));
+            Assert.False(dismiss.TryGetProperty("nestedEscapeGate", out _));
         }
     }
 
@@ -191,6 +192,9 @@ public sealed class DialogDetachedTriggersTests : IDisposable
         JsonElement dismiss = LastDismiss(parent.Id!);
         Assert.False(dismiss.GetProperty("escapeKey").GetBoolean());
         Assert.False(dismiss.GetProperty("outsidePress").GetBoolean());
+        // DLG-KEY-04 (ADR 04 Amendments 2026-12-02): Escape's gate is marked as the nested count, which the module lifts
+        // once the nested popup is closing.
+        Assert.True(dismiss.GetProperty("nestedEscapeGate").GetBoolean());
         Assert.Empty(cut.Instance.ParentOpenChanges);
         Assert.True(parent.HasAttribute("data-open"));
     }

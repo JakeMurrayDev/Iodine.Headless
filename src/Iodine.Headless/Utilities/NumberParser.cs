@@ -18,6 +18,12 @@ internal static class NumberParser
     private const string MinusSigns = "-−－‒–—﹣";
     private const string PlusSigns = "+＋﹢";
 
+    // NUM-I18N-03's inferred locales, looked up once. Under invariant globalization neither exists (audit finding F2,
+    // 2026-12-01) and the parse falls back to the current culture: the Arabic decimal and group separators and the Han and
+    // Arabic-Indic digits are mapped below whatever the culture, so the number read is the same.
+    private static readonly Lazy<CultureInfo?> s_arabic = new(() => NumberCultureData.FindCulture("ar"));
+    private static readonly Lazy<CultureInfo?> s_chinese = new(() => NumberCultureData.FindCulture("zh"));
+
     [ThreadStatic]
     private static StringBuilder? s_builder;
 
@@ -39,11 +45,15 @@ internal static class NumberParser
     /// <param name="text">The text.</param>
     /// <param name="culture">
     /// The culture, or <see langword="null"/> to infer Arabic from Arabic-Indic or Persian digits and Chinese from Han numerals,
-    /// else to use <see cref="CultureInfo.CurrentCulture"/>.
+    /// else to use <paramref name="defaultCulture"/>.
     /// </param>
     /// <param name="options">The options the text was formatted with, or <see langword="null"/>.</param>
+    /// <param name="defaultCulture">
+    /// The default locale when <paramref name="culture"/> is <see langword="null"/> and nothing is inferred (the browser's,
+    /// once read), or <see langword="null"/> for <see cref="CultureInfo.CurrentCulture"/>.
+    /// </param>
     /// <returns>The number, or <see langword="null"/> when the text is not a finite number.</returns>
-    public static double? Parse(string text, CultureInfo? culture = null, NumberFormatOptions? options = null)
+    public static double? Parse(string text, CultureInfo? culture = null, NumberFormatOptions? options = null, CultureInfo? defaultCulture = null)
     {
         string input = Trim(RemoveFormatControls(text));
         input = NormalizeSigns(input);
@@ -74,12 +84,16 @@ internal static class NumberParser
         {
             if (ContainsArabicPersianDigit(input))
             {
-                computed = CultureInfo.GetCultureInfo("ar");
+                computed = s_arabic.Value;
             }
             else if (ContainsHan(input))
             {
-                computed = CultureInfo.GetCultureInfo("zh");
+                computed = s_chinese.Value;
             }
+
+            // parse.ts's `locale` left undefined is the browser's default locale (NUM-API-12; the integration of the audit
+            // branches, 2026-12-01): the caller's default culture, else the current culture (NumberFormatter.Get's null).
+            computed ??= defaultCulture;
         }
 
         NumberFormatter formatter = NumberFormatter.Get(computed, options);

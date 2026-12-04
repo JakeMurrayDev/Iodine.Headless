@@ -80,6 +80,13 @@ internal sealed record SelectActivation(string ItemId)
 {
     /// <summary>Gets the click that activated the item, or <see langword="null"/> in the hand-over before a decision.</summary>
     public EventSnapshot? Event { get; init; }
+
+    // The Select audit's F8 (2026-12-01; SEL-PTR-08): Base UI's consumer onClick runs on every click of an enabled item
+    // (mergeProps, SelectItem.tsx:170-193), a click the item then ignores included.
+    /// <summary>Gets a value indicating whether the item ignores the click, so only its consumer <c>onclick</c> runs.</summary>
+    /// <value><see langword="true"/> for an invalid mouse click; the default <see langword="false"/> is not sent.</value>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Ignored { get; init; }
 }
 
 /// <summary>A change of whether aligned placement is active.</summary>

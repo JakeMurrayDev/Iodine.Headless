@@ -98,7 +98,9 @@ public sealed class NavigationMenuTwinContractTests
         List<bool> inert = [];
         int resizes = 0;
         int exits = 0;
+        int dispatchEnds = 0;
         twin.ExitCompleted += () => exits++;
+        twin.DispatchEnded += () => dispatchEnds++;
         twin.FocusedOut += focusOuts.Add;
         twin.ViewportInertChanged += inert.Add;
         twin.Resized += () => resizes++;
@@ -109,11 +111,13 @@ public sealed class NavigationMenuTwinContractTests
         twin.OnResize("{}");
         twin.OnResize("{}");
         twin.OnExitComplete("{}");
+        twin.OnDispatchEnd("{}");
 
         Assert.Equal("focusout", Assert.Single(focusOuts).Event!.Type);
         Assert.Equal([true, false], inert);
         Assert.Equal(2, resizes);
         Assert.Equal(1, exits);
+        Assert.Equal(1, dispatchEnds);
         Assert.Equal("run", twin.Decide("escape", MouseEnterJson));
     }
 
@@ -146,6 +150,7 @@ public sealed class NavigationMenuTwinContractTests
         Assert.Equal(
             """{"reason":"list-navigation","direction":"down"}""",
             JsonSerializer.Serialize(new NavigationMenuActivation("list-navigation", "down", null), IodineJsonContext.Default.NavigationMenuActivation));
+        Assert.True(JsonSerializer.Deserialize("""{"reason":"trigger-press","direction":null,"event":null,"dispatching":true}""", IodineJsonContext.Default.NavigationMenuActivation)!.Dispatching);
         Assert.Equal("""{"inert":true}""", JsonSerializer.Serialize(new NavigationMenuViewportInertChange(true), IodineJsonContext.Default.NavigationMenuViewportInertChange));
         Assert.Equal("{}", JsonSerializer.Serialize(new NavigationMenuFocusOut(null), IodineJsonContext.Default.NavigationMenuFocusOut));
         Assert.Equal("""{"part":"root"}""", JsonSerializer.Serialize(new NavigationMenuOptions(), IodineJsonContext.Default.NavigationMenuOptions));

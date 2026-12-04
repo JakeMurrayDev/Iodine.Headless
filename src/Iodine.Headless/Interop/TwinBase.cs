@@ -1,4 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.ExceptionServices;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.Components;
@@ -42,7 +44,8 @@ internal abstract class TwinBase<[DynamicallyAccessedMembers(DynamicallyAccessed
     /// <remarks>
     /// Disposes every live handle, the .NET object reference and, where the twin imported the module for itself, the module
     /// reference. Idempotent. On Server the import is the circuit's, shared by every twin of the module, and is released with
-    /// the circuit.
+    /// the circuit. A handle whose disposal fails does not stop the others or the release of the object reference; the
+    /// first such failure is rethrown at the end (audit F10).
     /// </remarks>
     public async ValueTask DisposeAsync()
     {
@@ -53,12 +56,25 @@ internal abstract class TwinBase<[DynamicallyAccessedMembers(DynamicallyAccessed
 
         disposed = true;
 
-        foreach (TwinHandle<TOptions> handle in handles.Values.ToArray())
+        ExceptionDispatchInfo? failure = null;
+        try
         {
-            await handle.DisposeAsync().ConfigureAwait(false);
+            foreach (TwinHandle<TOptions> handle in handles.Values.ToArray())
+            {
+                try
+                {
+                    await handle.DisposeAsync();
+                }
+                catch (Exception exception)
+                {
+                    failure ??= ExceptionDispatchInfo.Capture(exception);
+                }
+            }
         }
-
-        selfReference?.Dispose();
+        finally
+        {
+            selfReference?.Dispose();
+        }
 
         // Issue 179 (ADR 04 Amendments 2026-11-28): on Server the module's reference is the circuit's (TwinModuleCache), so the
         // twin leaves it for the module's next twin; on WebAssembly the twin imported it for itself and releases it.
@@ -66,13 +82,15 @@ internal abstract class TwinBase<[DynamicallyAccessedMembers(DynamicallyAccessed
         {
             try
             {
-                await imported.DisposeAsync().ConfigureAwait(false);
+                await imported.DisposeAsync();
             }
             catch (JSDisconnectedException)
             {
                 // The circuit is gone; nothing to release on the JavaScript side.
             }
         }
+
+        failure?.Throw();
     }
 
     /// <summary>Returns the URL of a module that ships with the library.</summary>
@@ -89,7 +107,7 @@ internal abstract class TwinBase<[DynamicallyAccessedMembers(DynamicallyAccessed
     {
         if (!disposed)
         {
-            await ImportAsync().ConfigureAwait(false);
+            await ImportAsync();
         }
     }
 
@@ -111,7 +129,7 @@ internal abstract class TwinBase<[DynamicallyAccessedMembers(DynamicallyAccessed
             return;
         }
 
-        IJSObjectReference? imported = await ImportAsync().ConfigureAwait(false);
+        IJSObjectReference? imported = await ImportAsync();
         if (imported is null || disposed)
         {
             return;
@@ -119,7 +137,7 @@ internal abstract class TwinBase<[DynamicallyAccessedMembers(DynamicallyAccessed
 
         try
         {
-            await imported.InvokeVoidAsync(identifier, first, second, third).ConfigureAwait(false);
+            await imported.InvokeVoidAsync(identifier, first, second, third);
         }
         catch (JSDisconnectedException)
         {
@@ -147,7 +165,7 @@ internal abstract class TwinBase<[DynamicallyAccessedMembers(DynamicallyAccessed
             return;
         }
 
-        IJSObjectReference? imported = await ImportAsync().ConfigureAwait(false);
+        IJSObjectReference? imported = await ImportAsync();
         if (imported is null || disposed)
         {
             return;
@@ -155,7 +173,7 @@ internal abstract class TwinBase<[DynamicallyAccessedMembers(DynamicallyAccessed
 
         try
         {
-            await imported.InvokeVoidAsync(identifier, first, second, third, fourth).ConfigureAwait(false);
+            await imported.InvokeVoidAsync(identifier, first, second, third, fourth);
         }
         catch (JSDisconnectedException)
         {
@@ -258,6 +276,86 @@ internal abstract class TwinBase<[DynamicallyAccessedMembers(DynamicallyAccessed
         return JsonSerializer.Deserialize(json, typeInfo) ?? throw new JsonException($"The payload '{typeof(TPayload).Name}' deserialised to null.");
     }
 
+    // ADR 04 Amendments 2026-12-03 (the pre-release audit's popup F3): a completion of an open state the part has left, which
+    // on Server reaches C# after a reopen and a close the page had not applied, is dropped, and the count goes back to the
+    // module, which reports the completion again under it when nothing changed since. The only message is sent for a drop;
+    // each call is sent before the loop moves on and none is awaited in it, so a disposal cannot change the handles mid-loop.
+    /// <summary>Determines whether a completion answers an open state the part has left; when it does, sends each handle the part's count.</summary>
+    /// <param name="openRevision">The part's live count of the changes of its open input, or <see langword="null"/> to judge nothing.</param>
+    /// <param name="revision">The open revision the module stamped on the completion.</param>
+    /// <returns><see langword="true"/> when the completion is to be dropped; each handle was then sent <c>resync(count)</c>.</returns>
+    private protected bool DropsCompletion(Func<int>? openRevision, int revision)
+    {
+        if (openRevision is null)
+        {
+            return false;
+        }
+
+        int current = openRevision();
+        if (revision == current)
+        {
+            return false;
+        }
+
+        foreach (TwinHandle<TOptions> handle in handles.Values)
+        {
+            _ = handle.InvokeVoidAsync("resync", current);
+        }
+
+        return true;
+    }
+
+    // The review of 2026-12-03 and the coordinator's follow-up of the same day (ADR 16 rule 7): a completion report,
+    // `{"open": bool, "revision": int}` from the transitions and collapsible modules and `{"revision": int}` from the
+    // navigation-menu module's inline Viewport target, is read in place, with no record per report.
+    /// <summary>Reads the <c>open</c> flag and the <c>revision</c> of a completion report's JSON, without allocating.</summary>
+    /// <param name="payloadJson">The report's JSON object; one with no <c>open</c> reads <see langword="false"/>, and one with no <c>revision</c> reads 0.</param>
+    /// <param name="open"><see langword="true"/> when the report ends an enter; <see langword="false"/> when it ends an exit.</param>
+    /// <returns>The revision.</returns>
+    /// <exception cref="JsonException">The payload is not valid.</exception>
+    private protected static int ReadCompletion(string payloadJson, out bool open)
+    {
+        ArgumentNullException.ThrowIfNull(payloadJson);
+        int length = Encoding.UTF8.GetMaxByteCount(payloadJson.Length);
+        Span<byte> utf8 = length <= 256 ? stackalloc byte[length] : new byte[length];
+        Utf8JsonReader reader = new(utf8[..Encoding.UTF8.GetBytes(payloadJson, utf8)]);
+        if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
+        {
+            throw new JsonException("Iodine: a completion report must be a JSON object.");
+        }
+
+        open = false;
+        int revision = 0;
+        while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+        {
+            bool isOpen = reader.ValueTextEquals("open"u8);
+            bool isRevision = !isOpen && reader.ValueTextEquals("revision"u8);
+            reader.Read();
+            if (isOpen)
+            {
+                open = reader.TokenType switch
+                {
+                    JsonTokenType.True => true,
+                    JsonTokenType.False => false,
+                    _ => throw new JsonException("Iodine: a completion report's `open` must be a boolean."),
+                };
+            }
+            else if (isRevision)
+            {
+                if (reader.TokenType != JsonTokenType.Number || !reader.TryGetInt32(out revision))
+                {
+                    throw new JsonException("Iodine: a completion report's `revision` must be a 32-bit integer.");
+                }
+            }
+            else
+            {
+                reader.Skip();
+            }
+        }
+
+        return revision;
+    }
+
     // Generic over the target so an ElementReference reaches the interop argument array unboxed until that call.
     private async ValueTask<TwinHandle<TOptions>> AttachAsync<TTarget>(string key, TTarget elementOrId, string? elementCaptureId, TOptions options, TwinReferences? references)
     {
@@ -268,7 +366,7 @@ internal abstract class TwinBase<[DynamicallyAccessedMembers(DynamicallyAccessed
             // PR 427's verifier, finding 1: a call made while an earlier forward is still sending joins the chain too.
             return existing.Attached.IsCompleted && existing.LastForward is null or { IsCompleted: true }
                 ? existing
-                : await ForwardAfterAttachAsync(existing, options, references).ConfigureAwait(false);
+                : await ForwardAfterAttachAsync(existing, options, references);
         }
 
         object[]? argument = references?.ToArgument();
@@ -283,7 +381,7 @@ internal abstract class TwinBase<[DynamicallyAccessedMembers(DynamicallyAccessed
 
         try
         {
-            await reference.ConfigureAwait(false);
+            await reference;
         }
         catch
         {
@@ -304,7 +402,7 @@ internal abstract class TwinBase<[DynamicallyAccessedMembers(DynamicallyAccessed
     {
         Task forward = ForwardCoreAsync(existing, existing.LastForward, options, references);
         existing.LastForward = forward;
-        await forward.ConfigureAwait(false);
+        await forward;
         return existing;
     }
 
@@ -314,11 +412,11 @@ internal abstract class TwinBase<[DynamicallyAccessedMembers(DynamicallyAccessed
         int partUpdates = handle.PartUpdates;
         string json = JsonSerializer.Serialize(options, optionsTypeInfo);
         object[]? argument = references?.ToArgument();
-        await handle.Attached.ConfigureAwait(false);
+        await handle.Attached;
         if (previous is not null)
         {
             // An earlier forward's failure is its own caller's.
-            await previous.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await previous.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
         }
 
         if (handle.PartUpdates != partUpdates)
@@ -332,7 +430,7 @@ internal abstract class TwinBase<[DynamicallyAccessedMembers(DynamicallyAccessed
             handle.SentOptions = options;
             handle.SentJson = json;
             handle.SentReferences = argument;
-            await handle.SendAsync(options, references).ConfigureAwait(false);
+            await handle.SendAsync(options, references);
         }
     }
 
@@ -365,7 +463,7 @@ internal abstract class TwinBase<[DynamicallyAccessedMembers(DynamicallyAccessed
     // since the part that left took its element with it ("no element for the reference").
     private async Task<IJSObjectReference?> AttachCoreAsync<TTarget>(TTarget elementOrId, TOptions options, object[]? references, string?[]? captures)
     {
-        IJSObjectReference? imported = await ImportAsync().ConfigureAwait(false);
+        IJSObjectReference? imported = await ImportAsync();
         if (imported is null || disposed)
         {
             return null;
@@ -382,12 +480,12 @@ internal abstract class TwinBase<[DynamicallyAccessedMembers(DynamicallyAccessed
             string json = JsonSerializer.Serialize(options, optionsTypeInfo);
             if (captures is not null)
             {
-                return await imported.InvokeAsync<IJSObjectReference>("attach", elementOrId, json, selfReference, references, captures).ConfigureAwait(false);
+                return await imported.InvokeAsync<IJSObjectReference>("attach", elementOrId, json, selfReference, references, captures);
             }
 
             return references is null
-                ? await imported.InvokeAsync<IJSObjectReference>("attach", elementOrId, json, selfReference).ConfigureAwait(false)
-                : await imported.InvokeAsync<IJSObjectReference>("attach", elementOrId, json, selfReference, references).ConfigureAwait(false);
+                ? await imported.InvokeAsync<IJSObjectReference>("attach", elementOrId, json, selfReference)
+                : await imported.InvokeAsync<IJSObjectReference>("attach", elementOrId, json, selfReference, references);
         }
         catch (JSDisconnectedException)
         {

@@ -1,0 +1,23 @@
+@namespace Iodine.Headless.Fixtures.Client.RadioFixtures
+@using Iodine.Headless
+
+@*
+    The `radio-visually-hidden` fixture (tests/browser/dom.spec.ts, UTL-DOM-13): visuallyHidden.test.tsx's four cases. A
+    100 px square scroller in each reading direction holds a container in each reading direction whose transform makes it a
+    fixed-position containing block below the scroller's top edge, and in it an unnamed radio, whose hidden input renders
+    VisuallyHidden.Style (RadioRoot's input when it has no name), as Base UI's `<input type="radio" style={visuallyHidden} />`.
+*@
+<FixtureContainer Name="radio-visually-hidden">
+    @foreach ((string scroller, string content) in Cases)
+    {
+        <div data-scroller="@($"{scroller}-{content}")" dir="@scroller" style="width: 100px; height: 100px; overflow: auto">
+            <div dir="@content" style="transform: translateY(20px)">
+                <RadioRoot TValue="string" Value="@("a")" />
+            </div>
+        </div>
+    }
+</FixtureContainer>
+
+@code {
+    private static readonly (string Scroller, string Content)[] Cases = [("ltr", "ltr"), ("ltr", "rtl"), ("rtl", "ltr"), ("rtl", "rtl")];
+}

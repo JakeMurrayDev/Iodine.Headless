@@ -62,9 +62,13 @@ internal sealed record CompositeOptions : TwinOptions
     /// <value><c>ltr</c>, the default, or <c>rtl</c>.</value>
     public string Direction { get; init; } = "ltr";
 
+    // The audit of 2026-12-01 (Composite F3): an update sends the registrations only when they changed.
     /// <summary>Gets the items of the group.</summary>
-    /// <value>One registration per item, by element id; empty by default.</value>
-    public IReadOnlyList<CompositeItemRegistration> Items { get; init; } = [];
+    /// <value>
+    /// One registration per item, by element id; empty by default. <see langword="null"/>, which is not sent, on an
+    /// <c>update</c> whose registrations did not change: the module keeps the ones it has.
+    /// </value>
+    public IReadOnlyList<CompositeItemRegistration>? Items { get; init; } = [];
 
     /// <summary>Gets a value indicating whether an item that an arrow key focuses is selected by clicking the input that follows it.</summary>
     /// <value>
@@ -96,6 +100,16 @@ internal sealed record CompositeOptions : TwinOptions
     /// </value>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ReportItems { get; init; }
+
+    // The audit of 2026-12-01 (Select F3; SEL-STA-04, SEL-KEY-04): the selected index a closed list's typeahead starts from is
+    // the family's, computed from the floating handle's first order report a round trip after a force-mounted list attached.
+    /// <summary>Gets a value indicating whether the family applied the floating list handle's first order report.</summary>
+    /// <value>
+    /// <see langword="true"/> once the family's options that follow the order, such as the selected index, went out, on the
+    /// floating handle of a list that mounts while closed; the default is <see langword="false"/>, which is not sent.
+    /// </value>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OrderApplied { get; init; }
 
     /// <summary>Gets a value indicating whether the root is a list that only orders and reports its items.</summary>
     /// <value>

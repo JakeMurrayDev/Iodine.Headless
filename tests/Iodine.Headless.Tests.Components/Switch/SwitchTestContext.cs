@@ -27,6 +27,7 @@ public sealed class SwitchTestContext : IDisposable
     public SwitchTestContext()
     {
         Context.Services.AddIodineHeadless();
+        Context.UseInteractiveRendererInfo();
         Context.Services.AddSingleton<ILogger<SwitchRoot>>(Logger);
         ButtonModule = Context.JSInterop.SetupModule(ButtonModulePath);
         ButtonHandle = SetupHandle(ButtonModule);
@@ -181,7 +182,7 @@ public sealed class SwitchTestContext : IDisposable
                 continue;
             }
 
-            await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false}"""));
+            await cut.InvokeAsync(() => twin.ReportCompletion(open: false));
         }
     }
 

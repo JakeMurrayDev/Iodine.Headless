@@ -24,6 +24,7 @@ public sealed class DrawerViewportGestureTests : IDisposable
     private readonly List<(SnapPointValue? Value, EventReason Reason)> snapChanges = [];
     private bool cancelClose;
     private bool cancelSnap;
+    private bool throwOnChange;
 
     public DrawerViewportGestureTests()
     {
@@ -228,6 +229,97 @@ public sealed class DrawerViewportGestureTests : IDisposable
         Assert.Equal([(false, EventReason.Swipe)], changes);
     }
 
+    // The audit of 2026-12-01 (F4): a request the module reports runs the consumer's callbacks, and an exception there
+    // reaches the part's error boundary, as it does from an outside press (DialogRootBehavior routes its session's
+    // requests). The request is still answered, so the module rolls the dismissal or the shown snap point back while the
+    // drawer stays open.
+    [Fact(DisplayName = "port: a dismiss report whose close throws routes the exception to the drawer and still answers the request")]
+    [Trait("Requirement", "DRW-PTR-14")]
+    [Trait("Requirement", "DRW-EVT-01")]
+    public async Task A_dismiss_report_whose_close_throws_routes_the_exception()
+    {
+        IRenderedComponent<IComponent> cut = test.Context.Render(Drawer());
+        cut.WaitForAssertion(() => Assert.Single(ViewportAttaches()));
+        throwOnChange = true;
+
+        await cut.InvokeAsync(() => Twin().OnDismissRequest($$"""{"request":1,"event":{{ReleaseJson}}}"""));
+
+        Exception fault = await test.Context.Renderer.UnhandledException.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+        Assert.Equal("The consumer's open change failed.", fault.Message);
+        string options = await SentAsync(cut, "\"answeredDismiss\":1");
+        Assert.Contains("\"open\":true", options, StringComparison.Ordinal);
+    }
+
+    [Fact(DisplayName = "port: the dismiss point routes an exception of the close to the drawer")]
+    [Trait("Requirement", "DRW-PTR-14")]
+    public async Task The_dismiss_point_routes_an_exception_of_the_close()
+    {
+        IRenderedComponent<IComponent> cut = test.Context.Render(Drawer());
+        cut.WaitForAssertion(() => Assert.Single(ViewportAttaches()));
+        throwOnChange = true;
+
+        // The close did not commit: the module numbers the dismissal and rolls it back on the answering update.
+        Assert.Equal("run", await cut.InvokeAsync(() => Twin().Decide(DrawerTwin.DismissPoint, ReleaseJson)));
+
+        Exception fault = await test.Context.Renderer.UnhandledException.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+        Assert.Equal("The consumer's open change failed.", fault.Message);
+        string options = await SentAsync(cut, "\"answeredDismiss\":1");
+        Assert.Contains("\"open\":true", options, StringComparison.Ordinal);
+    }
+
+    [Fact(DisplayName = "port: a snap point report whose change throws routes the exception to the drawer and still answers the request")]
+    [Trait("Requirement", "DRW-PTR-11")]
+    [Trait("Requirement", "DRW-STA-03")]
+    public async Task A_snap_point_report_whose_change_throws_routes_the_exception()
+    {
+        IRenderedComponent<IComponent> cut = test.Context.Render(Drawer(snapPoints: [0.5, "200px"], defaultSnapPoint: "200px"));
+        cut.WaitForAssertion(() => Assert.Single(ViewportAttaches()));
+        throwOnChange = true;
+
+        await cut.InvokeAsync(() => Twin().OnSnapPointRequest($$"""{"request":1,"index":0,"event":{{ReleaseJson}}}"""));
+
+        Exception fault = await test.Context.Renderer.UnhandledException.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+        Assert.Equal("The consumer's snap point change failed.", fault.Message);
+        string options = await SentAsync(cut, "\"answeredSnap\":1");
+        Assert.Contains("\"activeSnapPoint\":\"200px\"", options, StringComparison.Ordinal);
+    }
+
+    [Fact(DisplayName = "port: the snap-point point routes an exception of the change to the drawer")]
+    [Trait("Requirement", "DRW-PTR-11")]
+    public async Task The_snap_point_point_routes_an_exception_of_the_change()
+    {
+        IRenderedComponent<IComponent> cut = test.Context.Render(Drawer(snapPoints: [0.5, "200px"], defaultSnapPoint: "200px"));
+        cut.WaitForAssertion(() => Assert.Single(ViewportAttaches()));
+        throwOnChange = true;
+
+        Assert.Equal("run", await cut.InvokeAsync(() => Twin().Decide("snap-point:0", ReleaseJson)));
+
+        Exception fault = await test.Context.Renderer.UnhandledException.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+        Assert.Equal("The consumer's snap point change failed.", fault.Message);
+        Assert.Equal([((SnapPointValue?)0.5, EventReason.Swipe)], snapChanges);
+        Assert.Contains("\"activeSnapPoint\":\"200px\"", await cut.InvokeAsync(LastOptions), StringComparison.Ordinal);
+    }
+
+    // After a routed fault, bUnit's WaitForAssertion rethrows it, so the options are read on the renderer's dispatcher until
+    // the update that carries the fragment has been sent; the decision points send it after the fault, a yield later.
+    private async Task<string> SentAsync(IRenderedComponent<IComponent> cut, string fragment)
+    {
+        string options = string.Empty;
+        for (int attempt = 0; attempt < 250; attempt++)
+        {
+            options = await cut.InvokeAsync(LastOptions);
+            if (options.Contains(fragment, StringComparison.Ordinal))
+            {
+                return options;
+            }
+
+            await Task.Delay(20, Xunit.TestContext.Current.CancellationToken);
+        }
+
+        Assert.Contains(fragment, options, StringComparison.Ordinal);
+        return options;
+    }
+
     private DrawerTwin Twin() => ((DotNetObjectReference<DrawerTwin>)ViewportAttaches()[^1].Arguments[2]!).Value;
 
     // Slice 3: the Popup attaches its own handle (role `popup`) to the same module; these titles read the Viewport's.
@@ -262,6 +354,11 @@ public sealed class DrawerViewportGestureTests : IDisposable
             builder.AddComponentParameter(8, nameof(DrawerRoot<NoPayload>.OnSnapPointChange), EventCallback.Factory.Create<ValueChangeEventArgs<SnapPointValue?>>(this, args =>
             {
                 snapChanges.Add((args.Value, args.Details.Reason));
+                if (throwOnChange)
+                {
+                    throw new InvalidOperationException("The consumer's snap point change failed.");
+                }
+
                 if (cancelSnap)
                 {
                     args.Details.Cancel();
@@ -272,6 +369,11 @@ public sealed class DrawerViewportGestureTests : IDisposable
         builder.AddComponentParameter(2, nameof(DrawerRoot<NoPayload>.OnOpenChange), EventCallback.Factory.Create<ValueChangeEventArgs<bool>>(this, args =>
         {
             changes.Add((args.Value, args.Details.Reason));
+            if (throwOnChange)
+            {
+                throw new InvalidOperationException("The consumer's open change failed.");
+            }
+
             if (cancelClose)
             {
                 args.Details.Cancel();

@@ -2,6 +2,7 @@ using Iodine.Headless.Interop;
 using Iodine.Headless.Rendering;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 
 namespace Iodine.Headless;
@@ -13,7 +14,9 @@ namespace Iodine.Headless;
 // FRM-API-05: Base UI's actionsRef is ValidateAsync and ClearErrors, reached by @ref (ADR 08 Amendments 2026-10-22).
 // FRM-EVT-01, FFI-ALG-05: the form module prevents every native submit and reports it with the state of every enrolled
 // control; HandleSubmitAsync runs the six steps and answers (design points F1, F2 of M2 track 2, settled by the
-// orchestrator 2026-10-23). FRM-DOM-02, FRM-DOM-03 (design point F6, settled by the orchestrator 2026-10-23; ADR 04 §3's
+// orchestrator 2026-10-23). On a runtime that is not in-process the steps take two phases, the request's validation and
+// the commit's callbacks, so the module can ask again over a changed control before any callback ran (the review of the
+// field and form audit, item 1). FRM-DOM-02, FRM-DOM-03 (design point F6, settled by the orchestrator 2026-10-23; ADR 04 §3's
 // one-way contract): the form draws a token it never renders, which its attach registers the element under and its
 // controls carry; a substituted form without an element reference attaches by a generated id it renders (ADR 02 decision 1).
 /// <summary>
@@ -35,10 +38,17 @@ public sealed class Form : PartBase<EmptyState>
 {
     private const string DefaultTag = "form";
 
+    // The marker of a form whose native submissions the initializer prevents until the form module attaches (audit F6).
+    private const string GuardAttribute = "data-iodine-form";
+
+    // The review of the field and form audit, item 2: the longest a submission waits for its controls' refreshes, which run
+    // at once and take a round trip each; past it, the form validates the state C# holds.
+    private static readonly TimeSpan s_refreshBound = TimeSpan.FromSeconds(5);
+
     private readonly RenderFragment renderPart;
     private readonly FormScope scope = new();
     private readonly Action scopeChanged;
-    private readonly Func<FormSubmitRequest, Task<FormSubmitAnswer>> submitHandler;
+    private readonly Func<FormSubmitRequest, bool, Task<FormSubmitAnswer>> submitHandler;
     private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private FormTwin? twin;
     private TwinHandle<FormOptions>? handle;
@@ -49,6 +59,10 @@ public sealed class Form : PartBase<EmptyState>
     private bool focusPending;
     private int focusRevision;
     private IReadOnlyList<string>? focusIds;
+    private bool proceeded;
+    private int proceededVersion;
+    private int proceededErrorsVersion;
+    private FormValues? proceededValues;
 
     /// <summary>Initializes a new instance of the <see cref="Form"/> class.</summary>
     public Form()
@@ -63,6 +77,9 @@ public sealed class Form : PartBase<EmptyState>
 
     [Inject]
     private PartIdGenerator IdGenerator { get; set; } = null!;
+
+    [Inject]
+    private IServiceProvider Services { get; set; } = null!;
 
     private string? ConsumerId => AdditionalAttributes is not null && AdditionalAttributes.TryGetValue("id", out object? value) && value is string text ? text : null;
 
@@ -218,16 +235,36 @@ public sealed class Form : PartBase<EmptyState>
     /// </remarks>
     public async Task ValidateAsync(string? fieldName = null)
     {
+        // FRM-API-05, FFI-FRM-04 (audit F2): Base UI's validate() reads each control's validity from the DOM, so an untouched
+        // control's native constraints count; the controls' state is read once, through the form element, as a submission
+        // reads it. On Server the read is also the barrier of a submission's update (audit F4).
+        await ReadControlsAsync().ConfigureAwait(true);
+        if (JSRuntime is not IJSInProcessRuntime)
+        {
+            await RefreshPendingControlsAsync().ConfigureAwait(true);
+        }
+
         FieldRegistry registry = scope.Registry;
         if (string.IsNullOrEmpty(fieldName))
         {
+            // Form.tsx:91-99 (audit F13): every field's validation starts before any is awaited.
             string[] ids = [.. registry.Ids];
+            List<Task>? running = null;
             foreach (string id in ids)
             {
                 if (registry.TryGet(id, out FieldRegistryEntry entry))
                 {
-                    await entry.Validate().ConfigureAwait(true);
+                    Task validation = entry.Validate();
+                    if (!validation.IsCompletedSuccessfully)
+                    {
+                        (running ??= []).Add(validation);
+                    }
                 }
+            }
+
+            if (running is not null)
+            {
+                await Task.WhenAll(running).ConfigureAwait(true);
             }
 
             return;
@@ -257,6 +294,17 @@ public sealed class Form : PartBase<EmptyState>
             attributes.Set("novalidate", true);
         }
 
+        // FRM-EVT-01 (audit F6, and item 4 of its review): a form that will run interactively carries the marker the library's
+        // JS initializer guards until the form module attaches. An interactive render carries it (RendererInfo, ADR 06's
+        // signal: a standalone WebAssembly or Server host and Blazor Hybrid assign no render mode), and so does the prerender
+        // of a component with an interactive render mode, which Blazor's renderers give its descendants too. A statically
+        // rendered form does not, so the browser submits it as any form; so does the prerender of a legacy host's
+        // ServerPrerendered component, which carries no render mode to tell it from a static render.
+        if (RendererInfo.IsInteractive || AssignedRenderMode is not null)
+        {
+            attributes.Set(GuardAttribute, true);
+        }
+
         // A substitute callback leaves no element reference: the form's handle is an id it renders, drawn in the first
         // render (the consumer's id wins), as a part's substitute does under ADR 02 decision 1.
         if (RenderFunction is not null)
@@ -281,48 +329,165 @@ public sealed class Form : PartBase<EmptyState>
     // (FFI-FRM-14); (3) blocked: the invalid entries' controls for the module to focus (FRM-FOC-01), no callback; else (4)
     // the latch, (5) OnSubmit, (6) OnFormSubmit with the values; the native submission is re-issued only when neither
     // OnFormSubmit nor the consumer's veto prevents it (FRM-EVT-02/03).
-    private async Task<FormSubmitAnswer> HandleSubmitAsync(FormSubmitRequest request)
+    // The review of the field and form audit, item 1: on WebAssembly the request runs inside the dispatch that read the
+    // controls, so nothing can change between the read and step (3), and steps (4)-(6) follow at once. On a runtime that is
+    // not in-process the user can type while the request travels, so a request that passed answers `proceed` after step
+    // (3), with no callback run; the module sends the commit, which runs steps (4)-(6) once, only when no control changed
+    // since its read, and asks again otherwise.
+    // The security review of the two phases: on Server the browser can invoke the commit itself, and the server's validation
+    // is the trust boundary. A commit runs steps (4)-(6) only as the single use of the last request that answered
+    // `proceed`, while no field's change started or settled, no field registered or left and the form's errors did not
+    // change since its validation (the re-review, gaps A and B); any submission call consumes that request, and any other
+    // commit runs the request's steps (with no controls read) instead. The callbacks receive the values that request
+    // validated, so a C# value assigned since, whose change has not started yet, never reaches them.
+    private async Task<FormSubmitAnswer> HandleSubmitAsync(FormSubmitRequest request, bool commit)
     {
-        scope.BeginSubmit();
         FieldRegistry registry = scope.Registry;
-        foreach (FormControlState state in request.Controls)
+        commit = commit && proceeded && proceededVersion == registry.Version && proceededErrorsVersion == scope.ErrorsVersion;
+        FormValues? validated = commit ? proceededValues : null;
+        proceeded = false;
+        proceededValues = null;
+        if (!commit)
         {
-            if (registry.TryGet(state.Id, out FieldRegistryEntry entry) && entry.ApplyState is { } apply)
+            scope.BeginSubmit();
+            ApplyStates(request.Controls);
+            bool inProcess = JSRuntime is IJSInProcessRuntime;
+            if (!inProcess && AnyControlMayBeBehind())
             {
-                apply(state.Value, state.Validity);
+                // FFI-FRM-04, FFI-EVT-01 (audit F4): Base UI validates against a DOM that already shows every committed value. On
+                // Server the read above can precede a render batch, or an update, that writes a value C# already holds.
+                await ReadControlsAsync().ConfigureAwait(true);
+                await RefreshPendingControlsAsync().ConfigureAwait(true);
             }
-            else if (registry.TryGetInput(state.Id, out FieldValidationInput input))
-            {
-                input.Report(state.Validity);
-            }
-        }
 
-        string[] ids = [.. registry.Ids];
-        foreach (string id in ids)
-        {
-            if (registry.TryGet(id, out FieldRegistryEntry entry))
+            string[] ids = [.. registry.Ids];
+            foreach (string id in ids)
             {
-                Observe(entry.Validate());
+                if (registry.TryGet(id, out FieldRegistryEntry entry))
+                {
+                    Observe(entry.Validate());
+                }
             }
-        }
 
-        IReadOnlyList<string> focus = InvalidControlIds(out bool blocked);
-        if (blocked)
-        {
-            return new FormSubmitAnswer { Verdict = FormSubmitAnswer.BlockedVerdict, Focus = focus };
+            IReadOnlyList<string> focus = InvalidControlIds(out bool blocked);
+            if (blocked)
+            {
+                return new FormSubmitAnswer { Verdict = FormSubmitAnswer.BlockedVerdict, Focus = focus };
+            }
+
+            if (!inProcess)
+            {
+                proceeded = true;
+                proceededVersion = registry.Version;
+                proceededErrorsVersion = scope.ErrorsVersion;
+                proceededValues = registry.BuildValues();
+                return new FormSubmitAnswer { Verdict = FormSubmitAnswer.ProceedVerdict };
+            }
         }
 
         scope.SetSubmitted();
         GenericEventDetails details = new(EventReason.None, request.Event);
-        FormSubmitEventArgs submitArgs = new(registry.BuildValues(), details);
-        await OnSubmit.InvokeAsync(submitArgs).ConfigureAwait(true);
-        if (OnFormSubmit.HasDelegate)
+        FormSubmitEventArgs submitArgs = new(validated ?? registry.BuildValues(), details);
+        try
         {
-            await OnFormSubmit.InvokeAsync(new FormSubmitEventArgs(registry.BuildValues(), details)).ConfigureAwait(true);
+            await OnSubmit.InvokeAsync(submitArgs).ConfigureAwait(true);
+            if (OnFormSubmit.HasDelegate)
+            {
+                await OnFormSubmit.InvokeAsync(new FormSubmitEventArgs(validated ?? registry.BuildValues(), details)).ConfigureAwait(true);
+                return new FormSubmitAnswer { Verdict = FormSubmitAnswer.HandledVerdict };
+            }
+        }
+        catch (Exception exception)
+        {
+            // FRM-EVT-02/03 (audit F8): Base UI's handler throws inside the submit event, an uncaught error. The consumer's
+            // callback runs inside the module's invocation here, whose rejection reaches no boundary, so the exception goes
+            // to the form's error boundary as a validator's does (ADR 16 rule 8), and nothing is submitted.
+            await DispatchExceptionAsync(exception).ConfigureAwait(true);
             return new FormSubmitAnswer { Verdict = FormSubmitAnswer.HandledVerdict };
         }
 
         return new FormSubmitAnswer { Verdict = submitArgs.NativeSubmitPrevented ? FormSubmitAnswer.HandledVerdict : FormSubmitAnswer.SubmitVerdict };
+    }
+
+    // FFI-FRM-04, FFI-EDGE-07 (design point F2 of M2 track 2): the state the module read from each control, applied to the
+    // entry or the validation input its id keys before the form validates.
+    private void ApplyStates(IReadOnlyList<FormControlState> controls)
+    {
+        FieldRegistry registry = scope.Registry;
+        foreach (FormControlState state in controls)
+        {
+            if (registry.TryGet(state.Id, out FieldRegistryEntry entry) && entry.Control is { } control && control.ApplyState(state.Value, state.Validity))
+            {
+                continue;
+            }
+
+            if (registry.TryGetInput(state.Id, out FieldValidationInput input))
+            {
+                input.Report(state.Validity);
+            }
+        }
+    }
+
+    // FRM-API-05 (audit F2): the form element handle's read, the submission's read for a validation no submission started.
+    private async Task ReadControlsAsync()
+    {
+        if (handle is not { } attached)
+        {
+            return;
+        }
+
+        FormControlStates? states = await attached.ReadAsync("read", IodineJsonContext.Default.FormControlStates).ConfigureAwait(true);
+        if (states is not null)
+        {
+            ApplyStates(states.Controls);
+        }
+    }
+
+    // Audit F4: whether a submission's read can be behind a value C# holds (Server only), unless every control tells it is not.
+    private bool AnyControlMayBeBehind()
+    {
+        FieldRegistry registry = scope.Registry;
+        foreach (string id in registry.Ids)
+        {
+            if (registry.TryGet(id, out FieldRegistryEntry entry) && entry.Control is { MayBeBehind: true })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Audit F4 (FFI-FRM-04, FFI-EVT-01), Server: the read before this answered after the browser applied, and acknowledged,
+    // every render batch sent before it, and the circuit runs each acknowledgement's after-render work in the order its
+    // messages arrive, before the read's answer resumes this (a control has re-registered and asked for the refresh of a
+    // value it writes there). Each control whose change still waits for its element's state refreshes, all at once, so the
+    // form validates the state C# holds. One round trip for the read, one more only for such a control.
+    private async Task RefreshPendingControlsAsync()
+    {
+        FieldRegistry registry = scope.Registry;
+        List<Task>? refreshes = null;
+        foreach (string id in registry.Ids)
+        {
+            if (registry.TryGet(id, out FieldRegistryEntry entry) && entry.Control is { NeedsRefresh: true } control)
+            {
+                (refreshes ??= []).Add(control.RefreshAsync());
+            }
+        }
+
+        if (refreshes is not null)
+        {
+            try
+            {
+                await Task.WhenAll(refreshes).WaitAsync(s_refreshBound, Services.GetService<TimeProvider>() ?? TimeProvider.System).ConfigureAwait(true);
+            }
+            catch (TimeoutException)
+            {
+                // The review of the field and form audit, item 2: a refresh no report ends (an element gone while its part
+                // lives on, an update lost) does not stall the submission; the form validates the state C# holds. A control
+                // that unmounts or releases its element ends its own refresh at once.
+            }
+        }
     }
 
     // FFI-FOC-01/02: every invalid entry blocks; those with a control are listed, in registration order. A group's control
@@ -340,7 +505,7 @@ public sealed class Form : PartBase<EmptyState>
             }
 
             anyInvalid = true;
-            if ((entry.ResolveControlId is { } resolve ? resolve() : entry.ControlId) is { } controlId)
+            if ((entry.Control is { } control ? control.ResolveControlId(entry.ControlId) : entry.ControlId) is { } controlId)
             {
                 ids.Add(controlId);
             }

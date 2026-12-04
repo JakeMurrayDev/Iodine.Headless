@@ -16,7 +16,7 @@ namespace Iodine.Headless;
 // controls and Select do (DP6, settled by the orchestrator 2026-10-22).
 /// <summary>The field and form participation of a combobox-family root.</summary>
 /// <typeparam name="TValue">The type of the values.</typeparam>
-internal sealed class ComboboxFieldBehavior<TValue> : IDisposable
+internal sealed class ComboboxFieldBehavior<TValue> : IDisposable, IFieldControlSource
 {
     private readonly ComboboxStore<TValue> store;
 
@@ -81,6 +81,10 @@ internal sealed class ComboboxFieldBehavior<TValue> : IDisposable
 
     /// <summary>Gets the field's own validation message the hidden input carries, or <see langword="null"/>.</summary>
     public string? OwnMessage => validationInput.OwnMessage;
+
+    // FFI-STA-04, FFI-FRM-21 (audit F3): the registered value is the raw value, null while nothing is chosen.
+    /// <inheritdoc />
+    bool IFieldControlSource.RegistersRawValue => true;
 
     /// <inheritdoc />
     public void Dispose()
@@ -288,9 +292,10 @@ internal sealed class ComboboxFieldBehavior<TValue> : IDisposable
     // The element a blocked submission focuses: the input outside the popup, else the trigger.
     private static string? ControlId(ComboboxStoreState state) => state.InputInsidePopup ? state.ElementIds.Trigger : state.ElementIds.Input;
 
-    // Issue 309 (AUT-FRM-01): the refreshes pending until the form module's next report complete together, in no guaranteed
-    // order, so a change a later one overtook is dropped; the last value's change runs whatever the order (the revision rule
-    // of ADR 04 Amendments 2026-11-18, decision 6, in C#).
+    // Issue 309 (AUT-FRM-01): a change a later one overtook before its refresh answered is dropped, since the native state
+    // that refresh reads is the later value's: the value reaction's rule in every field half (NumberFieldField, SelectField
+    // and OtpFieldField compare a value version, CheckableFieldBehavior the checked state). Since audit F11 the refreshes are
+    // answered in request order (RefreshRequests), so the changes that run, run in order.
     private async Task ChangeAfterRefreshAsync(object? value, int revision)
     {
         await refresh().ConfigureAwait(true);

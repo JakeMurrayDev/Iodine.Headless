@@ -1,3 +1,5 @@
+using Iodine.Headless.Interop;
+
 namespace Iodine.Headless;
 
 // FFI §2 (field scope), FFI-STR-01, FFI-STA-01..11, FFI-API-02/05, FFI-ALG-12 (registration), FFI-ALG-13 (focus ownership),
@@ -7,7 +9,7 @@ namespace Iodine.Headless;
 // fixed by FieldRoot (ADR 16 rule 9). A batch makes one operation notify once, so the field's parts render once.
 // ADR 05 Amendments 2026-10-22: the external-error slot also holds the messages of a cascaded EditContext.
 /// <summary>The field scope of one <see cref="FieldRoot"/>: its state, its labelable scope, its registration and its validation.</summary>
-internal sealed class FieldRootContext : IDisposable
+internal sealed class FieldRootContext : IDisposable, IFieldEntryControl
 {
     private static readonly string[] s_none = [];
     private static readonly Func<FieldValidationArguments, ValueTask<FieldValidationResult?>> s_noValidator = static _ => ValueTask.FromResult<FieldValidationResult?>(null);
@@ -38,6 +40,8 @@ internal sealed class FieldRootContext : IDisposable
     private FieldControlRegistration? registration;
     private bool initialValueCaptured;
     private bool registeredInvalid;
+    private bool valueChangePending;
+    private bool invalidBeforeChange;
     private string? registeredEntryName;
     private int batchDepth;
     private bool pendingNotification;
@@ -138,6 +142,10 @@ internal sealed class FieldRootContext : IDisposable
     /// <value>The latest validator the field received, or one that always answers valid.</value>
     public Func<FieldValidationArguments, ValueTask<FieldValidationResult?>> Validator => validator ?? s_noValidator;
 
+    /// <summary>Gets a value indicating whether the field has a validator of its own.</summary>
+    /// <value><see langword="false"/> while <see cref="Validator"/> is the one that always answers valid.</value>
+    public bool HasValidator => validator is not null;
+
     /// <summary>Gets the validity the field last published.</summary>
     /// <value>The validity data.</value>
     public FieldValidityData ValidityData => validityData;
@@ -161,6 +169,12 @@ internal sealed class FieldRootContext : IDisposable
     /// <summary>Gets the active control's registration.</summary>
     /// <value>The registration, or <see langword="null"/> while no control is registered.</value>
     public FieldControlRegistration? Registration => registration;
+
+    /// <inheritdoc />
+    bool IFieldEntryControl.MayBeBehind => registration is not null && ((activeSource as IFieldControlSource)?.ElementBehind ?? true);
+
+    /// <inheritdoc />
+    bool IFieldEntryControl.NeedsRefresh => registration?.RefreshAsync is not null && (valueChangePending || (activeSource as IFieldControlSource)?.ElementBehind == true);
 
     /// <inheritdoc />
     /// <remarks>Removes the field's registry entry, cancels a pending debounce and stops listening to the form.</remarks>
@@ -349,9 +363,39 @@ internal sealed class FieldRootContext : IDisposable
         NotifyChanged();
     }
 
-    // FFI-EVT-03 through the form scope, with the field's effective name.
+    // FFI-EVT-03 through the form scope, with the field's effective name. Every control calls it as a change of its value
+    // starts (FFI-FRM-26), before the change's validation runs, which for a C#-written control waits for its refresh: until
+    // then a submission's read of the element may be stale (audit F4).
     /// <summary>Removes the form's error for the field's name.</summary>
-    public void ClearErrors() => form.ClearErrors(Name);
+    public void ClearErrors()
+    {
+        // FFI-FRM-05 (audit F10): the change's revalidate pass reads the state from before this clear, as Base UI's commit
+        // reads the render-time state.
+        invalidBeforeChange |= State.Valid == false;
+        valueChangePending = true;
+        // The re-review of the two phases, gap A: every control's change starts here, before its value reaches validation
+        // (after a refresh, for most families), so a Server submission's commit sees the change at once.
+        form.Registry.NoteValueChange();
+        form.ClearErrors(Name);
+    }
+
+    /// <inheritdoc />
+    bool IFieldEntryControl.ApplyState(string? value, NativeValidity validity)
+    {
+        if (registration?.ApplyState is not { } apply)
+        {
+            return false;
+        }
+
+        apply(value, validity);
+        return true;
+    }
+
+    /// <inheritdoc />
+    string? IFieldEntryControl.ResolveControlId(string? controlId) => registration?.ResolveControlId is { } resolve ? resolve() : controlId;
+
+    /// <inheritdoc />
+    Task IFieldEntryControl.RefreshAsync() => registration?.RefreshAsync is { } refresh ? refresh() : Task.CompletedTask;
 
     // ADR 05 Amendments 2026-10-22: a cascaded EditContext's messages for the control, raised and cleared as its validator reports.
     /// <summary>Sets the messages one source puts in the external-error slot.</summary>
@@ -453,7 +497,7 @@ internal sealed class FieldRootContext : IDisposable
     public Task Validate()
     {
         MarkedDirty = true;
-        return Validation.CommitAsync(registration is null ? validityData.Value : registration.Value ?? GetValueForForm());
+        return Validation.CommitAsync(registration is null ? validityData.Value : RegistrationValue(registration));
     }
 
     /// <summary>Brings the active control up to date from the browser, then validates the field imperatively.</summary>
@@ -497,6 +541,17 @@ internal sealed class FieldRootContext : IDisposable
         listeners.Notify();
     }
 
+    /// <summary>Records that a change of the control's value reached its validation (audit F4).</summary>
+    /// <returns>Whether the field was invalid when the change cleared its form error (audit F10).</returns>
+    internal bool SettleValueChange()
+    {
+        form.Registry.NoteValueChange();
+        bool invalid = invalidBeforeChange;
+        invalidBeforeChange = false;
+        valueChangePending = false;
+        return invalid;
+    }
+
     // FFI-ALG-14 `publish`: the registry first, with the external invalid state folded in, then the field's own data.
     /// <summary>Publishes a validation result.</summary>
     /// <param name="data">The validity data.</param>
@@ -522,13 +577,18 @@ internal sealed class FieldRootContext : IDisposable
         }
 
         initialValueCaptured = true;
-        object? initialValue = next.Value ?? GetValueForForm();
+        object? initialValue = RegistrationValue(next);
         if (!Equals(initialValue, validityData.InitialValue))
         {
             validityData = validityData.WithInitialValue(initialValue);
             NotifyChanged();
         }
     }
+
+    // useFieldControlRegistration.ts:48-50 `getRegistrationValue`: the registered raw value when there is one, null included
+    // for a control that registers its raw value (IFieldControlSource, audit F3).
+    private object? RegistrationValue(FieldControlRegistration current) =>
+        current.Value is not null || activeSource is IFieldControlSource { RegistersRawValue: true } ? current.Value : GetValueForForm();
 
     private object? GetValueForForm() => registration is null ? null : registration.GetValue is { } getValue ? getValue() : registration.Value;
 
@@ -542,7 +602,7 @@ internal sealed class FieldRootContext : IDisposable
 
         registeredInvalid = Invalid;
         registeredEntryName = name ?? registration.Name;
-        form.Registry.Set(id, new FieldRegistryEntry(registeredEntryName, GetValueForForm, validityData.Combined(registeredInvalid), validate, registration.ControlId, registration.ApplyState, registration.ResolveControlId));
+        form.Registry.Set(id, new FieldRegistryEntry(registeredEntryName, GetValueForForm, validityData.Combined(registeredInvalid), validate, registration.ControlId, this));
     }
 
     private void OnFormChanged() => AfterExternalChange();

@@ -28,10 +28,12 @@ internal sealed class FormTwin(IJSRuntime jsRuntime)
 
     /// <summary>Gets or sets the handler of a form element's submissions.</summary>
     /// <value>
-    /// A function that runs the submission pipeline and returns the module's next step; <see langword="null"/> answers
-    /// <see cref="FormSubmitAnswer.HandledVerdict"/>.
+    /// A function that runs the submission pipeline and returns the module's next step: given <see langword="false"/>, a
+    /// request (the count and the validation, and the callbacks too where the runtime is in-process); given
+    /// <see langword="true"/>, the commit of a request answered <see cref="FormSubmitAnswer.ProceedVerdict"/> (the
+    /// callbacks). <see langword="null"/> answers <see cref="FormSubmitAnswer.HandledVerdict"/>.
     /// </value>
-    public Func<FormSubmitRequest, Task<FormSubmitAnswer>>? SubmitHandler { get; set; }
+    public Func<FormSubmitRequest, bool, Task<FormSubmitAnswer>>? SubmitHandler { get; set; }
 
     /// <summary>Gets or sets the C# handler chain of the label decision point.</summary>
     /// <value>
@@ -48,12 +50,17 @@ internal sealed class FormTwin(IJSRuntime jsRuntime)
     /// <returns>The JSON of the <see cref="FormSubmitAnswer"/>.</returns>
     /// <exception cref="System.Text.Json.JsonException">The payload is not valid.</exception>
     [JSInvokable]
-    public async Task<string> OnSubmitRequest(string payloadJson)
-    {
-        FormSubmitRequest request = Deserialize(payloadJson, IodineJsonContext.Default.FormSubmitRequest);
-        FormSubmitAnswer answer = SubmitHandler is { } handler ? await handler(request).ConfigureAwait(true) : new FormSubmitAnswer();
-        return System.Text.Json.JsonSerializer.Serialize(answer, IodineJsonContext.Default.FormSubmitAnswer);
-    }
+    public Task<string> OnSubmitRequest(string payloadJson) => SubmitAsync(payloadJson, commit: false);
+
+    // FRM-EVT-01, FRM-EVT-02 (the review of the field and form audit, item 1): the second phase on Server, sent by the module
+    // when no enrolled control changed since the read of the request C# answered `proceed`. The browser can send it at any
+    // time, so the handler trusts it only as the single use of such a request (Form's pending commit).
+    /// <summary>Receives the commit of a submission whose request passed validation.</summary>
+    /// <param name="payloadJson">The JSON of a <see cref="FormSubmitRequest"/> with the submission's event and no controls.</param>
+    /// <returns>The JSON of the <see cref="FormSubmitAnswer"/>.</returns>
+    /// <exception cref="System.Text.Json.JsonException">The payload is not valid.</exception>
+    [JSInvokable]
+    public Task<string> OnSubmitCommit(string payloadJson) => SubmitAsync(payloadJson, commit: true);
 
     /// <summary>Receives one event of an attached control.</summary>
     /// <param name="payloadJson">The JSON of a <see cref="FormControlReport"/>.</param>
@@ -90,5 +97,12 @@ internal sealed class FormTwin(IJSRuntime jsRuntime)
     protected override DecisionPolicy OnDecide(string point, EventSnapshot snapshot)
     {
         return string.Equals(point, LabelPoint, StringComparison.Ordinal) && LabelDecider is { } decider ? decider(snapshot) : DecisionPolicy.Run;
+    }
+
+    private async Task<string> SubmitAsync(string payloadJson, bool commit)
+    {
+        FormSubmitRequest request = Deserialize(payloadJson, IodineJsonContext.Default.FormSubmitRequest);
+        FormSubmitAnswer answer = SubmitHandler is { } handler ? await handler(request, commit).ConfigureAwait(true) : new FormSubmitAnswer();
+        return System.Text.Json.JsonSerializer.Serialize(answer, IodineJsonContext.Default.FormSubmitAnswer);
     }
 }

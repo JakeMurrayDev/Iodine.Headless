@@ -11,9 +11,9 @@
 // (Playwright), `[Trait("Coverage", "issue-N")]` (C#) or the vitest tag `coverage`. It runs against the base with the others but must pass there,
 // and it is listed apart; its red is the planted fault the pull request quotes. An unmarked title is judged as before.
 //
-// L4 runs each title in both render modes (ADR 11 Amendments 2026-12-01). An added title takes its best mode's result
-// (Amendments 2026-11-19, issue 301), a coverage title its worst: it must pass on every mode that runs it. The summary
-// names each title whose modes disagree, with the mode where it fails and the one where it passes.
+// An added L4 title is judged in each project it runs in (ADR 11 Amendments 2026-12-01, audit F7): each run is an entry
+// of its own, `file::title [project]`, red unless the title carries `@coverage-<project>` (or `@coverage`), which makes
+// that project's run a coverage run that must pass. A project the title skips is left out.
 //
 // The first half of the file is pure and unit-tested (red-check.test.mjs); the second half drives the tools.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -82,6 +82,31 @@ export function parsePlaywrightCoverage(text) {
 
 /** The Playwright tag of a coverage port. */
 export const COVERAGE_TAG = '@coverage';
+
+/**
+ * The Playwright specs tagged as coverage in some projects only, `@coverage-<project>` (ADR 11 Amendments 2026-12-01):
+ * a title whose change is on one render mode and whose flow the other mode already has, so that mode's run ports
+ * coverage. Named as `parsePlaywrightList` names them, with the projects the tags name.
+ * @param {string} text the output of `playwright test --list --reporter=json`
+ * @returns {Map<string, Set<string>>}
+ */
+export function parsePlaywrightProjectCoverage(text) {
+  const report = JSON.parse(text);
+  const byName = new Map();
+  const prefix = `${COVERAGE_TAG.slice(1)}-`;
+  for (const fileSuite of report.suites ?? []) {
+    for (const { spec, titles } of playwrightSpecs(fileSuite, [])) {
+      for (const tag of spec.tags ?? []) {
+        const bare = tag.replace(/^@/, '');
+        if (!bare.startsWith(prefix) || bare.length === prefix.length) continue;
+        const key = `tests/browser/${fileSuite.file}::${titles.join(' > ')}`;
+        if (!byName.has(key)) byName.set(key, new Set());
+        byName.get(key).add(bare.slice(prefix.length));
+      }
+    }
+  }
+  return byName;
+}
 
 /** The xUnit trait of a coverage port, `[Trait("Coverage", "issue-N")]`, as a filter that lists every marked test. */
 export const COVERAGE_TRAIT_FILTER = 'Coverage=*';
@@ -163,76 +188,60 @@ export function vitestFailedFiles(text, root) {
     .map((file) => relative(root, file.name));
 }
 
-const rank = { passed: 2, failed: 1, skipped: 0 };
-
-/** One Playwright result as the check counts it: `timedOut` and `interrupted` are failures. */
-const playwrightStatus = (status) => (status === 'passed' ? 'passed' : status === 'skipped' || status === undefined ? 'skipped' : 'failed');
-
 /**
- * Each project's outcome of each Playwright title (ADR 11 Amendments 2026-12-01). The JSON report may give a title as one
- * spec per project or as one spec with a test per project; both are read.
- * @param {string} text the Playwright JSON reporter's output
- * @returns {Map<string, Map<string, 'passed'|'failed'|'skipped'>>}
+ * Each Playwright title's result in each project it was listed in (ADR 11 Amendments 2026-12-01): `passed`, `skipped`,
+ * `notrun` for a run that never started (no result: its worker died, the run was interrupted), or `failed` for any other
+ * status (a time-out, an interruption). The JSON report has one spec per title with a test per project, or one spec per
+ * project.
+ * @param {string} text the Playwright JSON report
+ * @returns {Map<string, Map<string, 'passed'|'failed'|'skipped'|'notrun'>>}
  */
 export function playwrightProjectOutcomes(text) {
   const outcomes = new Map();
   for (const fileSuite of JSON.parse(text).suites ?? []) {
     for (const { spec, titles } of playwrightSpecs(fileSuite, [])) {
       const key = `tests/browser/${fileSuite.file}::${titles.join(' > ')}`;
-      const projects = outcomes.get(key) ?? new Map();
+      if (!outcomes.has(key)) outcomes.set(key, new Map());
       for (const test of spec.tests ?? []) {
-        const project = test.projectName ?? '';
-        const status = playwrightStatus(test.results?.at(-1)?.status);
-        const known = projects.get(project);
-        if (known === undefined || rank[known] < rank[status]) projects.set(project, status);
+        const status = test.results?.at(-1)?.status;
+        outcomes
+          .get(key)
+          .set(test.projectName ?? '', status === undefined ? 'notrun' : status === 'passed' ? 'passed' : status === 'skipped' ? 'skipped' : 'failed');
       }
-      outcomes.set(key, projects);
     }
   }
   return outcomes;
 }
 
 /**
- * An added title's outcome against the base: the best of its projects (ADR 11 Amendments 2026-11-19, issue 301). It
- * passes when any project passed it; otherwise it failed when any project ran it.
+ * The entries an added L4 title is judged by (ADR 11 Amendments 2026-12-01, audit F7): one per project it ran in,
+ * `file::title [project]`. A run is a coverage run when the title is marked `@coverage`, or `@coverage-<project>` for
+ * that project, and an ordinary one otherwise. A run that never started keeps its entry with no outcome, so it is
+ * reported as not run and fails the check. A title skipped in every project stays one skipped entry; one absent from
+ * the report stays one entry with no outcome, so it is reported as not run.
+ * @param {{ added: string[], coverage: string[], projectCoverage: Map<string, Set<string>>,
+ *   results: Map<string, Map<string, string>> }} input
+ * @returns {{ added: string[], coverage: string[], outcomes: Map<string, string> }}
  */
-export function playwrightOutcomes(text) {
-  const outcomes = new Map();
-  for (const [key, projects] of playwrightProjectOutcomes(text)) {
-    const statuses = [...projects.values()];
-    outcomes.set(key, statuses.includes('passed') ? 'passed' : statuses.includes('failed') ? 'failed' : 'skipped');
+export function splitByProject({ added, coverage, projectCoverage, results }) {
+  const split = { added: [], coverage: [], outcomes: new Map() };
+  const marked = new Set(coverage);
+  for (const name of [...added, ...coverage]) {
+    const byProject = results.get(name);
+    const ran = [...(byProject ?? [])].filter(([, status]) => status !== 'skipped');
+    if (byProject === undefined || ran.length === 0) {
+      (marked.has(name) ? split.coverage : split.added).push(name);
+      if (byProject !== undefined) split.outcomes.set(name, 'skipped');
+      continue;
+    }
+    for (const [project, status] of ran) {
+      const key = `${name} [${project}]`;
+      const isCoverage = marked.has(name) || (projectCoverage.get(name)?.has(project) ?? false);
+      (isCoverage ? split.coverage : split.added).push(key);
+      if (status !== 'notrun') split.outcomes.set(key, status);
+    }
   }
-  return outcomes;
-}
-
-/**
- * A coverage title's outcome against the base: the worst of the projects that ran it (ADR 11 Amendments 2026-12-01). It
- * must pass on every render mode that runs it, so a failure on any one is red; a skipped project counts for nothing.
- */
-export function playwrightCoverageOutcomes(text) {
-  const outcomes = new Map();
-  for (const [key, projects] of playwrightProjectOutcomes(text)) {
-    const statuses = [...projects.values()];
-    outcomes.set(key, statuses.includes('failed') ? 'failed' : statuses.includes('passed') ? 'passed' : 'skipped');
-  }
-  return outcomes;
-}
-
-/**
- * The titles that fail against the base on one project and pass on another (ADR 11 Amendments 2026-12-01), with the
- * projects on each side. A skipped project disagrees with nothing.
- * @param {string[]} names @param {ReturnType<typeof playwrightProjectOutcomes>} projectOutcomes
- * @returns {{ name: string, failing: string[], passing: string[] }[]}
- */
-export function disagreeingModes(names, projectOutcomes) {
-  const found = [];
-  for (const name of names) {
-    const projects = [...(projectOutcomes.get(name) ?? new Map())];
-    const failing = projects.filter(([, status]) => status === 'failed').map(([project]) => project);
-    const passing = projects.filter(([, status]) => status === 'passed').map(([project]) => project);
-    if (failing.length > 0 && passing.length > 0) found.push({ name, failing, passing });
-  }
-  return found;
+  return split;
 }
 
 // ---- the base's working tree ----------------------------------------------------------------------------------------
@@ -276,15 +285,18 @@ export function judge(added, outcomes, { buildFailed = false, failedFiles = [] }
  * Coverage ports (ADR 11 Amendments 2026-11-19): titles for behaviour the base branch already has. They run against the
  * base like any added test, but they must pass there: one that is red there proves a change the pull request makes, so
  * its marker would hide that change, and the check fails. Their red is shown in the pull request with a planted fault.
+ * One that cannot run against the base, its project not building there or its vitest file not loading, is not judged
+ * (ADR 11 Amendments 2026-12-01, PR 474): it is listed apart, and it is judged whenever its project builds.
  * @param {string[]} coverage the added coverage titles of one layer
  * @param {Map<string, string>} outcomes what running them against the base branch's src/ produced
- * @param {{ buildFailed?: boolean }} [options]
+ * @param {{ buildFailed?: boolean, failedFiles?: string[] }} [options]
  */
-export function judgeCoverage(coverage, outcomes, { buildFailed = false } = {}) {
-  const verdict = { passed: [], red: [], skipped: [], notRun: [], ok: true };
+export function judgeCoverage(coverage, outcomes, { buildFailed = false, failedFiles = [] } = {}) {
+  const verdict = { passed: [], red: [], skipped: [], notRun: [], unjudged: [], ok: true };
   for (const name of coverage) {
-    const outcome = buildFailed ? 'failed' : outcomes.get(name);
-    if (outcome === 'passed') verdict.passed.push(name);
+    const outcome = buildFailed ? undefined : outcomes.get(name);
+    if (buildFailed || (outcome === undefined && failedFiles.includes(name.split('::')[0] ?? ''))) verdict.unjudged.push(name);
+    else if (outcome === 'passed') verdict.passed.push(name);
     else if (outcome === 'failed') verdict.red.push(name);
     else if (outcome === 'skipped') verdict.skipped.push(name);
     else verdict.notRun.push(name);
@@ -295,11 +307,9 @@ export function judgeCoverage(coverage, outcomes, { buildFailed = false } = {}) 
 
 const names = (list) => list.map((name) => `- \`${name}\``).join('\n');
 
-const modesLines = (list) => list.map(({ name, failing, passing }) => `- \`${name}\`: fails on ${failing.join(', ')}, passes on ${passing.join(', ')}`).join('\n');
-
 /**
  * @param {{ layer: string, added: string[], exempt: string[], coverage?: string[], verdict?: ReturnType<typeof judge>,
- *   coverageVerdict?: ReturnType<typeof judgeCoverage>, disagreeing?: ReturnType<typeof disagreeingModes> }[]} layers
+ *   coverageVerdict?: ReturnType<typeof judgeCoverage> }[]} layers
  */
 export function summarize(layers) {
   const lines = ['### Red check', ''];
@@ -315,10 +325,9 @@ export function summarize(layers) {
     lines.push(`| ${layer} | ${added.length} | ${verdict.red.length} | ${verdict.passed.length} |`);
     ok &&= verdict.ok;
   }
-  for (const layer of layers) {
-    const { exempt, verdict } = layer;
+  for (const { layer, exempt, verdict } of layers) {
     if (verdict && verdict.passed.length > 0) {
-      lines.push('', `**${layer.layer}: each of these passes against the base branch's src/, so it proves nothing about the change:**`, names(verdict.passed));
+      lines.push('', `**${layer}: each of these passes against the base branch's src/, so it proves nothing about the change:**`, names(verdict.passed));
     }
     const unloadable = verdict?.unloadable ?? [];
     if (unloadable.length > 0) {
@@ -326,22 +335,14 @@ export function summarize(layers) {
       for (const name of unloadable) perFile.set(name.split('::')[0], (perFile.get(name.split('::')[0]) ?? 0) + 1);
       lines.push(
         '',
-        `**${layer.layer}: red (does not load): with the pull request's test files and harnesses put back, the test file still does not load against the base's src/ (it imports the subject the pull request adds), so its tests fail there:**`,
+        `**${layer}: red (does not load): with the pull request's test files and harnesses put back, the test file still does not load against the base's src/ (it imports the subject the pull request adds), so its tests fail there:**`,
         [...perFile].map(([file, count]) => `- \`${file}\` (${count} tests)`).join('\n'),
       );
     }
     if (verdict && verdict.notRun.length > 0) {
-      lines.push('', `**${layer.layer}: these tests did not run against the base branch's src/ (a filter or host problem), so they cannot be shown red:**`, names(verdict.notRun));
+      lines.push('', `**${layer}: these tests did not run against the base branch's src/ (a filter or host problem), so they cannot be shown red:**`, names(verdict.notRun));
     }
-    const split = (layer.disagreeing ?? []).filter(({ name }) => !(layer.coverage ?? []).includes(name));
-    if (split.length > 0) {
-      lines.push(
-        '',
-        `**${layer.layer}: these fail against the base's src/ on one render mode and pass on the other, so they count as passing (the best mode's result, ADR 11 Amendments 2026-11-19). A title whose behaviour exists on one mode only skips the other in its own \`test.skip\` condition, with the reason, and is then judged where it runs:**`,
-        modesLines(split),
-      );
-    }
-    if (exempt.length > 0) lines.push('', `${layer.layer}: ${exempt.length} lint test(s) exempt (they verify the repository, not the base branch's src/).`);
+    if (exempt.length > 0) lines.push('', `${layer}: ${exempt.length} lint test(s) exempt (they verify the repository, not the base branch's src/).`);
   }
   const covered = layers.filter((layer) => (layer.coverage ?? []).length > 0 && layer.coverageVerdict);
   if (covered.length > 0) {
@@ -349,7 +350,7 @@ export function summarize(layers) {
       '',
       `#### Coverage titles (\`${COVERAGE_TAG}\`, or the \`Coverage\` trait)`,
       '',
-      'Ports of behaviour the base branch already has: each runs against the base and must pass there, on every render mode that runs it. The pull request quotes each one failing under a planted fault (ADR 11 Amendments 2026-11-19).',
+      'Ports of behaviour the base branch already has: each runs against the base and must pass there. The pull request quotes each one failing under a planted fault (ADR 11 Amendments 2026-11-19).',
       '',
       '| layer | coverage | passes | red | skipped |',
       '|---|---|---|---|---|',
@@ -357,21 +358,20 @@ export function summarize(layers) {
     for (const { layer, coverage, coverageVerdict } of covered) {
       lines.push(`| ${layer} | ${coverage.length} | ${coverageVerdict.passed.length} | ${coverageVerdict.red.length} | ${coverageVerdict.skipped.length} |`);
     }
-    for (const { layer, coverageVerdict, disagreeing = [] } of covered) {
+    for (const { layer, coverageVerdict } of covered) {
       ok &&= coverageVerdict.ok;
       if (coverageVerdict.red.length > 0) {
         lines.push('', `**${layer}: these are marked as coverage but fail against the base branch's src/, so they prove a change: drop the marker and let them count as red:**`, names(coverageVerdict.red));
-        const split = disagreeing.filter(({ name }) => coverageVerdict.red.includes(name));
-        if (split.length > 0) {
-          lines.push(
-            '',
-            `**${layer}: of these, a coverage title must pass against the base on every render mode that runs it (ADR 11 Amendments 2026-12-01); each below passes on one mode only, so the base lacks the behaviour on the other (a library gap) or the title is not coverage there:**`,
-            modesLines(split),
-          );
-        }
       }
       if (coverageVerdict.notRun.length > 0) {
         lines.push('', `**${layer}: these coverage titles did not run against the base branch's src/:**`, names(coverageVerdict.notRun));
+      }
+      if ((coverageVerdict.unjudged ?? []).length > 0) {
+        lines.push(
+          '',
+          `${layer}: these coverage titles are not judged (the project does not build against the base), or their test file does not load there; they are judged whenever they can run:`,
+          names(coverageVerdict.unjudged),
+        );
       }
     }
   }
@@ -397,6 +397,13 @@ function run(command, args, { cwd = process.cwd(), allowFailure = false } = {}) 
   return result;
 }
 
+// One Playwright listing per checkout: the names, the coverage marks and the per-project marks all read it.
+const playwrightListings = new Map();
+function playwrightListing(cwd) {
+  if (!playwrightListings.has(cwd)) playwrightListings.set(cwd, run('npx', ['playwright', 'test', '--list', '--reporter=json'], { cwd }).stdout);
+  return playwrightListings.get(cwd);
+}
+
 function dotnetBuild(project, cwd) {
   const result = run('dotnet', ['build', project, '-c', 'Release', '-v', 'q', '-nologo'], { cwd, allowFailure: true });
   return result.status === 0;
@@ -415,7 +422,7 @@ function listLayer(layer, cwd) {
     rmSync(report, { force: true });
     return names;
   }
-  return parsePlaywrightList(run('npx', ['playwright', 'test', '--list', '--reporter=json'], { cwd }).stdout);
+  return parsePlaywrightList(playwrightListing(cwd));
 }
 
 /** The head's coverage titles of a layer (ADR 11 Amendments 2026-11-19). */
@@ -433,7 +440,12 @@ function listCoverage(layer, cwd) {
     rmSync(report, { force: true });
     return keys;
   }
-  return parsePlaywrightCoverage(run('npx', ['playwright', 'test', '--list', '--reporter=json'], { cwd }).stdout);
+  return parsePlaywrightCoverage(playwrightListing(cwd));
+}
+
+/** The head's per-project coverage tags of the L4 titles (ADR 11 Amendments 2026-12-01). */
+function listProjectCoverage(cwd) {
+  return parsePlaywrightProjectCoverage(playwrightListing(cwd));
 }
 
 function runLayer(layer, added, resultsDir) {
@@ -470,15 +482,7 @@ function runLayer(layer, added, resultsDir) {
     stdio: 'inherit',
     env: { ...process.env, PLAYWRIGHT_JSON_OUTPUT_NAME: report },
   });
-  if (!existsSync(report)) return { buildFailed: false, outcomes: new Map() };
-  const text = readFileSync(report, 'utf8');
-  // An added title takes its best project's result, a coverage title its worst (ADR 11 Amendments 2026-12-01).
-  return {
-    buildFailed: false,
-    outcomes: playwrightOutcomes(text),
-    coverageOutcomes: playwrightCoverageOutcomes(text),
-    projectOutcomes: playwrightProjectOutcomes(text),
-  };
+  return { buildFailed: false, outcomes: new Map(), projectResults: existsSync(report) ? playwrightProjectOutcomes(readFileSync(report, 'utf8')) : new Map() };
 }
 
 function main() {
@@ -505,6 +509,7 @@ function main() {
       added: all.filter((name) => !isExempt(layer, name) && !marked.has(name)),
       coverage: all.filter((name) => !isExempt(layer, name) && marked.has(name)),
       exempt: all.filter((name) => isExempt(layer, name)),
+      projectCoverage: layers[layer].kind === 'playwright' ? listProjectCoverage(process.cwd()) : new Map(),
     });
   }
 
@@ -520,10 +525,18 @@ function main() {
       const coverage = result.coverage ?? [];
       if (result.added.length === 0 && coverage.length === 0) continue;
       // Every added title runs against the base, marked or not; only the verdict differs.
-      const { buildFailed, outcomes, failedFiles, coverageOutcomes, projectOutcomes } = runLayer(result.layer, [...result.added, ...coverage], join(process.cwd(), 'red-check-results'));
+      const run = runLayer(result.layer, [...result.added, ...coverage], join(process.cwd(), 'red-check-results'));
+      const { buildFailed, failedFiles } = run;
+      let outcomes = run.outcomes;
+      if (run.projectResults && !buildFailed) {
+        // L4: one entry per project the title ran in (ADR 11 Amendments 2026-12-01).
+        const split = splitByProject({ added: result.added, coverage, projectCoverage: result.projectCoverage, results: run.projectResults });
+        result.added = split.added;
+        result.coverage = split.coverage;
+        outcomes = split.outcomes;
+      }
       if (result.added.length > 0) result.verdict = judge(result.added, outcomes, { buildFailed, failedFiles });
-      if (coverage.length > 0) result.coverageVerdict = judgeCoverage(coverage, coverageOutcomes ?? outcomes, { buildFailed });
-      if (projectOutcomes) result.disagreeing = disagreeingModes([...result.added, ...coverage], projectOutcomes);
+      if (result.coverage.length > 0) result.coverageVerdict = judgeCoverage(result.coverage, outcomes, { buildFailed, failedFiles });
     }
   }
 

@@ -24,6 +24,7 @@ public sealed class DrawerSwipeAreaGestureTests : IDisposable
     private readonly DialogTestContext test = new();
     private readonly BunitJSModuleInterop drawerModule;
     private readonly List<(bool Open, EventReason Reason, string? Trigger)> changes = [];
+    private bool throwOnChange;
 
     public DrawerSwipeAreaGestureTests()
     {
@@ -99,6 +100,25 @@ public sealed class DrawerSwipeAreaGestureTests : IDisposable
         cut.WaitForAssertion(() => Assert.Contains("pointer-events: none", cut.Find("#area").GetAttribute("style"), StringComparison.Ordinal));
     }
 
+    // The audit of 2026-12-01 (F4): an exception of the consumer's OnOpenChange reaches the part's error boundary, and the
+    // request is still answered, so the module ends a release's wait for it (DRW-PTR-30).
+    [Fact(DisplayName = "port: an open report whose change throws routes the exception to the drawer and still answers the request")]
+    [Trait("Requirement", "DRW-PTR-28")]
+    [Trait("Requirement", "DRW-PTR-30")]
+    public async Task An_open_report_whose_change_throws_routes_the_exception()
+    {
+        IRenderedComponent<IComponent> cut = test.Context.Render(Drawer());
+        cut.WaitForAssertion(() => Assert.Single(Attaches("swipe-area")));
+        throwOnChange = true;
+
+        await cut.InvokeAsync(() => Twin().OnOpenRequest($$"""{"request":1,"open":true,"event":{{MoveJson}}}"""));
+
+        Exception fault = await test.Context.Renderer.UnhandledException.WaitAsync(TimeSpan.FromSeconds(5), Xunit.TestContext.Current.CancellationToken);
+        Assert.Equal("The consumer's open change failed.", fault.Message);
+        // The answer is sent before the fault is routed (bUnit's WaitForAssertion would rethrow the routed fault).
+        Assert.True(await cut.InvokeAsync(() => AnySent("swipe-area", "\"answeredOpen\":1")));
+    }
+
     private List<JSRuntimeInvocation> Attaches(string role) =>
         drawerModule.Invocations["attach"].Where(attach => Options(attach).Contains($"\"role\":\"{role}\"", StringComparison.Ordinal)).ToList();
 
@@ -115,7 +135,13 @@ public sealed class DrawerSwipeAreaGestureTests : IDisposable
     {
         builder.OpenComponent<DrawerRoot<NoPayload>>(0);
         builder.AddComponentParameter(1, nameof(DrawerRoot<NoPayload>.OnOpenChange), EventCallback.Factory.Create<ValueChangeEventArgs<bool>>(this, args =>
-            changes.Add((args.Value, args.Details.Reason, args.Details.Trigger?.Id))));
+        {
+            changes.Add((args.Value, args.Details.Reason, args.Details.Trigger?.Id));
+            if (throwOnChange)
+            {
+                throw new InvalidOperationException("The consumer's open change failed.");
+            }
+        }));
         builder.AddComponentParameter(2, nameof(DrawerRoot<NoPayload>.ChildContent), (RenderFragment)(root =>
         {
             root.OpenComponent<DrawerSwipeArea>(0);

@@ -20,11 +20,12 @@
 import { closest, contains, getTarget, isElement, ownerDocument } from './dom';
 import { decide } from './decide';
 import { eventInfo, type EventInfo } from './event-info';
-import { acquireSession, armMenuRelease, releaseSession, setSessionPositionReference, type InteractionSession, type MenuReleaseRules } from './interactions';
+import { acquireSession, armMenuRelease, markMenuReleaseRoot, releaseSession, setSessionPositionReference, type InteractionSession, type MenuReleaseRules } from './interactions';
 import { platform } from './platform';
 import {
   attachTarget,
   createTwinChannel,
+  disposeOnLost,
   parseOptions,
   resolveReference,
   type DotNetTwin,
@@ -213,6 +214,9 @@ function attachRoot(options: ContextMenuOptions, references: TwinReferences, cap
     record.positioner = resolveReference<Element>(nextReferences, next.positioner, nextCaptures);
   };
   read(options, references, captures);
+  // ContextMenuRoot.tsx:27 (CTX-STR-07; the ContextMenu and Menubar audit's F3, 2026-12-01): the context menu's release slot
+  // is its own, though its Root may name an enclosing menu's or menubar's session as its parent.
+  markMenuReleaseRoot(token);
   // ContextMenuRoot.tsx:17-28: the anchor's origin rect and `allowMouseUpTriggerRef`'s `true`, unless a Trigger's gesture
   // came first.
   if (!record.gestured) {
@@ -246,6 +250,8 @@ function attachRoot(options: ContextMenuOptions, references: TwinReferences, cap
 function attachTrigger(element: HTMLElement, initial: ContextMenuOptions, channel: TwinChannel, twin: DotNetTwin): TwinHandle {
   let options = initial;
   const session = acquireSession(options.token ?? '');
+  // The Root's mark (F3), for a Trigger whose handle attaches first.
+  markMenuReleaseRoot(session.token);
   const record = rootRecord(session);
   const doc = ownerDocument(element);
   let longPressTimer: ReturnType<typeof setTimeout> | undefined;
@@ -472,7 +478,8 @@ export function attach(
   if (existing) {
     return existing;
   }
-  const handle = attachTrigger(element, options, createTwinChannel(twinReference), twinReference);
+  const channel = createTwinChannel(twinReference);
+  const handle = attachTrigger(element, options, channel, twinReference);
   const wrapped: TwinHandle = {
     update(nextOptionsJson, nextReferences, nextCaptures) {
       handle.update(nextOptionsJson, nextReferences, nextCaptures);
@@ -485,5 +492,5 @@ export function attach(
     },
   };
   element[attachedHandle] = wrapped;
-  return wrapped;
+  return disposeOnLost(channel, wrapped);
 }

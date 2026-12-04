@@ -244,6 +244,9 @@ public sealed class TooltipPositioner : PartBase<TooltipPositionerState>
     internal Task TwinAttached => behavior?.TwinAttached ?? Task.CompletedTask;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
+
+    /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The positioner is placed outside a <see cref="TooltipRoot{TPayload}"/> or a <see cref="TooltipPortal"/>.</exception>
     protected override void OnInitialized()
     {
@@ -374,7 +377,7 @@ public sealed class TooltipPositioner : PartBase<TooltipPositionerState>
         }
     }
 
-    private Task RequestAsync(OpenChangeRequest request) => root!.RequestAsync(request);
+    private Task<bool> RequestAsync(OpenChangeRequest request) => root!.RequestAsync(request);
 
     // ADR 16: the options object is rebuilt only when the close delay changes, so an unchanged render sends nothing.
     private InteractionsFloatingOptions HoverFloating(int closeDelay)

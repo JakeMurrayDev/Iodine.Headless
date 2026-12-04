@@ -1,3 +1,4 @@
+using Iodine.Headless.Utilities;
 using Microsoft.AspNetCore.Components;
 
 namespace Iodine.Headless;
@@ -10,7 +11,7 @@ namespace Iodine.Headless;
 /// <summary>The delays and the delay-group token a tooltip provider gives the triggers inside it.</summary>
 internal sealed class TooltipProviderContext(string token)
 {
-    private readonly List<Action> listeners = [];
+    private readonly ListenerList<Action> listeners = new();
 
     /// <summary>Gets the token of the provider's delay group.</summary>
     public string Token { get; } = token;
@@ -20,6 +21,12 @@ internal sealed class TooltipProviderContext(string token)
 
     /// <summary>Gets the provider's close delay in milliseconds, or <see langword="null"/> when not supplied.</summary>
     public int? CloseDelay { get; private set; }
+
+    // A deterministic measure of the listener list's bookkeeping, which TooltipProviderListenerTests reads instead of a wall time
+    // (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the listener list's bookkeeping has touched since the context was created.</summary>
+    /// <value>One per listener added, looked up or removed, plus every slot a scan for a listener, a compaction or a re-indexing passes over.</value>
+    internal long ListenerSlots => listeners.TouchedSlots;
 
     /// <summary>Records the provider's delays and tells the triggers when one changed.</summary>
     /// <param name="delay">The open delay in milliseconds, or <see langword="null"/>.</param>
@@ -34,13 +41,11 @@ internal sealed class TooltipProviderContext(string token)
         Delay = delay;
         CloseDelay = closeDelay;
 
-        // A listener may remove itself or another: iterating backwards with a bounds check never skips one still there.
-        for (int i = listeners.Count - 1; i >= 0; i--)
+        // A listener may remove itself or another, or add one: the pass runs, last added first, the listeners added
+        // before it began, and skips one removed before its turn (ListenerList, ADR 16).
+        foreach (Action listener in listeners.InReverse())
         {
-            if (i < listeners.Count)
-            {
-                listeners[i]();
-            }
+            listener();
         }
     }
 

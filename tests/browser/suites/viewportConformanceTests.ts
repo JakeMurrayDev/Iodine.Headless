@@ -1,5 +1,5 @@
 import { type Locator, type Page } from '@playwright/test';
-import { expect, test, type RenderMode } from '../helpers';
+import { delayCircuit, expect, test, type RenderMode } from '../helpers';
 import { gotoPopupFixture, pressInPage, settle, type PopupFixtureOptions } from './popupFixture';
 
 // Base UI's viewportConformanceTests (packages/react/test/viewportConformanceTests.tsx at v1.9.0), titles verbatim, as a
@@ -86,9 +86,8 @@ type ViewportRecorderWindow = {
   viewportStopRecording?: () => void;
 };
 
-// Issue 441: how much later a switch's request reaches C# in the latency titles, so the Viewport's handle, one round trip
-// (60 ms) after the opening render, attaches before the switch's render lands.
-const SWITCH_LAG_MS = 150;
+// Issue 176 (audit F3, 2026-12-01): the one-way circuit delays the strict switch titles run under on Server.
+const CIRCUIT_DELAYS_MS = [50, 150] as const;
 
 const morphTransitionStyles = `
   [data-transitioning] [data-current] {
@@ -405,7 +404,6 @@ export function viewportConformanceTests(config: ViewportConformanceConfig): voi
         await activateTrigger(page, getTrigger(page, 1));
         await expect(page.locator('[data-current]')).toHaveCount(1);
 
-        await waitForViewportAttached(page);
         await recordViewport(page);
         await activateTrigger(page, getTrigger(page, 2));
 
@@ -454,17 +452,15 @@ export function viewportConformanceTests(config: ViewportConformanceConfig): voi
       });
 
       // Issue 176 (M6 track 2; PSH-ANI-05, PSH-DOM-07..10): on the focus-opened families (PreviewCard, Tooltip) the
-      // session's reference moves to the new trigger at the focus, before C#'s render of the switch, and the Viewport's
-      // handle can attach in between. These titles run there under a 30 ms one-way circuit delay, where they were red 8 of
-      // 8 per family on main's module at `--repeat-each=8` (2026-11-19); at 20 ms two of Tooltip's were 7 of 8. They do
-      // not wait for the attach. Server only: WebAssembly has no circuit.
-      // Issue 441: the attach comes one round trip after the opening render, and so does the render of a switch made at
-      // once, so the two raced (the attach lands 40 to 60 ms after the switch's focus here, the render about 60 ms after
-      // it). A switch whose render landed first morphed nothing, which ADR 01's relaxation row of 2026-11-19 allows, and
-      // the activation-direction title failed 12 of 80 at `--repeat-each=40`. So the page's requests after the opening one
-      // (the interactions module's `OnRequest`: the switches) reach C# SWITCH_LAG_MS later (lagSwitchRequests): the
-      // reference still moves at the focus and the handle still attaches after it, and the switch's render lands after
-      // the attach, the case the relaxation keeps.
+      // session's reference moves to the new trigger at the focus, before C#'s render of the switch. These titles switch as
+      // soon as the first content shows, under a 150 ms one-way circuit delay, with nothing between the switch and the
+      // circuit. Server only: WebAssembly has no circuit.
+      // Audit F3/F4 (2026-12-01): issue 441's lag of the switch's request (f2143346) is gone. It made the switch's render
+      // land after the Viewport's handle attached from OnAfterRender, so the titles no longer tested a quick switch; the
+      // handle now attaches at the Viewport's insertion. Run without the lag on main's module, PreviewCard failed two of
+      // these titles in one run, and Popover and Menu (which run the strict titles below instead, these being added titles
+      // there that pass against the base as often as not) failed "creates morphing containers during transitions" 4 of 12:
+      // a morph the reference's move started was measured only at C#'s next update, after the morph had ended.
       const latencyTitles = new Set(
         openOn === 'focus'
           ? [
@@ -477,8 +473,44 @@ export function viewportConformanceTests(config: ViewportConformanceConfig): voi
       for (const [title, body] of morphTitles.filter(([name]) => latencyTitles.has(name))) {
         it(`port: ${title}, under circuit latency on Server`, async ({ page, mode }) => {
           test.skip(mode !== 'server', 'No circuit to delay on WebAssembly');
-          await lagSwitchRequests(page, 30, SWITCH_LAG_MS);
+          await delayCircuit(page, 150);
           await body({ page, mode });
+        });
+      }
+
+      // Issue 176 (PSH-ANI-05; audit F3, 2026-12-01): Base UI starts the morph in the commit of any trigger change while
+      // open, however soon after the Viewport mounted. The switch here is made as soon as the opening render is in the page,
+      // before the first content shows, so on Server under latency it lands inside the window where the handle attached from
+      // `OnAfterRender` (about eight one-way legs after that render) and morphed nothing: red 8 of 8 against main's module.
+      // The morph's records are read, not the previous container's size: the switch can land while the portal still holds
+      // the popup hidden, before anything was measured. Server only: WebAssembly has no circuit to delay.
+      const switchAtOnce = async ({ page, mode }: { page: Page; mode: RenderMode }) => {
+        await renderPositionedTriggers(page, mode, { top: 10, left: 10 }, { top: 100, left: 200 }, '0.3s');
+        await recordViewport(page);
+
+        await activateTrigger(page, getTrigger(page, 1));
+        await expect(page.locator('[data-current]')).toHaveCount(1);
+        await activateTrigger(page, getTrigger(page, 2));
+
+        await expect
+          .poll(() => viewportRecords(page))
+          .toContainEqual(
+            expect.objectContaining({
+              transitioning: true,
+              direction: ['right', 'down'],
+              previous: expect.objectContaining({ text: 'Content 1', inert: true }),
+              current: expect.objectContaining({ text: 'Content 2' }),
+            }),
+          );
+        await expect(page.locator('[data-previous]')).toHaveCount(0);
+        await expect(getViewport(page)).not.toHaveAttribute('data-transitioning');
+        await expect(getContent(page, 'Content 2')).toBeVisible();
+      };
+      for (const delay of CIRCUIT_DELAYS_MS) {
+        it(`port: morphs a trigger change made as soon as the opening render is in the page, under a ${delay} ms one-way circuit delay on Server`, async ({ page, mode }) => {
+          test.skip(mode !== 'server', 'No circuit to delay on WebAssembly');
+          await delayCircuit(page, delay);
+          await switchAtOnce({ page, mode });
         });
       }
     });
@@ -621,25 +653,6 @@ function runningOnLatest(records: readonly ViewportRecord[], role: 'previous' | 
   return running(records, records.at(-1)?.[role]?.id ?? null);
 }
 
-/**
- * Waits for the Viewport's `popup` handle to attach: its first measurement writes `--positioner-width` on the Positioner
- * (usePopupAutoResize), which no other handle of these families writes and C# never renders. Issue 176 (ADR 04
- * Amendments 2026-11-19, chosen by the user): on Server the handle attaches several legs after the opening render (about
- * 430 ms at a 50 ms one-way delay), and a trigger change whose render lands before it morphs nothing (ADR 01's
- * relaxation row). The lagging-payload title waits for it: it switches as soon as `[data-current]` is in the page, where
- * the other morph titles first wait for the content to show.
- */
-async function waitForViewportAttached(page: Page): Promise<void> {
-  await expect
-    .poll(() =>
-      page.locator('[data-testid="popup"]').evaluate((popup) => {
-        const positioner = popup.parentElement?.closest<HTMLElement>('[data-open],[data-closed]');
-        return positioner?.style.getPropertyValue('--positioner-width') ?? '';
-      }),
-    )
-    .not.toBe('');
-}
-
 /** Presses a fixture control in the page: no pointer or focus moves, so the popup sees no outside press and no blur. */
 // In the page, so a trigger opened by focus is not blurred; a control marked `data-key-control` takes a keydown, because a
 // click on it would be an outside press (popupFixture.ts).
@@ -683,25 +696,4 @@ function getTriggerStyles(positions: readonly TriggerPosition[]): string {
       return `[data-testid="trigger-${index + 1}"] { ${rule} }`;
     })
     .join('\n');
-}
-
-/**
- * `delayCircuit` with `lagMs` more on each of the page's interaction requests (the `interactions` module's `OnRequest`)
- * after the first, the opening one: a switch reaches C# that much later while the rest of the circuit flows (issue 441).
- * The requests keep their order among themselves, as do the other messages. Call it before the page's first navigation.
- */
-async function lagSwitchRequests(page: Page, oneWayMs: number, lagMs: number): Promise<void> {
-  let requests = 0;
-  await page.routeWebSocket(/_blazor/, (socket) => {
-    const server = socket.connectToServer();
-    socket.onMessage((message) => {
-      const text = typeof message === 'string' ? message : message.toString('latin1');
-      const request = text.includes('OnRequest');
-      requests += request ? 1 : 0;
-      setTimeout(() => server.send(message), oneWayMs + (request && requests > 1 ? lagMs : 0));
-    });
-    server.onMessage((message) => {
-      setTimeout(() => socket.send(message), oneWayMs);
-    });
-  });
 }

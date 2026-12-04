@@ -42,6 +42,44 @@ public sealed class PopupModuleAttachmentTests
         await Assert.ThrowsAsync<JSException>(() => sync);
     }
 
+    // The final review of 2026-12-03 (ADR 04 Amendments 2026-12-03): a trigger with no element when it answers a guard close
+    // still sends the answer to the role it attached, so the role releases the session close it claimed.
+    [Fact(DisplayName = "port: changed options reach the attached handle without an element, once")]
+    [Trait("Requirement", "FLT-FOC-06")]
+    public async Task Changed_options_reach_the_attached_handle_without_an_element()
+    {
+        RecordingRuntime runtime = new();
+        await using PopupModuleAttachment attachment = new(runtime);
+        await attachment.SyncAsync(new ElementReference("trigger"), new PopupOptions { Trigger = new PopupTriggerOptions { Guards = true } });
+
+        PopupOptions answered = new() { Trigger = new PopupTriggerOptions { Guards = true, Answered = 1 } };
+        await attachment.UpdateAttachedAsync(answered);
+        await attachment.UpdateAttachedAsync(answered);
+
+        Assert.Equal(1, attachment.Updates);
+        Assert.Equal(1, runtime.Updates);
+    }
+
+    // The module import and the attach complete at once; the handle counts its updates.
+    private sealed class RecordingRuntime : IJSRuntime, IJSObjectReference
+    {
+        public int Updates { get; private set; }
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => InvokeAsync<TValue>(identifier, CancellationToken.None, args);
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
+        {
+            if (identifier == "update")
+            {
+                Updates++;
+            }
+
+            return identifier is "import" or "attach" ? ValueTask.FromResult((TValue)(object)this) : ValueTask.FromResult(default(TValue)!);
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     // The module import completes at once; the attach waits until the test fails it.
     private sealed class StallingRuntime : IJSRuntime, IJSObjectReference
     {

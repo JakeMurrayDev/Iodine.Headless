@@ -104,6 +104,27 @@ test.describe('<Slider.Root />', () => {
     });
   });
 
+  test.describe('Form', () => {
+    // F6 of the slider audit (2026-12-01), SLD-FRM-14, SLD-ARIA-08, SLD-KEY-03: the Form's external error for the field's
+    // name, cleared by the first change. Base UI tabs from the page's start; the Tab here starts on the toggle before the
+    // Form, as the fixture's controls precede it.
+    test('clears external errors on change', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await open(page, mode, 'slider-field', { form: '1', name: 'test', errors: 'test', value: '50' });
+      const slider = fixture.getByRole('slider');
+      await expect(slider).toHaveAttribute('aria-invalid', 'true');
+      await expect(fixture.getByTestId('error')).toHaveText('test');
+
+      await fixture.locator('[data-toggle="first-mounted"]').focus();
+      await page.keyboard.press('Tab');
+      await expect(slider).toBeFocused();
+      await page.keyboard.press('Shift+ArrowRight');
+
+      await expect(slider).toHaveAttribute('aria-valuenow', '60');
+      await expect(slider).not.toHaveAttribute('aria-invalid');
+      await expect(fixture.getByTestId('error')).toHaveCount(0);
+    });
+  });
+
   test.describe('form submission', () => {
     // SLD-FRM-01: one FormData entry per thumb, the invariant string of the value whatever the Format.
     test('should include the slider value', async ({ page, mode }) => {
@@ -199,6 +220,22 @@ test.describe('<Slider.Root />', () => {
     });
 
     test.describe('prop: validate', () => {
+      // F6, SLD-FRM-04, SLD-KEY-12: the validator's calls are recorded as `data-validations`; the Tab starts on the toggle
+      // before the Field.
+      test('validates once when changed by the user', { tag: '@coverage' }, async ({ page, mode }) => {
+        const fixture = await open(page, mode, 'slider-field', { mode: 'onChange', validate: 'record', value: '0' });
+        const slider = fixture.getByRole('slider');
+        await fixture.locator('[data-toggle="first-mounted"]').focus();
+        await page.keyboard.press('Tab');
+        await expect(slider).toBeFocused();
+
+        await page.keyboard.press('ArrowRight');
+
+        await expect(fixture).toHaveAttribute('data-validations', '1');
+        await settle(fixture);
+        await expect(fixture).toHaveAttribute('data-validations', '1');
+      });
+
       // SLD-FOC-07, SLD-FRM-02: the registered control is the range input, which the blocked submission focuses.
       test('moves focus to the range input on invalid submit', async ({ page, mode }) => {
         const fixture = await open(page, mode, 'slider-field', { form: '1', validate: 'error', value: '50' });
@@ -224,6 +261,28 @@ test.describe('<Slider.Root />', () => {
         await expect(input).not.toHaveAttribute('aria-invalid');
 
         await input.blur();
+        await expect(input).toHaveAttribute('aria-invalid', 'true');
+      });
+
+      // SLD-FRM-04, SLD-FRM-06 (ADR 05 Amendments 2026-12-03): Base UI validates a key step's change in the keydown and commits
+      // in the blur, so the commit's verdict stands. The other field controls validated a change after the render that shows
+      // it, a round trip after the event on Server, so a blur inside that round trip committed first; the Slider runs its
+      // field reaction in the step's own request, so it never had the window. Coverage that guards that order (green on the
+      // base on both modes). The first step only sets the field's starting value.
+      test('port: a key step and a blur right after it keep the blur commit\'s error', { tag: '@coverage' }, async ({ page, mode }) => {
+        const fixture = await open(page, mode, 'slider-field', { mode: 'onBlur', validate: 'gt1' });
+        const input = fixture.getByRole('slider');
+        await input.focus();
+        await page.keyboard.press('ArrowRight');
+        await expect(input).toHaveAttribute('aria-valuenow', '1');
+        await settle(fixture);
+
+        await input.evaluate((element) => {
+          element.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', bubbles: true, cancelable: true }));
+          (element as HTMLElement).blur();
+        });
+
+        await expect(input).toHaveAttribute('aria-valuenow', '2');
         await expect(input).toHaveAttribute('aria-invalid', 'true');
       });
 

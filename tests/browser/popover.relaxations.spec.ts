@@ -1,19 +1,20 @@
-import { test, expect, delayCircuit, type Page, type RenderMode } from './helpers';
+import { test, expect, delayCircuit, expectWithinLegs, legsFloor, pressWhenShown, type Page, type RenderMode } from './helpers';
 import { gotoPopupFixture } from './suites/popupFixture';
 
-// ADR 01's row of 2026-11-24 (issue 268, design point 3 (a) of M6 track 10, chosen by the user 2026-11-24): outside press
-// arms only once the popup's floating handle attaches, so on Server no outside dismissal happens between the open's render
-// and that attach. Measured on `popover-root` (a non-modal popover) at 0, 50 and 150 ms of one-way delay added to the
-// Server circuit (`delayCircuit`, before the first navigation), and once on WebAssembly. The witnesses are the page's: a
-// `MutationObserver` for the open popup in the document, and the document's first passive capture `touchstart` listener
-// added after it (the outside-press arming adds it with the others), recorded by an init script. The figure is the page's
-// `performance.now()` between them, logged as a `figure` annotation; the assertion is only the floor the added delay puts
-// under the two legs (the render's acknowledgement and the attach), not the runner's speed (issue 114's rule).
+// ADR 01's row "a press before the floating attach is judged at the attach" (2026-11-24, amended 2026-12-01; issue 268,
+// audit 2026-12-01 popup-floating F1): the session records a press made before the popup's floating handle attaches and
+// judges it once that handle attaches, so the close of a press outside a popup that has just shown waits for the attach.
+// Measured on `popover-root` (a non-modal popover) at 0, 50 and 150 ms of one-way delay added to the Server circuit
+// (`delayCircuit`, before the first navigation), and once on WebAssembly: the page presses the `outside` button the
+// moment the popup is rendered visible (`pressWhenShown`, a `MutationObserver`), and the figure is the page's
+// `performance.now()` from that press to a `MutationObserver` seeing the popup leave the document, logged as a `figure`
+// annotation. The assertions are the close and its reason, and the floor the added delay puts under the legs between the
+// press and the close (the move's answer, the attach, the close request and its render: four), and at 150 ms the ceiling of
+// the six the path crosses (helpers/legs.ts; ADR 01 Amendments 2026-12-03), not the runner's speed (issue 114's rule).
+// Until 2026-12-01 the title measured the arming window itself ("outside press arms once the floating handle attaches
+// after the open"), in which a press was dropped.
 
 const SERVER_DELAYS = [0, 50, 150] as const;
-
-/** The least time `count` delayed legs take as the page sees it (the route's timers may fire a millisecond early). */
-const legsFloor = (delay: number, count: number): number => (delay === 0 ? 0 : count * delay - 2 * count);
 
 function perDelay(title: string, body: (args: { page: Page; mode: RenderMode; delay: number }) => Promise<void>): void {
   for (const delay of SERVER_DELAYS) {
@@ -28,40 +29,78 @@ function perDelay(title: string, body: (args: { page: Page; mode: RenderMode; de
 }
 
 test.describe('Popover: ADR 01 relaxation rows', () => {
-  perDelay('outside press arms once the floating handle attaches after the open', async ({ page, mode, delay }) => {
-    await page.addInitScript(() => {
-      const times: number[] = [];
-      (window as unknown as { __captureArms: number[] }).__captureArms = times;
-      const original = Document.prototype.addEventListener;
-      Document.prototype.addEventListener = function (this: Document, type: string, listener: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions) {
-        // The outside-press arming adds its capture listeners together, `touchstart` among them as passive (the bundle is
-        // minified, so the listener's name cannot tell it apart).
-        if (type === 'touchstart' && typeof options === 'object' && options?.capture === true && options.passive === true) {
-          times.push(performance.now());
-        }
-        return original.call(this, type, listener as EventListenerOrEventListenerObject, options);
-      } as typeof Document.prototype.addEventListener;
-    });
-    await gotoPopupFixture(page, mode, 'popover-root', {});
+  perDelay('a press outside a popover as it shows closes it at the floating attach', async ({ page, mode, delay }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'popover-root', { outside: 'after' });
 
-    const rendered = page.evaluate(() => new Promise<number>((resolve) => {
+    const closed = page.evaluate(() => new Promise<number>((resolve) => {
+      let shown = false;
       const observer = new MutationObserver(() => {
-        if (document.querySelector('[data-testid="popover-popup"]') !== null) {
+        const present = document.querySelector('[data-testid="popover-popup"]') !== null;
+        if (present) {
+          shown = true;
+        } else if (shown) {
           observer.disconnect();
           resolve(performance.now());
         }
       });
       observer.observe(document.body, { childList: true, subtree: true });
     }));
+    const pressed = pressWhenShown(page, '[data-testid="popover-popup"]', '[data-testid="outside"]');
     await page.getByTestId('trigger').click();
-    const renderedAt = await rendered;
-    const armedAt = await page.waitForFunction((after) => {
-      const times = (window as unknown as { __captureArms: number[] }).__captureArms;
-      return times.find((time) => time >= after) ?? null;
-    }, renderedAt).then((handle) => handle.jsonValue() as Promise<number>);
+    const pressedAt = (await pressed).at;
+    const closedAt = await closed;
 
-    const ms = Math.round(armedAt - renderedAt);
-    test.info().annotations.push({ type: 'figure', description: `outside-press arming ${mode} +${delay} ${JSON.stringify({ ms })}` });
-    expect(ms).toBeGreaterThanOrEqual(mode === 'server' ? legsFloor(delay, 2) : 0);
+    const ms = Math.round(closedAt - pressedAt);
+    test.info().annotations.push({ type: 'figure', description: `outside press before the attach ${mode} +${delay} ${JSON.stringify({ ms })}` });
+    await expect(fixture).toHaveAttribute('data-open-changes', 'true:trigger-press false:outside-press');
+    expect(ms).toBeGreaterThanOrEqual(mode === 'server' ? legsFloor(delay, 4) : 0);
+    // Six legs from the press, which comes as the portal's attach shows the popup (traced at 150 ms, 2026-12-03): that
+    // attach's answer, the popup's handles' attach (the floating handle judges the recorded press), the `outside-press`
+    // request, C#'s close render, the exit's status reports and the render that removes the popup. 941–948 ms at 150 ms.
+    if (mode === 'server') {
+      expectWithinLegs(ms, delay, 6);
+    }
+  });
+
+  // ADR 01's issue-247 row, generalized 2026-12-03 to every trigger anchor (the independent review's item 3; ADR 04
+  // Amendments 2026-12-03): a focus move out of the trigger before the popup's focus manager attaches is noted by the
+  // trigger's `interactions` handle and replayed by the focus manager at its attach, so the popover closes with focus-out
+  // there and the focus stays where it moved; Base UI closes in the microtask after the focus-out. The page moves the focus
+  // to `outside-target` in the open's batch (`aria-expanded`), and the figure runs to the popup leaving the document.
+  perDelay('a focus move out of the trigger before the focus manager attaches closes the popover at the attach', async ({ page, mode, delay }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'popover-focus', { popupInputs: true });
+
+    const measured = page.evaluate(() => new Promise<number>((resolve) => {
+      const trigger = document.querySelector('[data-fixture="popover-focus"] [aria-haspopup]') as HTMLElement;
+      let moved = 0;
+      let shown = false;
+      const observer = new MutationObserver(() => {
+        shown ||= document.querySelector('[data-testid="popup"]') !== null;
+        if (moved === 0 && trigger.getAttribute('aria-expanded') === 'true') {
+          (document.querySelector('[data-testid="outside-target"]') as HTMLElement).focus();
+          moved = performance.now();
+        }
+        if (moved !== 0 && shown && document.querySelector('[data-testid="popup"]') === null) {
+          observer.disconnect();
+          resolve(performance.now() - moved);
+        }
+      });
+      observer.observe(document, { childList: true, subtree: true, attributes: true });
+    }));
+    await page.getByRole('button', { name: 'Open' }).click();
+    const ms = Math.round(await measured);
+
+    test.info().annotations.push({ type: 'figure', description: `anchor focus-out before the focus manager attach ${mode} +${delay} ${JSON.stringify({ ms })}` });
+    await expect(page.getByTestId('outside-target')).toBeFocused();
+    await expect(fixture).toHaveAttribute('data-open-changes', 'true:trigger-press false:focus-out');
+    // At least six legs from the move: the open's acknowledgement, the `portal` attach and its answer, the focus manager's
+    // attach (which replays the noted focus-out), the `OnFocusOutClose` request and C#'s close render. Traced at 150 ms
+    // (2026-12-03), twelve: the page's sends came at 149, 467, 779, 1,087 and 1,417 ms (one leg, then four round trips
+    // of the popup's handles' attach chain), `OnFocusOutClose` at 1,420, the close render at 1,726 and the removal at
+    // 1,888. 1,859–1,867 ms at 150 ms, 653–679 at 50, 15–102 at 0.
+    expect(ms).toBeGreaterThanOrEqual(mode === 'server' ? legsFloor(delay, 6) : 0);
+    if (mode === 'server') {
+      expectWithinLegs(ms, delay, 12);
+    }
   });
 });

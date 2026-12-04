@@ -187,7 +187,7 @@ public sealed class ComboboxPopupLayerTests : IDisposable
         HeldAttachRuntime runtime = new(test.Context.JSInterop.JSRuntime, "portal.js", dispatcher: () => test.Context.Renderer.Dispatcher);
         test.Context.Services.AddSingleton<IJSRuntime>(runtime);
         test.Context.Render<ComboboxHarness>(p => p.Add(x => x.RootParameters, new Dictionary<string, object?> { ["DefaultOpen"] = true }));
-        int composites = test.CompositeHandle.Invocations["attach"].Count;
+        int composites = test.Snap(test.CompositeHandle, "attach").Length;
 
         await test.Context.DisposeComponentsAsync();
         Task<Exception> unhandled = test.Context.Renderer.UnhandledException;
@@ -198,7 +198,7 @@ public sealed class ComboboxPopupLayerTests : IDisposable
             Assert.Fail($"The renderer caught {caught.GetType().Name}: {caught.Message}");
         }
 
-        Assert.Equal(composites, test.CompositeHandle.Invocations["attach"].Count);
+        Assert.Equal(composites, test.Snap(test.CompositeHandle, "attach").Length);
     }
 
     // 10-353a: a render while the popup's transitions handle attaches found the twin created and its handle not yet set, so

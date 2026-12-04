@@ -79,6 +79,123 @@ test.describe('Slider', () => {
     expect(await recordedStarts(page)).not.toContain('60%');
   });
 
+  // F1 of the slider audit (2026-12-01): within a round trip the module computes the next key on the optimistic value of a
+  // key C# has not answered. Base UI computes both keys from 25, so a consumer that cancels 26 sees 26 twice and the value
+  // stays 25. The hold keeps C#'s answers from the module until both keys were sent.
+  test('port: a key pressed while a refused key is unanswered is computed again from the restored value', async ({ page, mode }) => {
+    test.skip(mode !== 'server', 'Only the Server circuit can be held.');
+    const hold = await holdCircuit(page, {
+      armOn: (text) => text.includes('OnValueRequest'),
+      from: (text) => text.includes('update') && text.includes('revision'),
+    });
+    const fixture = await open(page, mode, { value: '25', cancelAt: '26' });
+    const input = fixture.getByRole('slider');
+    const thumb = fixture.getByTestId('thumb-0');
+    await input.focus();
+
+    hold.arm();
+    await page.keyboard.press('ArrowRight');
+    await expect(thumb).toHaveCSS('inset-inline-start', '26px');
+    await page.keyboard.press('ArrowRight');
+    await expect(thumb).toHaveCSS('inset-inline-start', '27px');
+    await hold.release();
+
+    await expect(fixture).toHaveAttribute('data-changes', '26:keyboard:0 26:keyboard:0');
+    await settle(fixture);
+    await expect(fixture).toHaveAttribute('data-changes', '26:keyboard:0 26:keyboard:0');
+    await expect(fixture).toHaveAttribute('data-commits', '');
+    await expect(input).toHaveAttribute('aria-valuenow', '25');
+    await expect(thumb).toHaveCSS('inset-inline-start', '25px');
+  });
+
+  // F1, failure scenario 2: a refused move, then a swap the module computed on its optimistic value. Base UI computes the
+  // swap from the values at the press and keeps it: the swapped thumb stays pressed and focused, and the next move drags it.
+  test('port: a swap computed on a move C# refused is computed again and keeps the swapped thumb', async ({ page, mode }) => {
+    test.skip(mode !== 'server', 'Only the Server circuit can be held.');
+    const hold = await holdCircuit(page, {
+      armOn: (text) => text.includes('OnValueRequest'),
+      from: (text) => text.includes('update') && text.includes('revision'),
+    });
+    const fixture = await open(page, mode, { values: '20,40', collision: 'swap', cancelAt: '30' });
+    const inputs = fixture.getByRole('slider');
+    const box = await origin(fixture);
+    await page.mouse.move(box.x + 20, box.y + 5);
+    await page.mouse.down();
+    await expect(inputs.nth(0)).toBeFocused();
+
+    hold.arm();
+    await page.mouse.move(box.x + 30, box.y + 5);
+    await expect.poll(() => lastChange(fixture)).toBe('[30,40]:drag:0');
+    await page.mouse.move(box.x + 50, box.y + 5);
+    await expect(inputs.nth(1)).toBeFocused();
+    await hold.release();
+
+    await expect.poll(() => lastChange(fixture)).toBe('[40,50]:drag:1');
+    await expect(inputs.nth(1)).toBeFocused();
+    await page.mouse.move(box.x + 45, box.y + 5);
+    await page.mouse.up();
+    await expect(fixture).toHaveAttribute('data-commits', '[40,45]:drag');
+    expect(entries(await fixture.getAttribute('data-changes'))).toEqual(['[30,40]:drag:0', '[40,50]:drag:1', '[40,45]:drag:1']);
+  });
+
+  // F1: the in-flight form of "keeps the original pressed thumb after a canceled swap and commits the next accepted move",
+  // whose second move is made before C#'s rollback of the first reaches the module (the title below settles first). A guard:
+  // the move that swaps back gives the same values on main, where C# applied it (coverage).
+  test('port: keeps the original pressed thumb after a canceled swap and commits the next accepted move made before the rollback arrives', { tag: '@coverage' }, async ({ page, mode }) => {
+    test.skip(mode !== 'server', 'Only the Server circuit can be held.');
+    const hold = await holdCircuit(page, {
+      armOn: (text) => text.includes('OnValueRequest'),
+      from: (text) => text.includes('update') && text.includes('revision'),
+    });
+    const fixture = await open(page, mode, { values: '20,40', collision: 'swap', cancelAbove: '60' });
+    const firstInput = fixture.getByRole('slider').first();
+    const box = await origin(fixture);
+    await firstInput.focus();
+    await page.mouse.move(box.x + 20, box.y + 5);
+    await page.mouse.down();
+
+    hold.arm();
+    await page.mouse.move(box.x + 70, box.y + 5);
+    await expect.poll(() => lastChange(fixture)).toBe('[40,70]:drag:1');
+    await page.mouse.move(box.x + 30, box.y + 5);
+    await hold.release();
+
+    await expect.poll(() => lastChange(fixture)).toBe('[30,40]:drag:0');
+    await expect(firstInput).toBeFocused();
+    await page.mouse.up();
+    await expect(fixture).toHaveAttribute('data-commits', '[30,40]:drag');
+    expect(entries(await fixture.getAttribute('data-changes'))).toEqual(['[40,70]:drag:1', '[30,40]:drag:0']);
+  });
+
+  // F1, ADR 01's Slider row of 2026-12-01 (a relaxation): a move computed on a move C# refused is dropped, and the module
+  // computes it again once the rollback arrives, but only while the gesture lasts. A release within that round trip ends the
+  // gesture first, so it commits the last value C# applied (here none), where Base UI would apply and commit 45.
+  test('port: a release before the rollback of a refused move arrives commits the last value C# applied', async ({ page, mode }) => {
+    test.skip(mode !== 'server', 'Only the Server circuit can be held.');
+    const hold = await holdCircuit(page, {
+      armOn: (text) => text.includes('OnValueRequest'),
+      from: (text) => text.includes('update') && text.includes('revision'),
+    });
+    const fixture = await open(page, mode, { value: '20', cancelAt: '40' });
+    const input = fixture.getByRole('slider');
+    const box = await origin(fixture);
+    await page.mouse.move(box.x + 20, box.y + 5);
+    await page.mouse.down();
+
+    hold.arm();
+    await page.mouse.move(box.x + 40, box.y + 5);
+    await expect(fixture).toHaveAttribute('data-changes', '40:drag:0');
+    await page.mouse.move(box.x + 45, box.y + 5);
+    await page.mouse.up();
+    await hold.release();
+
+    await settle(fixture);
+    await expect(fixture).toHaveAttribute('data-changes', '40:drag:0');
+    await expect(fixture).toHaveAttribute('data-commits', '');
+    await expect(input).toHaveAttribute('aria-valuenow', '20');
+    await expect(fixture.getByTestId('thumb-0')).toHaveCSS('inset-inline-start', '20px');
+  });
+
   test('port: keys move the thumb and report', async ({ page, mode }) => {
     const fixture = await gotoFixture(page, mode, 'slider-basic');
     await expect(fixture).toHaveAttribute('data-attached', 'true');
@@ -210,6 +327,54 @@ async function lastChange(fixture: Locator): Promise<string | undefined> {
 }
 
 test.describe('<Slider.Root />', () => {
+  // F6 of the slider audit (2026-12-01), SLD-EDGE-04, SLD-PTR-04, SLD-PTR-12. Base UI touches its mocked 0..100 px Control
+  // at 100, where its first thumb is the nearest one: its thumbs are not laid out on the mocked Control. The fixture's
+  // thumbs are where their values are (20 at 0 px, 40 at 100 px), so the touch starts at 40, where the first thumb is the
+  // nearest too. The controlled value stays [19, 41].
+  test('should not break when initial value is out of range', { tag: '@coverage' }, async ({ page, mode }) => {
+    const fixture = await open(page, mode, { values: '19,41', controlled: '1', follow: '0', min: '20', max: '40' });
+    const box = await origin(fixture);
+    const cdp = await touchSession(page);
+    await touch(cdp, 'touchStart', [{ x: box.x + 40, y: box.y + 5 }]);
+    await touch(cdp, 'touchMove', [{ x: box.x + 20, y: box.y + 5 }]);
+
+    await expect(fixture.getByRole('slider')).toHaveCount(2);
+    // Dragging still produces in-range values from the out-of-range starting point.
+    await expect.poll(() => lastChange(fixture)).toBe('[24,40]:drag:0');
+    await touch(cdp, 'touchEnd', []);
+  });
+
+  test.describe('prop: step', () => {
+    // F6, SLD-STA-13, SLD-STA-14, SLD-PTR-04: the press lands on the thumb (at 20 %), so only the move changes the value.
+    test('should not fail to round value to step precision when step is very small', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await open(page, mode, { value: '0.00000002', min: '0', max: '0.0000001', step: '0.00000001' });
+      const slider = fixture.getByRole('slider');
+      await slider.focus();
+      await expect(slider).toHaveAttribute('aria-valuenow', '2e-8');
+      const box = await origin(fixture);
+      const cdp = await touchSession(page);
+
+      await touch(cdp, 'touchStart', [{ x: box.x + 20, y: box.y + 5 }]);
+      await touch(cdp, 'touchMove', [{ x: box.x + 80, y: box.y + 5 }]);
+      await expect(slider).toHaveAttribute('aria-valuenow', '8e-8');
+      await touch(cdp, 'touchEnd', []);
+    });
+
+    test('should not fail to round value to step precision when step is very small and negative', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await open(page, mode, { value: '-0.00000002', min: '-0.0000001', max: '0', step: '0.00000001' });
+      const slider = fixture.getByRole('slider');
+      await slider.focus();
+      await expect(slider).toHaveAttribute('aria-valuenow', '-2e-8');
+      const box = await origin(fixture);
+      const cdp = await touchSession(page);
+
+      await touch(cdp, 'touchStart', [{ x: box.x + 80, y: box.y + 5 }]);
+      await touch(cdp, 'touchMove', [{ x: box.x + 20, y: box.y + 5 }]);
+      await expect(slider).toHaveAttribute('aria-valuenow', '-8e-8');
+      await touch(cdp, 'touchEnd', []);
+    });
+  });
+
   test.describe('prop: max', () => {
     // SLD-KEY-06.
     test('should not go more than the max', async ({ page, mode }) => {
@@ -224,6 +389,30 @@ test.describe('<Slider.Root />', () => {
       await settle(fixture);
       await expect(input).toHaveAttribute('aria-valuenow', '200');
       await expect(fixture).toHaveAttribute('data-changes', '200:keyboard:0');
+    });
+
+    // F6, SLD-PTR-04, SLD-STA-14: the touch starts on the track at 20 (the thumb is at 82 %). Base UI's last move is to -100;
+    // the page may not reach that far left of the Control, so the move is to the page's left edge when it would leave the
+    // page, which is left of the Control all the same.
+    test('should reach right edge value', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await open(page, mode, { value: '90', min: '6', max: '108', step: '10' });
+      const slider = fixture.getByRole('slider');
+      await slider.focus();
+      await expect(slider).toHaveAttribute('aria-valuenow', '90');
+      const box = await origin(fixture);
+      const cdp = await touchSession(page);
+      const at = (x: number) => [{ x: Math.max(0, box.x + x), y: box.y + 5 }];
+
+      await touch(cdp, 'touchStart', at(20));
+      await touch(cdp, 'touchMove', at(100));
+      await expect(slider).toHaveAttribute('aria-valuenow', '106');
+      await touch(cdp, 'touchMove', at(200));
+      await expect(slider).toHaveAttribute('aria-valuenow', '106');
+      await touch(cdp, 'touchMove', at(50));
+      await expect(slider).toHaveAttribute('aria-valuenow', '56');
+      await touch(cdp, 'touchMove', at(-100));
+      await expect(slider).toHaveAttribute('aria-valuenow', '6');
+      await touch(cdp, 'touchEnd', []);
     });
   });
 
@@ -244,7 +433,78 @@ test.describe('<Slider.Root />', () => {
     });
   });
 
+  test.describe('prop: minStepsBetweenValues', () => {
+    // F6, SLD-KEY-07, SLD-STA-17, SLD-API-07.
+    test('should enforce a minimum difference between range slider values', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await open(page, mode, { values: '44,50', step: '2', minSteps: '2' });
+      const [input1, input2] = await fixture.getByRole('slider').all();
+      await tabIntoSlider(page, fixture);
+      await expect(input1!).toBeFocused();
+
+      await page.keyboard.press('ArrowUp');
+      await expect(fixture).toHaveAttribute('data-changes', '[46,50]:keyboard:0');
+      await page.keyboard.press('ArrowUp');
+      await settle(fixture);
+      await expect(fixture).toHaveAttribute('data-changes', '[46,50]:keyboard:0');
+
+      await page.keyboard.press('Tab');
+      await expect(input2!).toBeFocused();
+      await page.keyboard.press('ArrowUp');
+      await expect(fixture).toHaveAttribute('data-changes', '[46,50]:keyboard:0 [46,52]:keyboard:1');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowDown');
+      await expect(fixture).toHaveAttribute('data-changes', '[46,50]:keyboard:0 [46,52]:keyboard:1 [46,50]:keyboard:1');
+      await settle(fixture);
+      await expect(fixture).toHaveAttribute('data-changes', '[46,50]:keyboard:0 [46,52]:keyboard:1 [46,50]:keyboard:1');
+    });
+  });
+
   test.describe('prop: onValueCommitted', () => {
+    // F6, SLD-EVT-03, SLD-KEY-12: OnValueChange cancels every candidate (`cancelAbove=0`).
+    test('does not commit a canceled change', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await open(page, mode, { value: '50', cancelAbove: '0' });
+      const slider = fixture.getByRole('slider');
+      await slider.focus();
+
+      await page.keyboard.press('ArrowRight');
+
+      await expect(fixture).toHaveAttribute('data-changes', '51:keyboard:0');
+      await settle(fixture);
+      await expect(fixture).toHaveAttribute('data-changes', '51:keyboard:0');
+      await expect(fixture).toHaveAttribute('data-commits', '');
+      await expect(slider).toHaveAttribute('aria-valuenow', '50');
+    });
+
+    // F6, SLD-PTR-05, SLD-PTR-11, SLD-EVT-05: the press is on the thumb (45..55).
+    test('does not commit when thumb press leaves the value unchanged', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await open(page, mode, { value: '50' });
+      const box = await origin(fixture);
+      await page.mouse.move(box.x + 50, box.y + 5);
+      await page.mouse.down();
+      await page.mouse.up();
+
+      await settle(fixture);
+      await expect(fixture).toHaveAttribute('data-changes', '');
+      await expect(fixture).toHaveAttribute('data-commits', '');
+      await expect(fixture.getByRole('slider')).toHaveAttribute('aria-valuenow', '50');
+    });
+
+    // F6, SLD-EVT-12, SLD-EVT-03, SLD-PTR-11: candidates above 50 are canceled, Base UI's `cancel = true` between the moves;
+    // the press is on the thumb (at 20), so only the moves propose values.
+    test('commits the last applied value when a later move is canceled', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await open(page, mode, { value: '20', cancelAbove: '50' });
+      const box = await origin(fixture);
+      await page.mouse.move(box.x + 20, box.y + 5);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 40, box.y + 5);
+      await page.mouse.move(box.x + 60, box.y + 5);
+      await page.mouse.up();
+
+      await expect(fixture).toHaveAttribute('data-commits', '40:drag');
+      await expect(fixture).toHaveAttribute('data-changes', '40:drag:0 60:drag:0');
+      await expect(fixture.getByRole('slider')).toHaveAttribute('aria-valuenow', '40');
+    });
+
     // SLD-EVT-05, SLD-STA-23, SLD-PTR-05, SLD-PTR-11, SLD-API-04.
     test('single value', async ({ page, mode }) => {
       const fixture = await open(page, mode, { value: '0' });
@@ -474,6 +734,57 @@ test.describe('<Slider.Root />', () => {
   });
 
   test.describe('prop: onValueChange', () => {
+    // F6, SLD-PTR-09, SLD-EVT-06, SLD-STA-09. Base UI's thumbs have no size, so its press at 21 is a track press; the
+    // fixture's thumbs have none either (`thumb=0`). The last move lands on another sub-pixel position of the same grid value,
+    // which the browser reports as a move; it proposes 22 again. The page counts the moves the document received.
+    test('should fire only when the value changes', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await open(page, mode, { value: '20', thumb: '0' });
+      const box = await origin(fixture);
+      await page.evaluate(() => {
+        const moves: number[] = [];
+        (window as unknown as { moves: number[] }).moves = moves;
+        document.addEventListener('pointermove', (event) => moves.push(event.clientX), true);
+      });
+      await page.mouse.move(box.x + 21, box.y + 5);
+      await page.mouse.down();
+      await page.evaluate(() => (window as unknown as { moves: number[] }).moves.splice(0));
+      await page.mouse.move(box.x + 22, box.y + 5);
+      // Sometimes another event with the same position is fired by the browser.
+      await page.mouse.move(box.x + 22.25, box.y + 5);
+      await page.mouse.up();
+
+      await settle(fixture);
+      expect(await page.evaluate(() => (window as unknown as { moves: number[] }).moves.length)).toBe(2);
+      await expect(fixture).toHaveAttribute('data-changes', '21:track-press:0 22:drag:0');
+    });
+
+    // F6, SLD-EVT-05, SLD-STA-23, SLD-PTR-11. A real release happens where the pointer is, so the release at 20 is CDP's
+    // `mouseReleased` at 20 after the move to 15, with no move between them, as Base UI's `pointerUp` at another location.
+    test('onValueCommitted is called with the same value as the latest onValueChange when pointerUp occurs at a different location than onValueChange', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await open(page, mode, { value: '0' });
+      const box = await origin(fixture);
+      const cdp = await page.context().newCDPSession(page);
+      const mouse = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', x: number) =>
+        cdp.send('Input.dispatchMouseEvent', {
+          type,
+          x: box.x + x,
+          y: box.y + 5,
+          button: 'left',
+          buttons: type === 'mouseReleased' ? 0 : 1,
+          clickCount: type === 'mouseMoved' ? 0 : 1,
+        });
+
+      await mouse('mouseMoved', 10);
+      await mouse('mousePressed', 10);
+      await mouse('mouseMoved', 15);
+      await mouse('mouseReleased', 20);
+
+      await expect(fixture).toHaveAttribute('data-commits', '15:drag');
+      await settle(fixture);
+      await expect(fixture).toHaveAttribute('data-changes', '10:track-press:0 15:drag:0');
+      await expect(fixture).toHaveAttribute('data-commits', '15:drag');
+    });
+
     // SLD-EVT-02, SLD-KEY-12.
     test('provides the change reason for keyboard interactions', async ({ page, mode }) => {
       const fixture = await open(page, mode, { value: '40' });
@@ -585,6 +896,18 @@ test.describe('<Slider.Root />', () => {
   });
 
   test.describe('keyboard interactions', () => {
+    // F6, SLD-KEY-06, SLD-STA-14: a controlled value off the step grid, which the consumer follows.
+    test('keypresses should correct invalid values', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await open(page, mode, { value: '5.4698', controlled: '1', min: '0', max: '10', step: '1' });
+      const input = fixture.getByRole('slider');
+      await expect(input).toHaveAttribute('aria-valuenow', '5.4698');
+      await tabIntoSlider(page, fixture);
+      await expect(input).toBeFocused();
+
+      await page.keyboard.press('ArrowRight');
+      await expect(input).toHaveAttribute('aria-valuenow', '6');
+    });
+
     const keyboardCases = [
       { direction: 'ltr', orientation: 'horizontal', decrementKeys: ['ArrowLeft', 'ArrowDown'], incrementKeys: ['ArrowRight', 'ArrowUp'] },
       { direction: 'ltr', orientation: 'vertical', decrementKeys: ['ArrowLeft', 'ArrowDown'], incrementKeys: ['ArrowRight', 'ArrowUp'] },
@@ -761,6 +1084,35 @@ async function startPreventingPointerDowns(page: Page): Promise<void> {
 }
 
 test.describe('<Slider.Thumb />', () => {
+  // F6, SLD-STR-03, SLD-EDGE-06, SLD-EDGE-11: three thumbs over two values; the third has no value, so its key computes NaN.
+  test('does not commit NaN when more thumbs are rendered than values', { tag: '@coverage' }, async ({ page, mode }) => {
+    const fixture = await open(page, mode, { values: '10,20', thumbs: '3' });
+    const extraThumb = fixture.getByRole('slider').nth(2);
+    await extraThumb.focus();
+    await expect(extraThumb).toBeFocused();
+
+    await page.keyboard.press('ArrowRight');
+
+    await settle(fixture);
+    await expect(fixture).toHaveAttribute('data-changes', '');
+    await expect(fixture).toHaveAttribute('data-commits', '');
+  });
+
+  test.describe('prop: tabIndex', () => {
+    // F6, SLD-FOC-02, SLD-API-23. Base UI tabs from the body of a page that holds only the slider; the fixture page has
+    // controls around it, so the Tab starts on the Sync button before the slider and lands on the `after` button past it.
+    test('can be removed from the tab sequence', { tag: '@coverage' }, async ({ page, mode }) => {
+      const fixture = await open(page, mode, { value: '50', tabindex: '-1' });
+      const input = fixture.getByRole('slider');
+      expect(await input.evaluate((element) => (element as HTMLInputElement).tabIndex)).toBe(-1);
+
+      await tabIntoSlider(page, fixture);
+
+      await expect(input).not.toBeFocused();
+      await expect(fixture.getByTestId('after')).toBeFocused();
+    });
+  });
+
   // SLD-API-22, SLD-KEY-01, SLD-KEY-09, SLD-EVT-09: the thumb's C# `onkeydown` (the fixture's `keydown=1`), recorded as
   // `data-keys`. Keys are real `page.keyboard` input on the focused input.
   test.describe('prop: onKeyDown', () => {

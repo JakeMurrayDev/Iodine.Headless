@@ -135,8 +135,9 @@ internal sealed class HeldAttachRuntime(IJSRuntime inner, string module, bool ho
             await runtime.released.Task;
             TValue attached = await inner.InvokeAsync<TValue>(identifier, cancellationToken, args);
 
-            // Issue 389: a twin handle sends its updates after a ConfigureAwait(false) on the attach, off the renderer, so two
-            // handles' updates reached bUnit's records at once and one was lost. Their calls run on the renderer instead.
+            // Issue 389: a twin handle sent its updates after a ConfigureAwait(false) on the attach, off the renderer, so two
+            // handles' updates reached bUnit's records at once and one was lost. Their calls run on the renderer instead, as in
+            // production; since the infrastructure audit's F9 (2026-12-01) the twin itself resumes on the caller's context too.
             return dispatcher is not null && attached is IJSObjectReference handle ? (TValue)(object)new DispatchedModule(dispatcher, handle) : attached;
         }
     }

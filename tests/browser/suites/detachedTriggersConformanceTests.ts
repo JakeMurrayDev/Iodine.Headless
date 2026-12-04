@@ -1,5 +1,5 @@
 import { type Locator, type Page } from '@playwright/test';
-import { delayCircuit, expect, readDiagnostics, test, waitForPositioned, type RenderMode } from '../helpers';
+import { delayCircuit, expect, readDiagnostics, test, type RenderMode } from '../helpers';
 import { gotoPopupFixture, openChanges, pressControl, settle, type PopupFixtureOptions } from './popupFixture';
 
 // Base UI's detachedTriggersConformanceTests (packages/react/test/detachedTriggersConformanceTests.tsx at v1.9.0), titles
@@ -44,7 +44,10 @@ export interface DetachedTriggersConfig {
 }
 
 // The circuit's one-way delay of the titles that leave a hover-opened popup, on Server (issue 177): the Positioner's first
-// pass lands a round trip after the popup shows, so a leave that does not wait for it meets the unpositioned popup.
+// pass lands a round trip after the popup shows, so the leave can meet the popup before that pass. Audit F4 (2026-12-01):
+// the leave no longer waits for the pass. f9dfba60 added that wait for issue 177, whose cause (a reopened popup's session
+// still holding the previous open's placement, so the safe polygon waited for a later move) 443086a8 fixed in
+// `interactions` (issue 269: the placement is dropped at the close).
 const HOVER_LEAVE_LATENCY = 100;
 
 export function detachedTriggersConformanceTests(config: DetachedTriggersConfig): void {
@@ -61,16 +64,8 @@ export function detachedTriggersConformanceTests(config: DetachedTriggersConfig)
     return gotoPopupFixture(page, mode, fixtureName, options);
   }
 
-  /**
-   * Moves the real pointer to the page's origin, out of the triggers. With a positioner it first waits for the positioner's
-   * first pass (`waitForPositioned`): until then the popup sits unpositioned at the origin, and from a second opening on the
-   * session still holds the previous placement, so the safe polygon finds the pointer inside the popup's box and waits for
-   * a later move, which never comes (issue 177; issue 191's class).
-   */
+  /** Moves the real pointer to the page's origin, out of the triggers. */
   async function leaveTriggers(page: Page): Promise<void> {
-    if (positioner) {
-      await waitForPositioned(page.locator('[data-testid="positioner"]'));
-    }
     await page.mouse.move(0, 0);
   }
 

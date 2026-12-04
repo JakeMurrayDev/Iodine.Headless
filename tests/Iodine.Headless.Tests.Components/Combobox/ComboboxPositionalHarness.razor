@@ -1,7 +1,7 @@
 @namespace Iodine.Headless.Tests.Components
 @* A list without Items whose template is positional: the items carry no @key, so a changed value reaches the Item that
-   rendered the previous one, under the same id (review F12). *@
-<ComboboxRoot TValue="string" @ref="Root" DefaultOpen="true" OnItemHighlighted="args => Highlighted.Add(args.Value)">
+   rendered the previous one, under the same id (review F12). `RootParameters` adds parameters to the root. *@
+<ComboboxRoot TValue="string" @ref="Root" DefaultOpen="true" OnItemHighlighted="args => Highlighted.Add(args.Value)" @attributes="RootParameters">
     <ComboboxInput data-testid="input" />
     <ComboboxPortal>
         <ComboboxPositioner>
@@ -21,6 +21,9 @@
 @code {
     [Parameter]
     public IReadOnlyList<string> Values { get; set; } = [];
+
+    [Parameter]
+    public Dictionary<string, object?> RootParameters { get; set; } = [];
 
     public ComboboxRoot<string>? Root { get; private set; }
 

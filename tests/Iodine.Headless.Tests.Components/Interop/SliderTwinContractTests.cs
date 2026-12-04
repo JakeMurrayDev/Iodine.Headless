@@ -87,7 +87,8 @@ public sealed class SliderTwinContractTests
         twin.OnValueRequest($$"""{"reason":"keyboard","activeThumbIndex":1,"values":[20,51],"event":{{KeyJson}},"revision":4}""");
 
         SliderValueRequest request = Assert.Single(reported);
-        Assert.Equal("keyboard", request.Reason);
+        // The reason is read as an enum (F1 of the slider audit, 2026-12-01: no string per request); its literal is the JSON's.
+        Assert.Equal("Keyboard", request.Reason.ToString());
         Assert.Equal(1, request.ActiveThumbIndex);
         Assert.Equal([20, 51], request.Values);
         Assert.Equal("keydown", request.Event.Type);

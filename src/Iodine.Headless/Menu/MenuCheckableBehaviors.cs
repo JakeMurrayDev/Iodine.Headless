@@ -1,6 +1,7 @@
 using Iodine.Headless.Interop;
 using Iodine.Headless.Rendering;
 using Iodine.Headless.Store;
+using Iodine.Headless.Utilities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
@@ -118,6 +119,12 @@ internal sealed class MenuRadioGroupBehavior<TValue>
     /// <summary>Gets the group context its group label reads.</summary>
     public MenuGroupContext LabelContext => labelContext;
 
+    // A deterministic measure of the items' listener list's bookkeeping, which MenuRadioGroupListenerTests reads instead of a
+    // wall time (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the items' listener list's bookkeeping has touched since the group was created.</summary>
+    /// <value>One per item subscribed, looked up or unsubscribed, plus every slot a scan, a compaction or a re-indexing passes over.</value>
+    internal long ListenerSlots => group.ListenerSlots;
+
     /// <summary>Reads whether <c>Value</c> was supplied, fixing control at the first call; call it from the part's <c>SetParametersAsync</c>.</summary>
     /// <param name="parameters">The part's parameters.</param>
     /// <param name="logger">The part's logger, which receives the controlled-state warnings.</param>
@@ -167,10 +174,13 @@ internal sealed class MenuRadioGroupBehavior<TValue>
 
     private sealed class RadioContext(MenuRadioGroupBehavior<TValue> owner) : MenuRadioGroupContext<TValue>
     {
-        private readonly List<Action> listeners = [];
+        // ADR 16 (the listener lists, 2026-12-03): one listener per radio item, removed in O(1) amortized.
+        private readonly ListenerList<Action> listeners = new();
 
         /// <inheritdoc />
         public override bool Disabled => owner.disabled;
+
+        public long ListenerSlots => listeners.TouchedSlots;
 
         /// <inheritdoc />
         public override bool IsSelected(TValue value) => owner.state is { } current && Equality.StrictEquals(current.Value, value);
@@ -190,15 +200,25 @@ internal sealed class MenuRadioGroupBehavior<TValue>
         public override IDisposable Subscribe(Action changed)
         {
             listeners.Add(changed);
-            return new MenuContextListener(listeners, changed);
+            return new Listener(this, changed);
         }
 
         public void Notify()
         {
+            // The pass runs a copy of the list, as before: an item subscribed during it waits for the next change, and one
+            // unsubscribed during it still runs.
             foreach (Action listener in listeners.ToArray())
             {
                 listener();
             }
+        }
+
+        private void Remove(Action listener) => listeners.Remove(listener);
+
+        private sealed class Listener(RadioContext context, Action listener) : IDisposable
+        {
+            /// <inheritdoc />
+            public void Dispose() => context.Remove(listener);
         }
     }
 }
@@ -364,7 +384,7 @@ internal sealed class MenuCheckableItemContext
 /// <summary>The behavior of a menu item indicator.</summary>
 internal sealed class MenuItemIndicatorBehavior : IAsyncDisposable
 {
-    private const string OpenSelector = "[data-checked]";
+    private const string OpenSelector = TransitionsOpenMarker.DataCheckedSelector;
 
     private readonly string familyName;
     private readonly IJSRuntime jsRuntime;
@@ -379,6 +399,10 @@ internal sealed class MenuItemIndicatorBehavior : IAsyncDisposable
     private bool keepMounted;
     private bool mounted;
     private bool disposed;
+
+    // ADR 04 Amendments 2026-12-03: the checked state last seen, and how many times it changed.
+    private bool countedOpen;
+    private int openRevision;
 
     /// <summary>Initializes a new instance of the <see cref="MenuItemIndicatorBehavior"/> class.</summary>
     /// <param name="familyName">The indicator's family, such as <c>Menu</c>.</param>
@@ -430,6 +454,7 @@ internal sealed class MenuItemIndicatorBehavior : IAsyncDisposable
 
                 return Task.CompletedTask;
             });
+            transitions.OpenRevision = () => openRevision;
         }
 
         if (handle is null)
@@ -465,8 +490,16 @@ internal sealed class MenuItemIndicatorBehavior : IAsyncDisposable
     {
         this.item = item ?? throw (radio ? MenuParts.MissingRadioItem(familyName) : MenuParts.MissingCheckboxItem(familyName));
         mounted = item.Checked;
+        countedOpen = item.Checked;
+        openRevision = OpenRevisions.Next(openRevision, item.Checked);
         subscription = item.Subscribe(() =>
         {
+            if (this.item.Checked != countedOpen)
+            {
+                countedOpen = this.item.Checked;
+                openRevision = OpenRevisions.Next(openRevision, countedOpen);
+            }
+
             mounted |= this.item.Checked;
             requestRender();
         });
@@ -488,6 +521,7 @@ internal sealed class MenuItemIndicatorBehavior : IAsyncDisposable
         KeepMounted = keepMounted,
         ReportOpenComplete = true,
         OpenSelector = OpenSelector,
+        OpenRevision = openRevision,
     };
 
     private async Task AttachAsync(ElementReference target, TransitionsTwin twin)

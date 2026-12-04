@@ -1,0 +1,57 @@
+@namespace Iodine.Headless.Tests.Components
+@inherits SelectTestBase
+@using Iodine.Headless.Interop
+@using Bunit
+@*
+    L2: FFI-FRM-21, FFI-STA-04 and FFI-FRM-29 over a control whose raw value is legitimately null (audit F3). Base UI keeps
+    `undefined` (no registered value: the field reads the control's projection) apart from `null` (a value, which the
+    validator receives and the baseline holds); useFieldControlRegistration.ts:48-50. A Select with nothing chosen registers
+    `null`, whose form projection is the empty string. The hidden input's native state comes from SelectRootFieldSupport.
+*@
+
+@code {
+    public enum Plan
+    {
+        Basic,
+        Pro,
+    }
+
+    [Fact(DisplayName = "port: a Select with nothing chosen hands its null value to the validator on submit")]
+    [Trait("Requirement", "FFI-FRM-21")]
+    [Trait("Requirement", "FFI-FRM-29")]
+    [Trait("Requirement", "FFI-STA-04")]
+    public async Task A_Select_with_nothing_chosen_hands_its_null_value_to_the_validator_on_submit()
+    {
+        List<object?> validated = [];
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<Form>
+            <FieldRoot Name="plan" Validate="@(args => Record(validated, args))">
+                <SelectRoot TValue="Plan?">
+                    <SelectTrigger>
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectPortal>
+                        <SelectPositioner>
+                            <SelectPopup>
+                                <SelectItem Value="@((Plan?)Plan.Basic)">Basic</SelectItem>
+                                <SelectItem Value="@((Plan?)Plan.Pro)">Pro</SelectItem>
+                            </SelectPopup>
+                        </SelectPositioner>
+                    </SelectPortal>
+                </SelectRoot>
+            </FieldRoot>
+            <button type="submit">Submit</button>
+        </Form>);
+        await this.SettleFormAsync(cut);
+
+        FormSubmitAnswer answer = await this.SubmitFormAsync(cut);
+
+        Assert.Equal(FormSubmitAnswer.BlockedVerdict, answer.Verdict);
+        Assert.Null(Assert.Single(validated));
+    }
+
+    private static ValueTask<FieldValidationResult?> Record(List<object?> validated, FieldValidationArguments arguments)
+    {
+        validated.Add(arguments.Value);
+        return ValueTask.FromResult<FieldValidationResult?>(arguments.Value is null ? "Choose a plan" : null);
+    }
+}

@@ -30,6 +30,7 @@ internal sealed class MenuStore<TPayload> : PopupStore<MenuStoreState<TPayload>,
     private MenuInstantType? seededInstantType;
     private MenuParent rootParent;
     private MenuParent? forwardedParent;
+    private MenuParent? positionParent;
 
     // Track 8 (Menubar.tsx:120's `menuopenchange`, plan §Settled): the commit of each open change, after its write.
     /// <summary>Occurs after the store committed an open change, with the committed open state and the change's reason.</summary>
@@ -53,6 +54,11 @@ internal sealed class MenuStore<TPayload> : PopupStore<MenuStoreState<TPayload>,
 
     /// <summary>Gets the parent the root resolved from its position, which a trigger's forwarded parent does not change.</summary>
     public MenuParent RootParent => rootParent;
+
+    // MenuPortal.tsx:21-32 reads MenuRootContext's `parent`, the Root's `parentFromContext`, where the store's can differ:
+    // a context menu root's store holds its own context (MenuRoot.tsx:283-294), its position a menubar enclosing it.
+    /// <summary>Gets the parent the Portal's owner role follows: the one written by <see cref="SetPositionParent"/>, else <see cref="RootParent"/>.</summary>
+    public MenuParent PositionParent => positionParent ?? rootParent;
 
     // MNU-STA-04 (MenuRoot.tsx:404, 422-437; isKeyboardOpen.ts).
     /// <summary>Derives the instant type an applied open change writes.</summary>
@@ -131,6 +137,10 @@ internal sealed class MenuStore<TPayload> : PopupStore<MenuStoreState<TPayload>,
         rootParent = parent;
         WriteParent();
     }
+
+    /// <summary>Writes the parent the Root's position resolves, where it differs from the store's parent.</summary>
+    /// <param name="parent">The parent.</param>
+    public void SetPositionParent(MenuParent parent) => positionParent = parent;
 
     // MBR-STR-04 (MenuTrigger.tsx:95-108, popupStoreUtils.ts:339-390), design point 2 (i) of M5 track 8 (settled by the
     // orchestrator 2026-11-11): the trigger that mounts the popup forwards its own parent, a menubar or none, and it stays
@@ -336,16 +346,6 @@ internal sealed class MenuStore<TPayload> : PopupStore<MenuStoreState<TPayload>,
         return state.OpenChangeReason == details.Reason && state.InstantType == instantType && state.KeyboardOpen == keyboardOpen && ReferenceEquals(state.CloseEvent, closeEvent)
             ? state
             : state with { OpenChangeReason = details.Reason, InstantType = instantType, KeyboardOpen = keyboardOpen, CloseEvent = closeEvent };
-    }
-
-    // useOpenStateTransitions' unmount callback: the reason resets with the menu.
-    /// <inheritdoc />
-    protected override void OnUnmount()
-    {
-        if (State.OpenChangeReason is not null)
-        {
-            Write(State with { OpenChangeReason = null });
-        }
     }
 
     private void WriteParent()

@@ -8,12 +8,17 @@
     Dialog with a backdrop (DialogPopup.test.tsx); `dialog-focus-props-nonmodal` inherits it with `Modal="false"`. The page: an input
     `outside-before`, the dialog (a trigger "Open", a popup with, under `popupInputs=true`, inputs `inside-1` and
     `inside-2`, then a Close), an input `outside-target`. `initialFocus` and `finalFocus` take the suite's options:
-    - `false`; `ref`: the target (initialFocus `inside-2`, which the opening render creates, so its id stands in for
-      Base UI's ref: a Blazor element reference is captured by the render that creates it; finalFocus `outside-target`,
-      by its element reference);
-    - `fn-element`, `fn-true`, `fn-null`: a resolver returning the target, `true`, or `true` for Base UI's `null` (the
-      port's resolver returns `null` for Base UI's `undefined`);
-    - `fn-keyboard`: the target for a keyboard interaction, else `null` (initialFocus: focus is not moved) or `true`.
+    - `false`; `ref`: the target through a real `@ref` field, as a consumer holds one (2026-12-01, the Dialog audit's F2;
+      PSH-FOC-02's port note). Base UI's RefObject is read after the open's commit; the port's late-bound reference to an
+      element the opening render creates (initialFocus `inside-2`) is the resolver, `_ => inside2`, which the popup calls
+      after its children render. finalFocus `outside-target` exists before the open, so its value is the reference;
+    - `fn-element`, `fn-true`, `fn-null`: a resolver returning the target (reading the `@ref` field when called), `true`,
+      or `true` for Base UI's `null` (the port's resolver returns `null` for Base UI's `undefined`);
+    - `fn-keyboard`: the target for a keyboard interaction, else `null` (initialFocus: focus is not moved) or `true`;
+    - `value-ref` (initialFocus only, a port option): the popup is DialogValueRefPopup, a consumer component holding
+      `inside-1`, `inside-2` and Close that passes its `@ref` field of `inside-2` as the InitialFocus value; it takes no
+      parameters, so nothing renders it again after the open, and the value it passed was read before `inside-2` existed
+      (the documented limitation and its warning).
     Each resolver call renders on the container as `data-initial-focus-calls` / `data-final-focus-calls`.
 *@
 <FixtureContainer Name="@Name" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync" data-case="@Case"
@@ -32,14 +37,21 @@
             {
                 <DialogBackdrop />
             }
-            <DialogPopup InitialFocus="@initialFocus" InitialFocusResolver="@initialResolver" FinalFocus="@finalFocus" FinalFocusResolver="@finalResolver">
-                @if (popupInputs)
-                {
-                    <input data-testid="inside-1" />
-                    <input data-testid="inside-2" id="inside-2" />
-                }
-                <DialogClose>Close</DialogClose>
-            </DialogPopup>
+            @if (initialOption == "value-ref")
+            {
+                <DialogValueRefPopup />
+            }
+            else
+            {
+                <DialogPopup InitialFocus="@initialFocus" InitialFocusResolver="@initialResolver" FinalFocus="@finalFocus" FinalFocusResolver="@finalResolver">
+                    @if (popupInputs)
+                    {
+                        <input data-testid="inside-1" />
+                        <input data-testid="inside-2" @ref="inside2" />
+                    }
+                    <DialogClose>Close</DialogClose>
+                </DialogPopup>
+            }
         </DialogPortal>
     </DialogRoot>
     <input data-testid="outside-target" @ref="outsideTarget" />
@@ -51,6 +63,7 @@
     private DialogRoot<NoPayload>? root;
     private DialogTrigger<NoPayload>? trigger;
     private ElementReference outsideTarget;
+    private ElementReference inside2;
     private bool popupInputs;
     private string? initialOption;
     private string? finalOption;
@@ -78,10 +91,10 @@
                 initialFocus = false;
                 break;
             case "ref":
-                initialFocus = "inside-2";
+                initialResolver = _ => inside2;
                 break;
             case "fn-element" or "fn-true" or "fn-null" or "fn-keyboard":
-                initialResolver = type => Resolve(initialCalls, initialOption, type, new FocusTargetValue("inside-2"), keyboardElse: null);
+                initialResolver = type => Resolve(initialCalls, initialOption, type, new FocusTargetValue(inside2), keyboardElse: null);
                 break;
         }
 

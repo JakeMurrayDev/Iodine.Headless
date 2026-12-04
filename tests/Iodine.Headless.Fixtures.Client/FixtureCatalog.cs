@@ -159,6 +159,13 @@ public static class FixtureCatalog
         ["form-external-errors"] = new(typeof(FormExternalErrorsFixture)),
         ["form-errors"] = new(typeof(FormErrorsFixture)),
         ["form-registration"] = new(typeof(FormRegistrationFixture)),
+        ["form-actions"] = new(typeof(FormActionsFixture)),
+        ["form-prerender"] = new(typeof(FormPrerenderFixture), Prerender: true),
+        ["form-nested-prerender"] = new(typeof(FormNestedPrerenderFixture), Prerender: true),
+        ["form-reset"] = new(typeof(FormResetFixture)),
+        ["form-switch"] = new(typeof(FormSwitchFixture)),
+        ["field-null-dirty"] = new(typeof(FieldNullDirtyFixture)),
+        ["field-label-prerender"] = new(typeof(FieldLabelPrerenderFixture), Prerender: true),
         ["switch-basic"] = new(typeof(SwitchBasicFixture)),
         ["switch-labels"] = new(typeof(SwitchLabelsFixture)),
         ["switch-form"] = new(typeof(SwitchFormFixture)),
@@ -182,6 +189,7 @@ public static class FixtureCatalog
         ["radio-standalone"] = new(typeof(RadioStandaloneFixture)),
         ["radio-native-button"] = new(typeof(RadioNativeButtonFixture)),
         ["radio-indicator"] = new(typeof(RadioIndicatorFixture)),
+        ["radio-visually-hidden"] = new(typeof(RadioVisuallyHiddenFixture)),
         ["radio-group-basic"] = new(typeof(RadioGroupBasicFixture)),
         ["radio-group-controlled"] = new(typeof(RadioGroupControlledFixture)),
         ["radio-group-rtl"] = new(typeof(RadioGroupRtlFixture)),
@@ -279,6 +287,7 @@ public static class FixtureCatalog
         ["dialog-shadow"] = new(typeof(DialogShadowFixture)),
         ["dialog-popover"] = new(typeof(DialogPopoverFixture)),
         ["dialog-popover-nested"] = new(typeof(DialogPopoverNestedFixture)),
+        ["dialog-nested"] = new(typeof(DialogNestedFixture)),
         ["dialog-confirmation"] = new(typeof(DialogConfirmationFixture)),
         ["alert-dialog-conformance"] = new(typeof(AlertDialogConformanceFixture)),
         ["alert-dialog-shared"] = new(typeof(AlertDialogSharedFixture)),
@@ -303,6 +312,8 @@ public static class FixtureCatalog
         ["list-values-collation"] = new(typeof(ListValuesCollationFixture)),
         ["list-values-indicator"] = new(typeof(ListValuesIndicatorFixture)),
         ["list-values-hidden-input"] = new(typeof(ListValuesHiddenInputFixture)),
+        // The audit's AUT F10 and NUM F3 (2026-12-01): a default filter with no Culture under the browser's locale.
+        ["list-values-browser-culture"] = new(typeof(ListValuesBrowserCultureFixture)),
 
         // M5 track 12 (issue 197): Menu's filter mode.
         ["menu-filter-root"] = new(typeof(MenuFilterRootFixture)),

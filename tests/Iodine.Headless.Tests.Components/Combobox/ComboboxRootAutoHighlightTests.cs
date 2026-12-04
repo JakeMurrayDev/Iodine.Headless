@@ -192,6 +192,28 @@ public sealed class ComboboxRootAutoHighlightTests : IDisposable
         Assert.All(highlights.Skip(clearing + 1), call => Assert.Null(call.Value));
     }
 
+    // The Autocomplete audit's F4 (2026-12-01; AriaCombobox.tsx:1104-1227): each typed query writes the index only, and the
+    // reconciliation emits when the highlighted item changed, so a query that keeps apple first reports it once.
+    [Fact(DisplayName = "port: a typed query that keeps the first match highlighted reports the highlight once")]
+    [Trait("Requirement", "CMB-STA-26")]
+    [Trait("Requirement", "CMB-EVT-05")]
+    public async Task A_typed_query_that_keeps_the_first_match_reports_the_highlight_once()
+    {
+        List<(string? Value, int Index, EventReason Reason)> highlights = [];
+        IRenderedComponent<ComboboxHarness> cut = Render(new()
+        {
+            ["Items"] = (IReadOnlyList<string>)s_fruits,
+            ["AutoHighlight"] = true,
+            ["DefaultOpen"] = true,
+            ["OnItemHighlighted"] = Recorder(highlights),
+        });
+
+        await test.TypeAsync(cut, "a");
+        await test.TypeAsync(cut, "ap");
+
+        Assert.Equal([("apple", 0, EventReason.None)], highlights);
+    }
+
     private static ComboboxStore Store(IRenderedComponent<ComboboxHarness> cut) => cut.Instance.Root!.Store;
 
     private EventCallback<ComboboxItemHighlightedEventArgs<string>> Recorder(List<(string? Value, int Index, EventReason Reason)> highlights) =>

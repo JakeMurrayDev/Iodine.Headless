@@ -307,7 +307,10 @@ public sealed class TabsIndicator : PartBase<TabsIndicatorState>
 
         if (handle is not null)
         {
-            if (sentOptions is { } sent && sent.Hidden == consumerHidden && string.Equals(sent.Style, consumerStyle, StringComparison.Ordinal))
+            if (sentOptions is { } sent
+                && sent.Hidden == consumerHidden
+                && string.Equals(sent.Style, consumerStyle, StringComparison.Ordinal)
+                && (sent.ReportMeasurements == true) == ReadsState())
             {
                 return;
             }
@@ -341,14 +344,21 @@ public sealed class TabsIndicator : PartBase<TabsIndicatorState>
             Part = TabsTwin.IndicatorPart,
             Hidden = consumerHidden,
             Style = consumerStyle,
+            ReportMeasurements = ReadsState() ? true : null,
         };
     }
+
+    // ADR 16 rule 8 (the Tabs, ScrollArea and OtpField audit of 2026-12-01, F6; ScrollArea's precedent): the direction and the
+    // measurement are written by the `tabs` module and frozen in this part's render, so the state mirrors them, and the module
+    // reports the measurement, only for a state function that reads them; otherwise each change would render this part for
+    // nothing.
+    private bool ReadsState() => ClassValue is not null || StyleValue is not null || RenderFunction is not null;
 
     // Returns whether the state changed; a new record is made only then (ADR 16 rule 7).
     private bool UpdateState()
     {
         Orientation orientation = root!.Orientation;
-        TabsActivationDirection direction = root.Direction;
+        TabsActivationDirection direction = ReadsState() ? root.Direction : TabsActivationDirection.None;
         if (state is { } current
             && current.Orientation == orientation
             && current.TabActivationDirection == direction

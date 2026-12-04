@@ -278,6 +278,197 @@ public sealed class FormSubmitTests : IDisposable
         Assert.True(submit.Details.Event.DefaultPrevented);
     }
 
+    // FRM-EVT-02, FRM-EVT-03 (the field and form audit's F8): Base UI's handlers run inside the submit event, so a throw
+    // surfaces as an uncaught error. The consumer's callbacks ran inside the module's invocation, whose rejection the
+    // module discarded; they now reach the form's error boundary, as a validator's do (ADR 16 rule 8), and the module is
+    // answered "handled".
+    [Theory(DisplayName = "port: an exception thrown by OnSubmit or OnFormSubmit reaches the error boundary")]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Requirement", "FRM-EVT-02")]
+    [Trait("Requirement", "FRM-EVT-03")]
+    public void An_exception_thrown_by_OnSubmit_or_OnFormSubmit_reaches_the_error_boundary(bool formSubmit)
+    {
+        EventCallback<FormSubmitEventArgs> throwing = EventCallback.Factory.Create<FormSubmitEventArgs>(this, (Action<FormSubmitEventArgs>)(_ => throw new InvalidOperationException("submit failed")));
+        IRenderedComponent<FormSubmitScenarios> cut = Render(Scenario.Boundary, p =>
+        {
+            if (formSubmit)
+            {
+                p.Add(x => x.OnFormSubmit, throwing);
+            }
+            else
+            {
+                p.Add(x => x.OnSubmit, throwing);
+            }
+        });
+
+        FormSubmitAnswer answer = Submit(cut, Read(cut, "name", "Alice"));
+
+        Assert.Equal(FormSubmitAnswer.HandledVerdict, answer.Verdict);
+        Assert.Equal("submit failed", cut.Find("[data-testid=caught]").TextContent);
+    }
+
+    // FRM-EVT-01, FRM-EVT-02 (the review of the field and form audit, item 1): Base UI runs onSubmit once per submission.
+    // On Server the module may ask again when a control changed during the round trip, so the request validates and runs
+    // no callback, answering "proceed"; the commit, sent when nothing changed since the read, runs OnSubmit once.
+    [Fact(DisplayName = "port: on Server a request runs no callback and its commit runs OnSubmit once")]
+    [Trait("Requirement", "FRM-EVT-01")]
+    [Trait("Requirement", "FRM-EVT-02")]
+    public void On_Server_a_request_runs_no_callback_and_its_commit_runs_OnSubmit_once()
+    {
+        host.UseServerRuntime();
+        IRenderedComponent<FormSubmitScenarios> cut = Render(Scenario.Unmount);
+        host.Module.Settle(cut);
+
+        FormSubmitAnswer request = Submit(cut, Read(cut, "name", "Alice"), Read(cut, "email", "a@b.co"));
+        Assert.Equal("proceed", request.Verdict);
+        Assert.Empty(cut.Instance.Submits);
+
+        FormSubmitAnswer commit = host.Module.FormElement.Commit(cut);
+        Assert.Equal(FormSubmitAnswer.SubmitVerdict, commit.Verdict);
+        Assert.Single(cut.Instance.Submits);
+    }
+
+    // FRM-EVT-01, FRM-EVT-02 (the security review of the two phases): on Server the browser can invoke OnSubmitCommit
+    // itself, and server-side validation is the trust boundary. A commit runs the callbacks only as the single use of a
+    // request whose validation passed; without one it runs the request's steps, and answers as a request does.
+    [Fact(DisplayName = "port: a commit without a request that passed validation runs no callback")]
+    [Trait("Requirement", "FRM-EVT-01")]
+    [Trait("Requirement", "FRM-EVT-02")]
+    public void A_commit_without_a_request_that_passed_validation_runs_no_callback()
+    {
+        host.UseServerRuntime();
+        IRenderedComponent<FormSubmitScenarios> cut = Render(Scenario.Unmount);
+        host.Module.Settle(cut);
+
+        FormSubmitAnswer unasked = host.Module.FormElement.Commit(cut);
+        Assert.Equal("proceed", unasked.Verdict);
+        Assert.Empty(cut.Instance.Submits);
+
+        Assert.Equal(FormSubmitAnswer.SubmitVerdict, host.Module.FormElement.Commit(cut).Verdict);
+        Assert.Single(cut.Instance.Submits);
+
+        Assert.Equal("proceed", host.Module.FormElement.Commit(cut).Verdict);
+        Assert.Single(cut.Instance.Submits);
+    }
+
+    // FRM-EVT-01, FRM-EVT-02 (the security review of the two phases): a field's value that changed after the request's
+    // validation voids the request's commit, which then validates again and runs no callback.
+    [Fact(DisplayName = "port: a commit after a field's value changed since its request runs no callback")]
+    [Trait("Requirement", "FRM-EVT-01")]
+    [Trait("Requirement", "FRM-EVT-02")]
+    public void A_commit_after_a_fields_value_changed_since_its_request_runs_no_callback()
+    {
+        host.UseServerRuntime();
+        IRenderedComponent<FormSubmitScenarios> cut = Render(Scenario.Unmount);
+        host.Module.Settle(cut);
+
+        Assert.Equal("proceed", Submit(cut, Read(cut, "name", "Alice"), Read(cut, "email", "a@b.co")).Verdict);
+        host.Module.Controls[0].Input(cut, "Bob");
+
+        Assert.Equal("proceed", host.Module.FormElement.Commit(cut).Verdict);
+        Assert.Empty(cut.Instance.Submits);
+        Assert.Equal(FormSubmitAnswer.SubmitVerdict, host.Module.FormElement.Commit(cut).Verdict);
+        Assert.Equal("Bob", Assert.Single(cut.Instance.Submits).Values["name"]);
+    }
+
+    // FRM-EVT-01, FRM-EVT-02 (the re-review of the two phases, gap A): a checkbox's change clears the form's error and
+    // waits for its hidden input's refresh before it reaches validation, while its C# value has already changed. A commit
+    // in that window must not run the callbacks; it validates the field's new value instead.
+    [Fact(DisplayName = "port: a commit while a field's change waits for its refresh runs no callback")]
+    [Trait("Requirement", "FRM-EVT-01")]
+    [Trait("Requirement", "FRM-EVT-02")]
+    public async Task A_commit_while_a_fields_change_waits_for_its_refresh_runs_no_callback()
+    {
+        host.UseServerRuntime();
+        IRenderedComponent<FormSubmitScenarios> cut = Render(Scenario.Checkbox, p => p.Add(x => x.Checked, false));
+        host.Module.Settle(cut);
+        Assert.Equal("proceed", host.Module.FormElement.SubmitAll(cut).Verdict);
+
+        cut.Render(p => p.Add(x => x.Checked, true));
+        Task<FormSubmitAnswer> committing = host.Module.FormElement.StartCommit(cut);
+        host.Module.Settle(cut);
+
+        FormSubmitAnswer answer = await committing.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
+        Assert.Equal("proceed", answer.Verdict);
+        Assert.Empty(cut.Instance.Submits);
+
+        // The module's read is older than the checked box, so it asks again before it commits.
+        Assert.Equal("proceed", host.Module.FormElement.SubmitAll(cut).Verdict);
+        Assert.Equal(FormSubmitAnswer.SubmitVerdict, host.Module.FormElement.Commit(cut).Verdict);
+        Assert.Equal(true, Assert.Single(cut.Instance.Submits).Values["terms"]);
+    }
+
+    // FRM-EVT-01, FRM-EVT-02 (the re-review of the two phases, gap B): errors the form receives between a request that
+    // passed and its commit (a server's answer to an earlier submission) make the commit validate again, which they block.
+    [Fact(DisplayName = "port: a commit after the form's errors changed since its request runs no callback")]
+    [Trait("Requirement", "FRM-EVT-01")]
+    [Trait("Requirement", "FRM-EVT-02")]
+    public void A_commit_after_the_forms_errors_changed_since_its_request_runs_no_callback()
+    {
+        host.UseServerRuntime();
+        List<FormSubmitEventArgs> submits = [];
+        EventCallback<FormSubmitEventArgs> onSubmit = EventCallback.Factory.Create<FormSubmitEventArgs>(this, submits.Add);
+        IRenderedComponent<FormSubmitScenarios> cut = Render(Scenario.Callbacks, p => p.Add(x => x.OnSubmit, onSubmit));
+        host.Module.Settle(cut);
+        Assert.Equal("proceed", Submit(cut, Read(cut, "email", "a@b.co"), Read(cut, "name", "Ada")).Verdict);
+
+        cut.Render(p => p.Add(x => x.Errors, new FormErrors { ["email"] = "Taken" }));
+
+        Assert.Equal(FormSubmitAnswer.BlockedVerdict, host.Module.FormElement.Commit(cut).Verdict);
+        Assert.Empty(submits);
+    }
+
+    // FFI-FRM-04, FFI-EVT-01 (the review of the field and form audit, item 2): on Server a submission waits for the refresh
+    // of a control whose value C# holds ahead of its element (audit F4). A control that unmounts meanwhile never answers its
+    // refresh; the submission must still answer.
+    [Fact(DisplayName = "port: a submission answers when a control unmounts during its refresh")]
+    [Trait("Requirement", "FRM-EVT-01")]
+    [Trait("Requirement", "FFI-FRM-04")]
+    public async Task A_submission_answers_when_a_control_unmounts_during_its_refresh()
+    {
+        host.UseServerRuntime();
+        IRenderedComponent<FormSubmitScenarios> cut = Render(Scenario.Refresh, p => p.Add(x => x.Value, "1"));
+        host.Module.Settle(cut);
+        string id = IdOf(cut, "amount");
+        cut.Render(p => p.Add(x => x.Value, "2"));
+
+        Task<FormSubmitAnswer> submitting = host.Module.FormElement.StartSubmit(cut, null, new FormControlState { Id = id, Value = "1", Validity = Native.Valid });
+        Assert.False(submitting.IsCompleted);
+        cut.Render(p => p.Add(x => x.Checked, false));
+
+        FormSubmitAnswer answer = await submitting.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
+        Assert.Equal("proceed", answer.Verdict);
+    }
+
+    // FFI-FRM-04, FFI-EVT-01 (the review of the field and form audit, item 2): a refresh that never ends (an element gone
+    // without its part, an update lost) does not stall the submission: after the form's bound, 5 seconds of its
+    // TimeProvider, it validates the value C# holds.
+    [Fact(DisplayName = "port: a submission answers after its bound when a control's refresh never ends")]
+    [Trait("Requirement", "FRM-EVT-01")]
+    [Trait("Requirement", "FFI-FRM-04")]
+    public async Task A_submission_answers_after_its_bound_when_a_controls_refresh_never_ends()
+    {
+        host.UseServerRuntime();
+        IRenderedComponent<FormSubmitScenarios> cut = Render(Scenario.Refresh, p => p.Add(x => x.Value, "1"));
+        host.Module.Settle(cut);
+        string id = IdOf(cut, "amount");
+        cut.Render(p => p.Add(x => x.Value, "2"));
+
+        int updates = host.UpdateOptions().Count;
+
+        Task<FormSubmitAnswer> submitting = host.Module.FormElement.StartSubmit(cut, null, new FormControlState { Id = id, Value = "1", Validity = Native.Valid });
+        // The refresh's update is sent, then the wait on it starts in the same dispatcher turn.
+        cut.WaitForAssertion(() => Assert.True(host.UpdateOptions().Count > updates));
+        await cut.InvokeAsync(() => { });
+        host.Clock.Advance(TimeSpan.FromSeconds(4));
+        Assert.False(submitting.IsCompleted);
+        host.Clock.Advance(TimeSpan.FromSeconds(1));
+
+        FormSubmitAnswer answer = await submitting.WaitAsync(TimeSpan.FromSeconds(10), Xunit.TestContext.Current.CancellationToken);
+        Assert.Equal("proceed", answer.Verdict);
+    }
+
     private IRenderedComponent<FormSubmitScenarios> Render(Scenario scenario, Action<ComponentParameterCollectionBuilder<FormSubmitScenarios>>? parameters = null) =>
         Context.Render<FormSubmitScenarios>(p =>
         {

@@ -140,7 +140,7 @@ public sealed class Menubar : PartBase<MenubarState>
         {
             EnableHomeAndEndKeys = true,
         };
-        session = new InteractionsSessionBehavior(JSRuntime, IdGenerator, static _ => Task.CompletedTask, DispatchExceptionAsync);
+        session = new InteractionsSessionBehavior(JSRuntime, IdGenerator, static _ => InteractionsRequests.NotApplied, DispatchExceptionAsync);
         context = new MenubarContext(OnFlagChanged, DispatchExceptionAsync) { SessionToken = session.Token };
         node = new FloatingNodeContext(session.Token);
     }

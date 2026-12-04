@@ -1,0 +1,88 @@
+@namespace Iodine.Headless.Tests.Components
+@inherits SelectTestBase
+@using Bunit
+@*
+    The Select audit's F6 (2026-12-01; ADR 16, O(n²) over items): a consumer that builds its item values anew on each render
+    (`new Country(...)` in the loop) re-values every item, and each re-valued item scanned the rendered order for its index
+    and the whole list for the value's match, so one parent render cost n² comparisons. Base UI's per-item effect is O(1) in
+    single mode and one linear scan per item in multiple mode (SelectItem.tsx:80-115). The comparer counts the comparisons:
+    a re-render of n re-valued items stays within a constant number per item.
+*@
+
+@code {
+    private const int Count = 300;
+
+    private sealed record Country(int Id, string Name);
+
+    [Fact(DisplayName = "port: re-rendering items with fresh value instances compares each item a bounded number of times")]
+    [Trait("Requirement", "SEL-STA-05")]
+    [Trait("Requirement", "SEL-STA-12")]
+    public async Task Re_rendering_items_with_fresh_value_instances_compares_each_item_a_bounded_number_of_times()
+    {
+        int comparisons = 0;
+        Func<Country, Country, bool> comparer = (item, value) =>
+        {
+            comparisons++;
+            return item.Id == value.Id;
+        };
+        Country selected = new(Count - 1, "Country " + (Count - 1));
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="Country" DefaultOpen="true" DefaultValue="@selected" IsItemEqualToValue="@comparer">
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner AlignItemWithTrigger="false">
+                    <SelectPopup>
+                        @for (int i = 0; i < Count; i++)
+                        {
+                            int id = i;
+                            <SelectItem @key="id" Value="@(new Country(id, "Country " + id))">@id</SelectItem>
+                        }
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+        await PublishOrderAsync(cut);
+        Assert.Equal(Count - 1, StoreOf<Country>(cut).State.SelectedIndex);
+
+        comparisons = 0;
+        await RefreshAsync(cut);
+
+        Assert.InRange(comparisons, Count, 3 * Count);
+        Assert.Equal(Count - 1, StoreOf<Country>(cut).State.SelectedIndex);
+    }
+
+    [Fact(DisplayName = "port: re-rendering items with fresh value instances compares each item a bounded number of times in multiple mode")]
+    [Trait("Requirement", "SEL-STA-06")]
+    [Trait("Requirement", "SEL-STA-13")]
+    public async Task Re_rendering_items_with_fresh_value_instances_compares_each_item_a_bounded_number_of_times_in_multiple_mode()
+    {
+        int comparisons = 0;
+        Func<Country, Country, bool> comparer = (item, value) =>
+        {
+            comparisons++;
+            return item.Id == value.Id;
+        };
+        IReadOnlyList<Country> selected = [new(Count - 1, "Country " + (Count - 1))];
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="Country" Multiple="true" DefaultOpen="true" DefaultValues="@selected" IsItemEqualToValue="@comparer">
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner AlignItemWithTrigger="false">
+                    <SelectPopup>
+                        @for (int i = 0; i < Count; i++)
+                        {
+                            int id = i;
+                            <SelectItem @key="id" Value="@(new Country(id, "Country " + id))">@id</SelectItem>
+                        }
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+        await PublishOrderAsync(cut);
+        Assert.Equal(Count - 1, StoreOf<Country>(cut).State.SelectedIndex);
+
+        comparisons = 0;
+        await RefreshAsync(cut);
+
+        Assert.InRange(comparisons, Count, 3 * Count);
+        Assert.Equal(Count - 1, StoreOf<Country>(cut).State.SelectedIndex);
+    }
+}

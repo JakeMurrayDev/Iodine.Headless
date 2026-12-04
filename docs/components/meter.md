@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/meter/page.mdx` |
 | Prefix | `MTR` |
 | Status | implemented |
-| Revised | 2026-11-23 |
+| Revised | 2026-12-02 |
 | Builds on | none |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [field-and-form-infrastructure](../architecture/field-and-form-infrastructure.md) (label-id publication only), [shared-utilities](../architecture/shared-utilities.md) |
@@ -38,6 +38,7 @@ The order of Label, Track and Value inside Root is free; the docs anatomy places
 - **MTR-STR-02** — MUST. `Meter.Indicator`, `Meter.Value` and `Meter.Label` MUST be rendered inside the subtree of a `Meter.Root`; rendering any of them elsewhere MUST throw the error in MTR-EDGE-01.
   Source: `meter/root/MeterRootContext.ts:16-25`, `meter/indicator/MeterIndicator.tsx:20`, `meter/value/MeterValue.tsx:20`, `meter/label/MeterLabel.tsx:21`. Test: [L2] `MeterLabel.test.tsx` "throws a descriptive error when rendered outside <Meter.Root>".
   Port note 2026-10-21 (MTR-EDGE-01): the error is the port's own message, see MTR-EDGE-01.
+  Note 2026-12-02 (the untested citations triage; ADR 13 §3, `docs/_tools/test_rows.py`): "throws a descriptive error when rendered outside <Meter.Root>" runs as "throws a descriptive error when rendered outside <MeterRoot>" (L2, `MeterLabelTests.cs`).
 - **MTR-STR-03** — MUST. `Meter.Track` MUST NOT depend on an enclosing `Meter.Root`: it reads no shared state and renders without error anywhere.
   Source: `meter/track/MeterTrack.tsx:13-23` (no context read). Test: none.
 - **MTR-STR-04** — MUST. `Meter.Track` is structural only: it MUST render an element carrying only the consumer's attributes (no built-in attributes, styles, handlers or data attributes).
@@ -339,6 +340,7 @@ Meter emits no warnings and no dev-only diagnostics of its own.
 - **MTR-EDGE-01** — MUST. Rendering `Meter.Indicator`, `Meter.Value` or `Meter.Label` outside a `Meter.Root` MUST throw an error with the message `Base UI: MeterRootContext is missing. Meter parts must be placed within <Meter.Root>.` (thrown in all builds).
   Source: `meter/root/MeterRootContext.ts:16-25`. Test: [L2] `MeterLabel.test.tsx` "throws a descriptive error when rendered outside <Meter.Root>".
   Port note 2026-10-21: the message is ``Iodine: The `MeterRoot` context is missing. Meter parts must be placed within `<MeterRoot>`.`` (the port's words under ADR 08 Amendments 2026-10-20: it starts `Iodine: ` and quotes code in backticks); the error is an `InvalidOperationException` thrown in every build.
+  Note 2026-12-02 (the untested citations triage; ADR 13 §3, `docs/_tools/test_rows.py`): "throws a descriptive error when rendered outside <Meter.Root>" runs as "throws a descriptive error when rendered outside <MeterRoot>" (L2, `MeterLabelTests.cs`).
 - **MTR-EDGE-02** — MUST. With `value = NaN`: `aria-valuenow` MUST be `min`, the percentage `0`, the Indicator width `0%`, and the default formatted value the formatted `0` percent (or `min` formatted with `format`).
   Source: `meter/root/MeterRoot.tsx:38-40`. Test: [L2] `MeterRoot.test.tsx` "normalizes aria attributes when value is NaN".
 - **MTR-EDGE-03** — MUST. With `min === max`: when `value === min` the percentage MUST be `0` (the `0/0` NaN case) and `aria-valuenow` MUST be `min`; when `value` differs, the percentage follows MTR-ALG-01 (`±∞` clamped to `100`/`0`) and `aria-valuenow` is `min` (= `max`).

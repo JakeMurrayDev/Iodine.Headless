@@ -15,7 +15,7 @@ public sealed class RadioIndicatorTests : IDisposable
     private const string IndicatorSelector = "[data-testid=indicator]";
 
     private static readonly string s_checkedAttach =
-        """{"open":true,"mounted":true,"enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false,"openSelector":"[data-checked]"}""";
+        """{"open":true,"mounted":true,"enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false,"openSelector":"[data-checked]:not([data-iodine-overridden]), [data-iodine-open]","openRevision":1}""";
 
     private readonly RadioTestContext test = new();
 
@@ -56,7 +56,7 @@ public sealed class RadioIndicatorTests : IDisposable
         IElement indicator = Assert.Single(cut.FindAll(IndicatorSelector));
         Assert.Equal(string.Empty, indicator.GetAttribute("data-starting-style"));
         Assert.Equal(
-            """{"open":true,"mounted":true,"status":"starting","enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false,"openSelector":"[data-checked]"}""",
+            """{"open":true,"mounted":true,"status":"starting","enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false,"openSelector":"[data-checked]:not([data-iodine-overridden]), [data-iodine-open]","openRevision":1}""",
             Assert.Single(test.TransitionsAttaches));
         Assert.Equal(TransitionStatus.Starting, statuses[^1]);
 
@@ -91,6 +91,28 @@ public sealed class RadioIndicatorTests : IDisposable
         Assert.Empty(cut.FindAll(IndicatorSelector));
         Assert.Single(test.TransitionsHandle.Invocations["dispose"]);
         Assert.Equal(renders, statuses.Count);
+    }
+
+    // The pre-release audit's popup F3, every consumer of the transitions module's completion (ADR 04 Amendments
+    // 2026-12-03): on Server the first exit's end can reach C# after C# applied a second open change and a third, whose
+    // batches the page had not applied when it reported. The revisions are the part's count of open changes: the module
+    // stamps the last count it received plus the changes it applied since.
+    [Fact(DisplayName = "port: an exit completion that a reselection and a second deselection overtook leaves the indicator until the second exit ends")]
+    [Trait("Requirement", "RAD-ANI-03")]
+    [Trait("Requirement", "TRN-ANI-18")]
+    public async Task Port_an_exit_completion_that_a_reselection_and_a_second_deselection_overtook_leaves_the_indicator()
+    {
+        IRenderedComponent<RadioGroup<string>> cut = RenderGroup(defaultValue: "a");
+        await test.ToggleAsync(cut, 1);
+        await test.ToggleAsync(cut, 0);
+        await test.ToggleAsync(cut, 1);
+
+        // The first deselection's end: attached at count 1, the open state it was first shown in, one change applied since.
+        await cut.InvokeAsync(() => test.TransitionsTwin().OnTransitionComplete("""{"open":false,"revision":2}"""));
+        Assert.Single(cut.FindAll(IndicatorSelector));
+
+        await cut.InvokeAsync(() => test.TransitionsTwin().OnTransitionComplete("""{"open":false,"revision":4}"""));
+        Assert.Empty(cut.FindAll(IndicatorSelector));
     }
 
     [Fact(DisplayName = "port: a kept indicator is never removed or hidden, and its exit still reports the ending status")]

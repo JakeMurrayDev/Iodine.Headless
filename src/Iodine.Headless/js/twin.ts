@@ -63,8 +63,46 @@ export interface TwinChannel {
   readonly synchronous: boolean;
   /** Whether `decide` ran the C# chain on the last call (`true`) or returned the fallback (`false`). */
   readonly lastDecisionWasSynchronous: boolean;
-  /** Sends one callback payload to the twin's `[JSInvokable]` method; never awaited by the module. */
+  /**
+   * Sends one callback payload to the twin's `[JSInvokable]` method; never awaited by the module. A delivery the runtime
+   * rejects because the twin is gone (its circuit no longer available, its reference disposed) marks the channel lost:
+   * later reports send nothing, `decide` returns the fallback, and the `onLost` callbacks run once. Only Blazor's own
+   * sentences count. Any other rejection (a failure of the twin's handler) is reported as an uncaught error
+   * (`reportError`) and leaves the channel live.
+   */
   report(methodName: string, payload: unknown): void;
+  /**
+   * Registers a callback that runs once when the channel learns its twin is gone, so the module can dispose the orphaned
+   * handle; it runs at once when the channel is already lost.
+   */
+  onLost(callback: () => void): void;
+}
+
+// The infrastructure audit (2026-12-01; the popup mechanisms' F2/F6, Slider's F11): Blazor rejects a call to a twin whose
+// circuit is disposed with "The circuit associated with this dispatcher is no longer available." and a call through a
+// disposed reference with "There is no tracked object with id ...". A connection that is only interrupted queues or holds
+// the call instead, so it never marks a channel lost.
+// Review item 5: only Blazor's own sentences match, whole. The first is thrown by the page (blazor.web.js's
+// throwIfDispatchingWhenDisposed); the second is Microsoft.JSInterop's ArgumentException, whose text reaches the page with
+// its type and stack on WebAssembly or with DetailedErrors. A consumer's exception that merely mentions either phrase
+// never mutes the channel.
+const circuitGone = 'The circuit associated with this dispatcher is no longer available.';
+const referenceDisposed = /(^|: )There is no tracked object with id '\d+'\. Perhaps the DotNetObjectReference instance was already disposed\./;
+
+function isLostTwin(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  return message === circuitGone || referenceDisposed.test(message);
+}
+
+// A failure of the twin's handler is the page's to see, as an uncaught error; the channel stays live.
+function reportFailure(error: unknown): void {
+  if (typeof globalThis.reportError === 'function') {
+    globalThis.reportError(error);
+    return;
+  }
+  queueMicrotask(() => {
+    throw error;
+  });
 }
 
 /**
@@ -75,6 +113,20 @@ export interface TwinChannel {
 export function createTwinChannel(twin: DotNetTwin): TwinChannel {
   let synchronous: boolean | undefined;
   let lastSynchronous = false;
+  let lost = false;
+  let lostCallbacks: (() => void)[] | null = null;
+
+  function markLost(): void {
+    if (lost) {
+      return;
+    }
+    lost = true;
+    const callbacks = lostCallbacks;
+    lostCallbacks = null;
+    for (const callback of callbacks ?? []) {
+      callback();
+    }
+  }
 
   function supportsSynchronousInvoke(): boolean {
     if (synchronous === undefined) {
@@ -89,7 +141,7 @@ export function createTwinChannel(twin: DotNetTwin): TwinChannel {
 
   return {
     decide(point, event, fallback) {
-      if (!supportsSynchronousInvoke()) {
+      if (lost || !supportsSynchronousInvoke()) {
         lastSynchronous = false;
         return fallback;
       }
@@ -103,9 +155,52 @@ export function createTwinChannel(twin: DotNetTwin): TwinChannel {
       return lastSynchronous;
     },
     report(methodName, payload) {
-      void twin.invokeMethodAsync<void>(methodName, JSON.stringify(payload));
+      if (lost) {
+        return;
+      }
+      twin.invokeMethodAsync<void>(methodName, JSON.stringify(payload)).catch((error: unknown) => {
+        if (isLostTwin(error)) {
+          markLost();
+        } else {
+          reportFailure(error);
+        }
+      });
+    },
+    onLost(callback) {
+      if (lost) {
+        callback();
+        return;
+      }
+      (lostCallbacks ??= []).push(callback);
     },
   };
+}
+
+// The sweep of 2026-12-02 (ADR 04 Amendments 2026-12-02): each module hands the handle it returns to C# here, so a lost
+// circuit stops the handle's listeners, observers and timers. The loss can also follow C#'s own dispose (a report rejected
+// because the reference was already disposed), so the handle's dispose runs once; the handle stays the object passed in,
+// since modules compare it with the one they stored on the element.
+/**
+ * Disposes `handle` when `channel` learns its twin is gone, and makes its `dispose` run once.
+ * @param channel The handle's channel, or `undefined` for a handle that has none (it is then returned as it is).
+ * @param handle The handle the module returns to C#.
+ * @returns `handle`.
+ */
+export function disposeOnLost<T extends { dispose(): void }>(channel: TwinChannel | null | undefined, handle: T): T {
+  if (!channel) {
+    return handle;
+  }
+  const dispose = handle.dispose;
+  let disposed = false;
+  handle.dispose = function disposeOnce(this: T) {
+    if (disposed) {
+      return;
+    }
+    disposed = true;
+    dispose.call(this);
+  };
+  channel.onLost(() => handle.dispose());
+  return handle;
 }
 
 // ADR 04 Amendments 2026-10-28 (design point 9 of M4 track 8): the shadow roots the `portal` module moved nodes into,

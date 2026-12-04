@@ -50,6 +50,8 @@ internal sealed class MenuTriggerBehavior<TPayload> : IAsyncDisposable, IMenuTri
     private readonly InteractionsTriggerBehavior interactions;
     private readonly CompositeRootBehavior reference;
     private readonly PopupModuleAttachment guards;
+    private int guardAnswered;
+    private bool guardAnsweredClose;
     private readonly IJSRuntime jsRuntime;
     private MenuFilterModuleAttachment? filterModule;
     private readonly TaskCompletionSource filterAttached = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -189,15 +191,7 @@ internal sealed class MenuTriggerBehavior<TPayload> : IAsyncDisposable, IMenuTri
         await referenceSync;
         await barSync;
 
-        // The `popup` module's Trigger role listens on the guards, attached the first time they render and kept after.
-        if (element is { } target && (HasFocusGuards || guards.Attached.IsCompleted))
-        {
-            await guards.SyncAsync(target, new PopupOptions
-            {
-                SessionToken = store.SessionToken,
-                Trigger = new PopupTriggerOptions { Guards = HasFocusGuards, PopupId = ((IMenuState)store.State).PopupId },
-            });
-        }
+        await SyncGuardsAsync();
 
         // MNU-KEY-28 (MenuFilterDropdown.tsx:124-150; M5 track 12 under the orchestrator's 2026-11-12 grant): a filterable
         // menu's trigger relays keys to the input through its `menu-filter` handle; a plain menu attaches none.
@@ -438,7 +432,11 @@ internal sealed class MenuTriggerBehavior<TPayload> : IAsyncDisposable, IMenuTri
         IMenuState state = store.State;
         interactions.SessionToken = store.SessionToken;
         bool disabled = Disabled;
-        bool topLevel = state.Parent.Kind is null;
+
+        // MenuTrigger.tsx:186-212, 394-411: the rest, the stick and the patient click follow the trigger's own parent (a
+        // menubar or none), not the store's, which is the Root's position until a trigger mounts the popup (the Menu audit's
+        // F10, 2026-12-01).
+        bool topLevel = OwnParent.Kind is null;
         bool barMenuOpen = InBar && parent!.HasSubmenuOpen;
         bool openOnHover = parameters.OpenOnHover ?? barMenuOpen;
         bool hover = openOnHover && !disabled && (!InBar || (barMenuOpen && !trigger.IsMountedByTrigger));
@@ -486,7 +484,7 @@ internal sealed class MenuTriggerBehavior<TPayload> : IAsyncDisposable, IMenuTri
     }
 
     // A press or a hover of this trigger reaches its store; a press's interaction type is the open method (PSH-PTR-01/02).
-    private Task RouteAsync(OpenChangeRequest request)
+    private Task<bool> RouteAsync(OpenChangeRequest request)
     {
         MenuStore<TPayload> store = trigger.Store;
         if (request.InteractionType is { } type)
@@ -497,15 +495,60 @@ internal sealed class MenuTriggerBehavior<TPayload> : IAsyncDisposable, IMenuTri
         return store.RequestOpenAsync(request.Open, request.Details);
     }
 
+    // The `popup` module's Trigger role listens on the guards, attached the first time they render and kept after.
+    private Task SyncGuardsAsync()
+    {
+        // A trigger with no element now still answers the role it attached (the final review of 2026-12-03); one that never
+        // attached it builds nothing.
+        ElementReference? element = renderedElement;
+        if (!guards.Attached.IsCompleted && (element is null || !HasFocusGuards))
+        {
+            return Task.CompletedTask;
+        }
+
+        MenuStore<TPayload> store = trigger.Store;
+        PopupOptions options = new()
+        {
+            SessionToken = store.SessionToken,
+            Trigger = new PopupTriggerOptions
+            {
+                Guards = HasFocusGuards,
+                PopupId = ((IMenuState)store.State).PopupId,
+                Answered = guardAnswered,
+                AnsweredClose = guardAnsweredClose,
+            },
+        };
+        return element is { } target ? guards.SyncAsync(target, options) : guards.UpdateAttachedAsync(options);
+    }
+
     // useTriggerFocusGuards.ts:42-49: a focused guard closes with `focus-out`, its event and the guard as the trigger.
     private void OnGuardFocused(string guard, EventSnapshot snapshot)
     {
         ElementReference? element = guard == "before" ? preGuard : focusTarget;
-        _ = invokeAsync(() => trigger.Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut)
-        {
-            Event = snapshot,
-            Trigger = new EventTrigger(null, element),
-        }));
+        // The sweep of 2026-12-02: a failure of the close, the consumer's OnOpenChange among it, reaches the part. The review
+        // of 2026-12-03 (ADR 04 Amendments 2026-12-03): the close is answered after it ran, closed, canceled or failed, so the
+        // module releases the session close it claimed for it.
+        ConsumerTasks.Observe(
+            invokeAsync,
+            async () =>
+            {
+                bool closed = false;
+                try
+                {
+                    closed = await trigger.Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut)
+                    {
+                        Event = snapshot,
+                        Trigger = new EventTrigger(null, element),
+                    });
+                }
+                finally
+                {
+                    guardAnswered++;
+                    guardAnsweredClose = closed;
+                    await SyncGuardsAsync();
+                }
+            },
+            dispatchException);
     }
 
     // DP 10-426 (a), chosen by the user 2026-11-30 (issue 426): the bar notifies its values from its OnParametersSet, so a

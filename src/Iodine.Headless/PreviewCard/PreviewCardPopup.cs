@@ -135,6 +135,9 @@ public sealed class PreviewCardPopup : PartBase<PreviewCardPopupState>
     protected override bool UsesGeneratedId => RenderFunction is not null;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
+
+    /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The popup is placed outside a <see cref="PreviewCardRoot{TPayload}"/> or a <see cref="PreviewCardPositioner"/>.</exception>
     protected override void OnInitialized()
     {
@@ -258,7 +261,10 @@ public sealed class PreviewCardPopup : PartBase<PreviewCardPopupState>
         {
             transitions = new TransitionsTwin(JSRuntime);
             transitions.StatusChanged += change => view?.MirrorStatus(change.Status);
-            transitions.TransitionCompleted += opened => _ = InvokeAsync(() => view?.CompleteTransitionAsync(opened) ?? Task.CompletedTask);
+            // The sweep of 2026-12-02: an OnOpenChangeComplete that fails reaches the part (ADR 05 Amendments 2026-12-02).
+            transitions.TransitionCompleted += opened => InvokeObserved(() => view?.CompleteTransitionAsync(opened) ?? Task.CompletedTask);
+            // ADR 04 Amendments 2026-12-03: a completion of an open state the popup has left is dropped.
+            transitions.OpenRevision = () => view?.OpenRevision ?? 0;
         }
 
         if (transitionsHandle is null)
@@ -283,9 +289,10 @@ public sealed class PreviewCardPopup : PartBase<PreviewCardPopupState>
         Status = current.TransitionStatus,
         KeepMounted = portalContext?.KeepMounted ?? false,
         ReportOpenComplete = true,
-        OpenSelector = "[data-open]",
+        OpenSelector = TransitionsOpenMarker.DataOpenSelector,
         UnmountRequests = current.UnmountRequests,
         RetainExit = current.PreventUnmountingOnClose,
+        OpenRevision = current.OpenRevision,
         DisableTransitionWhileStarting = true,
         Style = consumerStyle ?? string.Empty,
     };

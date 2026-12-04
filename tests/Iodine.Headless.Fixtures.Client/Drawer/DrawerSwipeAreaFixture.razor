@@ -9,6 +9,8 @@
     portal holding a Backdrop (`backdrop`), a Viewport fixed at inset 0 and a popup (`popup`) fixed at the right, `pw` by
     `ph` px (100 by 100 by default), with the inline `transform` the query names. Switches:
     - `area`, `root`: the area's and the root's swipe directions; `disabled`: the area starts disabled; `id`: the area's id;
+    - `strip` (added 2026-12-01, the audit's F11): the area is a 24 px strip along the bottom edge, 300 px wide, as an edge
+      area is, so a real drag leaves it;
     - `provider`: a Provider around it all with an Indent (`indent`); `keepMounted`: the portal stays mounted;
     - `open=reject`: the root is controlled and stays closed, recording each request; `modal=false`: a non-modal root;
       `initialFocus=false`: the popup leaves focus where it is; `regrab`: the popup is 200 px tall by its class, animates out
@@ -105,7 +107,7 @@
 
     private RenderFragment Parts => @<text>
         <DrawerSwipeArea @ref="area" id="@areaId" data-testid="swipe-area" SwipeDirection="@Direction("area")" Disabled="@disabled"
-                         style="position: fixed; left: 0; top: 0; width: 300px; height: 300px;" />
+                         style="@(QueryFlag("strip") == true ? "position: fixed; left: 0; bottom: 0; width: 300px; height: 24px;" : "position: fixed; left: 0; top: 0; width: 300px; height: 300px;")" />
         @if (QueryFlag("parts") == true)
         {
             <DrawerPortal KeepMounted="@(QueryFlag("keepMounted") == true)">

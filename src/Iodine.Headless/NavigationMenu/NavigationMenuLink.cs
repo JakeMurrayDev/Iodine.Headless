@@ -108,7 +108,7 @@ public sealed class NavigationMenuLink : PartBase<NavigationMenuLinkState>
         if (ChecksBlur)
         {
             module = new NavigationMenuModule(JSRuntime);
-            module.Twin.FocusedOut += focusOut => _ = InvokeAsync(() => root.FocusOutAsync(focusOut.Event));
+            module.Twin.FocusedOut += focusOut => NavigationMenuReports.Observe(InvokeAsync(() => root.FocusOutAsync(focusOut.Event)), DispatchExceptionAsync);
         }
 
         base.OnInitialized();

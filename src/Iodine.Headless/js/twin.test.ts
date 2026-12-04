@@ -2,7 +2,7 @@
 // (WebAssembly) form. Port titles: Base UI has no counterpart.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createFakeTwin } from './test-support/fake-twin';
-import { attachTarget, createTwinChannel, decisionPolicies, markRuntime, registerDocument, registerShadowRoot, resetRuntimeMarks, resolveElement, resolveReference, type DotNetTwin } from './twin';
+import { attachTarget, createTwinChannel, decisionPolicies, disposeOnLost, markRuntime, registerDocument, registerShadowRoot, resetRuntimeMarks, resolveElement, resolveReference, type DotNetTwin } from './twin';
 
 /** Wraps a fake twin so the test can count the synchronous invocations the channel makes. */
 function counting(twin: DotNetTwin): { twin: DotNetTwin; calls: string[] } {
@@ -56,6 +56,145 @@ describe('createTwinChannel', () => {
     expect(channel.decide('select', undefined, 'stop')).toBe('stop');
     expect(channel.lastDecisionWasSynchronous).toBe(false);
     expect(calls).toEqual(['Ping']);
+  });
+});
+
+// The infrastructure audit (2026-12-01; the popup mechanisms' F2/F6 and Slider's F11): a module never awaits a report, so
+// after the circuit is gone (Blazor rejects with "The circuit associated with this dispatcher is no longer available.") or
+// the twin's reference was disposed, every report was an unhandled rejection, one per positioning pass or drag step.
+describe('report after the twin is lost', () => {
+  function losingTwin(message: string): { twin: DotNetTwin; calls: () => number } {
+    let calls = 0;
+    return {
+      calls: () => calls,
+      twin: {
+        invokeMethod<T>(): T {
+          throw new Error('synchronous calls are refused');
+        },
+        invokeMethodAsync<T>(): Promise<T> {
+          calls += 1;
+          return Promise.reject(new Error(message));
+        },
+      },
+    };
+  }
+
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it.each([
+    { name: 'a circuit that is gone', message: 'The circuit associated with this dispatcher is no longer available.' },
+    { name: 'a disposed twin reference', message: "There is no tracked object with id '7'. Perhaps the DotNetObjectReference instance was already disposed." },
+  ])('port: a report rejected by $name is handled, and the channel goes quiet and tells its handle once', async ({ message }) => {
+    const { twin, calls } = losingTwin(message);
+    const channel = createTwinChannel(twin);
+    const lost = vi.fn();
+    channel.onLost(lost);
+
+    channel.report('OnPlacement', { side: 'top' });
+    await settle();
+    channel.report('OnPlacement', { side: 'bottom' });
+    await settle();
+
+    expect(calls()).toBe(1);
+    expect(lost).toHaveBeenCalledTimes(1);
+    expect(channel.decide('escape', undefined, 'prevent-and-stop')).toBe('prevent-and-stop');
+
+    const late = vi.fn();
+    channel.onLost(late);
+    expect(late).toHaveBeenCalledTimes(1);
+  });
+
+  // The review of the audit's fixes, item 5: only Blazor's own phrases mark a channel lost. A failure of the twin's handler
+  // whose text merely contains a similar phrase (a consumer's exception, with DetailedErrors or on WebAssembly) is reported
+  // and leaves the channel live, or one exception would mute the module for good.
+  it.each([
+    { name: 'a phrase inside a consumer message', message: 'The order is no longer available.' },
+    { name: 'a tracked-object phrase without Blazor\'s sentence', message: 'There is no tracked object for this order.' },
+  ])('port: a report rejected with $name is reported and leaves the channel live', async ({ message }) => {
+    const reported = vi.fn();
+    vi.stubGlobal('reportError', reported);
+    const { twin, calls } = losingTwin(message);
+    const channel = createTwinChannel(twin);
+    const lost = vi.fn();
+    channel.onLost(lost);
+
+    channel.report('OnPlacement', { side: 'top' });
+    await settle();
+    channel.report('OnPlacement', { side: 'bottom' });
+    await settle();
+
+    expect(calls()).toBe(2);
+    expect(lost).not.toHaveBeenCalled();
+    expect(reported).toHaveBeenCalledTimes(2);
+    expect((reported.mock.calls[0]![0] as Error).message).toBe(message);
+  });
+
+  it('port: the disposed-reference message as WebAssembly and DetailedErrors deliver it, with the exception type and stack, marks the channel lost', async () => {
+    const { twin, calls } = losingTwin(
+      "System.ArgumentException: There is no tracked object with id '12'. Perhaps the DotNetObjectReference instance was already disposed. (Parameter 'dotNetObjectId')\n   at Microsoft.JSInterop.Infrastructure.DotNetObjectReferenceManager.FindDotNetObject(Int64 dotNetObjectId)",
+    );
+    const channel = createTwinChannel(twin);
+    const lost = vi.fn();
+    channel.onLost(lost);
+
+    channel.report('OnPlacement', { side: 'top' });
+    await settle();
+    channel.report('OnPlacement', { side: 'bottom' });
+    await settle();
+
+    expect(calls()).toBe(1);
+    expect(lost).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The sweep of 2026-12-02: a module hands the handle it returns to C# to `disposeOnLost`, which disposes it when the channel
+// learns its twin is gone. C#'s own dispose and the loss can both arrive (a report rejected because C# had already
+// disposed the reference), so the handle is disposed once, and it stays the object the module returned.
+describe('disposeOnLost', () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  function losing(): DotNetTwin {
+    return {
+      invokeMethod<T>(): T {
+        throw new Error('no synchronous invoke');
+      },
+      invokeMethodAsync<T>(): Promise<T> {
+        return Promise.reject(new Error('The circuit associated with this dispatcher is no longer available.'));
+      },
+    };
+  }
+
+  it('port: a channel that learns its twin is gone disposes the handle once, and the handle is the one passed in', async () => {
+    const channel = createTwinChannel(losing());
+    const disposals = vi.fn();
+    const handle = { update() {}, dispose: disposals };
+
+    expect(disposeOnLost(channel, handle)).toBe(handle);
+    channel.report('OnPlacement', {});
+    await settle();
+    handle.dispose();
+
+    expect(disposals).toHaveBeenCalledTimes(1);
+  });
+
+  it('port: a handle C# disposed first is not disposed again when the channel learns its twin is gone', async () => {
+    const channel = createTwinChannel(losing());
+    const disposals = vi.fn();
+    const handle = disposeOnLost(channel, { update() {}, dispose: disposals });
+
+    handle.dispose();
+    channel.report('OnPlacement', {});
+    await settle();
+
+    expect(disposals).toHaveBeenCalledTimes(1);
+  });
+
+  it('port: without a channel the handle is returned as it is', () => {
+    const handle = { update() {}, dispose() {} };
+    const dispose = handle.dispose;
+
+    expect(disposeOnLost(undefined, handle)).toBe(handle);
+    expect(handle.dispose).toBe(dispose);
   });
 });
 

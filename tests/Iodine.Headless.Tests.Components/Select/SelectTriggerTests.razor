@@ -84,14 +84,19 @@
 
         // The trigger's interactions handle carries no press while disabled, so the module reports none.
         string triggerId = Trigger(cut).Id!;
-        string options = (string)Interactions.Invocations["attach"].Last(i => i.Arguments[1] is string json && json.Contains("\"triggerId\":\"" + triggerId + "\"", StringComparison.Ordinal)).Arguments[1]!;
-        foreach (JSRuntimeInvocation update in InteractionsHandle.Invocations["update"])
+        string options = OnRenderer(() =>
         {
-            if (update.Arguments[0] is string json && json.Contains("\"triggerId\":\"" + triggerId + "\"", StringComparison.Ordinal))
+            string latest = (string)Interactions.Invocations["attach"].Last(i => i.Arguments[1] is string json && json.Contains("\"triggerId\":\"" + triggerId + "\"", StringComparison.Ordinal)).Arguments[1]!;
+            foreach (JSRuntimeInvocation update in InteractionsHandle.Invocations["update"])
             {
-                options = json;
+                if (update.Arguments[0] is string json && json.Contains("\"triggerId\":\"" + triggerId + "\"", StringComparison.Ordinal))
+                {
+                    latest = json;
+                }
             }
-        }
+
+            return latest;
+        });
 
         Assert.DoesNotContain("\"click\":", options, StringComparison.Ordinal);
         Assert.Empty(cut.FindAll("[role=\"listbox\"]"));

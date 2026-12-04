@@ -1,5 +1,6 @@
 using Iodine.Headless.Interop;
 using Iodine.Headless.Store;
+using Iodine.Headless.Utilities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 
@@ -21,7 +22,8 @@ internal abstract class NavigationMenuRootContext
     public const int DefaultCloseDelay = 50;
 
     private readonly List<NavigationMenuItemContext> items = [];
-    private readonly List<Action> targetListeners = [];
+    // ADR 16 (the listener lists' follow-up, 2026-12-04): one listener per Item's Content, removed in O(1) amortized.
+    private readonly ListenerList<Action> targetListeners = new();
     private readonly Func<ElementReference?> rootElement;
 
     /// <summary>Initializes a new instance of the <see cref="NavigationMenuRootContext"/> class.</summary>
@@ -65,6 +67,20 @@ internal abstract class NavigationMenuRootContext
 
     /// <summary>Gets the Items of the root, in registration order.</summary>
     public IReadOnlyList<NavigationMenuItemContext> Items => items;
+
+    // NAV-DIS-08 (amended 2026-12-01), NAV-STA-08; NavigationMenuTrigger.tsx:128, 436-440: Base UI's `interactionsEnabled`,
+    // which every open change of the Trigger's interactions and of the List's (its hover-floating close, its dismissal)
+    // reaches through handleOpenChange. `positionerElement` is set in the commit that mounts the Positioner, so the port reads
+    // the count the Positioner writes while it renders (G4b).
+    /// <summary>Gets a value indicating whether the interactions may change the value: closed, or a Positioner is mounted.</summary>
+    protected bool InteractionsEnabled => !Store.State.Open || Store.State.MountedPositioners > 0;
+
+    // A deterministic measure of the target listeners' bookkeeping, one listener per Item's Content, which
+    // NavigationMenuTargetListenerTests reads instead of a wall time (the StoreScalingTests precedent, ADR 05 Amendments
+    // 2026-12-01).
+    /// <summary>Gets the number of list slots the target listeners' bookkeeping has touched since the context was created.</summary>
+    /// <value>One per listener added, looked up or removed, plus every slot a scan for a listener, a compaction or a re-indexing passes over.</value>
+    internal long TargetListenerSlots => targetListeners.TouchedSlots;
 
     /// <summary>Throws the error of a navigation menu part rendered outside a root.</summary>
     /// <param name="context">The cascaded context, or <see langword="null"/>.</param>
@@ -122,12 +138,12 @@ internal abstract class NavigationMenuRootContext
 
         ViewportTarget = target;
         Store.SetViewportTarget(target is not null);
-        for (int i = targetListeners.Count - 1; i >= 0; i--)
+
+        // A listener may remove itself or another, or add one: the pass runs, last added first, the listeners added before it
+        // began, and skips one removed before its turn (ListenerList, ADR 16).
+        foreach (Action listener in targetListeners.InReverse())
         {
-            if (i < targetListeners.Count)
-            {
-                targetListeners[i]();
-            }
+            listener();
         }
     }
 
@@ -138,8 +154,26 @@ internal abstract class NavigationMenuRootContext
 
     /// <summary>Routes an interactions request: an open names its trigger, whose Item's value it requests; a close requests <see langword="null"/>.</summary>
     /// <param name="request">The request.</param>
-    /// <returns>A task that completes when the request has run.</returns>
-    public abstract Task RouteAsync(OpenChangeRequest request);
+    /// <returns><see langword="true"/> if the store applied the change; <see langword="false"/> if it was canceled or not run.</returns>
+    public abstract Task<bool> RouteAsync(OpenChangeRequest request);
+
+    // NAV-PTR-08; NavigationMenuTrigger.tsx:446-448: Base UI's `!nextOpen && value !== itemValue`, a close requested by a
+    // trigger whose Item is not the open one changes nothing.
+    /// <summary>Routes an interactions request a Trigger's own roles sent.</summary>
+    /// <param name="item">The Trigger's Item.</param>
+    /// <param name="request">The request.</param>
+    /// <returns><see langword="true"/> if the store applied the change; <see langword="false"/> if it was canceled or not run.</returns>
+    public Task<bool> RouteTriggerAsync(NavigationMenuItemContext item, OpenChangeRequest request)
+    {
+        if (!request.Open && !item.IsActive)
+        {
+            request.Details.Cancel();
+            return InteractionsRequests.NotApplied;
+        }
+
+        return RouteAsync(request);
+    }
+
 
     // NAV-FOC-10, NAV-FOC-11, NAV-KEY-11; ADR 04 Amendments 2026-10-28: the module's focus-out report is answered, committed
     // or canceled, so it sends the next one.
@@ -245,8 +279,16 @@ internal sealed class NavigationMenuRootContext<TValue> : NavigationMenuRootCont
     public override Task<bool> RequestCloseAsync(OpenChangeEventDetails details) => request(default, details);
 
     /// <inheritdoc />
-    public override Task RouteAsync(OpenChangeRequest request)
+    public override Task<bool> RouteAsync(OpenChangeRequest request)
     {
+        // An inline Root (no Positioner) is open: its hover hook and safe polygon still run for the lock, and their requests
+        // settle as canceled ones do, so the module's request in flight is answered.
+        if (!InteractionsEnabled)
+        {
+            request.Details.Cancel();
+            return InteractionsRequests.NotApplied;
+        }
+
         if (!request.Open)
         {
             return RequestCloseAsync(request.Details);
@@ -261,7 +303,7 @@ internal sealed class NavigationMenuRootContext<TValue> : NavigationMenuRootCont
             }
         }
 
-        return Task.CompletedTask;
+        return InteractionsRequests.NotApplied;
     }
 
     // NAV-PTR-18, NAV-STA-06, NAV-KEY-01: the direction first, then the request, as Base UI's handleActivation sets the

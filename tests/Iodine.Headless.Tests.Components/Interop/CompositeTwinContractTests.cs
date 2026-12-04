@@ -345,6 +345,15 @@ public sealed class CompositeTwinContractTests
         Assert.DoesNotContain("retainHighlightWhileClosing", JsonSerializer.Serialize(new CompositeListOptions(), IodineJsonContext.Default.CompositeListOptions), StringComparison.Ordinal);
     }
 
+    // The audit of 2026-12-01 (Select F3): the list option crosses by its module name, only when true.
+    [Fact(DisplayName = "port: the mounts-while-closed list option is written by its module name, only when true")]
+    [Trait("Requirement", "SEL-STA-09")]
+    public void Mounts_while_closed_is_written_by_its_module_name_only_when_true()
+    {
+        Assert.Contains("\"mountsWhileClosed\":true", JsonSerializer.Serialize(new CompositeListOptions { MountsWhileClosed = true }, IodineJsonContext.Default.CompositeListOptions), StringComparison.Ordinal);
+        Assert.DoesNotContain("mountsWhileClosed", JsonSerializer.Serialize(new CompositeListOptions(), IodineJsonContext.Default.CompositeListOptions), StringComparison.Ordinal);
+    }
+
     // MNU-ARIA-06 (M5 track 12, the orchestrator's 2026-11-12 grant): written only when false, as RetainHighlightWhileClosing is
     // only when true; a change is a changed options record, which the handle sends.
     [Fact]
@@ -382,6 +391,25 @@ public sealed class CompositeTwinContractTests
         CompositeListOpenRequest request = Assert.Single(requests);
         Assert.Equal((true, "list-navigation", "base-ui-1"), (request.Open, request.Reason, request.TriggerId));
         Assert.Equal(1, Assert.Single(matches).Index);
+    }
+
+    // ADR 04 Amendments 2026-12-03 (the last review of the field-refresh-order branch, item 5): the moves a list committed
+    // while its registry was stale reach C# in one report, their array, and each is raised in order, as Base UI calls
+    // onItemHighlighted on every keyboard move.
+    [Fact(DisplayName = "port: a list's highlight report of several moves raises each, in order")]
+    [Trait("Requirement", "CMP-EVT-04")]
+    [Trait("Requirement", "CMB-EVT-05")]
+    public void A_lists_highlight_report_of_several_moves_raises_each_in_order()
+    {
+        using BunitContext context = new();
+        CompositeTwin twin = new(context.JSInterop.JSRuntime);
+        List<CompositeListHighlight> highlights = [];
+        twin.ListHighlightChanged += highlights.Add;
+
+        twin.OnListHighlight($$"""[{"index":5,"itemId":null,"event":{{KeydownJson}},"revision":1,"act":7},{"index":6,"itemId":"base-ui-9","event":{{KeydownJson}},"revision":1,"act":8}]""");
+
+        Assert.Equal([(5, (string?)null, 7), (6, "base-ui-9", 8)], highlights.Select(highlight => (highlight.Index ?? -1, highlight.ItemId, highlight.Act)));
+        Assert.All(highlights, highlight => Assert.Equal("keydown", highlight.Event?.Type));
     }
 
     // Design point 9 (a) of M5 track 6 (settled by the orchestrator 2026-11-04; ADR 04 Amendments 2026-11-04): the highlight

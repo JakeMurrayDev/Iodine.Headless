@@ -1,0 +1,31 @@
+@namespace Iodine.Headless.Tests.Components
+@* The render-count titles' tree (the test-forensics audit's F10, 2026-12-01): a Root over Items, an Input, and a kept-mounted
+   Portal > Positioner > Popup > List whose ItemContent template counts its runs (one per item per List render) and whose
+   Items count theirs (one per Item render). No callback is bound to the host, so nothing but the parts re-renders. *@
+<ComboboxRoot TValue="string" @ref="Root" DefaultOpen="true" Items="items">
+    <ComboboxInput data-testid="input" />
+    <ComboboxPortal KeepMounted="true">
+        <ComboboxPositioner>
+            <ComboboxPopup>
+                <ComboboxList TValue="string">
+                    <ItemContent>
+                        @{ TemplateRuns++; }
+                        <ComboboxItem TValue="string" Value="@context.Value" @key="context.Value">@{ ItemRuns++; }@context.Value</ComboboxItem>
+                    </ItemContent>
+                </ComboboxList>
+            </ComboboxPopup>
+        </ComboboxPositioner>
+    </ComboboxPortal>
+</ComboboxRoot>
+
+@code {
+    private readonly IReadOnlyList<string> items = ["apple", "banana", "cherry"];
+
+    public ComboboxRoot<string>? Root { get; private set; }
+
+    /// <summary>Gets the runs of the item template: one per item each time the List renders.</summary>
+    public int TemplateRuns { get; private set; }
+
+    /// <summary>Gets the runs of the Items' content: one each time an Item renders.</summary>
+    public int ItemRuns { get; private set; }
+}

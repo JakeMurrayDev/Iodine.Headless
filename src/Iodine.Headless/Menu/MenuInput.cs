@@ -47,6 +47,7 @@ public sealed class MenuInput : PartBase<MenuInputState>
     private IDisposable? filterSubscription;
     private IDisposable? inputRegistration;
     private string frozenValue = "";
+    private int inputAck;
 
     /// <summary>Initializes a new instance of the <see cref="MenuInput"/> class.</summary>
     public MenuInput()
@@ -100,10 +101,9 @@ public sealed class MenuInput : PartBase<MenuInputState>
         filterSubscription = current.Subscribe(RequestRender);
         inputRegistration = current.RegisterInput();
         module = new MenuFilterModuleAttachment(JSRuntime);
-        module.Twin.ValueChanged += change => _ = InvokeAsync(() => current.RequestQueryAsync(
-            change.Value,
-            string.Equals(change.Reason, "input-clear", StringComparison.Ordinal) ? EventReason.InputClear : EventReason.InputChange,
-            change.Event));
+        // The sweep of 2026-12-02 (ADR 05 Amendments 2026-12-02): a report's failure, the consumer's OnValueChange or
+        // OnOpenChange among it, reaches the part instead of a discarded task.
+        module.Twin.ValueChanged += change => InvokeObserved(() => RequestQueryAsync(current, change));
         module.Twin.HighlightedChanged += highlighted => _ = InvokeAsync(() => SetHighlighted(highlighted));
 
         // MenuRoot.tsx:622-638 (M5 track 12, granted by the orchestrator 2026-11-11): under virtual focus the Input holds
@@ -120,8 +120,7 @@ public sealed class MenuInput : PartBase<MenuInputState>
 
         // MNU-KEY-26 (useMenuFilterKeyDown.ts:179-192): Shift+Tab in the input closes the menu with focus-out; the focus
         // manager returns focus on the close.
-        module.Twin.FocusedOut += report => _ = InvokeAsync(() =>
-            RootContext.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut, report.Event)));
+        module.Twin.FocusedOut += report => InvokeObserved(() => RootContext.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut, report.Event)));
         base.OnInitialized();
     }
 
@@ -145,24 +144,7 @@ public sealed class MenuInput : PartBase<MenuInputState>
         filter?.SetInputElement(element);
         await PopupPortalContext.WhenMoved(Portal);
         Task referenceSync = reference!.AfterRenderAsync(Enabled, element, Id);
-        await module!.SyncAsync(element, new MenuFilterOptions
-        {
-            Part = MenuFilterTwin.InputPart,
-            MenuKey = RootContext!.SessionToken,
-            Value = filter!.Query,
-            ValueRevision = filter.QueryRevision,
-            Open = open!.Value,
-            KeyboardOpen = keyboardOpen!.Value,
-            DecidesKeyDown = AdditionalAttributes?.ContainsKey("onkeydown") == true,
-            ReportsOwnedKeys = filter?.PopupHandlesKeyDown == true ? true : null,
-
-            // MNU-FOC-14: an "always" highlight survives focus coming back from an item.
-            AutoHighlight = filter is { AutoHighlight: var auto } && auto.IsAlways ? "always" : null,
-
-            // useMenuFilterKeyDown.ts:38-46: the router's table reads the menu's orientation and direction.
-            Orientation = RootContext.Orientation == Orientation.Horizontal ? "horizontal" : "vertical",
-            Rtl = DirectionProviderContext.Read(DirectionContext) == TextDirection.Rtl,
-        });
+        await module!.SyncAsync(element, Options());
         await referenceSync;
     }
 
@@ -223,6 +205,53 @@ public sealed class MenuInput : PartBase<MenuInputState>
     protected override bool ForwardsConsumerHandler(string eventName) => reference!.ForwardsConsumerHandler(eventName);
 
     private void RequestRender() => _ = InvokeAsync(StateHasChanged);
+
+    private Task SendInputAckAsync() => module?.UpdateIfAttachedAsync(Options()) ?? Task.CompletedTask;
+
+    // The Input's options, after each render and with the acknowledgement of an edit.
+    private MenuFilterOptions Options() => new()
+    {
+        Part = MenuFilterTwin.InputPart,
+        MenuKey = RootContext!.SessionToken,
+        Value = filter!.Query,
+        ValueRevision = filter.QueryRevision,
+        InputAck = inputAck == 0 ? null : inputAck,
+        Open = open!.Value,
+        KeyboardOpen = keyboardOpen!.Value,
+        DecidesKeyDown = AdditionalAttributes?.ContainsKey("onkeydown") == true,
+        ReportsOwnedKeys = filter?.PopupHandlesKeyDown == true ? true : null,
+
+        // MNU-FOC-14: an "always" highlight survives focus coming back from an item.
+        AutoHighlight = filter is { AutoHighlight: var auto } && auto.IsAlways ? "always" : null,
+
+        // useMenuFilterKeyDown.ts:38-46: the router's table reads the menu's orientation and direction.
+        Orientation = RootContext.Orientation == Orientation.Horizontal ? "horizontal" : "vertical",
+        Rtl = DirectionProviderContext.Read(DirectionContext) == TextDirection.Rtl,
+    };
+
+    // MNU-STA-18 (FilterDropdownRoot.tsx:98-184): Base UI filters in the input's change event, so a navigation key moves
+    // through the items of the query typed before it. The module runs a key pressed while an edit is on its way again when
+    // that edit's items have removed the item the key highlighted; it learns they have rendered from C# echoing the edit's
+    // number, whether the query changed, stayed or was canceled. The echo is queued behind the request's renders, so it
+    // reaches the browser after their batches, without waiting for the after-render work.
+    private async Task RequestQueryAsync(MenuFilterRootContext current, MenuFilterValueChange change)
+    {
+        try
+        {
+            await current.RequestQueryAsync(
+                change.Value,
+                string.Equals(change.Reason, "input-clear", StringComparison.Ordinal) ? EventReason.InputClear : EventReason.InputChange,
+                change.Event);
+        }
+        finally
+        {
+            if (change.Seq > inputAck)
+            {
+                inputAck = change.Seq;
+                _ = InvokeAsync(SendInputAckAsync);
+            }
+        }
+    }
 
     private void SetHighlighted(bool highlighted)
     {

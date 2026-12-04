@@ -7,30 +7,45 @@
     The `combobox-use-label` fixture (tests/browser/field.spec.ts's useLabel block; M6 track 11, issue 265): useLabel.test.tsx's
     TestControl for its `Combobox.Label` case, a Field named `country` holding a Combobox with a ComboboxLabel "Country", a
     Trigger with the id `country` and the text "Choose a country", and a popup holding an Input labelled "Search countries"
-    and one item France. The container records the root's open changes.
+    and one item France. The container records the root's open changes. With `?field=none` the Combobox renders without the
+    Field, as useLabel.test.tsx's shadow-root titles render it ("focuses a control in the light DOM from a label in a shadow
+    root", "focuses a control in an ancestor shadow root from a label in a nested shadow root"; 2026-12-02).
 *@
 <FixtureContainer Name="combobox-use-label" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync"
                   data-open-changes="@OpenChanges">
-    <FieldRoot Name="country">
-        <ComboboxRoot TValue="string" @ref="root" OnOpenChange="RecordOpenChange">
-            <ComboboxLabel>Country</ComboboxLabel>
-            <ComboboxTrigger @ref="trigger" id="country">Choose a country</ComboboxTrigger>
-            <ComboboxPortal>
-                <ComboboxPositioner>
-                    <ComboboxPopup>
-                        <ComboboxInput aria-label="Search countries" />
-                        <ComboboxList TValue="string">
-                            <ComboboxItem TValue="string" Value="@("fr")">France</ComboboxItem>
-                        </ComboboxList>
-                    </ComboboxPopup>
-                </ComboboxPositioner>
-            </ComboboxPortal>
-        </ComboboxRoot>
-    </FieldRoot>
+    @if (noField)
+    {
+        @Control
+    }
+    else
+    {
+        <FieldRoot Name="country">
+            @Control
+        </FieldRoot>
+    }
     <button type="button" tabindex="-1" data-sync-button data-key-control @onclick="() => Sync++" @onkeydown="OnShift(() => Sync++)">Sync</button>
 </FixtureContainer>
 
 @code {
+    private bool noField;
+
+    private RenderFragment Control => @<text>
+    <ComboboxRoot TValue="string" @ref="root" OnOpenChange="RecordOpenChange">
+        <ComboboxLabel>Country</ComboboxLabel>
+        <ComboboxTrigger @ref="trigger" id="country">Choose a country</ComboboxTrigger>
+        <ComboboxPortal>
+            <ComboboxPositioner>
+                <ComboboxPopup>
+                    <ComboboxInput aria-label="Search countries" />
+                    <ComboboxList TValue="string">
+                        <ComboboxItem TValue="string" Value="@("fr")">France</ComboboxItem>
+                    </ComboboxList>
+                </ComboboxPopup>
+            </ComboboxPositioner>
+        </ComboboxPortal>
+    </ComboboxRoot>
+    </text>;
+
     private ComboboxRoot<string>? root;
     private ComboboxTrigger? trigger;
 
@@ -39,4 +54,10 @@
         trigger?.TwinAttached ?? Task.CompletedTask,
         root?.SessionAttached ?? Task.CompletedTask,
     ];
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        noField = Query("field") == "none";
+    }
 }

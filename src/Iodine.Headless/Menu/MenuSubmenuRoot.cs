@@ -134,7 +134,7 @@ public sealed class MenuSubmenuRoot : ComponentBase, IAsyncDisposable
         // MNU-EDGE-03: a submenu outside a menu throws the Root context error.
         MenuRootContext enclosing = MenuRootContext.Require(EnclosingMenu, "Menu");
         MenuParent parent = MenuParent.Resolve(isSubmenu: true, enclosing, ParentContext);
-        behavior!.ApplyFilter(FilterProvider);
+        behavior!.ApplyFilter(FilterProvider, Services, Logger);
         behavior!.ApplyParameters(
             new MenuRootParameters<NoPayload>(
                 new PopupRootParameters<NoPayload>(DefaultOpen, DefaultTriggerId: null, Handle: null, OnOpenChange, OpenChanged, OnOpenChangeComplete, CloseOnActiveTriggerUnmount: true, ChildContent, PayloadContent: null),

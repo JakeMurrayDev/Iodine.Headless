@@ -1,5 +1,5 @@
 import { type Locator } from '@playwright/test';
-import { expect, test, type Page, type RenderMode } from './helpers';
+import { delayCircuit, expect, test, type Page, type RenderMode } from './helpers';
 import { center, gotoCombobox } from './combobox.helpers';
 import { settle } from './suites/popupFixture';
 
@@ -515,6 +515,30 @@ test.describe('<Combobox.Input />', () => {
 
       await expect(button).toBeFocused();
       await expect(listbox(page)).toBeHidden();
+    });
+
+    // The Combobox audit's F4 (2026-12-01; CMB-API-09): a controlled text the consumer transforms ends on the transform of
+    // every keystroke, as React's synchronous controlled input does, however far the answers trail the keys on Server.
+    // WebAssembly runs C# inside the keystroke's dispatch, so the race is Server's: its run is a coverage run (ADR 11
+    // Amendments 2026-12-01).
+    test('port: a controlled input that uppercases its text keeps every key typed fast', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+      if (mode === 'server') {
+        await delayCircuit(page, 75);
+      }
+      const fixture = await goto(page, mode, 'controlled-upper');
+      const field = input(page);
+
+      await field.click();
+      // Three keys 60 ms apart, so on Server their answers land 60 ms apart; the fourth key goes in as soon as the input's
+      // text first changes from what was typed, between the answers (the audit's scenario: "AD" for "abcd").
+      await field.pressSequentially('abc', { delay: 60 });
+      await page.waitForFunction(() => (document.querySelector('[data-testid="input"]') as HTMLInputElement).value !== 'abc', undefined, { polling: 'raf' });
+      await field.press('d');
+      // The last report carries the key `d` (the text before it may be uppercased already, or not yet on Server).
+      await expect(fixture).toHaveAttribute('data-input-changes', /(^| )[^ ]*d:input-change$/);
+      await settle(fixture);
+
+      await expect(field).toHaveValue('ABCD');
     });
 
     test('preserves caret position when controlled and inserting in the middle', async ({ page, mode }) => {

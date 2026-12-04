@@ -1,3 +1,4 @@
+using Iodine.Headless.Utilities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
 
@@ -11,7 +12,7 @@ namespace Iodine.Headless;
 /// <summary>The part of an accordion root's shared state that does not depend on the type of its value.</summary>
 internal abstract class AccordionRootContext
 {
-    private readonly List<Action> listeners = [];
+    private readonly ListenerList<Action> listeners = new();
 
     /// <summary>Gets a value indicating whether every item ignores user interaction.</summary>
     /// <value>The root's <c>Disabled</c> parameter.</value>
@@ -29,6 +30,12 @@ internal abstract class AccordionRootContext
     /// <value>The root's <c>HiddenUntilFound</c> parameter.</value>
     public bool HiddenUntilFound { get; protected set; }
 
+    // A deterministic measure of the listener list's bookkeeping, which AccordionListenerTests reads instead of a wall time
+    // (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the listener list's bookkeeping has touched since the context was created.</summary>
+    /// <value>One per listener added, looked up or removed, plus every slot a scan for a listener, a compaction or a re-indexing passes over.</value>
+    internal long ListenerSlots => listeners.TouchedSlots;
+
     /// <summary>Adds a listener that runs after every change of the value or a setting.</summary>
     /// <param name="listener">The listener.</param>
     public void AddListener(Action listener) => listeners.Add(listener);
@@ -40,9 +47,9 @@ internal abstract class AccordionRootContext
     /// <summary>Runs every listener, in the order they were added.</summary>
     protected void Publish()
     {
-        for (int i = 0; i < listeners.Count; i++)
+        foreach (Action listener in listeners.InOrder())
         {
-            listeners[i]();
+            listener();
         }
     }
 }

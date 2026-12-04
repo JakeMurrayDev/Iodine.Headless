@@ -12,21 +12,21 @@ namespace Iodine.Headless;
 /// <summary>The floating element's handle on the <c>interactions</c> module: its tree node, its hover close and its requests.</summary>
 internal sealed class InteractionsFloatingBehavior : IAsyncDisposable
 {
-    private readonly Func<OpenChangeRequest, Task> requestOpenChange;
+    private readonly Func<OpenChangeRequest, Task<bool>> requestOpenChange;
     private readonly Func<Exception, Task> dispatchException;
     private readonly InteractionsAttachment attachment;
     private bool disposed;
 
     /// <summary>Initializes a new instance of the <see cref="InteractionsFloatingBehavior"/> class.</summary>
     /// <param name="jsRuntime">The runtime the twin imports its module through.</param>
-    /// <param name="requestOpenChange">Runs the popup store's open-change sequence for a request.</param>
+    /// <param name="requestOpenChange">Runs the popup store's open-change sequence for a request and returns whether the store applied it.</param>
     /// <param name="dispatchException">Routes an exception of a request to the part.</param>
-    public InteractionsFloatingBehavior(IJSRuntime jsRuntime, Func<OpenChangeRequest, Task> requestOpenChange, Func<Exception, Task> dispatchException)
+    public InteractionsFloatingBehavior(IJSRuntime jsRuntime, Func<OpenChangeRequest, Task<bool>> requestOpenChange, Func<Exception, Task> dispatchException)
     {
         this.requestOpenChange = requestOpenChange;
         this.dispatchException = dispatchException;
         InteractionsTwin twin = new(jsRuntime);
-        twin.RequestReported += OnRequest;
+        twin.RequestHandler = OnRequest;
         attachment = new InteractionsAttachment(twin);
     }
 
@@ -85,20 +85,7 @@ internal sealed class InteractionsFloatingBehavior : IAsyncDisposable
 
     private InteractionsOptions BuildOptions() => new() { SessionToken = SessionToken, Floating = Options };
 
-    private void OnRequest(InteractionsRequest request)
-    {
-        _ = Observe(requestOpenChange(InteractionsRequests.From(request)));
-    }
-
-    private async Task Observe(Task task)
-    {
-        try
-        {
-            await task;
-        }
-        catch (Exception exception) when (!task.IsCanceled)
-        {
-            await dispatchException(exception);
-        }
-    }
+    // ADR 04 Amendments 2026-12-04 (gap 14's last case): the request's answer is the store's result.
+    private ValueTask<bool> OnRequest(InteractionsRequest request) =>
+        InteractionsRequests.RunAsync(requestOpenChange(InteractionsRequests.From(request)), dispatchException);
 }

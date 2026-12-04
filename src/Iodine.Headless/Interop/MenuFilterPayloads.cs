@@ -2,11 +2,13 @@ namespace Iodine.Headless.Interop;
 
 // MNU-EVT-16, EVT-19, KEY-31: an edit of the Input's text the user made, reported at `input` outside a composition and at
 // `compositionend` (filter-dropdown/input/FilterDropdownInput.tsx:45-53, 58-103). Reason is `input-change` or `input-clear`.
+// Seq numbers the edits from one, so C# can echo the last one whose request ran (MenuFilterOptions.InputAck, MNU-STA-18).
 /// <summary>Represents a change of the query the input reported.</summary>
 /// <param name="Value">The input's text.</param>
 /// <param name="Reason">The literal of the change's reason.</param>
 /// <param name="Event">The event the change came from.</param>
-internal sealed record MenuFilterValueChange(string Value, string Reason, EventSnapshot? Event);
+/// <param name="Seq">The edit's number, counted by the input's handle from one.</param>
+internal sealed record MenuFilterValueChange(string Value, string Reason, EventSnapshot? Event, int Seq = 0);
 
 // MNU-STA-17; M5 track 12's design point 2 (b′), settled by the orchestrator 2026-11-11: the List handle's report of the textContent of
 // the items C# named in TextIds, at attach and after a mutation changes one, coalesced to one report per microtask.

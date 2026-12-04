@@ -1,0 +1,57 @@
+@namespace Iodine.Headless.Fixtures.Client.FieldFixtures
+@using Iodine.Headless
+@inherits FieldFixtureBase
+
+@*
+    The `field-null-dirty` fixture (tests/browser/field.spec.ts; the field and form audit's F9): FieldRoot.test.tsx's two
+    titles on a field whose control's initial value is null (FFI-STA-04/05). `number`: a NumberField with no value ("should
+    clear [data-dirty] when a null-valued control returns to its empty initial value"); `select`: a controlled Select at null
+    with the App's `set` and `clear` buttons ("should clear [data-dirty] when a Select returns to its null initial value").
+*@
+<FixtureContainer Name="field-null-dirty" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync">
+    <button type="button" data-sync-button @onclick="() => Sync++">Sync</button>
+
+    <div data-case="number">
+        <FieldRoot data-testid="root">
+            <NumberFieldRoot>
+                <NumberFieldInput @ref="numberInput" data-testid="control" />
+            </NumberFieldRoot>
+        </FieldRoot>
+    </div>
+
+    <div data-case="select">
+        <FieldRoot data-testid="root">
+            <SelectRoot TValue="string" Value="@selected" ValueChanged="value => selected = value">
+                <SelectTrigger />
+                <SelectPortal>
+                    <SelectPositioner>
+                        <SelectPopup>
+                            <SelectItem Value="@("a")" />
+                        </SelectPopup>
+                    </SelectPositioner>
+                </SelectPortal>
+            </SelectRoot>
+        </FieldRoot>
+        <button type="button" @onclick='() => selected = "a"'>set</button>
+        <button type="button" @onclick="() => selected = null">clear</button>
+    </div>
+</FixtureContainer>
+
+@code {
+    private string? selected;
+    private NumberFieldInput? numberInput;
+
+    /// <inheritdoc />
+    protected override IEnumerable<object?> Parts => [];
+
+    /// <inheritdoc />
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && RendererInfo.IsInteractive)
+        {
+            await numberInput!.TwinAttached;
+        }
+
+        await base.OnAfterRenderAsync(firstRender);
+    }
+}

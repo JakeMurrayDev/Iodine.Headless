@@ -30,6 +30,7 @@ public sealed class RadioTestContext : IDisposable
     public RadioTestContext()
     {
         Context.Services.AddIodineHeadless();
+        Context.UseInteractiveRendererInfo();
         ButtonModule = Context.JSInterop.SetupModule(ButtonModulePath);
         ButtonHandle = SetupHandle(ButtonModule);
         DomModule = Context.JSInterop.SetupModule(DomModulePath);
@@ -233,7 +234,7 @@ public sealed class RadioTestContext : IDisposable
         where TComponent : IComponent
     {
         TransitionsTwin twin = TransitionsTwin();
-        return cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false}"""));
+        return cut.InvokeAsync(() => twin.ReportCompletion(open: false));
     }
 
     /// <summary>Reports that the exit of every element a transitions twin attached to finished, as the module does (a field error's).</summary>
@@ -243,7 +244,7 @@ public sealed class RadioTestContext : IDisposable
         foreach (JSRuntimeInvocation attach in TransitionsModule.Invocations["attach"].ToArray())
         {
             TransitionsTwin twin = ((DotNetObjectReference<TransitionsTwin>)attach.Arguments[2]!).Value;
-            await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false}"""));
+            await cut.InvokeAsync(() => twin.ReportCompletion(open: false));
         }
     }
 

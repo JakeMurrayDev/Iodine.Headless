@@ -106,7 +106,7 @@ public static class RadioRootDataAttributes
 /// initialized.
 /// </para>
 /// </remarks>
-public sealed class RadioRoot<TValue> : PartBase<RadioRootState>
+public sealed class RadioRoot<TValue> : PartBase<RadioRootState>, IRegistrationSlot
 {
     private const string DefaultTag = "span";
     private const string RadioType = "radio";
@@ -145,6 +145,7 @@ public sealed class RadioRoot<TValue> : PartBase<RadioRootState>
     private TValue serializedValue = default!;
     private string? formValue;
     private bool disposed;
+    private int groupSlot = -1;
 
     /// <summary>Initializes a new instance of the <see cref="RadioRoot{TValue}"/> class.</summary>
     public RadioRoot()
@@ -284,6 +285,14 @@ public sealed class RadioRoot<TValue> : PartBase<RadioRootState>
     /// <inheritdoc />
     protected override bool UsesGeneratedId => true;
 
+    // The radio's slot in its group's registry.
+    /// <inheritdoc />
+    int IRegistrationSlot.RegistrationSlot
+    {
+        get => groupSlot;
+        set => groupSlot = value;
+    }
+
     // For the group: the id the composite item registers and the focus-driven selection names.
     /// <summary>Gets the id of the radio button's element.</summary>
     /// <value>The generated id, or the labelable control id of a native button.</value>
@@ -339,6 +348,8 @@ public sealed class RadioRoot<TValue> : PartBase<RadioRootState>
             group.Register(this);
             fieldBehavior.GroupRefresh = group.RefreshMembersAsync;
         }
+
+        fieldBehavior.SyncInput = SyncInput;
     }
 
     /// <inheritdoc />
@@ -734,6 +745,10 @@ public sealed class RadioRoot<TValue> : PartBase<RadioRootState>
             await DispatchExceptionAsync(exception);
         }
     }
+
+    // ADR 05 Amendments 2026-12-03: a commit that runs the value reaction before the after-render sends the input's state
+    // first, as the after-render does.
+    private void SyncInput() => ConsumerTasks.Observe(AttachInputAsync(), this);
 
     private async Task AttachInputAsync()
     {

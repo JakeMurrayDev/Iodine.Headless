@@ -1,0 +1,14 @@
+@namespace Iodine.Headless.Tests.Components
+@*
+    The toast list (ToastHost) inside an ErrorBoundary, whose error content shows the message of the exception the
+    renderer dispatched to it (audit F9).
+*@
+
+<ErrorBoundary>
+    <ChildContent>
+        <ToastHost />
+    </ChildContent>
+    <ErrorContent Context="exception">
+        <p data-testid="error">@exception.Message</p>
+    </ErrorContent>
+</ErrorBoundary>

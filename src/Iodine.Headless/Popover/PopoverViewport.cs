@@ -98,9 +98,6 @@ public sealed class PopoverViewport : PartBase<PopoverViewportState>
     [CascadingParameter]
     private PositionerContext? PositionerContext { get; set; }
 
-    [CascadingParameter]
-    private PopupPortalContext? Portal { get; set; }
-
     /// <inheritdoc />
     protected override string DefaultTagName => "div";
 
@@ -179,7 +176,10 @@ public sealed class PopoverViewport : PartBase<PopoverViewportState>
             return;
         }
 
-        await PopupPortalContext.WhenMoved(Portal);
+        // Issue 176 (audit F3, 2026-12-01; ADR 04 Amendments 2026-12-01): the role attaches at this first after-render, not
+        // after the portal's move, so it is in the page before any later batch's trigger change; in the portal's hidden node
+        // it measures once the move shows the popup. On a page's first popup the attach waits for the module's import, and the
+        // module attaches the role when it loads (data-iodine-viewport); this attach adopts it.
         // Design point 13.13 of M4 track 6 (ADR 04 Amendments 2026-10-28): the module reads the active trigger from the
         // interactions session of this token.
         await module!.SyncAsync(element, new PopupOptions
@@ -210,6 +210,11 @@ public sealed class PopoverViewport : PartBase<PopoverViewportState>
 
         base.Dispose(disposing);
     }
+
+    // Issue 176 (audit F3, 2026-12-01): on a page's first popup the `popup` module attaches the viewport role when it loads,
+    // from the session the marker names, before C#'s attach, which adopts it.
+    /// <inheritdoc />
+    protected override void AddPartAttributes(AttributeList attributes) => attributes.Set(PopupMarkerAttributes.Viewport, RootContext!.SessionToken);
 
     /// <summary>Mirrors the direction and the transitioning flag the browser-side behavior wrote.</summary>
     /// <param name="direction">The activation direction, or <see langword="null"/>.</param>

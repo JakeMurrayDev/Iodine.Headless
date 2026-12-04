@@ -179,7 +179,10 @@ public sealed class AutocompleteFormTests : IDisposable
         return cut.InvokeAsync(() => twin.OnAutofill(payload));
     }
 
-    [Fact(DisplayName = "submits the popup input value through native FormData when rendering a field-aware input")]
+    // Renamed 2026-12-01 (the audit's AUT F9): Base UI's title, which reads the browser's FormData, is back at L4
+    // (autocomplete.form.spec.ts); this L2 title checks what C# commits and hands Base UI's Form, behaviour the base had.
+    [Fact(DisplayName = "port: a field-aware popup input's item press fills the value Base UI's Form hands its submit callback, and the input carries no name")]
+    [Trait("Coverage", "audit-2026-12-01-AUT-F9")]
     [Trait("Requirement", "AUT-FRM-07")]
     [Trait("Requirement", "AUT-FRM-02")]
     [Trait("Requirement", "AUT-DOM-01")]

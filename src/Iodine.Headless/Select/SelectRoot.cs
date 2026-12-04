@@ -82,7 +82,7 @@ public sealed class SelectRoot<TValue> : ComponentBase, IAsyncDisposable
     /// <summary>Initializes a new instance of the <see cref="SelectRoot{TValue}"/> class.</summary>
     public SelectRoot()
     {
-        behavior = new((popupId, token, logger) => new SelectStore<TValue>(popupId, token, logger), StateHasChanged);
+        behavior = new((popupId, token, logger) => new SelectStore<TValue>(popupId, token, logger), StateHasChanged, DispatchExceptionAsync);
         content = behavior.BuildRenderTree;
         listContent = RenderListContent;
     }
@@ -342,10 +342,12 @@ public sealed class SelectRoot<TValue> : ComponentBase, IAsyncDisposable
         {
             session = new InteractionsSessionBehavior(JSRuntime, store.SessionToken!, RouteAsync, DispatchExceptionAsync) { Dismiss = s_dismiss };
             list = new ListNavigationBehavior(store.SessionToken!, session.TwinAttached, RouteAsync, DispatchExceptionAsync);
-            list.Matched += match => _ = InvokeAsync(() => store.MatchItemAsync(match.Index, match.Event));
+            // The sweep of 2026-12-02 (ADR 05 Amendments 2026-12-02): a report's failure, the consumer's OnValueChange or
+            // Validate among it, goes to the store's owner, this root, instead of a discarded task.
+            list.Matched += match => ConsumerTasks.Observe(InvokeAsync, () => store.MatchItemAsync(match.Index, match.Event), store);
             store.List = list;
             fieldHalf = new SelectField(Formless, JSRuntime, store.FieldChanged, InvokeAsync, DispatchExceptionAsync);
-            fieldHalf.Autofilled += report => _ = AutofillAsync(report);
+            fieldHalf.Autofilled += report => ConsumerTasks.Observe(AutofillAsync(report), store);
             store.Field = fieldHalf;
             store.BoxedValue = BoxedValue;
             store.Dismissed += OnDismissed;
@@ -580,6 +582,10 @@ public sealed class SelectRoot<TValue> : ComponentBase, IAsyncDisposable
 
         // SEL-KEY-04, SEL-KEY-12 (SelectRoot.tsx:391): on while open, or closed in single mode while not read-only.
         navigation.SetTypeahead(!state.Disabled && (state.Lifecycle.EffectiveOpen || (!state.ReadOnly && !state.Multiple)), TypeaheadResetMs, TypeaheadSkip);
+
+        // SEL-STA-09, SEL-FOC-11 (the audit of 2026-12-01, Select F3): the trigger's focus force-mounts the closed list, so a
+        // character typed before the list attaches waits for its items.
+        navigation.MountsWhileClosed = true;
     }
 
     private void RenderListContent(RenderTreeBuilder builder)
@@ -594,7 +600,7 @@ public sealed class SelectRoot<TValue> : ComponentBase, IAsyncDisposable
     }
 
     // An interactions or list request: a press's interaction type is the open method (PSH-PTR-01/02).
-    private Task RouteAsync(OpenChangeRequest request)
+    private Task<bool> RouteAsync(OpenChangeRequest request)
     {
         SelectStore<TValue> store = behavior.Store;
         if (request.InteractionType is { } type)
@@ -606,7 +612,7 @@ public sealed class SelectRoot<TValue> : ComponentBase, IAsyncDisposable
     }
 
     // SEL-FOC-10, SEL-FRM-03, SEL-FRM-07 (SelectRoot.tsx:303-313).
-    private void OnDismissed() => _ = fieldHalf!.HandleDismissAsync(BoxedValue());
+    private void OnDismissed() => ConsumerTasks.Observe(fieldHalf!.HandleDismissAsync(BoxedValue()), behavior.Store);
 
     // SEL-FRM-18, SEL-FRM-19 (SelectRoot.tsx:525-568): force-mount, then the match by value or label text, else by rendered
     // label; the force-mount's render runs inside this dispatch, so the items have registered when the match runs.

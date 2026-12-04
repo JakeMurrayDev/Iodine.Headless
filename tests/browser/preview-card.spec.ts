@@ -1271,3 +1271,28 @@ test.describe('<PreviewCard.Root /> a retained close', () => {
     });
   }
 });
+
+// Issue 156 (M5 track 2, brief deliverable 3): two nested cards open from the first render register their Escape
+// listeners in either order. The dismissal's blocking-child check reads the children's open state recorded at the
+// keydown's start, as Base UI's render snapshot does, so one Escape closes only the child. Restored from d2ba039b (audit
+// 2026-12-01, popover-tooltip F6): it was removed because it could not be shown red on `main`; ADR 11 Amendments
+// 2026-11-19 marks it a coverage title, red on Server under a planted fault that drops the Escape's blocking-child check.
+test.describe('nested cards open from the first render', () => {
+  test('port: one Escape closes only the child card, and the next closes the parent', { tag: '@coverage' }, async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'preview-card-nested', { parentOpen: true, childOpen: true });
+    await expect(page.getByTestId('child-popup')).toBeVisible();
+    await expect(page.getByTestId('parent-popup')).toBeVisible();
+
+    await page.keyboard.press('Escape');
+
+    await expect(page.getByTestId('child-popup')).toHaveCount(0);
+    await settle(fixture);
+    await expect(page.getByTestId('parent-popup')).toBeVisible();
+    await expect(fixture).toHaveAttribute('data-open-changes', '');
+
+    await page.keyboard.press('Escape');
+
+    await expect(page.getByTestId('parent-popup')).toHaveCount(0);
+    await expect(fixture).toHaveAttribute('data-open-changes', 'false:escape-key');
+  });
+});

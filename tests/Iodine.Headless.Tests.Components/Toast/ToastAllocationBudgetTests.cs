@@ -29,8 +29,11 @@ public sealed class ToastAllocationBudgetTests
     // Re-pinned 2026-11-19 (M6 track 9b; ADR 16 Amendments 2026-11-19, design point B1 of the Toast track, chosen by the user 2026-11-19):
     // with the `toast` module the least of five is 1552 and 6160 bytes. The slope stays at 512 bytes a toast (no root or
     // content allocates on a hover); the fixed 872 bytes more are the viewport's one update per hover, the module's message.
-    private const long HoverBudget1 = 1552;
-    private const long HoverBudget10 = 6160;
+    // Tightened 2026-12-01 (the Toast audit, F4; ADR 16 Amendments 2026-12-01, rule 7 allows a tightening): 1376 and 5400
+    // bytes (three processes alike). A root inside a viewport no longer builds its stack-variable style after its attach (the
+    // viewport sends the values), about 84 bytes a toast, and the viewport builds its references only when they change.
+    private const long HoverBudget1 = 1376;
+    private const long HoverBudget10 = 5400;
     private const int Runs = 5;
 
     [Theory(DisplayName = "port: a hover that renders the viewport and every toast once stays within its budget")]

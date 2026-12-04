@@ -38,6 +38,19 @@
             </FieldRoot>
         </Form>
         break;
+    case FormScenario.Concurrent:
+        <Form @ref="form">
+            <FieldRoot Name="first" Validate='Pend("first")'>
+                <FieldControl />
+            </FieldRoot>
+            <FieldRoot Name="second" Validate='Pend("second")'>
+                <FieldControl />
+            </FieldRoot>
+            <FieldRoot Name="third" Validate='Pend("third")'>
+                <FieldControl />
+            </FieldRoot>
+        </Form>
+        break;
 }
 
 @code {
@@ -48,6 +61,7 @@
         Replacement,
         Errors,
         Validation,
+        Concurrent,
     }
 
     [Parameter]
@@ -62,6 +76,10 @@
     [Parameter]
     public List<string> Calls { get; set; } = [];
 
+    // The answer every Concurrent validator returns, pending until the test completes it.
+    [Parameter]
+    public Task<FieldValidationResult?>? Gate { get; set; }
+
     public Form Form => form!;
 
     private ValueTask<FieldValidationResult?> Validator(FieldValidationArguments arguments)
@@ -69,6 +87,12 @@
         Calls.Add(Step switch { 0 => "initial", 1 => "renamed", _ => "replacement" });
         return default;
     }
+
+    private Func<FieldValidationArguments, ValueTask<FieldValidationResult?>> Pend(string name) => _ =>
+    {
+        Calls.Add(name);
+        return new ValueTask<FieldValidationResult?>(Gate!);
+    };
 
     private Func<FieldValidationArguments, ValueTask<FieldValidationResult?>> Record(string name) => _ =>
     {

@@ -39,7 +39,7 @@ namespace Iodine.Headless;
 /// </para>
 /// </remarks>
 [CascadingTypeParameter(nameof(TPayload))]
-public sealed class DrawerRoot<TPayload> : ComponentBase, IAsyncDisposable
+public sealed class DrawerRoot<TPayload> : ComponentBase, IAsyncDisposable, IConsumerTaskOwner
 {
     private DialogRootBehavior<TPayload>? behavior;
     private DrawerRootContext? drawer;
@@ -153,7 +153,6 @@ public sealed class DrawerRoot<TPayload> : ComponentBase, IAsyncDisposable
     [Parameter]
     public SwipeDirection? SwipeDirection { get; set; }
 
-
     // DRW-API-02
     /// <summary>Gets or sets the snap points: the heights a vertical drawer rests at.</summary>
     /// <value>
@@ -213,6 +212,9 @@ public sealed class DrawerRoot<TPayload> : ComponentBase, IAsyncDisposable
     [Parameter]
     public RenderFragment<TPayload?>? PayloadContent { get; set; }
 
+    /// <inheritdoc />
+    ILogger? IConsumerTaskOwner.ConsumerFailureLogger => Logger;
+
     // For the fixtures: completes once the session handle is attached.
     internal Task SessionAttached => behavior?.SessionAttached ?? Task.CompletedTask;
 
@@ -233,7 +235,7 @@ public sealed class DrawerRoot<TPayload> : ComponentBase, IAsyncDisposable
         defaultSnapPointSupplied = parameters.TryGetValue<SnapPointValue?>(nameof(DefaultSnapPoint), out _);
         if (drawer is null)
         {
-            snapPointState = new Controlled<SnapPointValue?>("Drawer", "snapPoint", Logger);
+            snapPointState = new Controlled<SnapPointValue?>("Drawer", "snapPoint", Logger, this);
             openChangeWrapper = new EventCallback<ValueChangeEventArgs<bool>>(null, (Func<ValueChangeEventArgs<bool>, Task>)OnOpenChangeAsync);
             DialogStore<TPayload> store = behavior.Store;
             drawer = new DrawerRootContext(store, RequestSnapPointAsync, store.RegisterTrigger, store.UnregisterTrigger);
@@ -282,6 +284,10 @@ public sealed class DrawerRoot<TPayload> : ComponentBase, IAsyncDisposable
 
         return behavior?.DisposeAsync() ?? ValueTask.CompletedTask;
     }
+
+    // ADR 05 Amendments 2026-12-01 (re-review item 1): this component owns its value state's requests.
+    /// <inheritdoc />
+    Task IConsumerTaskOwner.DispatchConsumerFailureAsync(Exception exception) => DispatchExceptionAsync(exception);
 
     /// <summary>Closes the drawer, as a close button does, with the reason <see cref="EventReason.ImperativeAction"/>.</summary>
     /// <returns>A task that completes when the close request has run.</returns>

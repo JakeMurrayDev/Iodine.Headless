@@ -3,6 +3,7 @@ import { expect, test, throttleCpu, type Page, type RenderMode } from './helpers
 import { center, holdClock, moveTo, parkPointer, recordSelectors, recorded, selectorSeen, waitMs, withClock } from './menu.helpers';
 import { finishSwitchTransitions, recordSwitchTransitions, switchTransitions } from './helpers/switchTransitions';
 import { gotoPopupFixture, openChangeCompletes, openChanges, pressControl, settle, type PopupFixtureOptions } from './suites/popupFixture';
+import { expectEscapeTwiceClosesBoth } from './suites/nestedEscape';
 
 // The L4 titles of MenuRoot.test.tsx's nested popups, MenuPopupEnterTransition.test.tsx, MenuPopupTransitionState.test.tsx,
 // the indicators' exit titles, MenuRoot.triggerless.test.tsx, MenuRoot.detached-triggers.test.tsx's hover hand-offs and
@@ -715,21 +716,37 @@ test.describe('<Menu.Root /> multiple detached triggers', () => {
 });
 
 test.describe('<Menu.Popup /> inside a toolbar', () => {
+  // MNU-KEY-20's port note of 2026-12-01 (the Dialog audit's F1): Base UI's `onParentKeyDown` stands for the toolbar's
+  // navigation above the popup, which React's stop hides the key from. The port's popup marks the key for the composite
+  // handlers around it instead of ending the native event (so Blazor's dispatcher at the document still runs the handlers
+  // inside the popup), so the observable stop is the toolbar's: its focus stays on First, while the same key dispatched
+  // outside the popup moves it. The ordinary key still reaches the parent's listener.
   test('stops toolbar navigation keys without blocking ordinary key events', async ({ page, mode }) => {
     await gotoPopupFixture(page, mode, 'menu-toolbar');
     const popup = page.getByTestId('popup');
     await expect(popup).toBeAttached();
+    const first = page.getByRole('button', { name: 'First' });
+    const last = page.getByRole('button', { name: 'Last' });
+    await first.focus();
     await page.getByTestId('parent').evaluate((parent) => {
       (window as unknown as { parentKeys: string[] }).parentKeys = [];
       parent.addEventListener('keydown', (event) => (window as unknown as { parentKeys: string[] }).parentKeys.push((event as KeyboardEvent).key));
     });
     const parentKeys = () => page.evaluate(() => (window as unknown as { parentKeys: string[] }).parentKeys);
+    const nextFrame = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
 
     await popup.evaluate((element) => element.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'ArrowRight' })));
-    expect(await parentKeys()).toEqual([]);
+    await nextFrame();
+    await expect(first).toBeFocused();
 
     await popup.evaluate((element) => element.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'F1' })));
-    expect(await parentKeys()).toEqual(['F1']);
+    // The parent's plain listener hears both keys: the marked ArrowRight is the deviation DLG-KEY-09's note records.
+    expect(await parentKeys()).toEqual(['ArrowRight', 'F1']);
+
+    // The toolbar is live: the same key from the parent, outside the popup, moves its focus.
+    await page.getByTestId('parent').evaluate((element) => element.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'ArrowRight' })));
+    await expect(last).toBeFocused();
+    expect(await parentKeys()).toEqual(['ArrowRight', 'F1', 'ArrowRight']);
   });
 
   // Issue 381 (design point 10m-1 (a), chosen by the user 2026-11-27; the ADR rule on two handles' attach order): with
@@ -764,5 +781,15 @@ test.describe('<Menu.Positioner /> with a controlled parent', () => {
     await pressControl(fixture.locator('[data-set-open="false"]'));
 
     await expect.poll(async () => (await recorded(fixture, 'data-submenu-open-changes')).at(-1)).toBe('false:sibling-open');
+  });
+});
+
+// DLG-KEY-04, FLT-KEY-02 (2026-12-02; ADR 04 Amendments 2026-12-02): Escape pressed twice in a row closes the nested popup,
+// then its parent. On Server the second Escape comes inside the round trip of the first one's close: the parent's
+// dismissal must not wait for C# to stop counting the nested popup (suites/nestedEscape.ts). WebAssembly closes the nested
+// popup inside the first keydown, so its run guards the same flow (`@coverage-wasm`).
+test.describe('Escape twice over a nested popup', () => {
+  test('port: Escape pressed twice, 20 ms apart, closes the menu nested in a dialog and then the dialog (75 ms one way on Server)', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    await expectEscapeTwiceClosesBoth(page, mode, 'dialog', 'menu');
   });
 });

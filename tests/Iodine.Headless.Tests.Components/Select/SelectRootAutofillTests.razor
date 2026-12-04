@@ -32,8 +32,8 @@
     // refreshes the commit starts answered as the module answers them.
     private async Task AutofillAsync(IRenderedComponent<SelectHost> cut, string text)
     {
-        JSRuntimeInvocation attach = Form.Invocations["attach"]
-            .Last(invocation => JsonSerializer.Deserialize((string)invocation.Arguments[1]!, IodineJsonContext.Default.FormOptions)!.Control is { ReportAutofill: true });
+        JSRuntimeInvocation attach = OnRenderer(() => Form.Invocations["attach"]
+            .Last(invocation => JsonSerializer.Deserialize((string)invocation.Arguments[1]!, IodineJsonContext.Default.FormOptions)!.Control is { ReportAutofill: true }));
         FormTwin twin = ((DotNetObjectReference<FormTwin>)attach.Arguments[2]!).Value;
         string json = "{\"text\":\"" + JsonEncodedText.Encode(text).ToString() + "\",\"defaultPrevented\":false,\"event\":{\"kind\":\"Event\",\"type\":\"change\",\"isTrusted\":true}}";
         await cut.InvokeAsync(() => twin.OnAutofill(json));
@@ -619,6 +619,6 @@
         await AutofillAsync(cut, "united states");
 
         Assert.Equal(["usa"], changes);
-        Assert.Empty(CompositeHandle.Invocations["labels"]);
+        Assert.Empty(OnRenderer(() => CompositeHandle.Invocations["labels"].ToArray()));
     }
 }

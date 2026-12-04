@@ -1,0 +1,18 @@
+@namespace Iodine.Headless.Tests.Components
+@* A filterable submenu (trigger "Move to folder", its list holding Documents), open from the start, behind a component that
+   takes no parameters: the parent menu's later renders do not set the submenu root's parameters again. *@
+<MenuFilterProvider>
+    <MenuSubmenuRoot DefaultOpen="true">
+        <MenuSubmenuTrigger Delay="0">Move to folder</MenuSubmenuTrigger>
+        <MenuPortal>
+            <MenuPositioner>
+                <MenuPopup>
+                    <MenuInput aria-label="Filter folders" />
+                    <MenuList>
+                        <MenuItem>Documents</MenuItem>
+                    </MenuList>
+                </MenuPopup>
+            </MenuPositioner>
+        </MenuPortal>
+    </MenuSubmenuRoot>
+</MenuFilterProvider>

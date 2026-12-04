@@ -15,6 +15,9 @@ namespace Iodine.Headless;
 //   orchestrator 2026-11-04), the Popup's and the Viewport's rendered ids (aria-controls, aria-owns), the element registry
 //   that enables the dismissal and the hover roles (NAV-STA-08, NAV-DIS-08), the latest close reason (NAV-STA-15) and the
 //   count of the module's focus-out reports answered (ADR 04 Amendments 2026-10-28, widened 2026-10-29).
+// - The registry is written while the parts render (the audit's F2 and F3, 2026-12-01): Base UI's refs set the elements in
+//   the commit that mounts them, before any effect (NavigationMenuRoot.tsx:96-101), so the render that mounts the Popup,
+//   the Positioner and the Viewport already carries `aria-controls`, `aria-owns`, the dismissal and the hover role.
 /// <summary>The navigation menu store's record: the open lifecycle and the menu's own fields.</summary>
 /// <param name="Lifecycle">The open lifecycle.</param>
 /// <param name="ActivationDirection">The literal of the activation direction, or <see langword="null"/>.</param>
@@ -22,7 +25,6 @@ namespace Iodine.Headless;
 /// <param name="ActiveTriggerId">The id of the first active trigger, or <see langword="null"/>.</param>
 /// <param name="PopupId">The id the popup renders, or <see langword="null"/> while none is registered.</param>
 /// <param name="ViewportId">The id the viewport renders, or <see langword="null"/> while none is registered.</param>
-/// <param name="HasPositioner">Whether a positioner is registered.</param>
 /// <param name="MountedPositioners">The number of positioners rendered, counted from the render that mounts each.</param>
 /// <param name="HasViewportTarget">Whether a viewport target, the element the contents move into, is registered.</param>
 /// <param name="CloseReason">The reason of the latest close request, or <see langword="null"/>.</param>
@@ -35,7 +37,6 @@ internal sealed partial record NavigationMenuStoreState(
     string? ActiveTriggerId,
     string? PopupId,
     string? ViewportId,
-    bool HasPositioner,
     int MountedPositioners,
     bool HasViewportTarget,
     EventReason? CloseReason,
@@ -64,7 +65,6 @@ internal sealed partial record NavigationMenuStoreState(
         ActiveTriggerId: null,
         PopupId: null,
         ViewportId: null,
-        HasPositioner: false,
         MountedPositioners: 0,
         HasViewportTarget: false,
         CloseReason: null,
@@ -102,8 +102,6 @@ internal static class NavigationMenuSelectors
 
     public static readonly Func<NavigationMenuStoreState, string?> ViewportId = static state => state.ViewportId;
 
-    public static readonly Func<NavigationMenuStoreState, bool> HasPositioner = static state => state.HasPositioner;
-
     public static readonly Func<NavigationMenuStoreState, bool> PositionerMounted = static state => state.MountedPositioners > 0;
 
     public static readonly Func<NavigationMenuStoreState, bool> HasViewportTarget = static state => state.HasViewportTarget;
@@ -120,6 +118,9 @@ internal sealed class NavigationMenuStore : PopupLifecycleStore<NavigationMenuSt
 {
     /// <summary>Occurs when the popup unmounted, after the lifecycle's reset and before the completion callback.</summary>
     public event Action? Unmounted;
+
+    private object? popupOwner;
+    private object? viewportOwner;
 
     /// <summary>Initializes a new instance of the <see cref="NavigationMenuStore"/> class.</summary>
     /// <param name="popupId">The popup id the root drew.</param>
@@ -163,33 +164,51 @@ internal sealed class NavigationMenuStore : PopupLifecycleStore<NavigationMenuSt
         }
     }
 
-    /// <summary>Writes the popup's rendered id.</summary>
-    /// <param name="popupId">The id, or <see langword="null"/> when no popup is registered.</param>
-    public void SetPopupId(string? popupId)
+    // A Popup or a Viewport swapped in one render (`@key`) registers before the old one's disposal releases: the release
+    // clears the id only for the part that registered last (the MountedPositioners precedent of G4b's review).
+    /// <summary>Registers the popup's rendered id for the popup that renders it.</summary>
+    /// <param name="owner">The popup.</param>
+    /// <param name="popupId">The id it renders.</param>
+    public void RegisterPopupId(object owner, string? popupId)
     {
+        popupOwner = owner;
         if (!string.Equals(State.PopupId, popupId, StringComparison.Ordinal))
         {
             Write(State with { PopupId = popupId });
         }
     }
 
-    /// <summary>Writes the viewport's rendered id.</summary>
-    /// <param name="viewportId">The id, or <see langword="null"/> when no viewport is registered.</param>
-    public void SetViewportId(string? viewportId)
+    /// <summary>Releases the popup's id, when the popup that leaves registered it last.</summary>
+    /// <param name="owner">The popup.</param>
+    public void ReleasePopupId(object owner)
     {
+        if (ReferenceEquals(popupOwner, owner))
+        {
+            RegisterPopupId(owner, null);
+            popupOwner = null;
+        }
+    }
+
+    /// <summary>Registers the viewport's rendered id for the viewport that renders it.</summary>
+    /// <param name="owner">The viewport.</param>
+    /// <param name="viewportId">The id it renders.</param>
+    public void RegisterViewportId(object owner, string? viewportId)
+    {
+        viewportOwner = owner;
         if (!string.Equals(State.ViewportId, viewportId, StringComparison.Ordinal))
         {
             Write(State with { ViewportId = viewportId });
         }
     }
 
-    /// <summary>Writes whether a positioner is registered.</summary>
-    /// <param name="registered">The new value.</param>
-    public void SetPositioner(bool registered)
+    /// <summary>Releases the viewport's id, when the viewport that leaves registered it last.</summary>
+    /// <param name="owner">The viewport.</param>
+    public void ReleaseViewportId(object owner)
     {
-        if (State.HasPositioner != registered)
+        if (ReferenceEquals(viewportOwner, owner))
         {
-            Write(State with { HasPositioner = registered });
+            RegisterViewportId(owner, null);
+            viewportOwner = null;
         }
     }
 

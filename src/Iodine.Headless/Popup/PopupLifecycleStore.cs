@@ -21,13 +21,17 @@ namespace Iodine.Headless;
 //   boundary (ADR 01 decision 3's amendment; ADR 16 Amendments 2026-10-27, design point 8) as PopupStore had them.
 /// <summary>Holds the open lifecycle of one popup and runs its open-change sequence, its transitions and its unmount.</summary>
 /// <typeparam name="TState">The type of the store record.</typeparam>
-internal class PopupLifecycleStore<TState> : ComponentStore<TState>
+internal class PopupLifecycleStore<TState> : ComponentStore<TState>, IConsumerTaskOwner
     where TState : class, IStoreState<TState>, IPopupLifecycleState<TState>
 {
     private readonly Controlled<bool> openState;
     private readonly List<Action<bool>> unmountPreventionListeners = [];
     private readonly Action announceUnmountPrevention;
     private int openChangeRevision;
+    private int openRevision;
+
+    // The open count whose enter completion was raised last (PR 502's CI, 2026-12-04); 0 before the first.
+    private int completedOpen;
     private int boundaryRevision;
     private bool lastChangeClosed;
     private bool unmountPending;
@@ -52,7 +56,9 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>
         SessionToken = sessionToken;
         IsInert = inert;
         Logger = logger;
-        openState = new Controlled<bool>(componentName, "open", logger);
+        // Review item 2 (ADR 05 Amendments 2026-12-01): a popup root is not a part, so the store owns its open state's
+        // requests and routes a callback rest's failure through the earliest part that reads it.
+        openState = new Controlled<bool>(componentName, "open", logger, this);
         announceUnmountPrevention = () => RaiseUnmountPreventionChanging(true);
     }
 
@@ -95,6 +101,18 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>
     /// <summary>Gets the revision of the last committed open change.</summary>
     public int OpenChangeRevision => openChangeRevision;
 
+    // ADR 04 Amendments 2026-12-03 (the pre-release audit's popup F3): the popup parts send it as their transitions handles'
+    // OpenRevision and judge each completion against it, so one that answers an open state the popup has left is dropped.
+    /// <summary>Gets the number of times the effective open state has changed since the store was seeded.</summary>
+    public int OpenRevision => openRevision;
+
+    /// <inheritdoc />
+    ILogger? IConsumerTaskOwner.ConsumerFailureLogger => Logger;
+
+    // Re-review item 4 (ADR 05 Amendments 2026-12-01): set by the root's behavior when it creates the store.
+    /// <summary>Gets or sets the root's <c>DispatchExceptionAsync</c>, which takes the failures of its callbacks' rests.</summary>
+    internal Func<Exception, Task>? RootDispatch { get; set; }
+
     // EVD-ALG-05's open half (createPopupOpenState, popupStoreUtils.ts:189-226): the committed open state of a request.
     /// <summary>Derives the open lifecycle a committed open change writes.</summary>
     /// <param name="state">The current open lifecycle.</param>
@@ -135,6 +153,7 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>
             seeded = true;
             bool initialOpen = PopupLifecycleState.IsEffectivelyOpen(current.Disabled, openProp, defaultOpen);
             (bool mounted, TransitionStatus? status) = TransitionStatusRules.Initial(initialOpen, enableIdleState: false, animateInitialOpen: false);
+            SeedOpenRevision(initialOpen);
             SetState(TState.WithLifecycle(State, current with { Open = defaultOpen, OpenProp = openProp, Mounted = mounted, TransitionStatus = status }));
             return;
         }
@@ -172,6 +191,10 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>
             details.UnmountPreventionCalled = announceUnmountPrevention;
         }
 
+        // ADR 05 Amendments 2026-12-01 (ADR 04 §3 applied to change callbacks; review item 3): the consumer step returns as
+        // soon as the callback's synchronous part has, so a cancel after its first await is too late, and the request
+        // returns at its commit. The callback's rest is observed by the part's dispatch that started the request, or by the
+        // owner of the open state, never by this request's task: a caller's follow-ups do not wait for it.
         bool applied;
         try
         {
@@ -260,7 +283,16 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>
         PopupLifecycleState lifecycle = State.Lifecycle;
         if (opened)
         {
-            return lifecycle.EffectiveOpen ? OnOpenChangeComplete.InvokeAsync(true) : Task.CompletedTask;
+            // PR 502's CI (2026-12-04): the open's completion comes while the popup is open, or, on Server, after the close
+            // that overtook it (the transitions twin lets only that one through), once per open.
+            int open = lifecycle.EffectiveOpen ? openRevision : openRevision - 1;
+            if ((open & 1) == 0 || open == completedOpen)
+            {
+                return Task.CompletedTask;
+            }
+
+            completedOpen = open;
+            return OnOpenChangeComplete.InvokeAsync(true);
         }
 
         return lifecycle.EffectiveOpen || lifecycle.PreventUnmountingOnClose ? Task.CompletedTask : RunUnmountAsync();
@@ -345,6 +377,22 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>
         return RunPendingUnmountAsync();
     }
 
+    // Review item 2 (ADR 05 Amendments 2026-12-01): a popup root is a component, not a part, so the failure of an open
+    // callback's rest that no part's dispatch observes goes to the earliest part reading this store (its trigger, say),
+    // whose error boundary or the renderer then receives it.
+    /// <inheritdoc />
+    Task IConsumerTaskOwner.DispatchConsumerFailureAsync(Exception exception)
+    {
+        // Re-review item 4: the root that created the store dispatches; the earliest part reading the store is the fallback
+        // for a store no root owns (a handle's), and with neither the failure is logged (re-review item 3).
+        if (RootDispatch is { } dispatch)
+        {
+            return dispatch(exception);
+        }
+
+        return FindSubscriberOwner() is { } owner ? owner.DispatchConsumerFailureAsync(exception) : Task.FromException(exception);
+    }
+
     /// <summary>Runs the consumer step of a request: the consumer's callback, its cancel, then <see cref="OpenChanged"/>.</summary>
     /// <param name="open">The requested open state.</param>
     /// <param name="details">The details of the request.</param>
@@ -420,9 +468,10 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>
             RaiseUnmountPreventionChanging(next.Lifecycle.PreventUnmountingOnClose);
         }
 
-        if (current.Lifecycle.EffectiveOpen && !next.Lifecycle.EffectiveOpen)
+        if (current.Lifecycle.EffectiveOpen != next.Lifecycle.EffectiveOpen)
         {
-            closedSinceBoundary = true;
+            openRevision = OpenRevisions.Next(openRevision, next.Lifecycle.EffectiveOpen);
+            closedSinceBoundary |= current.Lifecycle.EffectiveOpen;
         }
 
         PublishWrite(current, next);
@@ -430,6 +479,12 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>
 
     /// <summary>Asks the root for a render-batch boundary that no part's render will bring.</summary>
     protected void RequestBoundary() => BoundaryRequested?.Invoke();
+
+    // ADR 04 Amendments 2026-12-03 (the final review of the same day): the seeding writes the first open state without a
+    // write, so the count starts at that state's parity here.
+    /// <summary>Starts the count of open changes at the open state the store is seeded with.</summary>
+    /// <param name="open">The effective open state of the seeded record.</param>
+    private protected void SeedOpenRevision(bool open) => openRevision = OpenRevisions.Next(openRevision, open);
 
     /// <summary>Builds the record a committed open change writes, from the record the family's step returned.</summary>
     /// <param name="state">The record before the change.</param>

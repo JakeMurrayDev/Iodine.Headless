@@ -119,5 +119,12 @@ else
         return Task.CompletedTask;
     }
 
-    private void OnComplete(bool open) => Completes.Add(open);
+    /// <summary>Runs after an <c>OnOpenChangeComplete</c> is recorded; a title of the sweep of 2026-12-02 makes it fail.</summary>
+    [Parameter] public Func<bool, Task>? OnCompleteAsync { get; set; }
+
+    private Task OnComplete(bool open)
+    {
+        Completes.Add(open);
+        return OnCompleteAsync?.Invoke(open) ?? Task.CompletedTask;
+    }
 }

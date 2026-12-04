@@ -412,3 +412,155 @@ describe('typeahead rows without a Base UI title (port)', () => {
     expect(matched(harness)).toEqual([0]);
   });
 });
+
+// The audit of 2026-12-01 (Composite F2, Select F3; ADR 01's row of a popup element the opening render creates): Base UI's
+// list mounts in the open's commit, and Select's trigger focus force-mounts its closed list on a 0 ms timer, so a typed
+// character always meets the items. On Server the floating handle attaches a round trip or more after the render that shows
+// the list; the reference holds the characters meanwhile, in order with the keys around them, and replays them once it
+// attaches.
+describe('typeahead before the list attaches (port)', () => {
+  function menu(extra: ListHarnessOptions = {}): ListHarness {
+    const harness = createListHarness({ reference: 'button', items: ['Apple', 'Banana', 'Cherry'], list: { typeahead: { resetMs: 500, skip: 'element' } }, ...extra });
+    harnesses.push(harness);
+    return harness;
+  }
+
+  function keyDown(target: Element, key: string, init: KeyboardEventInit = {}): KeyboardEvent {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, composed: true, ...init });
+    target.dispatchEvent(event);
+    return event;
+  }
+
+  it('port: a character typed on the open reference before the list attaches is held, stopped, and matches once it attaches, after the keys before it', () => {
+    const harness = menu();
+    harness.reference.focus();
+    // C# commits the open; its render, which mounts the list, comes later.
+    harness.popup.setOpen(true, 'none');
+    const c = keyDown(harness.reference, 'c');
+    expect([c.defaultPrevented, harness.highlights]).toEqual([true, []]);
+    harness.setOpen(true);
+    expect(matched(harness)).toEqual([2]);
+
+    // An arrow, then a capital: both replay in order, and the Shift pressed alone between them drops neither.
+    const ordered = menu();
+    ordered.reference.focus();
+    ordered.popup.setOpen(true, 'none');
+    keyDown(ordered.reference, 'ArrowDown');
+    keyDown(ordered.reference, 'Shift', { shiftKey: true });
+    keyDown(ordered.reference, 'B', { shiftKey: true });
+    ordered.setOpen(true);
+    expect(matched(ordered)).toEqual([0, 1]);
+  });
+
+  it('port: held characters typed further apart than the reset time replay as separate searches', () => {
+    const items = ['Apple', 'Cherry', 'Cranberry'];
+    const quick = menu({ items });
+    quick.reference.focus();
+    quick.popup.setOpen(true, 'none');
+    keyDown(quick.reference, 'c');
+    keyDown(quick.reference, 'r');
+    quick.setOpen(true);
+    expect(matched(quick)).toEqual([1, 2]);
+
+    const slow = menu({ items });
+    slow.reference.focus();
+    slow.popup.setOpen(true, 'none');
+    keyDown(slow.reference, 'c');
+    vi.advanceTimersByTime(600);
+    keyDown(slow.reference, 'r');
+    slow.setOpen(true);
+    // "r" alone matches nothing, so Cherry stays highlighted.
+    expect(matched(slow)).toEqual([1]);
+  });
+
+  it('port: a character typed on a closed list that mounts while closed waits for its items and is matched once it attaches; an arrow after it opens the list after the match', () => {
+    const select = { list: { typeahead: { resetMs: 750, skip: 'attribute' as const }, mountsWhileClosed: true } };
+    const harness = menu(select);
+    harness.reference.focus();
+    // A closed list's character is left to the element, as useTypeahead leaves it.
+    const c = keyDown(harness.reference, 'c');
+    expect([c.defaultPrevented, harness.matches]).toEqual([false, []]);
+    harness.forceMount();
+    expect(harness.matches.map((match) => [match.index, match.event.key])).toEqual([[2, 'c']]);
+
+    const opening = menu(select);
+    opening.reference.focus();
+    keyDown(opening.reference, 'b');
+    const arrow = keyDown(opening.reference, 'ArrowDown');
+    expect([arrow.defaultPrevented, opening.openRequests]).toEqual([true, []]);
+    opening.forceMount();
+    expect([opening.matches.map((match) => match.index), opening.openRequests.map((request) => request.open)]).toEqual([[1], [true]]);
+
+    // A list that does not mount while closed holds nothing: its later open replays no character.
+    const unmounted = menu();
+    unmounted.reference.focus();
+    keyDown(unmounted.reference, 'c');
+    unmounted.setOpen(true);
+    expect([unmounted.matches, unmounted.highlights]).toEqual([[], []]);
+  });
+
+  // The review of 2026-12-01: a character held for a closed list is the focused reference's; once focus leaves it, a late
+  // attach must not change the value behind the user's back. Coverage titles, this one and the next: f4c9e647 held nothing,
+  // so they pass there; they are red against this branch's first hold.
+  it('port: the characters a closed list holds are dropped when focus leaves the reference', { tags: ['coverage'] }, () => {
+    const harness = menu({ list: { typeahead: { resetMs: 750, skip: 'attribute' }, mountsWhileClosed: true } });
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    harness.reference.focus();
+    keyDown(harness.reference, 'c');
+    outside.focus();
+
+    harness.forceMount();
+
+    expect(harness.matches).toEqual([]);
+  });
+
+  // The review of 2026-12-01: a list that mounts with no items has no order to wait for, so the held keys run at its attach.
+  it('port: a closed list that mounts with no items runs its held keys at the attach, without waiting for an order', { tags: ['coverage'] }, () => {
+    const harness = menu({ items: [], reportItems: true, list: { typeahead: { resetMs: 750, skip: 'attribute' }, mountsWhileClosed: true } });
+    harness.reference.focus();
+    keyDown(harness.reference, 'c');
+    keyDown(harness.reference, 'ArrowDown');
+
+    harness.forceMount();
+
+    expect(harness.openRequests.map((request) => request.open)).toEqual([true]);
+  });
+
+  // The review of 2026-12-01: an order report that is lost, or answered late, does not leave the closed typeahead dead: after
+  // the bound the held keys run as they would without waiting.
+  it('port: the keys a closed list holds for its order run once the bound of five seconds has passed', () => {
+    const harness = menu({ items: ['car', 'cat', 'dog'], reportItems: true, list: { typeahead: { resetMs: 750, skip: 'attribute' }, mountsWhileClosed: true } });
+    harness.reference.focus();
+    keyDown(harness.reference, 'c');
+    harness.forceMount();
+    vi.advanceTimersByTime(4_999);
+    expect(harness.matches).toEqual([]);
+
+    vi.advanceTimersByTime(1);
+
+    expect(harness.matches.map((match) => match.index)).toEqual([0]);
+  });
+
+  // SEL-STA-04: the search starts after the selected item, whose index the family computes from the floating handle's order
+  // report a round trip after the attach; until the family applied it, the closed list still holds, the characters typed
+  // after the attach included.
+  it('port: a closed list whose family orders its items holds its characters until the family applied the first order, so the search starts after the selected item', () => {
+    const harness = menu({ items: ['car', 'cat', 'dog'], reportItems: true, list: { typeahead: { resetMs: 750, skip: 'attribute' }, mountsWhileClosed: true } });
+    harness.reference.focus();
+    keyDown(harness.reference, 'c');
+    harness.forceMount();
+    keyDown(harness.reference, 'a');
+    expect(harness.matches).toEqual([]);
+
+    // C#'s answer to the order report: the selected index, then the acknowledgement.
+    harness.update({ selectedIndex: 0 });
+    expect(harness.matches).toEqual([]);
+    harness.applyOrder();
+
+    expect(harness.matches.map((match) => [match.index, match.event.key])).toEqual([
+      [1, 'c'],
+      [1, 'a'],
+    ]);
+  });
+});

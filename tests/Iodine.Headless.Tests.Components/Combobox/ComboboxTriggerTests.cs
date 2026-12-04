@@ -294,7 +294,7 @@ public sealed class ComboboxTriggerTests : IDisposable
 
             // One list handle with the reference role (the input), one floating (the list), and the trigger's only in the
             // trigger role with the typeahead alone (CMB-KEY-12, option (a) of 2026-11-11): it navigates nothing.
-            List<string> options = context.Composite.Invocations["attach"].Select(attach => attach.Arguments[1] as string ?? string.Empty).ToList();
+            List<string> options = context.Snap(context.Composite, "attach").Select(attach => attach.Arguments[1] as string ?? string.Empty).ToList();
             Assert.Single(options, json => json.Contains("\"reference\":{}", StringComparison.Ordinal));
             string trigger = Assert.Single(options, json => json.Contains("\"trigger\":{}", StringComparison.Ordinal));
             Assert.Contains("\"typeaheadOnly\":true", trigger, StringComparison.Ordinal);
@@ -369,6 +369,33 @@ public sealed class ComboboxTriggerTests : IDisposable
         Assert.Empty(cut.Instance.OpenChanges);
     }
 
+    // Issue 470: AriaCombobox.tsx derives the labels on every render, so a new itemToStringLabel relabels the filtered items
+    // even when the filter keeps the same items in the same order (CMB-API-32, CMB-KEY-12; DP 10-467a (a) keeps them lazy).
+    [Fact(DisplayName = "port: the trigger's typeahead follows a changed itemToStringLabel while the filtered items stay the same")]
+    [Trait("Requirement", "CMB-API-32")]
+    [Trait("Requirement", "CMB-KEY-12")]
+    public async Task The_triggers_typeahead_follows_a_changed_itemToStringLabel()
+    {
+        IReadOnlyList<string> items = ["apple", "banana", "cherry"];
+        IRenderedComponent<ComboboxHarness> cut = Render(new() { ["Items"] = items, ["ItemToStringLabel"] = (Func<string, string>)(item => item) }, Layout.InputInside);
+        Assert.Contains("\"labels\":[\"apple\",\"banana\",\"cherry\"]", TypeaheadOptions(), StringComparison.Ordinal);
+
+        cut.Render(p => p.Add(x => x.RootParameters, new Dictionary<string, object?>
+        {
+            ["Items"] = items,
+            ["ItemToStringLabel"] = (Func<string, string>)(item => item.ToUpperInvariant()),
+        }));
+
+        Assert.Equal(["APPLE", "BANANA", "CHERRY"], cut.Instance.Root!.Store.FilteredLabels);
+        Assert.Contains("\"labels\":[\"APPLE\",\"BANANA\",\"CHERRY\"]", TypeaheadOptions(), StringComparison.Ordinal);
+
+        await cut.InvokeAsync(() => TypeaheadTwin().OnListMatch($$"""{"index":2,"event":{{ComboboxTestContext.Key("c")}}}"""));
+
+        (string? value, EventReason reason) = Assert.Single(cut.Instance.ValueChanges);
+        Assert.Equal("cherry", value);
+        Assert.Equal(EventReason.None, reason);
+    }
+
     [Theory(DisplayName = "port: the trigger's typeahead is off while multiple, read-only or disabled")]
     [InlineData("Multiple")]
     [InlineData("ReadOnly")]
@@ -389,7 +416,7 @@ public sealed class ComboboxTriggerTests : IDisposable
     private string TypeaheadOptions()
     {
         string last = string.Empty;
-        foreach (JSRuntimeInvocation attach in test.Composite.Invocations["attach"])
+        foreach (JSRuntimeInvocation attach in test.Snap(test.Composite, "attach"))
         {
             if (attach.Arguments[1] is string json && json.Contains("\"typeaheadOnly\":true", StringComparison.Ordinal))
             {
@@ -397,7 +424,7 @@ public sealed class ComboboxTriggerTests : IDisposable
             }
         }
 
-        foreach (JSRuntimeInvocation update in test.CompositeHandle.Invocations["update"])
+        foreach (JSRuntimeInvocation update in test.Snap(test.CompositeHandle, "update"))
         {
             if (update.Arguments[0] is string json && json.Contains("\"typeaheadOnly\":true", StringComparison.Ordinal))
             {
@@ -409,12 +436,12 @@ public sealed class ComboboxTriggerTests : IDisposable
     }
 
     private CompositeTwin TypeaheadTwin() =>
-        ((DotNetObjectReference<CompositeTwin>)test.Composite.Invocations["attach"].Last(attach => attach.Arguments[1] is string json && json.Contains("\"typeaheadOnly\":true", StringComparison.Ordinal)).Arguments[2]!).Value;
+        ((DotNetObjectReference<CompositeTwin>)test.Snap(test.Composite, "attach").Last(attach => attach.Arguments[1] is string json && json.Contains("\"typeaheadOnly\":true", StringComparison.Ordinal)).Arguments[2]!).Value;
 
     private string LastHiddenControlOptions()
     {
         string last = string.Empty;
-        foreach (JSRuntimeInvocation attach in test.Form.Invocations["attach"])
+        foreach (JSRuntimeInvocation attach in test.Snap(test.Form, "attach"))
         {
             if (attach.Arguments[1] is string json && json.Contains("\"reportAutofill\":true", StringComparison.Ordinal))
             {
@@ -422,7 +449,7 @@ public sealed class ComboboxTriggerTests : IDisposable
             }
         }
 
-        foreach (JSRuntimeInvocation update in test.FormHandle.Invocations["update"])
+        foreach (JSRuntimeInvocation update in test.Snap(test.FormHandle, "update"))
         {
             if (update.Arguments[0] is string json && json.Contains("\"reportAutofill\":true", StringComparison.Ordinal))
             {
@@ -436,7 +463,7 @@ public sealed class ComboboxTriggerTests : IDisposable
     private string LastSessionOptions()
     {
         string last = string.Empty;
-        foreach (JSRuntimeInvocation attach in test.Interactions.Invocations["attach"])
+        foreach (JSRuntimeInvocation attach in test.Snap(test.Interactions, "attach"))
         {
             if (attach.Arguments[1] is string json && json.Contains("\"session\":", StringComparison.Ordinal))
             {
@@ -444,7 +471,7 @@ public sealed class ComboboxTriggerTests : IDisposable
             }
         }
 
-        foreach (JSRuntimeInvocation update in test.InteractionsHandle.Invocations["update"])
+        foreach (JSRuntimeInvocation update in test.Snap(test.InteractionsHandle, "update"))
         {
             if (update.Arguments[0] is string json && json.Contains("\"session\":", StringComparison.Ordinal))
             {
@@ -456,10 +483,10 @@ public sealed class ComboboxTriggerTests : IDisposable
     }
 
     private string TriggerOptions(string id) =>
-        (string)test.Interactions.Invocations["attach"].Last(attach => attach.Arguments[1] is string json && json.Contains("\"triggerId\":\"" + id + "\"", StringComparison.Ordinal)).Arguments[1]!;
+        (string)test.Snap(test.Interactions, "attach").Last(attach => attach.Arguments[1] is string json && json.Contains("\"triggerId\":\"" + id + "\"", StringComparison.Ordinal)).Arguments[1]!;
 
     private InteractionsTwin TriggerTwin(string id) =>
-        ((DotNetObjectReference<InteractionsTwin>)test.Interactions.Invocations["attach"].Last(attach => attach.Arguments[1] is string json && json.Contains("\"triggerId\":\"" + id + "\"", StringComparison.Ordinal)).Arguments[2]!).Value;
+        ((DotNetObjectReference<InteractionsTwin>)test.Snap(test.Interactions, "attach").Last(attach => attach.Arguments[1] is string json && json.Contains("\"triggerId\":\"" + id + "\"", StringComparison.Ordinal)).Arguments[2]!).Value;
 
     private IRenderedComponent<ComboboxHarness> Render(Dictionary<string, object?> root, Layout layout, params (string Name, object? Value)[] trigger)
     {

@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Iodine.Headless.Interop;
 using Iodine.Headless.Utilities;
 using Microsoft.AspNetCore.Components;
@@ -37,7 +38,8 @@ internal sealed class FocusManagerBehavior : IAsyncDisposable
 {
     private readonly IJSRuntime jsRuntime;
     private readonly Func<Func<Task>, Task> invokeAsync;
-    private readonly Func<EventSnapshot, Task> requestClose;
+    private readonly Func<EventSnapshot, Task<bool>> requestClose;
+    private readonly Func<Exception, Task> dispatchException;
     private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private FocusManagerInputs inputs = new();
     private PopupPortalContext? portal;
@@ -55,20 +57,27 @@ internal sealed class FocusManagerBehavior : IAsyncDisposable
     // Whether an input, the answered count or the close type changed since the options were last built (ADR 16 rule 7,
     // the PopupPortalBehavior precedent): a render that changed nothing builds and sends nothing.
     private bool changed = true;
+    private bool answeredClose;
     private bool disposed;
 
     /// <summary>Initializes a new instance of the <see cref="FocusManagerBehavior"/> class.</summary>
     /// <param name="jsRuntime">The runtime the twin imports its module through.</param>
     /// <param name="invokeAsync">Runs work on the part's renderer, as <c>ComponentBase.InvokeAsync</c>.</param>
-    /// <param name="requestClose">Asks the popup to close with the reason <c>focus-out</c> and the snapshot of the event.</param>
-    public FocusManagerBehavior(IJSRuntime jsRuntime, Func<Func<Task>, Task> invokeAsync, Func<EventSnapshot, Task> requestClose)
+    /// <param name="requestClose">
+    /// Asks the popup to close with the reason <c>focus-out</c> and the snapshot of the event; its result says whether the
+    /// close committed (the store's <c>RequestOpenAsync</c>), sent to the module with the answer.
+    /// </param>
+    /// <param name="dispatchException">Routes a failure of the close request to the part, as its <c>DispatchExceptionAsync</c>.</param>
+    public FocusManagerBehavior(IJSRuntime jsRuntime, Func<Func<Task>, Task> invokeAsync, Func<EventSnapshot, Task<bool>> requestClose, Func<Exception, Task> dispatchException)
     {
         ArgumentNullException.ThrowIfNull(jsRuntime);
         ArgumentNullException.ThrowIfNull(invokeAsync);
         ArgumentNullException.ThrowIfNull(requestClose);
+        ArgumentNullException.ThrowIfNull(dispatchException);
         this.jsRuntime = jsRuntime;
         this.invokeAsync = invokeAsync;
         this.requestClose = requestClose;
+        this.dispatchException = dispatchException;
     }
 
     private bool IsUntrappedTypeableCombobox => inputs.TypeableComboboxAnchor && inputs.InitialFocus is { } focus && focus.TryGetValue(out bool move) && !move;
@@ -313,7 +322,9 @@ internal sealed class FocusManagerBehavior : IAsyncDisposable
     private FocusManagerTwin CreateTwin()
     {
         FocusManagerTwin created = new(jsRuntime);
-        created.FocusOutCloseRequested += request => _ = invokeAsync(() => RouteFocusOutCloseAsync(request));
+        // The sweep of 2026-12-02 (ADR 05 Amendments 2026-12-02): a failure of the close, the consumer's OnOpenChange
+        // among it, reaches the part instead of the discarded task.
+        created.FocusOutCloseRequested += request => ConsumerTasks.Observe(invokeAsync, () => RouteFocusOutCloseAsync(request), dispatchException);
         created.InteractionTypeChanged += type => RecordedInteractionType = InteractionTypeLiterals.FromLiteral(type);
         return created;
     }
@@ -353,10 +364,30 @@ internal sealed class FocusManagerBehavior : IAsyncDisposable
             return;
         }
 
+        // FLT-FOC-11: the request is answered whatever its outcome, so the module re-arms; a failed close is answered first
+        // and fails after, since the error boundary it reaches may remove the part (the Drawer audit's rule, 2026-12-01).
+        ExceptionDispatchInfo? failure = null;
+        bool closed = false;
+        try
+        {
+            closed = await requestClose(request.Event);
+        }
+        catch (Exception exception)
+        {
+            failure = ExceptionDispatchInfo.Capture(exception);
+        }
+
+        // FLT-FOC-06's port note of 2026-12-03 (ADR 04 Amendments 2026-12-03): answered after the close's render, so the
+        // update the render sends from the parameter set does not carry the answer, and on Server the answer follows the
+        // batch that closes the popup. The module reads a held initial focus against the popup's open state at the answer.
+        // The review of 2026-12-03, item 4: under render back-pressure on Server (MaxBufferedUnacknowledgedRenderBatches) the
+        // close's render can be deferred, so the answer can reach the page before the closing batch; it says whether the
+        // close committed.
         Answered++;
+        answeredClose = closed;
         changed = true;
-        await requestClose(request.Event);
         await PushAsync();
+        failure?.Throw();
     }
 
     // Issue 189 (design point 10-189a (a), chosen by the user 2026-11-30): a close while the attach is in flight (with its
@@ -458,6 +489,7 @@ internal sealed class FocusManagerBehavior : IAsyncDisposable
             Relay = inputs.Relay,
             SessionToken = inputs.SessionToken,
             Answered = Answered,
+            AnsweredClose = answeredClose,
         };
         if (elements is null)
         {

@@ -93,7 +93,7 @@ public sealed class SliderControl : PartBase<SliderControlState>
     private SliderControlState? state;
     private SliderStateKey stateKey;
     private AttributeValue consumerPointerDown;
-    private bool decidedPending;
+    private PointerEventArgs? decided;
     private ElementReference? publishedElement;
     private bool disposed;
 
@@ -216,8 +216,11 @@ public sealed class SliderControl : PartBase<SliderControlState>
         }
     }
 
-    // ADR 04 §3: the `press` decision, on WebAssembly only, inside the dispatch.
-    private DecisionPolicy Decide(EventSnapshot snapshot)
+    // ADR 04 §3: the `press` decision, on WebAssembly only, inside the dispatch, before the part's guards (Base UI's mergeProps
+    // order). F8 of the slider audit (2026-12-01): the arguments carry the press the module handed over, as Blazor's own
+    // dispatch of the event builds them, and the decided event is remembered by those fields, so that dispatch is skipped and
+    // any other pointerdown, after a dispatch a listener stopped before it reached Blazor, still runs the handler.
+    private DecisionPolicy Decide(EventSnapshot snapshot, SliderPressHandover? press)
     {
         if (!consumerPointerDown.IsHandler)
         {
@@ -229,13 +232,35 @@ public sealed class SliderControl : PartBase<SliderControlState>
             Type = snapshot.Type,
             PointerType = snapshot.PointerType ?? string.Empty,
             Buttons = snapshot.Buttons,
-            Detail = snapshot.Detail,
+            Detail = press?.Detail ?? snapshot.Detail,
             AltKey = snapshot.AltKey,
             CtrlKey = snapshot.CtrlKey,
             MetaKey = snapshot.MetaKey,
             ShiftKey = snapshot.ShiftKey,
         };
-        decidedPending = true;
+        if (press is not null)
+        {
+            args.ScreenX = press.ScreenX;
+            args.ScreenY = press.ScreenY;
+            args.ClientX = press.ClientX;
+            args.ClientY = press.ClientY;
+            args.OffsetX = press.OffsetX;
+            args.OffsetY = press.OffsetY;
+            args.PageX = press.PageX;
+            args.PageY = press.PageY;
+            args.MovementX = press.MovementX;
+            args.MovementY = press.MovementY;
+            args.Button = press.Button;
+            args.PointerId = press.PointerId;
+            args.Width = press.Width;
+            args.Height = press.Height;
+            args.Pressure = press.Pressure;
+            args.TiltX = press.TiltX;
+            args.TiltY = press.TiltY;
+            args.IsPrimary = press.IsPrimary;
+        }
+
+        decided = args;
         Task task = consumerPointerDown.InvokeAsync(args);
         if (!task.IsCompleted)
         {
@@ -249,17 +274,26 @@ public sealed class SliderControl : PartBase<SliderControlState>
         return args.PartHandlerPrevented() ? DecisionPolicy.Stop : DecisionPolicy.Run;
     }
 
-    // The part's own onpointerdown: the consumer's handler, unless the decision already ran it inside this dispatch.
+    // The part's own onpointerdown: the consumer's handler, unless the decision already ran it for this event inside this
+    // dispatch. The decision comes first in the event's dispatch, so a dispatch of another event clears it.
     private Task OnPointerDownAsync(PointerEventArgs args)
     {
-        if (decidedPending)
+        PointerEventArgs? pending = decided;
+        decided = null;
+        if (pending is not null && SamePress(pending, args))
         {
-            decidedPending = false;
             return Task.CompletedTask;
         }
 
         return consumerPointerDown.IsHandler ? consumerPointerDown.InvokeAsync(args) : Task.CompletedTask;
     }
+
+    private static bool SamePress(PointerEventArgs decidedPress, PointerEventArgs dispatched) =>
+        string.Equals(decidedPress.Type, dispatched.Type, StringComparison.Ordinal)
+        && decidedPress.PointerId == dispatched.PointerId
+        && decidedPress.Button == dispatched.Button
+        && decidedPress.ClientX.Equals(dispatched.ClientX)
+        && decidedPress.ClientY.Equals(dispatched.ClientY);
 
     private async Task ObserveAsync(Task task)
     {

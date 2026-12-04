@@ -39,11 +39,14 @@ public sealed class SliderFormTests : IDisposable
     private static Func<FieldValidationArguments, ValueTask<FieldValidationResult?>> Validator(Func<object?, string?> validate) =>
         args => ValueTask.FromResult<FieldValidationResult?>(validate(args.Value));
 
-    [Fact(DisplayName = "clears external errors on change")]
+    // F6 of the slider audit (2026-12-01): Base UI's "clears external errors on change" presses Shift+ArrowRight in the
+    // browser (L4, slider.field.spec.ts); this title is C#'s half, a keyboard request through the Form's external error.
+    [Fact(DisplayName = "port: a keyboard request clears the Form's external error for the field")]
     [Trait("Requirement", "SLD-FRM-14")]
     [Trait("Requirement", "SLD-ARIA-08")]
     [Trait("Requirement", "SLD-KEY-03")]
-    public async Task Clears_external_errors_on_change()
+    [Trait("Coverage", "audit-slider-F6")]
+    public async Task Port_a_keyboard_request_clears_the_Forms_external_error_for_the_field()
     {
         IRenderedComponent<SliderHost> cut = Host(Part<Form>(f => f
             .Add(x => x.Errors, new FormErrors { ["test"] = "test" })
@@ -141,9 +144,11 @@ public sealed class SliderFormTests : IDisposable
         Assert.Empty(cut.FindAll("[data-testid=error]"));
     }
 
-    [Fact(DisplayName = "validates once when changed by the user")]
+    // F6: Base UI's "validates once when changed by the user" presses a key in the browser (L4, slider.field.spec.ts).
+    [Fact(DisplayName = "port: a keyboard request validates once in onChange mode")]
     [Trait("Requirement", "SLD-FRM-04")]
-    public async Task Validates_once_when_changed_by_the_user()
+    [Trait("Coverage", "audit-slider-F6")]
+    public async Task Port_a_keyboard_request_validates_once_in_onChange_mode()
     {
         List<object?> calls = [];
         IRenderedComponent<SliderHost> cut = Host(Field(

@@ -123,6 +123,9 @@ public sealed class SelectItemIndicator : PartBase<SelectItemIndicatorState>
     internal Task TwinAttached => behavior!.TwinAttached;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataSelected;
+
+    /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The indicator is not inside a <see cref="SelectItem{TValue}"/>.</exception>
     protected override void OnInitialized()
     {

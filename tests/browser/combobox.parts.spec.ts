@@ -225,27 +225,48 @@ test.describe('<Combobox.Item />', () => {
   });
 
   test('Enter selects highlighted item', async ({ page, mode }) => {
-    // Issue 261 (nightly 44255722620; about 1 in 30 on Server locally, base and branch alike): the list's handle attaches a
-    // round trip after the render that shows it, and an arrow pressed meanwhile is kept until it attaches, which the Enter
-    // that follows drops (the composite module's kept-key rule, settled 2026-11-11). The circuit's messages are held from
-    // that attach while the title presses its keys.
+    // Issue 261 (nightly 44255722620; about 1 in 30 on Server locally): the list's handle attaches a round trip after the
+    // render that shows it. The circuit's messages are held from that attach while the title presses its keys, as a user's
+    // keys can meet the list before it attached; the list holds the arrow and the Enter in order and replays them once it
+    // attaches (the audit of 2026-12-01, Combobox F3, which restored this timing after 53ac370a had waited for the list).
     const hold = await holdCircuit(page, { from: (text) => text.includes('attach') && text.includes('\\u0022loopFocus\\u0022') });
     await gotoParts(page, mode, { static: true });
 
     hold.arm();
     await input(page).click();
     await expect(page.getByRole('listbox')).toBeVisible();
-    // The keys wait for the Positioner's first pass, which lands after the list's handle attached (its attach precedes the
-    // Positioner's), as a user's keys meet Base UI's list mounted in the open's commit; the held server answers first.
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
     if (mode === 'server') {
       await hold.release();
     }
-    await center(page.getByRole('listbox'));
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('Enter');
 
     await expect(input(page)).toHaveValue('one');
     await expect(page.getByRole('listbox')).toHaveCount(0);
+  });
+
+  // The audit of 2026-12-01 (Combobox F3; CMB-KEY-04, CMB-FRM-07): an Enter that meets the open list before its handle
+  // attached waits for the arrow before it, so it selects that item and the surrounding form does not submit. The held
+  // attach is Server's; WebAssembly's run is the same flow with an in-process attach, which the base already passed
+  // (`@coverage-wasm`, ADR 11 Amendments 2026-12-01).
+  test('port: ArrowDown then Enter pressed before the list attaches select the item and do not submit a surrounding form', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    const hold = await holdCircuit(page, { from: (text) => text.includes('attach') && text.includes('\\u0022loopFocus\\u0022') });
+    const fixture = await gotoCombobox(page, mode, 'combobox-suite-list', { wrap: 'form', items: 'one|two|three' });
+    const trigger = page.getByTestId('trigger');
+
+    hold.arm();
+    await trigger.click();
+    await expect(page.getByRole('listbox')).toBeVisible();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    if (mode === 'server') {
+      await hold.release();
+    }
+
+    await expect(trigger).toHaveValue('one');
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+    await settle(fixture);
+    await expect(fixture).toHaveAttribute('data-submits', '0');
   });
 
   touchTest('keeps the input focused after selecting an item with touch', async ({ touchPage: page, mode }) => {
@@ -280,7 +301,7 @@ test.describe('<Combobox.Item />', () => {
 
   // Virtualized items without an explicit `index` resolve it from the filtered values (CMB-API-22, issue 29): the fixture's list
   // renders the filtered items through ItemContent, with `indexed` passing each one's index.
-  async function filterVirtualized(page: Page, mode: RenderMode, items: string, indexed: boolean, query: string, gone: string, hold?: CircuitHold): Promise<Locator> {
+  async function filterVirtualized(page: Page, mode: RenderMode, items: string, indexed: boolean, query: string, shown: readonly string[], hold?: CircuitHold): Promise<Locator> {
     await gotoParts(page, mode, { items, virtualized: true, ...(indexed ? { indexed: true } : {}) });
     const field = page.getByTestId('input');
     await field.click();
@@ -289,20 +310,34 @@ test.describe('<Combobox.Item />', () => {
 
     hold?.arm();
     await field.pressSequentially(query);
-    await expect(option(page, gone)).toHaveCount(0);
+    const filtered = async (): Promise<boolean> =>
+      JSON.stringify(await page.getByRole('option').allTextContents()) === JSON.stringify(shown);
+    if (hold !== undefined && mode === 'server') {
+      // The query's render, whatever the batches Blazor sends it in, and only render batches: every other message stays held
+      // where the server put it. Then the race the hold is for must be set up: the list's registry update for the query's
+      // items (the `composite` handle's `update` with their count) is held, so the key the title presses next meets the
+      // registry of the previous items; a title whose server sent that update earlier fails here instead of passing.
+      await hold.opened();
+      await hold.releaseUntil(filtered, (text) => text.includes('JS.RenderBatch'));
+      await hold.holding((text) => text.includes('JS.BeginInvokeJS') && text.includes(`\\u0022itemCount\\u0022:${shown.length}`));
+    }
+    await expect(page.getByRole('option')).toHaveText([...shown]);
     return field;
   }
 
-  // Issue 261: on Server the list's registry update for the filtered items leaves C# after the render batch that filtered
-  // them, so a key typed meanwhile meets the registry of the previous items. The circuit's messages after that batch are
-  // held until the title has pressed the arrow and checked it (release).
+  // Issue 261: on Server the list's registry update for the filtered items leaves C# after the render that filtered them,
+  // so a key typed meanwhile meets the registry of the previous items, and the title proves that the arrow still moves
+  // through the filtered items and Enter selects the one it reached. The gate opens at the first render batch after the
+  // typed report; the title lets the held render batches through one by one until the page shows the query's items (Blazor
+  // may send one render in several batches: 2026-12-03, one run on a loaded host held the second and timed out), checks
+  // that the registry update is held, presses the arrow, and releases the rest after the arrow is checked.
   const holdAfterFilter = (page: Page) =>
     holdCircuit(page, { armOn: (text) => text.includes('OnInputChange'), from: (text) => text.includes('RenderBatch'), holdMatch: false });
 
   test.describe('virtualized without explicit index', () => {
     test('selects the highlighted filtered item with the keyboard after filtering', async ({ page, mode }) => {
       const hold = await holdAfterFilter(page);
-      const field = await filterVirtualized(page, mode, 'one|two|three|four|five', false, 'f', 'one', hold);
+      const field = await filterVirtualized(page, mode, 'one|two|three|four|five', false, 'f', ['four', 'five'], hold);
       await expect(option(page, 'four')).toBeVisible();
 
       await page.keyboard.press('ArrowDown');
@@ -317,7 +352,7 @@ test.describe('<Combobox.Item />', () => {
     });
 
     test('selects the clicked filtered item after filtering', async ({ page, mode }) => {
-      const field = await filterVirtualized(page, mode, 'one|two|three|four|five', false, 'f', 'one');
+      const field = await filterVirtualized(page, mode, 'one|two|three|four|five', false, 'f', ['four', 'five']);
 
       await option(page, 'five').click();
 
@@ -329,7 +364,7 @@ test.describe('<Combobox.Item />', () => {
   test.describe('virtualized with explicit index', () => {
     test('selects the highlighted filtered item with the keyboard after filtering', async ({ page, mode }) => {
       const hold = await holdAfterFilter(page);
-      const field = await filterVirtualized(page, mode, 'one|two|three', true, 't', 'one', hold);
+      const field = await filterVirtualized(page, mode, 'one|two|three', true, 't', ['two', 'three'], hold);
 
       await page.keyboard.press('ArrowDown');
       await expect(option(page, 'two')).toHaveAttribute('data-highlighted', '');

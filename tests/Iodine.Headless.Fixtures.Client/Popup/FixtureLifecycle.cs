@@ -141,7 +141,7 @@ public sealed class FixtureLifecycleRoot : ComponentBase, IAsyncDisposable
         await sync;
     }
 
-    private Task RouteAsync(OpenChangeRequest request) => behavior.Store.RequestOpenAsync(request.Open, request.Details);
+    private Task<bool> RouteAsync(OpenChangeRequest request) => behavior.Store.RequestOpenAsync(request.Open, request.Details);
 
     private void OnCommitted()
     {
@@ -270,12 +270,14 @@ public sealed class FixtureLifecyclePopup : PartBase<FixturePopupPopupState>
             ReportOpenComplete = true,
             OpenSelector = "[data-open]",
             UnmountRequests = lifecycle.UnmountRequests,
+            OpenRevision = Store.OpenRevision,
         };
         if (transitions is null)
         {
             transitions = new TransitionsTwin(JSRuntime);
             transitions.StatusChanged += change => _ = InvokeAsync(() => Store.MirrorStatus(change.Status));
             transitions.TransitionCompleted += opened => _ = InvokeAsync(() => Store.CompleteTransitionAsync(opened));
+            transitions.OpenRevision = () => Store.OpenRevision;
         }
 
         if (transitionsHandle is null)

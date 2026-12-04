@@ -6,8 +6,9 @@ import { delayCircuit } from './helpers/circuit';
 // NumberField point 1 (a), the `input-key` and `input-blur` points, fallback run) and for the paste's text after C#'s
 // parse (NUM-EVT-16), on the `number-field-input` fixture, Server then WebAssembly (issue 277, 6b; decision 8 of the M6
 // plan). A consumer onkeydown or onblur that calls PreventPartHandler() runs inside the decision on WebAssembly, so the
-// key does not step and the blur is not the field's; on Server the decision falls back to run, the act happens and the
-// veto lands a round trip late. Figures: the median of 5 fresh renders per delay, Server under 0, 50 and 150 ms one-way,
+// key does not step and the blur is not the field's; on Server the decision falls back to run, and since 2026-12-01 (audit
+// finding F9) C# applies nothing for the report, as Blazor's dispatch brought the veto first. An oninput veto is honoured
+// on WebAssembly and late on Server. Figures: the median of 5 fresh renders per delay, Server under 0, 50 and 150 ms one-way,
 // WebAssembly once, in the page's clock (a capture listener and a mutation observer); each is a test annotation and a
 // `[figure]` log line.
 
@@ -23,17 +24,22 @@ async function gotoInput(page: Page, mode: RenderMode, inputCase: string) {
   return { fixture, input };
 }
 
-test('port: a C# consumer veto of the keydown keeps ArrowUp from stepping on WebAssembly and is late on Server (NUM-KEY-11)', async ({ page, mode }) => {
+// Audit finding F9 (2026-12-01): on Server Blazor's dispatch of the keydown (document, bubble, registered before the module's
+// listener there) and of the blur (document, capture) reaches C# before the module's report on the one circuit, so C#
+// holds the consumer's verdict when the report arrives and applies nothing. Each title ends with an edit the fixture does
+// not veto, whose report follows the vetoed one, so the absence of the step or the commit is read after it was handled.
+test('port: a C# consumer veto of the keydown keeps ArrowUp from stepping (NUM-KEY-11)', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
   const { fixture, input } = await gotoInput(page, mode, 'veto');
 
   await page.keyboard.press('ArrowUp');
 
   await expect(fixture).toHaveAttribute('data-vetoes', '1');
-  await expect(input).toHaveValue(mode === 'wasm' ? '5' : '6');
-  await expect(fixture).toHaveAttribute('data-changes', mode === 'wasm' ? '' : '6/keyboard');
+  await input.fill('8');
+  await expect(fixture).toHaveAttribute('data-changes', '8/input-change');
+  await expect(input).toHaveValue('8');
 });
 
-test('port: a C# consumer veto of the blur keeps it from committing on WebAssembly and is late on Server (NUM-EVT-14)', async ({ page, mode }) => {
+test('port: a C# consumer veto of the blur keeps it from committing (NUM-EVT-14)', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
   const { fixture, input } = await gotoInput(page, mode, 'veto');
   await input.fill('7');
   await expect(fixture).toHaveAttribute('data-changes', '7/input-change');
@@ -41,7 +47,25 @@ test('port: a C# consumer veto of the blur keeps it from committing on WebAssemb
   await input.blur();
 
   await expect(fixture).toHaveAttribute('data-vetoes', '1');
-  await expect(fixture).toHaveAttribute('data-commits', mode === 'wasm' ? '' : '7/input-blur');
+  await input.fill('8');
+  await expect(fixture).toHaveAttribute('data-changes', '7/input-change 8/input-change');
+  await expect(fixture).toHaveAttribute('data-commits', '');
+});
+
+// Audit finding F11 (2026-12-01): React's controlled input puts its text back after a change its consumer vetoed with
+// preventBaseUIHandler(). On WebAssembly the `input-change` decision runs the C# consumer inside the dispatch, and the
+// module put nothing back. On Server the module's report precedes Blazor's dispatch of the same input event, so the veto
+// lands after the edit was applied (ADR 01's consumer-veto row).
+// Red on WebAssembly (the base put nothing back); the Server run pins the late veto of ADR 01's row, so it is coverage there.
+test('port: a C# consumer veto of an edit keeps the text on WebAssembly and is late on Server (F11, NUM-EVT-14)', { tag: '@coverage-server' }, async ({ page, mode }) => {
+  const { fixture, input } = await gotoInput(page, mode, 'veto-input');
+  await page.keyboard.press('End');
+
+  await page.keyboard.type('7');
+
+  await expect(fixture).toHaveAttribute('data-vetoes', '1');
+  await expect(input).toHaveValue(mode === 'wasm' ? '5' : '57');
+  await expect(fixture).toHaveAttribute('data-changes', mode === 'wasm' ? '' : '57/input-change');
 });
 
 const figure = (name: string, times: number[]) => {
@@ -109,18 +133,14 @@ for (const act of ['keydown', 'blur', 'paste'] as const) {
             });
           }
         }, act);
+        // Audit finding F9 (2026-12-01): the veto holds on both modes, so neither the step nor the commit happens; the
+        // figure is the veto's landing.
         if (act === 'keydown') {
           await page.keyboard.press('ArrowUp');
           await expect(fixture).toHaveAttribute('data-vetoes', '1');
-          if (mode === 'server') {
-            await expect(fixture).toHaveAttribute('data-changes', '6/keyboard');
-          }
         } else if (act === 'blur') {
           await input.blur();
           await expect(fixture).toHaveAttribute('data-vetoes', '1');
-          if (mode === 'server') {
-            await expect(fixture).toHaveAttribute('data-commits', '7/input-blur');
-          }
         } else {
           await input.evaluate((element: HTMLInputElement) => {
             element.select();
@@ -130,22 +150,18 @@ for (const act of ['keydown', 'blur', 'paste'] as const) {
           });
           await expect(input).toHaveValue('42');
         }
-        if (act === 'paste' || mode === 'server') {
+        if (act === 'paste') {
           await expect.poll(() => page.evaluate(() => (window as unknown as { actFigure: { act: number } }).actFigure.act)).toBeGreaterThan(0);
         }
         const record = await page.evaluate(() => (window as unknown as { actFigure: { t0: number; veto: number; act: number } }).actFigure);
         if (act !== 'paste') {
           vetoes.push(record.veto - record.t0);
-        }
-        if (act === 'paste' || mode === 'server') {
+        } else {
           acts.push(record.act - record.t0);
         }
       }
 
-      const parts = [
-        ...(act !== 'paste' ? [figure('veto', vetoes)] : []),
-        ...(act === 'paste' || mode === 'server' ? [figure(act === 'paste' ? 'text' : act === 'blur' ? 'commit' : 'step', acts)] : []),
-      ];
+      const parts = act !== 'paste' ? [figure('veto', vetoes)] : [figure('text', acts)];
       const description = `${id} ${mode} ${delay} ms: ${parts.join('; ')}`;
       test.info().annotations.push({ type: 'figure', description });
       console.log(`[figure] ${description}`);

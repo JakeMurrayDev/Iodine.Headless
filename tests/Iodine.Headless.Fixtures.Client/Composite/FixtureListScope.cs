@@ -34,8 +34,8 @@ internal sealed class FixtureListContext
 
     /// <summary>Requests an open change on the popup store, recording whether a key opened it.</summary>
     /// <param name="request">The request.</param>
-    /// <returns>A task that completes when the store has answered.</returns>
-    public Task RequestAsync(OpenChangeRequest request)
+    /// <returns>A task whose result is the store's: whether it applied the request.</returns>
+    public Task<bool> RequestAsync(OpenChangeRequest request)
     {
         if (request.Open)
         {

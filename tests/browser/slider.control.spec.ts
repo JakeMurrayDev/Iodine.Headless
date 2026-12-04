@@ -1,4 +1,4 @@
-import { test, expect, Fixture, fixtureUrl, type Page, type RenderMode } from './helpers';
+import { test, expect, Fixture, fixtureUrl, holdCircuit, type Page, type RenderMode } from './helpers';
 import type { CDPSession, Locator } from '@playwright/test';
 
 // SLD §6.2 (docs/components/slider.md): the Control's pointer and touch gestures, the thumb's grab offset, stacking and
@@ -234,6 +234,45 @@ test.describe('<Slider.Control />', () => {
       await expect(control).not.toHaveAttribute('data-dragging');
     });
 
+    // SLD-EDGE-15, SLD-PTR-17, SLD-PTR-23 (2026-12-02, untested citations): Base UI's title as it fires it. The touch
+    // phase is the browser's (CDP), the second gesture the synthetic pointer events Base UI dispatches, since a real
+    // mouse or pen cannot send pointercancel.
+    for (const pointerType of ['mouse', 'pen'] as const) {
+      test(`ends a cancelled ${pointerType} drag after disabling and re-enabling during a touch drag`, { tag: '@coverage' }, async ({ page, mode }) => {
+        const fixture = await open(page, mode, 'slider-disabled', { value: '20' });
+        const root = fixture.getByTestId('root');
+        const control = fixture.getByTestId('control');
+        const box = await origin(fixture);
+        const cdp = await touchSession(page);
+        await touch(cdp, 'touchStart', [{ x: box.x + 40, y: box.y + 5 }]);
+        await expect(fixture).toHaveAttribute('data-changes', '40:track-press:0');
+        await pressControl(fixture.getByTestId('toggle-disabled'));
+        await expect(root).toHaveAttribute('data-disabled', '');
+        await touch(cdp, 'touchCancel', []);
+        await pressControl(fixture.getByTestId('toggle-disabled'));
+        await expect(root).not.toHaveAttribute('data-disabled');
+
+        const dispatch = (target: 'control' | 'body' | 'elsewhere', type: string, init: { button?: number; buttons?: number; clientX?: number }) =>
+          control.evaluate((element, args) => {
+            const node = args.target === 'control' ? element : args.target === 'body' ? document.body : document.querySelector('[data-testid="elsewhere"]')!;
+            node.dispatchEvent(new PointerEvent(args.type, { bubbles: true, cancelable: true, composed: true, pointerId: 7, pointerType: args.pointerType, clientY: args.y, ...args.init }));
+          }, { target, type, init, pointerType, y: box.y + 5 });
+        await dispatch('control', 'pointerdown', { button: 0, buttons: 1, clientX: box.x + 50 });
+        await dispatch('body', 'pointermove', { buttons: 1, clientX: box.x + 70 });
+        await dispatch('body', 'pointercancel', {});
+
+        await expect(fixture).toHaveAttribute('data-commits', '70:drag');
+        await expect(control).not.toHaveAttribute('data-dragging');
+
+        const elsewhere = (await fixture.getByTestId('elsewhere').boundingBox())!;
+        await dispatch('elsewhere', 'pointermove', { buttons: 1, clientX: elsewhere.x + 90 });
+        await dispatch('elsewhere', 'pointerup', { buttons: 0, clientX: elsewhere.x + 90 });
+        await settle(fixture);
+        await expect(fixture).toHaveAttribute('data-changes', '40:track-press:0 50:track-press:0 70:drag:0');
+        await expect(fixture).toHaveAttribute('data-commits', '70:drag');
+      });
+    }
+
     // SLD-EDGE-15, SLD-PTR-17, SLD-PTR-23, SLD-PTR-11. Base UI ends the mouse drag with a pointercancel, which a real
     // mouse cannot send; the release ends it here.
     test('port: ends a mouse drag after disabling and re-enabling during a touch drag', async ({ page, mode }) => {
@@ -325,6 +364,55 @@ test.describe('<Slider.Control />', () => {
     await page.mouse.up();
     await expect(fixture).toHaveAttribute('data-commits', '[10,20,80]:drag');
     expect(await lastChange(fixture)).toBe('[10,20,80]:drag:2');
+  });
+
+  // F2 of the slider audit (2026-12-01), SLD-PTR-19: Base UI re-reads the live values for the collision algorithm on every
+  // render (`useValueAsRef(values)`), so a move after the controlled range grew keeps the grown values. The settle is ADR 01's
+  // row for `update`-carried values (a controlled Value reaches the module a round trip later on Server), not the defect:
+  // the defect is the move's baseline once the module has the grown values.
+  test('port: a move after the controlled range grew mid-drag keeps the grown values', async ({ page, mode }) => {
+    const fixture = await open(page, mode, 'slider-controlled', { values: '10,20', follow: '1' });
+    const box = await origin(fixture);
+    await page.mouse.move(box.x + 20, box.y + 5);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 40, box.y + 5);
+    await expect(fixture).toHaveAttribute('data-changes', '[10,40]:drag:1');
+
+    await pressControl(fixture.getByTestId('grow'));
+    await expect(fixture.getByRole('slider')).toHaveCount(3);
+    await settle(fixture);
+    await page.mouse.move(box.x + 25, box.y + 5);
+    await expect.poll(() => lastChange(fixture)).toBe('[10,25,30]:drag:1');
+    await page.mouse.up();
+    await expect(fixture).toHaveAttribute('data-commits', '[10,25,30]:drag');
+    await expect(fixture.getByRole('slider')).toHaveCount(3);
+  });
+
+  // F3 of the slider audit, SLD-PTR-17, SLD-EDGE-15: on Server a move and a release the module sends before the render that
+  // disables the slider reaches it arrive at C# after the disable. Base UI's disable effect stops listening, so nothing
+  // changes and nothing is committed after a disable. The hold keeps the disabling render (and all after it) from the page.
+  test('port: a move and a release sent before the disabling render reached the page change and commit nothing', async ({ page, mode }) => {
+    test.skip(mode !== 'server', 'Only the Server circuit can be held.');
+    const hold = await holdCircuit(page, { from: (text) => text.includes('RenderBatch') });
+    const fixture = await open(page, mode, 'slider-disabled', { value: '0' });
+    const input = fixture.getByRole('slider');
+    const box = await origin(fixture);
+    await page.mouse.move(box.x + 21, box.y + 5);
+    await page.mouse.down();
+    await expect(fixture).toHaveAttribute('data-changes', '21:track-press:0');
+    await settle(fixture);
+
+    hold.arm();
+    await pressControl(fixture.getByTestId('toggle-disabled'));
+    await page.mouse.move(box.x + 30, box.y + 5);
+    await page.mouse.up();
+    await hold.release();
+
+    await expect(fixture.getByTestId('root')).toHaveAttribute('data-disabled', '');
+    await settle(fixture);
+    await expect(fixture).toHaveAttribute('data-changes', '21:track-press:0');
+    await expect(fixture).toHaveAttribute('data-commits', '');
+    await expect(input).toHaveAttribute('aria-valuenow', '21');
   });
 
   // SLD-STA-08, SLD-PTR-08, SLD-PTR-11.
@@ -1015,6 +1103,42 @@ test.describe('<Slider.Control /> (slider-config)', () => {
     await expect(fixture.getByRole('slider')).toHaveCount(0);
     await settle(fixture);
     expect(errors).toEqual([]);
+  });
+
+  // F4 of the slider audit (2026-12-01), SLD-STR-02, SLD-DOM-09: the input may be any descendant of the thumb element, so a
+  // render function that wraps the content in an inner element still has the thumb element positioned, and the inner
+  // element keeps its own style.
+  test('port: positions the thumb element when a render function wraps the input in an inner element', async ({ page, mode }) => {
+    const fixture = await open(page, mode, 'slider-config', { value: '50', wrap: '1' });
+    const thumb = fixture.getByTestId('thumb-0');
+    const knob = fixture.getByTestId('knob-0');
+    await fixture.getByRole('slider').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(fixture).toHaveAttribute('data-changes', '51:keyboard:0');
+
+    await expect(thumb).toHaveCSS('inset-inline-start', '51px');
+    expect(await inlineStyle(thumb, 'inset-inline-start')).toBe('51%');
+    expect(await inlineStyle(knob, 'position')).toBe('');
+    expect(await inlineStyle(knob, 'display')).toBe('block');
+  });
+
+  // F8 of the slider audit, SLD-API-28, SLD-EVT-09: the Control's consumer `onpointerdown` receives the press as Blazor's
+  // own dispatch builds it, on WebAssembly too, where the `press` decision runs the handler inside the dispatch. On Server
+  // Blazor's dispatch runs it, as before the fix (the defect is WebAssembly's): a coverage run there.
+  test('port: the Control\'s consumer onpointerdown receives the coordinates and the button of the press', { tag: '@coverage-server' }, async ({ page, mode }) => {
+    const fixture = await open(page, mode, 'slider-config', { value: '0', pointerdown: '1' });
+    const box = await origin(fixture);
+    // Whole pixels, so the recorded coordinates are exact.
+    const x = Math.round(box.x + 60);
+    const y = Math.round(box.y + 5);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.up({ button: 'right' });
+    await expect(fixture).toHaveAttribute('data-changes', `${Math.round(x - box.x)}:track-press:0`);
+    await settle(fixture);
+    await expect(fixture).toHaveAttribute('data-pointer-downs', `${x}:${y}:0:mouse ${x}:${y}:2:mouse`);
   });
 
   // SLD-PTR-12. A real touch's target is an element, never a text node, so the touchstart is dispatched on the text node.

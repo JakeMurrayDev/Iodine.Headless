@@ -51,6 +51,7 @@ public sealed class DrawerTwinContractTests
             AncestorPopups = [2, 3],
             HasNestedDrawer = true,
             Ending = true,
+            OutsideViewport = true,
             Disabled = true,
             SessionToken = "iodine-session-3",
             PopupId = "base-ui-9",
@@ -72,7 +73,7 @@ public sealed class DrawerTwinContractTests
 
         JSRuntimeInvocation update = Assert.Single(handle.Invocations["update"]);
         Assert.Equal(
-            """{"role":"viewport","open":true,"mounted":true,"nested":true,"nestedOpenDrawerCount":2,"swipeDirection":"right","answeredDismiss":3,"snapPoints":[0.5,"200px"],"activeSnapPoint":"200px","snapToSequentialPoints":true,"answeredSnap":4,"canceledSnap":2,"provider":"iodine-drawer-provider-7","frontmostHeight":240.5,"hasParent":true,"ancestorPopups":[2,3],"hasNestedDrawer":true,"ending":true,"disabled":true,"sessionToken":"iodine-session-3","popupId":"base-ui-9","answeredOpen":5,"keyboard":true,"modal":true,"nestedOpenDialogCount":1,"popup":0,"backdrop":1}""",
+            """{"role":"viewport","open":true,"mounted":true,"nested":true,"nestedOpenDrawerCount":2,"swipeDirection":"right","answeredDismiss":3,"snapPoints":[0.5,"200px"],"activeSnapPoint":"200px","snapToSequentialPoints":true,"answeredSnap":4,"canceledSnap":2,"provider":"iodine-drawer-provider-7","frontmostHeight":240.5,"hasParent":true,"ancestorPopups":[2,3],"hasNestedDrawer":true,"ending":true,"outsideViewport":true,"disabled":true,"sessionToken":"iodine-session-3","popupId":"base-ui-9","answeredOpen":5,"keyboard":true,"modal":true,"nestedOpenDialogCount":1,"popup":0,"backdrop":1}""",
             update.Arguments[0]);
     }
 

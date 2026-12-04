@@ -1,5 +1,5 @@
 import { type Locator, type Route } from '@playwright/test';
-import { delayCircuit, expect, Fixture, fixtureUrl, holdCircuit, isScrollLocked, pointOf, test, testWithTouch, throttleCpu, touchDrag, type Page, type RenderMode } from './helpers';
+import { delayCircuit, expect, Fixture, fixtureUrl, focusWhenExpanded, holdCircuit, isScrollLocked, pointOf, pressWhenOpened, pressWhenShown, readDiagnostics, stallModule, test, testWithTouch, throttleCpu, touchDrag, type Page, type RenderMode } from './helpers';
 import { finishSwitchTransitions, recordSwitchTransitions, switchTransitions } from './helpers/switchTransitions';
 import { detachedTriggersConformanceTests } from './suites/detachedTriggersConformanceTests';
 import { popupConformanceTests } from './suites/popupConformanceTests';
@@ -7,6 +7,7 @@ import { gotoPopupFixture, openChangeCompletes, openChanges, pressControl, recor
 import { popupFocusPropsTests } from './suites/popupFocusPropsTests';
 import { positionerConformanceTests } from './suites/positioner-conformance';
 import { viewportConformanceTests } from './suites/viewportConformanceTests';
+import { expectEscapeTwiceClosesBoth } from './suites/nestedEscape';
 
 // Touch titles: Playwright taps only in a context made with `hasTouch`, and the worker's shared context is not, so each
 // touch title opens its own (on `wasm` it downloads the runtime again).
@@ -56,6 +57,40 @@ positionerConformanceTests({
 // The first run of popupFocusPropsTests (track 1 wrote it for the families): PopoverPopup.test.tsx's config.
 popupFocusPropsTests({
   fixture: 'popover-focus',
+});
+
+// PSH-FOC-02/03's port notes of 2026-12-01 (the Dialog audit's F2): a popup the open creates calls InitialFocusResolver at
+// its first after-render, when the popup's children and their `@ref` fields exist, as Base UI calls the function after the
+// open's commit (FloatingFocusManager.tsx:680-725); the value form holds what the page passed when it rendered the popup.
+test.describe('<Popover.Popup /> initial focus on an element the popup renders', () => {
+  test('port: a resolver returning an element the popup renders focuses it on the first and on a later open', async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'popover-focus', { popupInputs: true, initialFocus: 'fn-element' });
+    const trigger = page.getByRole('button', { name: 'Open', exact: true });
+    const inside2 = page.getByTestId('inside-2');
+    const close = page.getByText('Close', { exact: true });
+
+    await trigger.click();
+    await expect(inside2).toBeFocused();
+    await close.click();
+    await expect(close).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+
+    await trigger.click();
+    await expect(inside2).toBeFocused();
+    await settle(fixture);
+    expect((await fixture.getAttribute('data-initial-focus-calls'))?.split(' ')).toEqual(['mouse', 'mouse']);
+  });
+
+  test('port: an InitialFocus value naming an element the popup renders is not captured yet: the default target takes focus and a development warning names InitialFocusResolver', async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'popover-focus', { popupInputs: true, initialFocus: 'value-ref' });
+
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    await expect(page.getByTestId('inside-1')).toBeFocused();
+    await settle(fixture);
+
+    const warnings = (await readDiagnostics(page, mode, fixture)).filter((d) => d.message.includes('`InitialFocus` names an element that was not rendered yet'));
+    expect(warnings.map((d) => d.message)).toEqual([expect.stringContaining('`InitialFocusResolver`')]);
+  });
 });
 
 // POP-KEY-12 (PopoverPopup.tsx:95-99), PopoverPopup.test.tsx's two titles verbatim on `toolbar-popover` with `inside`: the
@@ -280,6 +315,45 @@ test.describe('attach order', () => {
 // POP-DOM-29 (TRN-DOM-05; ADR 04 Amendments 2026-10-28): from the handover on, the transitions module writes
 // `transition: none` on the popup's starting frame and drops it with data-starting-style. Witnessed by a mutation record
 // on a reopen, after the handle attached and C#'s style froze.
+// The review of 2026-12-03 (ADR 04 Amendments 2026-12-03): the `transitions` module read the popup's open state from
+// `[data-open]`, which a consumer's `data-open` overrides (RND-DOM-10): the closed popup read as open, its exit never ran,
+// and it never unmounted. The module reads a marker only the part writes.
+test.describe('<Popover.Popup /> with a consumer data-open', () => {
+  test('port: a popup whose consumer passes data-open unmounts once closed', async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'popover-root', { consumerOpen: true });
+    await page.getByTestId('trigger').click();
+    await expect(page.getByTestId('popover-popup')).toBeVisible();
+
+    await page.keyboard.press('Escape');
+
+    await expect(fixture).toHaveAttribute('data-open-changes', 'true:trigger-press false:escape-key');
+    await expect(page.getByTestId('popover-popup')).toHaveCount(0);
+    await expect(fixture).toHaveAttribute('data-open-change-completes', 'true false');
+  });
+});
+
+test.describe('<Popover.Popup /> a close ahead of the open\'s completion', () => {
+  // PR 502's CI (2026-12-04): the title above failed on Server 3 of 40 under load, and with no consumer data-open too. Its
+  // Escape reached C# before the transitions handle's completion of the open (the handle attaches a round trip after the
+  // open's batch), so C# dropped the completion as one of an open state the popup had left, and onOpenChangeComplete(true)
+  // never came. Base UI completes the open in its commit when nothing animates, before any Escape. At 150 ms one way the
+  // Escape always overtakes the completion.
+  test('port: an Escape that reaches C# before the open\'s completion still completes the open first, under circuit latency on Server @coverage-wasm', async ({ page, mode }) => {
+    if (mode === 'server') {
+      await delayCircuit(page, 150);
+    }
+    const fixture = await gotoPopupFixture(page, mode, 'popover-root');
+    await page.getByTestId('trigger').click();
+    await expect(page.getByTestId('popover-popup')).toBeVisible();
+
+    await page.keyboard.press('Escape');
+
+    await expect(fixture).toHaveAttribute('data-open-changes', 'true:trigger-press false:escape-key');
+    await expect(page.getByTestId('popover-popup')).toHaveCount(0);
+    await expect(fixture).toHaveAttribute('data-open-change-completes', 'true false');
+  });
+});
+
 test.describe('<Popover.Popup /> starting frame', () => {
   test('port: a reopened popup carries transition: none with data-starting-style and drops both on the clearing frame', async ({ page, mode }) => {
     await gotoPopupFixture(page, mode, 'popover-conformance');
@@ -522,6 +596,20 @@ test.describe('<Popover.Trigger /> hover', () => {
 
     await expect(trigger).toHaveAttribute('data-popup-open');
     await expect(trigger).not.toHaveAttribute('data-pressed');
+  });
+
+  // Audit 2026-12-01 (popover-tooltip F8): POP-DOM-01, POP-PTR-04 (popover.md §16 item 8: the title is historical; it
+  // asserts that `data-popup-open` is present). With `delay=0` the hover opens on the entry, and Base UI's `trigger.click()`
+  // is a click with no press before it, inside the patient-click window, so the popover sticks.
+  test('should not have the data-popup-open and data-pressed attributes when open by click when `openOnHover=true` and `delay=0`', { tag: '@coverage' }, async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'popover-hover', { delay: 0 });
+    const trigger = page.getByTestId('trigger-1');
+
+    await trigger.hover();
+    await trigger.evaluate((element) => (element as HTMLElement).click());
+    await settle(fixture);
+
+    await expect(trigger).toHaveAttribute('data-popup-open');
   });
 
   test('should toggle closed with Enter or Space when rendering a <div>', async ({ page, mode }) => {
@@ -785,14 +873,8 @@ test.describe('<Popover.Trigger /> hover', () => {
 
 
 // A click on the page itself (Base UI's `document.body`): the viewport's bottom-right corner, which the fixtures leave empty.
-// Outside press arms with the Positioner's floating handle, which comes after the open's render on both modes (ADR 01's row
-// of 2026-11-24, "no outside dismissal before the floating attach"; issue 268). Issue 423: under load on WebAssembly a press
-// 5–10 ms after the reopened popup showed came before the attach (13–31 ms) and dismissed nothing. A title that presses
-// outside waits for the `opens`-th Positioner's attach, counted by the fixture (issue 392's barrier).
-async function positionerAttached(fixture: Locator, opens = 1): Promise<void> {
-  await expect(fixture).toHaveAttribute('data-positioner-attaches', String(opens));
-}
-
+// A press before the Positioner's floating handle attaches is judged at the attach (FLT-DIS-01's note of 2026-12-01), so the
+// titles press as soon as the popup shows; issue 423's wait for the attach (700696e1) is withdrawn.
 async function clickEmptyPage(page: Page): Promise<void> {
   const { width, height } = page.viewportSize()!;
   const point = [width - 4, height - 4] as const;
@@ -853,18 +935,16 @@ for (const [variant, name] of [['contained', 'contained triggers'], ['detached',
     });
 
     test('rewires dismiss interactions after closing and reopening', async ({ page, mode }) => {
-      const fixture = await goto(page, mode, { modal: false, inside: 'close' });
+      await goto(page, mode, { modal: false, inside: 'close' });
       const trigger = page.getByTestId('trigger');
 
       await trigger.click();
       await expect(page.getByRole('dialog')).toBeVisible();
-      await positionerAttached(fixture, 1);
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
 
       await trigger.click();
       await expect(page.getByRole('dialog')).toBeVisible();
-      await positionerAttached(fixture, 2);
       await clickEmptyPage(page);
       await expect(page.getByRole('dialog')).toHaveCount(0);
     });
@@ -882,7 +962,6 @@ for (const [variant, name] of [['contained', 'contained triggers'], ['detached',
       test('uses intentional outside press with user backdrop (mouse): closes on click, not on mousedown', async ({ page, mode }) => {
         const fixture = await goto(page, mode, { defaultOpen: true, backdrop: true });
         await expect(page.getByRole('dialog')).toBeVisible();
-        await positionerAttached(fixture);
 
         const release = await pressBackdropCorner(page, page.getByTestId('backdrop'));
         await settle(fixture);
@@ -897,7 +976,6 @@ for (const [variant, name] of [['contained', 'contained triggers'], ['detached',
       test('uses intentional outside press with internal backdrop (modal=true): closes on click, not on mousedown', async ({ page, mode }) => {
         const fixture = await goto(page, mode, { defaultOpen: true, modal: true });
         await expect(page.getByTestId('popover-popup')).toBeVisible();
-        await positionerAttached(fixture);
         // Base UI's document.querySelector('[role="presentation"]'): the backdrop, before the positioner (which has the role too).
         const internalBackdrop = page.locator('[role="presentation"]').first();
 
@@ -914,7 +992,6 @@ for (const [variant, name] of [['contained', 'contained triggers'], ['detached',
       test('closing via outside press: works when clicking another element inside the same shadow root', async ({ page, mode }) => {
         const fixture = await goto(page, mode, { defaultOpen: true, container: 'shadow' });
         await expect(page.getByRole('dialog')).toBeVisible();
-        await positionerAttached(fixture);
         // Base UI renders its own outside button into the shadow root; Blazor renders into the document, so the spec adds it.
         // Base UI's fireEvent.click moves no focus, so the button's mousedown keeps focus where it is: a real press that
         // moved focus out of the popup would close it with focus-out first (and, on Server, twice: gap 14 below).
@@ -935,7 +1012,6 @@ for (const [variant, name] of [['contained', 'contained triggers'], ['detached',
       test('closing via outside press: works when clicking outside the shadow root', async ({ page, mode }) => {
         const fixture = await goto(page, mode, { defaultOpen: true, container: 'shadow' });
         await expect(page.getByRole('dialog')).toBeVisible();
-        await positionerAttached(fixture);
 
         await clickEmptyPage(page);
 
@@ -950,7 +1026,6 @@ for (const [variant, name] of [['contained', 'contained triggers'], ['detached',
       test('port: a Close part inside an open shadow-root portal runs its C# click handler (issue 146)', { tag: '@coverage' }, async ({ page, mode }) => {
         const fixture = await goto(page, mode, { defaultOpen: true, container: 'shadow', inside: 'close' });
         await expect(page.getByRole('dialog')).toBeVisible();
-        await positionerAttached(fixture);
 
         await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
 
@@ -959,9 +1034,8 @@ for (const [variant, name] of [['contained', 'contained triggers'], ['detached',
       });
 
       test('port: a consumer @onclick inside an open shadow-root portal runs (issue 146)', { tag: '@coverage' }, async ({ page, mode }) => {
-        const fixture = await goto(page, mode, { defaultOpen: true, container: 'shadow', inside: 'hide' });
+        await goto(page, mode, { defaultOpen: true, container: 'shadow', inside: 'hide' });
         await expect(page.getByRole('dialog')).toBeVisible();
-        await positionerAttached(fixture);
 
         await page.getByTestId('hide-button').click();
 
@@ -1319,6 +1393,78 @@ test.describe('<Popover.Popup /> before the floating attach', () => {
 
     await expect(page.getByTestId('popover-popup')).toBeVisible();
     expect(await openChanges(fixture)).toEqual(['true:trigger-press']);
+  });
+
+  // FLT-DIS-01, FLT-DIS-08 (audit 2026-12-01, popup-floating F1 and popover-tooltip F5): Base UI arms the dismissal in the
+  // open's commit; the session records a press made before the floating handle attaches and judges it at the attach (ADR
+  // 01's row of 2026-11-24, withdrawn 2026-12-01). The press comes the moment the popup shows, before any attach on both
+  // modes.
+  test('port: a press outside a non-modal popover as it shows closes it with outside-press', async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'popover-root', { outside: 'after' });
+
+    const pressed = pressWhenShown(page, '[data-testid="popover-popup"]', '[data-testid="outside"]');
+    await page.getByTestId('trigger').click();
+    await pressed;
+
+    await expect(page.getByTestId('popover-popup')).toHaveCount(0);
+    expect(await openChanges(fixture)).toEqual(['true:trigger-press', 'false:outside-press']);
+  });
+
+  // A user who clicks away before the popover appears: Base UI's popup shows in the trigger press's commit, so the next
+  // press is outside an open popup. On Server the open's relay reaches the session a round trip after the trigger press;
+  // the session records a press made while that press's open is pending and judges it once the popup attaches. On
+  // WebAssembly the open commits inside the trigger press, and the dispatched press above covers the window after it.
+  test('port: a press outside right after the trigger press closes the popover with outside-press once it opens, under circuit latency on Server', async ({ page, mode }) => {
+    test.skip(mode !== 'server', 'circuit latency exists on Server only; the title above presses before the attach on both modes');
+    await delayCircuit(page, 50);
+    const fixture = await gotoPopupFixture(page, mode, 'popover-root', { outside: 'after' });
+
+    await page.getByTestId('trigger').click();
+    await page.getByTestId('outside').click();
+
+    await expect(fixture).toHaveAttribute('data-open-changes', 'true:trigger-press false:outside-press');
+    await expect(page.getByTestId('popover-popup')).toHaveCount(0);
+  });
+});
+
+// FLT-FOC-06, FLT-FOC-11 (the review of 2026-12-03; ADR 04 Amendments 2026-12-03). Base UI's focus manager listens on the
+// anchor and queues the initial focus in the open's commit, and a close commits before the initial focus's frame.
+test.describe('<Popover.Popup /> before its focus manager acts', () => {
+  // Item 3: with js/focus-manager.js held, the focus manager attaches late on both modes; a focus move out of the trigger
+  // in the open's batch met no listener, and the attach's initial focus pulled the focus back into a popover left open.
+  test('port: a focus move out of the trigger before the focus manager attaches closes the popover with focus-out and leaves the focus there', async ({ page, mode }) => {
+    const stalled = await stallModule(page, 'focus-manager');
+    const fixture = await gotoPopupFixture(page, mode, 'popover-focus', { popupInputs: true });
+    const moved = focusWhenExpanded(page, '[data-fixture="popover-focus"] [aria-haspopup]', '[data-testid="outside-target"]');
+
+    await page.getByRole('button', { name: 'Open' }).click();
+    await moved;
+    await expect.poll(stalled.hits).toBeGreaterThan(0);
+    await stalled.release();
+
+    await expect(page.getByTestId('popup')).toHaveCount(0);
+    await expect(page.getByTestId('outside-target')).toBeFocused();
+    await settle(fixture);
+    expect(await openChanges(fixture)).toEqual(['true:trigger-press', 'false:focus-out']);
+  });
+
+  // Item 1: a press on a focusable control outside a kept-mounted popover in the open's batch, before the initial focus's
+  // frame. The dismissal's close is in flight at that frame on Server (150 ms one way); Base UI's commits before it, the
+  // initial focus skips the closed popup and an outside press returns no focus while the pressed control has it.
+  test('port: a press on an outside control before the initial focus\'s frame keeps the focus on it as the popover closes', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    if (mode === 'server') {
+      await delayCircuit(page, 150);
+    }
+    const fixture = await gotoPopupFixture(page, mode, 'popover-focus', { popupInputs: true, keepMounted: true });
+    const pressed = pressWhenOpened(page, '[data-testid="popup"]', '[data-testid="outside-target"]');
+
+    await page.getByRole('button', { name: 'Open' }).click();
+    await pressed;
+
+    await expect(fixture).toHaveAttribute('data-open-changes', /^true:trigger-press false:/);
+    await expect(page.getByTestId('popup')).not.toHaveAttribute('data-open');
+    await settle(fixture);
+    await expect(page.getByTestId('outside-target')).toBeFocused();
   });
 });
 
@@ -2327,3 +2473,54 @@ for (const [variant, name] of [['contained', 'contained triggers'], ['detached',
     });
   });
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The effective open state (ADR 04 Amendments 2026-12-01; audit 2026-12-01, composite F1): on Server a press's request
+// reaches C# a round trip before its commit comes back. Base UI's next press reads the state the first press set
+// (useClick.ts:94-122), so a double click inside the round trip toggles twice.
+// ---------------------------------------------------------------------------------------------------------------------
+
+// On WebAssembly each press is decided inside its click, so the base toggles twice as well: those runs are coverage
+// (ADR 11 Amendments 2026-12-01, `@coverage-wasm`).
+test.describe('<Popover.Trigger /> presses inside the round trip', () => {
+  test('port: a double click on the trigger of a closed popover opens and closes it, under circuit latency on Server', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    if (mode === 'server') {
+      await delayCircuit(page, 150);
+    }
+    const fixture = await gotoPopupFixture(page, mode, 'popover-root', {});
+    const trigger = page.getByTestId('trigger');
+
+    await trigger.dblclick();
+    await settle(fixture);
+
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(await openChanges(fixture)).toEqual(['true:trigger-press', 'false:trigger-press']);
+  });
+
+  test('port: a double click on the trigger of an open popover closes and reopens it, under circuit latency on Server', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    if (mode === 'server') {
+      await delayCircuit(page, 150);
+    }
+    const fixture = await gotoPopupFixture(page, mode, 'popover-root', {});
+    const trigger = page.getByTestId('trigger');
+    await trigger.click();
+    await expect(page.getByTestId('popover-popup')).toBeVisible();
+    await settle(fixture);
+
+    await trigger.dblclick();
+    await settle(fixture);
+
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(await openChanges(fixture)).toEqual(['true:trigger-press', 'false:trigger-press', 'true:trigger-press']);
+  });
+});
+
+// DLG-KEY-04, FLT-KEY-02 (2026-12-02; ADR 04 Amendments 2026-12-02): Escape pressed twice in a row closes the nested popup,
+// then its parent. On Server the second Escape comes inside the round trip of the first one's close: the parent's
+// dismissal must not wait for C# to stop counting the nested popup (suites/nestedEscape.ts). WebAssembly closes the nested
+// popup inside the first keydown, so its run guards the same flow (`@coverage-wasm`).
+test.describe('Escape twice over a nested popup', () => {
+  test('port: Escape pressed twice, 20 ms apart, closes the popover nested in a dialog and then the dialog (75 ms one way on Server)', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    await expectEscapeTwiceClosesBoth(page, mode, 'dialog', 'popover');
+  });
+});

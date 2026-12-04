@@ -62,6 +62,7 @@ internal sealed class ListNavigationBehavior : IDisposable
     private bool keepOpenOnCrossOrientationKey;
     private int? cols;
     private int? itemCount;
+    private bool mountsWhileClosed;
     private int typeaheadResetMs;
     private string? typeaheadSkip;
     private IReadOnlyList<string?>? typeaheadLabels;
@@ -211,6 +212,13 @@ internal sealed class ListNavigationBehavior : IDisposable
     /// <summary>Gets or sets the number of items of a windowed list, of which only some are rendered.</summary>
     /// <value>The count, or <see langword="null"/>, the default, for the registered items.</value>
     public int? ItemCount { get => itemCount; set => Set(ref itemCount, value); }
+
+    /// <summary>Gets or sets a value indicating whether the list's floating element mounts while the list is closed.</summary>
+    /// <value>
+    /// <see langword="true"/> for a list mounted while closed, as Select's trigger focus mounts its list, so the module holds
+    /// the typeahead keys pressed on the closed reference until the list attaches; the default is <see langword="false"/>.
+    /// </value>
+    public bool MountsWhileClosed { get => mountsWhileClosed; set => Set(ref mountsWhileClosed, value); }
 
     /// <summary>Gets or sets the element a nested list returns the focus to when its close key closes it.</summary>
     /// <value>The element, such as the parent menu's input; or <see langword="null"/>, the default, for the reference.</value>
@@ -538,6 +546,7 @@ internal sealed class ListNavigationBehavior : IDisposable
         Typeahead = typeahead ? new CompositeTypeaheadOptions { ResetMs = typeaheadResetMs, Skip = typeaheadSkip, Labels = typeaheadLabels } : null,
         Cols = cols,
         ItemCount = itemCount,
+        MountsWhileClosed = mountsWhileClosed,
     };
 
     private async Task ObserveAsync(Task task)

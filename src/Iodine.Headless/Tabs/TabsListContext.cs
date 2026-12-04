@@ -1,4 +1,5 @@
 using Iodine.Headless.Interop;
+using Iodine.Headless.Utilities;
 using Microsoft.AspNetCore.Components;
 
 namespace Iodine.Headless;
@@ -10,8 +11,10 @@ namespace Iodine.Headless;
 /// <summary>The registry a tab list shares with the tabs and indicators rendered inside it.</summary>
 internal sealed class TabsListContext
 {
-    private readonly List<TabsTabEntry> tabs = [];
+    private readonly RegistrationOrder<TabsTabEntry> tabs = new();
     private readonly Action handlersChanged;
+    private Dictionary<string, TabsTabEntry>? byId;
+    private long lookupSlots;
 
     /// <summary>Initializes a new instance of the <see cref="TabsListContext"/> class.</summary>
     /// <param name="handlersChanged">Called when a tab gained or lost a consumer click or focus handler.</param>
@@ -26,9 +29,9 @@ internal sealed class TabsListContext
     {
         get
         {
-            for (int i = 0; i < tabs.Count; i++)
+            foreach (TabsTabEntry tab in tabs)
             {
-                if (tabs[i].HasConsumerClick)
+                if (tab.HasConsumerClick)
                 {
                     return true;
                 }
@@ -44,9 +47,9 @@ internal sealed class TabsListContext
     {
         get
         {
-            for (int i = 0; i < tabs.Count; i++)
+            foreach (TabsTabEntry tab in tabs)
             {
-                if (tabs[i].HasConsumerFocus)
+                if (tab.HasConsumerFocus)
                 {
                     return true;
                 }
@@ -55,6 +58,17 @@ internal sealed class TabsListContext
             return false;
         }
     }
+
+    // A deterministic measure of the registry's bookkeeping, which TabsRegistryScalingTests reads instead of a wall time
+    // (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the tab registry's bookkeeping has touched since the context was created.</summary>
+    /// <value>One per membership test, registration and removal, plus every slot a compaction passes over.</value>
+    internal long RegistrySlots => tabs.TouchedSlots;
+
+    // The same measure for the lookups by element id, which TabsReportScalingTests reads.
+    /// <summary>Gets the number of registered tabs the lookups by element id have read since the context was created.</summary>
+    /// <value>One per registered tab a lookup compares or a report's index reads, and one per reported item a report joins.</value>
+    internal long LookupSlots => lookupSlots;
 
     /// <summary>Throws the error of a tab or indicator rendered outside a tab list.</summary>
     /// <param name="context">The cascaded context, or <see langword="null"/>.</param>
@@ -91,6 +105,37 @@ internal sealed class TabsListContext
     /// <summary>Records that a registered tab gained or lost a consumer click or focus handler.</summary>
     public void HandlersChanged() => handlersChanged();
 
+    // TAB-STA-04, ADR 16 (the Tabs List's report, 2026-12-03): a report joined each reported item to its tab with a scan of
+    // the registry, O(n²) per report; the registry is indexed by element id once per report, the first registered tab of an
+    // id first, as the scan found it, and the index is emptied after, so it holds no disposed tab.
+    /// <summary>Adds the tab of each reported item, in the report's order, to a list.</summary>
+    /// <param name="items">The items the composite module reported, in document order.</param>
+    /// <param name="found">The list that receives the tabs; an item whose id names no registered tab adds nothing.</param>
+    public void FindAll(IReadOnlyList<CompositeItemBehavior> items, List<TabsTabEntry> found)
+    {
+        Dictionary<string, TabsTabEntry> index = byId ??= new(StringComparer.Ordinal);
+        foreach (TabsTabEntry tab in tabs)
+        {
+            lookupSlots++;
+            string id = tab.ElementId;
+            if (id.Length > 0)
+            {
+                index.TryAdd(id, tab);
+            }
+        }
+
+        for (int i = 0; i < items.Count; i++)
+        {
+            lookupSlots++;
+            if (items[i].Registration.Id is { Length: > 0 } id && index.TryGetValue(id, out TabsTabEntry? tab))
+            {
+                found.Add(tab);
+            }
+        }
+
+        index.Clear();
+    }
+
     /// <summary>Finds the tab whose element has the given id.</summary>
     /// <param name="id">The element id, or <see langword="null"/>.</param>
     /// <returns>The tab's entry, or <see langword="null"/>.</returns>
@@ -101,11 +146,12 @@ internal sealed class TabsListContext
             return null;
         }
 
-        for (int i = 0; i < tabs.Count; i++)
+        foreach (TabsTabEntry tab in tabs)
         {
-            if (string.Equals(tabs[i].ElementId, id, StringComparison.Ordinal))
+            lookupSlots++;
+            if (string.Equals(tab.ElementId, id, StringComparison.Ordinal))
             {
-                return tabs[i];
+                return tab;
             }
         }
 
@@ -127,7 +173,7 @@ internal sealed class TabsListContext
 
 // The List reaches a generic Tab through this entry: the activation the module reports names the Tab by its element id.
 /// <summary>A tab as its list's registry sees it, independent of the type of its value.</summary>
-internal abstract class TabsTabEntry
+internal abstract class TabsTabEntry : IRegistrationSlot
 {
     /// <summary>Gets the id of the tab's element.</summary>
     /// <value>The consumer's id or the generated one.</value>
@@ -145,6 +191,9 @@ internal abstract class TabsTabEntry
     /// <summary>Gets a value indicating whether the consumer gave the tab an <c>onfocus</c>.</summary>
     /// <value><see langword="true"/> while the tab has one.</value>
     public abstract bool HasConsumerFocus { get; }
+
+    /// <inheritdoc />
+    public int RegistrationSlot { get; set; } = -1;
 
     /// <summary>Runs an activation inside the dispatch: the consumer's handler for the event, then the request.</summary>
     /// <param name="snapshot">The <c>click</c> or <c>focusin</c>.</param>
@@ -171,4 +220,26 @@ internal abstract class TabsTabEntry<TValue> : TabsTabEntry
     /// <summary>Gets the tab's value.</summary>
     /// <value>The tab's <c>Value</c> parameter.</value>
     public abstract TValue Value { get; }
+
+    // ADR 16 (the Tabs root's panel registry, 2026-12-03): the root's index of its tabs by value, which a panel's registration
+    // notifies (TabsRootContext<TValue>.TrackTab); the tabs with one value are linked to each other.
+    /// <summary>Gets or sets a value indicating whether the root's index of tabs by value holds the tab.</summary>
+    /// <value><see langword="true"/> from the tab's first parameter set until it is disposed.</value>
+    internal bool Tracked { get; set; }
+
+    /// <summary>Gets or sets the value the root indexed the tab under.</summary>
+    /// <value>The tab's value when it was last indexed.</value>
+    internal TValue TrackedValue { get; set; } = default!;
+
+    /// <summary>Gets or sets the tab indexed under the same value before this one.</summary>
+    /// <value>The tab, or <see langword="null"/> when this one heads the value's tabs.</value>
+    internal TabsTabEntry<TValue>? PreviousWithValue { get; set; }
+
+    /// <summary>Gets or sets the tab indexed under the same value after this one.</summary>
+    /// <value>The tab, or <see langword="null"/> when this one is the value's last.</value>
+    internal TabsTabEntry<TValue>? NextWithValue { get; set; }
+
+    // TAB-ARIA-05: the tab's aria-controls names the panel registered for its value.
+    /// <summary>Runs the tab's listener after the registration of the panel for its value changed.</summary>
+    public abstract void PanelChanged();
 }

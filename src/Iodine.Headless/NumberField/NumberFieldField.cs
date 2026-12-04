@@ -37,6 +37,7 @@ internal sealed class NumberFieldField : IDisposable
     private readonly Action<FormControlReport> reported;
     private readonly IFormScope formless;
     private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly RefreshRequests refreshes = new();
     private FieldRootContext? fieldScope;
     private IFormScope form;
     private LabelableScope? scope;
@@ -52,8 +53,6 @@ internal sealed class NumberFieldField : IDisposable
     private FormOptions? sentOptions;
     private string? serialized;
     private int revision;
-    private int refreshRevision;
-    private TaskCompletionSource? refreshSource;
     private string? focusTarget;
     private bool observed;
     private int observedVersion;
@@ -76,7 +75,7 @@ internal sealed class NumberFieldField : IDisposable
         this.dispatchException = dispatchException;
         validationInput = new FieldValidationInput(_ => SendOptions());
         participation = new EditContextParticipation(OnEditContextMessages);
-        refresh = RefreshAsync;
+        refresh = RefreshSharedAsync;
         fieldChanged = OnFieldChanged;
         reported = report => _ = invoke(() => HandleReport(report));
     }
@@ -119,6 +118,7 @@ internal sealed class NumberFieldField : IDisposable
         }
 
         disposed = true;
+        refreshes.Release();
         Unmount();
         participation.Dispose();
         fieldScope?.RemoveListener(fieldChanged);
@@ -187,6 +187,29 @@ internal sealed class NumberFieldField : IDisposable
         }
     }
 
+    // ADR 05 Amendments 2026-12-03: Base UI reacts to a value in the commit that stores it, before any later event; the port
+    // reacts after the render that shows it, a round trip after the event on Server. A commit runs the reaction it finds still
+    // owed first, for the value C# holds, so the change's validation (and its refresh request) precedes the commit's, and a
+    // later change reacts after it.
+    /// <summary>Runs now the value reaction the after-render owes for the root's value, when one is owed.</summary>
+    /// <param name="value">The numeric value, boxed once per commit.</param>
+    /// <param name="valueVersion">The root's value counter.</param>
+    /// <param name="serializedValue">The hidden input's value.</param>
+    /// <param name="filled">Whether the value is not <see langword="null"/>.</param>
+    public void FlushValueReaction(object? value, int valueVersion, string serializedValue, bool filled)
+    {
+        if (fieldScope is null || !observed || observedVersion == valueVersion)
+        {
+            return;
+        }
+
+        serialized = serializedValue;
+        using (fieldScope.Batch())
+        {
+            ObserveValue(valueVersion, value, filled);
+        }
+    }
+
     // NUM-FRM-09: the blur's commit in onBlur mode, with the value the blur commits.
     /// <summary>Commits the field's validation with a value, after the hidden input reported its native state again.</summary>
     /// <param name="value">The committed value, boxed.</param>
@@ -225,6 +248,16 @@ internal sealed class NumberFieldField : IDisposable
 
         double? initial = fieldScope.ValidityData.InitialValue is double number ? number : null;
         fieldScope.SetDirty(!Store.Equality.StrictEquals(validated, initial));
+    }
+
+    // NUM-FRM-05 (audit finding F12, 2026-12-01): the browser wrote an autofilled number into the hidden input, and React puts
+    // a controlled input's value back after a change that did not store it. The options go again with a new revision, so
+    // the `form` module writes the stored value back; inside a field the change validation's refresh does the same.
+    /// <summary>Sends the hidden input's options again, so the <c>form</c> module writes the stored value back.</summary>
+    public void RestoreHiddenValue()
+    {
+        revision++;
+        SendOptions();
     }
 
     // FFI-FRM-26 through the form scope (NumberFieldRoot.tsx:518, the clearErrors of the autofill path and NUM-FRM-08).
@@ -357,19 +390,24 @@ internal sealed class NumberFieldField : IDisposable
         Observe(inputHandle.UpdateAsync(options).AsTask());
     }
 
-    // A commit reads the hidden input's native state from a fresh report (the CheckableFieldBehavior refresh).
-    private Task RefreshAsync()
+    // A commit reads the hidden input's native state from a fresh report (the CheckableFieldBehavior refresh); audit F11: each
+    // request is answered in request order (RefreshRequests).
+    private Task RefreshAsync() => RefreshAsync(shared: false);
+
+    // The registration's refresh: a form's submission or FieldRoot.ValidateAsync waits on it (RefreshRequests.Release).
+    private Task RefreshSharedAsync() => RefreshAsync(shared: true);
+
+    private Task RefreshAsync(bool shared)
     {
         if (inputHandle is null)
         {
             return Task.CompletedTask;
         }
 
-        refreshSource ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         revision++;
-        refreshRevision = revision;
+        Task answered = shared ? refreshes.AddShared(revision) : refreshes.Add(revision);
         SendOptions();
-        return refreshSource.Task;
+        return answered;
     }
 
     private void HandleReport(FormControlReport report)
@@ -384,11 +422,7 @@ internal sealed class NumberFieldField : IDisposable
             validationInput.Report(validity);
         }
 
-        if (refreshSource is { } source && report.Revision >= refreshRevision)
-        {
-            refreshSource = null;
-            source.TrySetResult();
-        }
+        refreshes.Answer(report.Revision);
     }
 
     // FFI-ALG-07: the visible input's id is the scope's control id.

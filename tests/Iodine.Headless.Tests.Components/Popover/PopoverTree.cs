@@ -11,6 +11,9 @@ internal sealed record PopoverSpec
 
     public bool DefaultOpen { get; init; }
 
+    // The review of the open markers (2026-12-03): attributes the consumer passes the Positioner.
+    public IReadOnlyDictionary<string, object>? PositionerAttributes { get; init; }
+
     public ModalValue? Modal { get; init; }
 
     public bool TriggerIdSupplied { get; init; }
@@ -31,6 +34,9 @@ internal sealed record PopoverSpec
     public bool OpenOnHover { get; init; }
 
     public bool TriggerDisabled { get; init; }
+
+    /// <summary>Gets a value indicating whether the triggers render (their <c>Enabled</c>); passed only when <see langword="false"/>.</summary>
+    public bool TriggerEnabled { get; init; } = true;
 
     public bool KeepMounted { get; init; }
 
@@ -61,6 +67,9 @@ internal sealed record PopoverSpec
     public EventCallback<bool> OnOpenChangeComplete { get; init; }
 
     public Func<PopoverTriggerState, string?>? TriggerClass { get; init; }
+
+    /// <summary>Gets the class function of the trigger at a 1-based index, ahead of <see cref="TriggerClass"/>.</summary>
+    public Func<int, Func<PopoverTriggerState, string?>?>? TriggerClassAt { get; init; }
 
     public Func<PopoverBackdropState, string?>? BackdropClass { get; init; }
 
@@ -204,6 +213,7 @@ internal static class PopoverTree
 
             b.OpenComponent<PopoverPositioner>(0);
             b.AddComponentParameter(1, "data-testid", "positioner");
+            b.AddMultipleAttributes(3, spec.PositionerAttributes);
             b.AddComponentParameter(2, nameof(PopoverPositioner.ChildContent), (RenderFragment)(p =>
             {
                 p.OpenComponent<PopoverPopup>(0);
@@ -321,12 +331,17 @@ internal static class PopoverTree
                 builder.AddComponentParameter(19, nameof(PopoverTrigger<int>.Handle), handle);
             }
 
-            if (spec.TriggerClass is not null)
+            if ((spec.TriggerClassAt?.Invoke(i) ?? spec.TriggerClass) is { } triggerClass)
             {
-                builder.AddComponentParameter(20, nameof(PopoverTrigger<int>.ClassValue), spec.TriggerClass);
+                builder.AddComponentParameter(20, nameof(PopoverTrigger<int>.ClassValue), triggerClass);
             }
 
             builder.AddComponentParameter(21, nameof(PopoverTrigger<int>.ChildContent), (RenderFragment)(b => b.AddContent(0, "Toggle")));
+            if (!spec.TriggerEnabled)
+            {
+                builder.AddComponentParameter(22, nameof(PopoverTrigger<int>.Enabled), false);
+            }
+
             builder.CloseComponent();
         }
     }

@@ -208,6 +208,7 @@ public sealed class TabsTab<TValue> : PartBase<TabsTabState>
         {
             registered = true;
             list!.Register(entry);
+            root!.TrackTab(entry);
         }
         else
         {
@@ -218,6 +219,9 @@ public sealed class TabsTab<TValue> : PartBase<TabsTabState>
 
             // TAB-STA-04: the metadata is re-published when the value or `disabled` changes; the order is the List's report.
             metadataChanged |= publishedDisabled != Disabled || !Equality.Is(publishedValue, Value);
+
+            // TAB-ARIA-05: the root notifies the tab when the panel of its new value registers.
+            root!.TrackTab(entry);
         }
 
         publishedValue = Value;
@@ -252,6 +256,7 @@ public sealed class TabsTab<TValue> : PartBase<TabsTabState>
         {
             disposed = true;
             root?.RemoveTabListener(rootChanged);
+            root?.UntrackTab(entry);
             behavior?.Dispose();
             item?.Dispose();
             if (registered)
@@ -479,7 +484,11 @@ public sealed class TabsTab<TValue> : PartBase<TabsTabState>
     {
         bool active = IsActive;
         Orientation orientation = root!.Orientation;
-        TabsActivationDirection direction = root.Direction;
+        // ADR 16 rule 8 (the Tabs, ScrollArea and OtpField audit of 2026-12-01, F6; ScrollArea's precedent): the direction is
+        // written by the `tabs` module and frozen in this part's render, so the state mirrors it only for a state function
+        // that reads it; otherwise a change of the mirror would render this part for nothing.
+        bool readsState = ClassValue is not null || StyleValue is not null || RenderFunction is not null;
+        TabsActivationDirection direction = readsState ? root.Direction : TabsActivationDirection.None;
         if (state is { } current
             && current.Disabled == Disabled
             && current.Active == active
@@ -519,5 +528,8 @@ public sealed class TabsTab<TValue> : PartBase<TabsTabState>
 
         /// <inheritdoc />
         public override Task RunConsumerHandlerAsync(EventSnapshot snapshot) => tab.RunConsumerHandlerAsync(snapshot);
+
+        /// <inheritdoc />
+        public override void PanelChanged() => tab.OnRootChanged(activationPass: false);
     }
 }

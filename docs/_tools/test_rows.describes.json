@@ -1,0 +1,1975 @@
+{
+ "AccordionPanel.test.tsx": {
+  "server-side rendering": [
+   "suppresses the initial keyframe animation from inline styles when rendered open"
+  ]
+ },
+ "AccordionRoot.test.tsx": {
+  "ARIA attributes": [
+   "renders correct ARIA attributes",
+   "references manual panel id in trigger aria-controls",
+   "references manual trigger id in panel aria-labelledby",
+   "updates panel labeling when a manual trigger id is added or changed",
+   "restores panel labeling when a manual trigger id is removed",
+   "unregisters generated part ids when the trigger or panel unmounts",
+   "preserves generated part associations during hydration"
+  ],
+  "keyboard interactions": [
+   "key: $key toggles the Accordion open state with $triggerKind triggers"
+  ],
+  "prop: defaultValue": [
+   "custom item value"
+  ],
+  "prop: disabled": [
+   "can disable the whole accordion",
+   "can disable one accordion item",
+   "does not toggle or fire callbacks when the %s is disabled"
+  ],
+  "prop: multiple": [
+   "multiple items can be open when `multiple = true`",
+   "when false only one item can be open"
+  ],
+  "prop: value": [
+   "custom item value"
+  ]
+ },
+ "AutocompleteRoot.test.tsx": {
+  "asynchronous items": [
+   "highlights a candidate arriving after typing",
+   "highlights asynchronous results while an inline input stays focused",
+   "handles asynchronous results after an inline input blurs with autoHighlight=%s",
+   "discards the request when the clear button clears the query",
+   "discards the request when closing with keepMounted=%s",
+   "discards the request when a controlled popup closes"
+  ],
+  "keyboard interactions": [
+   "closes popup on Tab after selecting with Enter and typing again"
+  ],
+  "manual unmount lifecycle": [
+   "automatically unmounts with an actions ref and completes closing once",
+   "keeps the popup mounted until the unmount action completes closing",
+   "clears the opt-out when a controlled reopen interrupts a pending unmount",
+   "ignores an opt-out on a canceled close",
+   "keeps the opt-out when a controlled close is applied in a transition",
+   "closes through the `close` action so `onOpenChange` can opt out",
+   "ignores `unmount` while the popup is open",
+   "unmounts when `close` and `unmount` are called in one batch",
+   "still unmounts on a later close after `unmount` was called while open",
+   "still unmounts on a later close after `unmount` and a reopen in one batch",
+   "does not call `onOpenChange` when the `close` action is called while closed",
+   "completes closing once when `unmount` is called twice in one batch"
+  ],
+  "prop: autoHighlight": [
+   "calls onItemHighlighted when the popup auto highlights on open",
+   "highlights the first item when typing and keeps it during filtering",
+   "does not highlight on open via click or when pressing arrow keys initially",
+   "highlights the first item when opening via ArrowDown",
+   "links aria-activedescendant to the highlighted item after filtering",
+   "does not highlight first/last item when pressing ArrowDown/ArrowUp initially",
+   "retains highlight when clearing the query with autoHighlight enabled",
+   "highlights the first item immediately when behavior is \"always\"",
+   "keeps the latest pointer highlight on outside blur when behavior is \"always\"",
+   "highlights a candidate arriving after typing",
+   "highlights asynchronous results while an inline input stays focused",
+   "handles asynchronous results after an inline input blurs with autoHighlight=%s",
+   "discards the request when the clear button clears the query",
+   "discards the request when closing with keepMounted=%s",
+   "discards the request when a controlled popup closes"
+  ],
+  "prop: onItemHighlighted": [
+   "passes native mouse and pointer events for pointer highlights"
+  ],
+  "prop: submitOnItemClick": [
+   "prevents submit on Enter when an item is highlighted by default (false)",
+   "when true, clicking with pointer submits the owning form",
+   "uses the combobox input form when another unscoped control owns the validation ref",
+   "when true, pressing Enter in the Input submits the owning form when an item is highlighted",
+   "when true, clicking with pointer submits an associated external form when `form` is provided",
+   "focusing the listbox should keep the input focused and maintain functionality"
+  ],
+  "prop: value": [
+   "treats a controlled null value as an empty query"
+  ]
+ },
+ "AvatarImage.test.tsx": {
+  "prop: keepMounted": [
+   "mounts the image while loading without preloading it",
+   "derives the status from the rendered element load event",
+   "keeps the image mounted when it fails to load",
+   "calls the user onError handler",
+   "calls the user onLoad handler",
+   "lets a user handler prevent the status update",
+   "resets the status when a rendered image changes source",
+   "resets the status when the src prop changes",
+   "renders the image in the server HTML and resolves cached images on hydration",
+   "loads the image without a detached preload",
+   "reports an error when there is no source",
+   "preserves loaded status when the render element changes",
+   "hides the image from assistive technology until it loads",
+   "keeps the image hidden from assistive technology after an error",
+   "hides the image from assistive technology again when the source changes",
+   "preserves an explicitly provided aria-hidden value",
+   "marks the not-loaded states with data attributes",
+   "does not override source props in a render callback",
+   "applies the source props after the ones configuring the request",
+   "keeps the status reported by an element that does not forward a ref",
+   "resets the status when the source changes to an unloaded one"
+  ]
+ },
+ "Button.test.tsx": {
+  "prop: disabled": [
+   "native button: uses the disabled attribute and is not focusable",
+   "custom element: applies aria-disabled and is not focusable"
+  ],
+  "prop: focusableWhenDisabled": [
+   "native button: prevents interactions but remains focusable",
+   "native button: allows hover handlers while blocking activation",
+   "keeps focus and suppresses interactions after becoming disabled",
+   "custom element: prevents interactions but remains focusable"
+  ],
+  "prop: nativeButton": [
+   "custom link element: Space activates the link without scrolling the page",
+   "custom element: applies button semantics and dispatches real clicks from keyboard activation",
+   "custom element: keyboard activation clicks carry modifier key state"
+  ]
+ },
+ "CheckboxGroup.test.tsx": {
+  "prop: defaultValue": [
+   "treats null as an empty array",
+   "should set the initial value",
+   "keeps omitted defaults isolated between groups in Strict Mode"
+  ],
+  "prop: disabled": [
+   "disables all checkboxes when `true`",
+   "does not disable all checkboxes when `false`",
+   "takes precedence over individual checkboxes"
+  ],
+  "prop: value": [
+   "should control the value",
+   "supports an empty string item value",
+   "treats a controlled value that becomes undefined as an empty array"
+  ]
+ },
+ "CheckboxIndicator.test.tsx": {
+  "prop: keepMounted": [
+   "should keep indicator mounted when unchecked",
+   "should keep indicator mounted when checked",
+   "should keep indicator mounted when indeterminate"
+  ]
+ },
+ "CheckboxRoot.test.tsx": {
+  "ARIA attributes": [
+   "sets the correct aria attributes"
+  ],
+  "[data-focused] without a blur event": [
+   "is removed when the focused checkbox becomes disabled",
+   "is removed when the focused checkbox unmounts",
+   "is kept when the checkbox is focused during mount in StrictMode"
+  ],
+  "explicit association": [
+   "when label and checkbox are siblings"
+  ],
+  "implicit association": [
+   "sets `for` on the label"
+  ],
+  "prop: disabled": [
+   "uses aria-disabled instead of HTML disabled",
+   "should not change its state when clicked"
+  ],
+  "prop: readOnly": [
+   "should have the `aria-readonly` attribute",
+   "should not have the aria attribute when `readOnly` is not set",
+   "should not change its state when clicked",
+   "should not change its state when its label is clicked"
+  ]
+ },
+ "CollapsiblePanel.test.tsx": {
+  "prop: keepMounted": [
+   "does not unmount the panel when true",
+   "hides the panel after external controlled close when true and no animations are applied"
+  ],
+  "server-side rendering": [
+   "suppresses the initial keyframe animation when rendered open",
+   "suppresses the initial keyframe animation from inline styles when rendered open"
+  ]
+ },
+ "CollapsibleRoot.test.tsx": {
+  "ARIA attributes": [
+   "sets ARIA attributes",
+   "references manual panel id in trigger aria-controls",
+   "unregisters and restores the generated panel id when the panel remounts"
+  ],
+  "keyboard interactions": [
+   "key: $key does not toggle or call onOpenChange when disabled",
+   "key: $key should toggle the Collapsible"
+  ],
+  "open state": [
+   "controlled trigger presses request open and close state changes",
+   "does not change controlled open state without an external update",
+   "controlled mode",
+   "uncontrolled mode"
+  ]
+ },
+ "ComboboxChip.test.tsx": {
+  "prop: disabled": [
+   "should render aria-disabled attribute when disabled",
+   "should prevent keyboard navigation when disabled",
+   "should prevent deletion when disabled",
+   "should prevent mouse interactions when disabled",
+   "should prevent focus when disabled"
+  ],
+  "prop: readOnly": [
+   "should render aria-readonly attribute when readOnly",
+   "should prevent deletion when readOnly",
+   "should prevent navigation when readOnly and also prevent deletion",
+   "moves focus to the input when a chip is pressed while readOnly"
+  ]
+ },
+ "ComboboxChipRemove.test.tsx": {
+  "prop: disabled": [
+   "should render disabled attribute when disabled",
+   "should not remove chip when disabled"
+  ],
+  "prop: readOnly": [
+   "should not remove chip when readOnly",
+   "should be focusable but not functional when readOnly"
+  ]
+ },
+ "ComboboxGroupLabel.test.tsx": {
+  "a11y attributes": [
+   "wires to group aria-labelledby",
+   "is hidden from the accessibility tree by default",
+   "allows overriding aria-hidden",
+   "uses provided id in aria-labelledby",
+   "does not let an older label cleanup clear a newer label"
+  ]
+ },
+ "ComboboxInput.test.tsx": {
+  "prop: disabled": [
+   "should render aria-disabled attribute when disabled",
+   "should inherit disabled state from ComboboxRoot",
+   "should inherit disabled state from Field.Root",
+   "should not open popup when disabled",
+   "should prioritize local disabled over root disabled"
+  ],
+  "prop: readOnly": [
+   "should render aria-readonly and readonly attributes when readOnly",
+   "should open popup when readOnly",
+   "should not change the input value when typing while readOnly",
+   "allows interactions when readOnly={false}"
+  ]
+ },
+ "ComboboxRoot.test.tsx": {
+  "[data-focused] without a blur event": [
+   "is removed when the focused input becomes disabled",
+   "is removed when the focused input unmounts",
+   "is removed when the focused trigger becomes disabled",
+   "is removed when the focused trigger unmounts"
+  ],
+  "asynchronous items": [
+   "highlights a candidate arriving after typing with %s",
+   "waits for a controlled popup to open",
+   "discards the request when a rejected typed open is followed by a controlled open",
+   "keeps a hovered item highlighted when individually rendered items arrive",
+   "highlights the first result when typing filters out individually rendered items",
+   "discards the request when an ignored typed open is followed by another open",
+   "discards the request when a rejected typed open is followed by opening with %s",
+   "discards the request when the controlled input is cleared",
+   "discards the request when a controlled close is interrupted",
+   "does not reset keyboard navigation when candidates change",
+   "discards the request when autoHighlight is disabled"
+  ],
+  "manual unmount lifecycle": [
+   "automatically unmounts with an actions ref and completes closing once",
+   "keeps the popup mounted until the unmount action completes closing",
+   "clears the opt-out when a controlled reopen interrupts a pending unmount",
+   "ignores an opt-out on a canceled close",
+   "keeps the opt-out when a controlled close is applied in a transition",
+   "closes through the `close` action so `onOpenChange` can opt out",
+   "ignores `unmount` while the popup is open",
+   "unmounts when `close` and `unmount` are called in one batch",
+   "still unmounts on a later close after `unmount` was called while open",
+   "still unmounts on a later close after `unmount` and a reopen in one batch",
+   "does not call `onOpenChange` when the `close` action is called while closed",
+   "completes closing once when `unmount` is called twice in one batch"
+  ],
+  "prop: autoHighlight": [
+   "highlights a candidate arriving after typing with %s",
+   "waits for a controlled popup to open",
+   "discards the request when a rejected typed open is followed by a controlled open",
+   "keeps a hovered item highlighted when individually rendered items arrive",
+   "highlights the first result when typing filters out individually rendered items",
+   "discards the request when an ignored typed open is followed by another open",
+   "discards the request when a rejected typed open is followed by opening with %s",
+   "discards the request when the controlled input is cleared",
+   "discards the request when a controlled close is interrupted",
+   "does not reset keyboard navigation when candidates change",
+   "discards the request when autoHighlight is disabled",
+   "does not auto-highlight on initial open when no selection",
+   "shows the selected item as selected on initial open (no active highlight)",
+   "highlights the first matching item after typing (single mode)",
+   "highlights the first matching item after IME composition",
+   "highlights the first matching item for a static list without the items prop",
+   "keeps gridcell typeahead active across Space in row mode without selecting",
+   "does not run follow-up state changes after canceled input value changes",
+   "retains highlight when query is cleared back to empty",
+   "retains highlight when clearing the query with input-change behavior",
+   "highlights the first matching item after typing (multiple mode)",
+   "clears highlight after removing the highlighted chip while filtering (multiple mode)",
+   "keeps the active item highlighted after clearing the last selected value",
+   "does not shift highlight to the previous selected item on Enter deselect",
+   "continues ArrowDown navigation from the Enter-selected item (multiple mode)",
+   "clears active highlight when removing the highlighted chip item",
+   "keeps highlight in sync after selecting then backspacing to a single match",
+   "navigates on first ArrowDown after editing selection to a new matching query",
+   "updates highlighted callback with newly filtered first item",
+   "fires a single clearing highlight on Enter selection"
+  ],
+  "prop: disabled": [
+   "should render disabled state on all interactive components",
+   "should not open popup when disabled",
+   "should prevent keyboard interactions when disabled",
+   "should set disabled attribute on hidden input"
+  ],
+  "prop: highlightItemOnHover": [
+   "highlights an item on mouse move by default",
+   "does not highlight items from mouse movement when disabled"
+  ],
+  "prop: isItemEqualToValue": [
+   "matches object values using the provided comparator",
+   "properly deselects object values using the provided comparator",
+   "passes item as the first comparator argument in multiple mode",
+   "does not call comparator with null when clearing the value",
+   "does not call comparator with undefined when items load asynchronously after opening",
+   "keeps showing items after selecting in controlled input-inside-popup async load flow"
+  ],
+  "prop: loopFocus": [
+   "loops focus from last to first item with ArrowDown by default",
+   "loops focus from first to last item with ArrowUp by default",
+   "does not loop focus from last to first with ArrowDown when loopFocus={false}",
+   "does not loop focus from first to last with ArrowUp when loopFocus={false}"
+  ],
+  "prop: multiple": [
+   "\"single\" selects and closes, then reopens with selection focused",
+   "\"single\" keeps the popup open when selection is canceled",
+   "\"multiple\" clears uncontrolled input after select when filtering",
+   "keeps the active item when the post-selection input clear is canceled",
+   "keeps the filter text when the \"item-press\" close is canceled (input outside popup)",
+   "marks the close-path clear as an item press only when an item press closed the popup (input outside popup)",
+   "keeps the filter text when the selection clear is canceled (input inside popup)",
+   "keeps the filter text in an inline list when the selection clear is canceled",
+   "still clears the kept filter text once the popup closes",
+   "clears the input with the \"input-clear\" reason and the item click event on pointer selection",
+   "clears the input with the \"input-clear\" reason and the originating keydown event on keyboard selection",
+   "keeps the filter text when a drag-select release commits the selection",
+   "clears the pending filter with the \"input-clear\" reason when reopening interrupts the close animation",
+   "releases the frozen query when reopening during the close animation with the input outside the popup",
+   "does not close popup when filtering with input inside popup in multiple mode",
+   "keeps the popup input focused through keyboard selection and restores the last selection",
+   "keeps filtered popup content stable while closing with input inside popup",
+   "keeps filtered popup content stable when input changes during the close animation",
+   "clears the deferred popup input when reopening during close animation",
+   "does not emit another clear when controlled input is already empty on interrupted close",
+   "\"multiple\" clears typed input on close when no selection made",
+   "does not clear popup input after canceled multiple value changes",
+   "\"single\" clears typed input on close when no selection made (input outside popup)"
+  ],
+  "prop: onItemHighlighted": [
+   "fires on keyboard navigation",
+   "passes native mouse and pointer events for pointer highlights",
+   "reports a pointer highlight after keyboard navigation",
+   "reports no keyboard reason when typing clears the highlight",
+   "reports no keyboard reason when the clear button clears the highlight"
+  ],
+  "prop: readOnly": [
+   "should render readOnly state on the input",
+   "should expose aria-autocomplete=\"none\" when readOnly",
+   "should open the popup from the input and the trigger when readOnly",
+   "should browse the items with the arrow keys when readOnly",
+   "should not change the input value when typing while readOnly",
+   "should set readOnly attribute on hidden input",
+   "should prevent value changes when readOnly with items",
+   "should not submit the form with Enter on a highlighted item when readOnly",
+   "should report arrow-key highlights as keyboard-driven when readOnly",
+   "should not commit a value with Enter on a highlighted item when readOnly"
+  ],
+  "scroll locking": [
+   "applies scroll lock when a touch-opened popup covers the viewport width",
+   "does not apply scroll lock when a touch-opened popup is narrower than the viewport"
+  ],
+  "server-side rendering": [
+   "sets combobox aria attributes on the input",
+   "sets combobox aria attributes on the trigger when input is inside popup",
+   "does not link Combobox.Label to trigger before hydration"
+  ],
+  "touch scroll lock": [
+   "applies scroll lock when a touch-opened popup covers the viewport width",
+   "does not apply scroll lock when a touch-opened popup is narrower than the viewport"
+  ]
+ },
+ "ComboboxTrigger.test.tsx": {
+  "prop: disabled": [
+   "should render aria-disabled attribute when disabled",
+   "should inherit disabled state from ComboboxRoot",
+   "should inherit disabled state from Field.Root",
+   "should not open popup when disabled",
+   "ignores native keydown events on a disabled non-native trigger",
+   "should prioritize local disabled over root disabled"
+  ],
+  "prop: readOnly": [
+   "applies the data-readonly style hook only when readOnly",
+   "opens the popup when readOnly",
+   "opens on $name when readOnly",
+   "does not commit a value with typeahead on a closed trigger",
+   "should not toggle when readOnly=false (control)"
+  ]
+ },
+ "ComboboxValue.test.tsx": {
+  "prop: placeholder": [
+   "displays placeholder when no value is selected",
+   "does not display placeholder when value is selected",
+   "children prop takes precedence over placeholder",
+   "children function takes precedence over placeholder",
+   "null item label in items takes precedence over placeholder",
+   "uses placeholder when items have null value without label",
+   "supports ReactNode as placeholder",
+   "displays placeholder when multiple mode has empty array"
+  ]
+ },
+ "CompositeList.test.tsx": {
+  "server-side rendering": [
+   "hydrates a server-rendered list without a mismatch under Strict Mode"
+  ]
+ },
+ "ContextMenuTrigger.test.tsx": {
+  "prop: disabled": [
+   "does not open on right-click when disabled",
+   "does not block the native context menu when disabled"
+  ]
+ },
+ "DialogClose.test.tsx": {
+  "prop: disabled": [
+   "disables the button",
+   "custom element"
+  ]
+ },
+ "DialogPopup.test.tsx": {
+  "prop: finalFocus": [
+   "respects finalFocus when initialFocus points outside the popup",
+   "moves final focus to trigger if initialFocus points outside the popup and finalFocus is not specified"
+  ],
+  "prop: initialFocus": [
+   "focuses the popup itself rather than inner content when opened by touch"
+  ],
+  "prop: keepMounted": [
+   "should keep the dialog mounted when keepMounted=true",
+   "should not keep the dialog mounted when keepMounted=$name"
+  ],
+  "style hooks": [
+   "adds the `nested` and `nested-dialog-open` style hooks if a dialog has a parent dialog",
+   "adds the `nested` and `nested-dialog-open` style hooks if a dialog has a parent alert dialog"
+  ]
+ },
+ "DialogRoot.detached-triggers.test.tsx": {
+  "does not re-render inactive triggers": [
+   "when the popup opens and closes",
+   "when the popup moves to another trigger"
+  ],
+  "multiple detached triggers": [
+   "attaches fresh root state when the root remounts after being unmounted while open",
+   "resets stale payload when a handle-backed root remounts",
+   "notifies persistent detached triggers after attaching fresh root state on remount",
+   "resets stale controlled open state when a handle-backed root remounts uncontrolled",
+   "does not warn when a handle-backed root remounts controlled after being uncontrolled",
+   "keeps ARIA controls in sync when a detached handle is recreated while open",
+   "keeps the payload reactive",
+   "closes a non-modal dialog with Escape from an inactive detached trigger"
+  ]
+ },
+ "DialogRoot.test.tsx": {
+  "prop: modal": [
+   "makes other interactive elements on the page inert when a modal dialog is open",
+   "does not make other interactive elements on the page inert when a non-modal dialog is open",
+   "should render an internal backdrop when `true`",
+   "should not render an internal backdrop when `false`"
+  ],
+  "prop: onOpenChangeComplete": [
+   "waits for a restarted enter animation to finish",
+   "does not get called on open when dismissed during the enter animation"
+  ]
+ },
+ "DialogTrigger.test.tsx": {
+  "prop: disabled": [
+   "disables the dialog",
+   "custom element"
+  ]
+ },
+ "DrawerViewport.test.tsx": {
+  "data-base-ui-swipe-ignore axis values": [
+   "ignores %s touch swipes from elements with the drawer axis value \"%s\"",
+   "hands cross-axis drags in %s drawers to elements with the value \"%s\"",
+   "does not swipe or settle snap points while a %s cross-axis target handles the drag",
+   "still swipes %s drawers from elements with the cross-axis value \"%s\"",
+   "keeps an ancestor that ignores all directions in effect over a nested axis value"
+  ]
+ },
+ "DrawerVirtualKeyboardProvider.test.tsx": {
+  "layout viewport resized for the keyboard (Chrome on iOS)": [
+   "applies no keyboard inset or slack when the small viewport follows the keyboard",
+   "aligns the focused field once the layout viewport has shrunk to the visual viewport",
+   "scrolls the focused field once the layout viewport reaches the visual viewport",
+   "waits for the layout viewport to grow to a shorter keyboard before scrolling",
+   "does not treat a plain resize of both viewports as the software keyboard",
+   "clears the keyboard inset and slack once the layout viewport catches up with the visual viewport",
+   "preserves native taps while the keyboard is open and refocuses once it closes"
+  ]
+ },
+ "FieldItem.test.tsx": {
+  "prop: disabled": [
+   "reflects disabled state on the item",
+   "disables a wrapped checkbox",
+   "disables a wrapped radio"
+  ]
+ },
+ "FieldRoot.test.tsx": {
+  "async validation pending state": [
+   "publishes neutral validity while a validator is in flight in %s mode",
+   "retires a previously valid result to neutral while revalidating in %s mode",
+   "keeps a previously resolved error while revalidating in %s mode",
+   "retires a stale native error to neutral once the constraint passes again",
+   "keeps a native constraint failure published while the validator is in flight in %s mode",
+   "retires a resolved async error to neutral while revalidating in onSubmit mode"
+  ],
+  "custom validity ownership": [
+   "keeps a message set outside the field when submitting",
+   "keeps a message set outside the field when validating on change",
+   "keeps a message set outside the field when revalidating on change",
+   "keeps other native errors deferred while a message set outside the field survives",
+   "clears the message it set itself",
+   "restores a message its own one displaced",
+   "does not restore a message that was withdrawn while its own one was installed",
+   "clears its own message on an input that became disabled",
+   "does not adopt a native message as the message it displaced",
+   "keeps a message set outside the field on another input of the same field",
+   "ignores a message set outside the field on a control barred from validation",
+   "does not write its own message to a barred control"
+  ],
+  "prop: actionsRef": [
+   "validates the field when the `validate` method is called",
+   "validates a logical field without a mounted control",
+   "validates the current control value when the `validate` method is called"
+  ],
+  "prop: dirty": [
+   "controls the dirty state",
+   "uses the controlled dirty state for required validation",
+   "does not update controlled dirty state from user input"
+  ],
+  "prop: disabled": [
+   "should add data-disabled style hook to all components",
+   "keeps an explicitly invalid field marked invalid while disabled",
+   "keeps a disabled field with form errors marked invalid"
+  ],
+  "prop: touched": [
+   "controls the touched state",
+   "does not update controlled touched state on blur"
+  ],
+  "prop: validate": [
+   "when not in <Form> the function does not run by default",
+   "runs after native validations",
+   "treats $label result as valid",
+   "publishes neutral validity while a validator is in flight in %s mode",
+   "retires a previously valid result to neutral while revalidating in %s mode",
+   "keeps a previously resolved error while revalidating in %s mode",
+   "retires a stale native error to neutral once the constraint passes again",
+   "keeps a native constraint failure published while the validator is in flight in %s mode",
+   "retires a resolved async error to neutral while revalidating in onSubmit mode",
+   "accepts synchronous and async validators with no return value",
+   "should apply aria-invalid prop to control once validation finishes",
+   "receives all form values as the 2nd argument",
+   "unmounted fields are excluded from the validate fn",
+   "submits the replacement control value when swapping field-aware controls",
+   "excludes registration-gated controls from onFormSubmit when their field name is removed",
+   "uses the Field.Control name for form submission and form validation values",
+   "updates the Field.Control name fallback when the name changes",
+   "uses the Field.Control name fallback when the Field.Root name is removed",
+   "updates field-aware control name fallbacks when the name changes"
+  ],
+  "prop: validationMode": [
+   "should validate the field on submit",
+   "revalidates on change",
+   "validates the field on change",
+   "validates the field on blur",
+   "should not mark invalid if `valueMissing` is the only error and not yet dirtied",
+   "does not publish errors while `valueMissing` is suppressed",
+   "should mark invalid if `valueMissing` is the only error and dirtied",
+   "supports async validation",
+   "ignores stale async validation results",
+   "should apply [data-field] style hooks to field components",
+   "revalidates on change for `valueMissing`",
+   "handles both `required` and `typeMismatch`",
+   "revalidates on change when clearing a type mismatch leaves only `valueMissing`",
+   "clears valueMissing on change but defers other native errors like typeMismatch until blur when both are active",
+   "should not mark field as invalid for valueMissing if not dirty",
+   "should mark field as invalid for valueMissing if dirty",
+   "should mark field as invalid for other errors (e.g., typeMismatch) even if not dirty"
+  ],
+  "style hooks": [
+   "should apply [data-touched] style hook to all components when touched",
+   "should apply [data-dirty] style hook to all components when dirty",
+   "should clear [data-dirty] when a null-valued control returns to its empty initial value",
+   "should clear [data-dirty] when a Select returns to its null initial value",
+   "keeps [data-dirty] on a RadioGroup when returning to the first picked value",
+   "clears dirty after an empty text control returns to empty following a null-valued control",
+   "keeps the original baseline when a controlled control remounts",
+   "keeps the field baseline when the control is swapped",
+   "captures the baseline only once in StrictMode",
+   "should apply [data-filled] style hook to all components when filled",
+   "changes [data-filled] when the value is changed externally",
+   "should apply [data-focused] style hook to all components when focused"
+  ]
+ },
+ "FloatingFocusManager.test.tsx": {
+  "prop: disabled": [
+   "true -> false",
+   "when false",
+   "supports keepMounted behavior",
+   "treats a returnFocus resolver returning true as explicit",
+   "uses the latest explicitReturnFocus value without moving focus while open",
+   "resets close modality between keep-mounted open sessions",
+   "preserves keyboard close modality when reopening before focus restoration",
+   "clears outside pointer state between keep-mounted open sessions"
+  ],
+  "prop: initialFocus": [
+   "default behavior focuses first tabbable element",
+   "default behavior focuses the checked radio in a named group",
+   "ref",
+   "respects autoFocus",
+   "focuses without a frame delay when a screen reader press opens it",
+   "keeps the frame delay for a real mouse press"
+  ],
+  "prop: modal": [
+   "when true",
+   "when false",
+   "closeOnFocusOut: false keeps a non-modal element open when focus leaves",
+   "clicking a nested click trigger does not suppress the next focus-out close",
+   "false - comboboxes do not hide all other nodes",
+   "fallback to floating element when it has no tabbable content",
+   "mixed modality and nesting",
+   "true - applies aria-hidden to outside nodes",
+   "true - keeps supplied inside elements outside the floating node exposed to assistive tech",
+   "false - does not apply inert to outside nodes",
+   "false - keeps marker on top-level outside ancestor when reference has siblings"
+  ]
+ },
+ "Form.test.tsx": {
+  "prop: actionsRef": [
+   "validates the form when the `validate` method is called",
+   "validates a field when the `validate` method is called with the field name",
+   "targets only the current Strict Mode registration after name, id, and control replacement"
+  ]
+ },
+ "MenuCheckboxItem.test.tsx": {
+  "prop: closeOnClick": [
+   "when `closeOnClick=true`, closes the menu when the item is clicked",
+   "does not close the menu when the item is clicked by default"
+  ],
+  "prop: focusableWhenDisabled": [
+   "can be focused but not interacted with when disabled"
+  ],
+  "state management": [
+   "adds the state and ARIA attributes when checked=$checked",
+   "toggles the checked state when clicked",
+   "toggles the checked state when Space is pressed",
+   "toggles with Space after closing during typeahead and reopening",
+   "does not toggle when Space is pressed during an active typeahead session",
+   "toggles the checked state when Enter is pressed",
+   "calls `onCheckedChange` when the item is clicked",
+   "does not toggle when `onCheckedChange` cancels the event",
+   "keeps the state when closed and reopened"
+  ]
+ },
+ "MenuFilterRoot.scoping.test.tsx": {
+  "prop: onItemHighlighted": [
+   "reports keyboard highlights while the input keeps focus",
+   "reports the auto-highlighted item as a programmatic change",
+   "does not report the item that takes the highlighted index when an item is inserted",
+   "keeps the highlight when an item the query filters out is appended",
+   "keeps the highlight when an item is appended after reopening from a filtered session"
+  ],
+  "trigger key relay": [
+   "moves ArrowDown from the trigger into the input and highlights the first item",
+   "moves a typed character from the trigger into the input",
+   "keeps focus on the trigger for modified keys and cross-axis arrows",
+   "lets a consumer onKeyDown cancel the relay"
+  ]
+ },
+ "MenuFilterRoot.test.tsx": {
+  "accessible names": [
+   "does not point the popup or list at a trigger that never rendered",
+   "labels the list with the trigger when no label is given",
+   "keeps a list label supplied through a render element",
+   "omits aria-controls when the list renders with an explicitly empty id",
+   "points aria-controls at the id of a server-created render element",
+   "omits the list label when the trigger renders with an explicitly empty id"
+  ],
+  "input value change reasons": [
+   "reports input-change while typing",
+   "reports input-clear when the field is emptied",
+   "reports clear-press when the clear button is used",
+   "reports popup-close when a controlled close discards the query"
+  ],
+  "prop: autoHighlight": [
+   "clears a pointer highlight on pointer leave by default"
+  ],
+  "prop: keepMounted": [
+   "resets the query and highlight across a close and reopen"
+  ],
+  "prop: onItemHighlighted": [
+   "passes the keydown event to onItemHighlighted in a %s menu",
+   "passes the keydown events when entering and leaving a filterable submenu",
+   "reports no keyboard reason when Enter opens a filterable submenu"
+  ],
+  "server-side rendering": [
+   "shows the empty state after hydration when no items are rendered"
+  ]
+ },
+ "MenuFilterSubmenuRoot.test.tsx": {
+  "inside a plain parent menu": [
+   "closes with Escape and returns focus to the highlighted trigger",
+   "opens with the cross-axis key and focuses the submenu input",
+   "closes with the cross-axis close key and returns focus to the trigger",
+   "hands the cursor back to the submenu input when the open key repeats",
+   "keeps the automatic highlight when the keyboard enters a hover-opened submenu",
+   "moves along the parent list with the main-axis keys",
+   "closes when the close key arrives while the trigger holds focus",
+   "keeps focus in the submenu input when the pointer crosses the trigger again",
+   "leaves a key that is neither an axis nor an activation key to the parent"
+  ],
+  "prop: value": [
+   "renders the controlled query and reports changes",
+   "keeps the uncontrolled query when the change is canceled"
+  ]
+ },
+ "MenuGroupLabel.test.tsx": {
+  "a11y attributes": [
+   "is hidden from the accessibility tree by default",
+   "allows overriding aria-hidden",
+   "should reference the generated id in Group's `aria-labelledby`",
+   "should reference the provided id in Group's `aria-labelledby`",
+   "should reference the generated id in RadioGroup's `aria-labelledby`",
+   "should reference the provided id in RadioGroup's `aria-labelledby`",
+   "should support GroupLabel when RadioGroup is rendered as Group",
+   "does not let an older label cleanup clear a newer label"
+  ]
+ },
+ "MenuItem.test.tsx": {
+  "disabled state": [
+   "can be focused but not interacted with when disabled",
+   "skips a natively disabled item during keyboard navigation"
+  ],
+  "prop: closeOnClick": [
+   "closes the menu when the item is clicked by default",
+   "when `closeOnClick=false` does not close the menu when the item is clicked"
+  ]
+ },
+ "MenuList.test.tsx": {
+  "<Menu.List /> in a plain menu": [
+   "takes the menu role and label from the popup",
+   "updates the trigger when the open list changes its id",
+   "renders the orientation on the list",
+   "navigates the items with the keyboard",
+   "focuses the list rather than the presentational popup on a pointer open",
+   "does not point an inactive trigger at the list",
+   "does not re-render an inactive trigger when the list mounts",
+   "enters the list from the end with ArrowUp after a pointer open without looping"
+  ],
+  "horizontal list without autoHighlight": [
+   "enters the results with the vertical arrows after typing",
+   "enters the results from the end with ArrowUp",
+   "highlights the first item when opened from the trigger with ArrowDown"
+  ],
+  "keys on a focused list": [
+   "replays navigation keys on the input instead of scrolling",
+   "commits the highlighted item when Enter lands on the list",
+   "still closes the menu with Escape",
+   "hands typing keys back to the input"
+  ]
+ },
+ "MenuPopup.test.tsx": {
+  "prop: finalFocus": [
+   "receives the interaction type of the item press that closed the menu",
+   "receives the mouse interaction type after a drag-release item selection"
+  ]
+ },
+ "MenuPositioner.test.tsx": {
+  "Menubar parent": [
+   "uses bottom as the default side when the menubar is horizontal",
+   "uses inline-end as the default side when the menubar is vertical"
+  ],
+  "layout viewport": [
+   "uses the layout viewport for a root context menu",
+   "disables cross-axis shifting when side collision avoidance is flip",
+   "preserves explicit context-menu placement and offsets",
+   "uses the visual viewport for a context menu submenu"
+  ],
+  "prop: anchor": [
+   "should be placed near the specified element when a ref is passed",
+   "should be placed near the specified element when an element is passed",
+   "should be placed near the specified element when a function returning an element is passed",
+   "should be placed at the specified position",
+   "should accept a non-memoized function as an anchor",
+   "should react to the anchor changing from a ref to undefined and back"
+  ],
+  "prop: keepMounted": [
+   "when keepMounted=true, should keep the content mounted when closed",
+   "when keepMounted=false, should unmount the content when closed"
+  ]
+ },
+ "MenuRadioItem.test.tsx": {
+  "prop: closeOnClick": [
+   "when `closeOnClick=true`, closes the menu when the item is clicked",
+   "does not close the menu when the item is clicked by default"
+  ],
+  "prop: focusableWhenDisabled": [
+   "can be focused but not interacted with when a radio group is disabled"
+  ],
+  "state management": [
+   "adds the state and ARIA attributes when selected",
+   "selects the item when $key is pressed",
+   "does not select when Space is pressed during an active typeahead session",
+   "calls `onValueChange` when the item is clicked",
+   "does not select when `onValueChange` cancels the event",
+   "keeps the state when closed and reopened"
+  ]
+ },
+ "MenuRoot.detached-triggers.test.tsx": {
+  "multiple detached triggers": [
+   "does not apply the trigger-change instant to a hover close after switching triggers",
+   "does not restore the trigger-change instant when a controlled close commits late",
+   "does not restore the trigger-change instant after a hover close has started"
+  ]
+ },
+ "MenuRoot.test.tsx": {
+  "focus guards": [
+   "closes the menu and moves focus to the next element when tabbing forward from the open menu",
+   "closes the menu and moves focus to the trigger when shift-tabbing from the open menu"
+  ],
+  "prop: actionsRef": [
+   "unmounts the menu when the `unmount` method is called"
+  ],
+  "prop: closeParentOnEsc": [
+   "does not close the parent menu when the Escape key is pressed by default",
+   "closes the parent menu when the Escape key is pressed if `closeParentOnEsc=true`"
+  ],
+  "prop: disabled": [
+   "marks items as disabled when controlled open",
+   "does not highlight items with text navigation when controlled open",
+   "does not close or activate items when controlled open",
+   "disables submenu triggers when controlled open"
+  ],
+  "prop: highlightItemOnHover": [
+   "highlights an item on mouse move by default",
+   "does not highlight items from mouse movement when disabled",
+   "does not highlight submenu triggers from mouse enter when disabled"
+  ],
+  "prop: modal": [
+   "should render an internal backdrop when `true`",
+   "should not render an internal backdrop when `false`"
+  ],
+  "prop: onItemHighlighted": [
+   "passes the keydown event for keyboard highlights",
+   "passes the keydown event for typeahead highlights",
+   "passes native mouse and pointer events for pointer highlights",
+   "passes the mouse event when a submenu trigger is hovered",
+   "does not report a stale highlight reason for a later list change",
+   "reports highlights correctly after onItemHighlighted is removed and added back",
+   "reports clearing a highlight made before onItemHighlighted was added"
+  ],
+  "prop: openOnHover": [
+   "opens when the trigger is hovered and closes when it is no longer hovered",
+   "opens the submenu on hover with zero delay",
+   "does not clear body pointer-events styles when closing a scoped submenu",
+   "scopes submenu safePolygon pointer events to the parent menu with keepMounted portal",
+   "should not close when submenu is hovered after root menu is hovered",
+   "keeps the parent submenu open after a third-level submenu closes due to sibling hover",
+   "reopens on hover after an impatient click closes via item press",
+   "treats hover-opened menus as modal after a click"
+  ],
+  "scroll locking": [
+   "should not apply scroll lock when opened via touch",
+   "should apply scroll lock when opened via mouse",
+   "should apply scroll lock when a touch-opened popup covers the viewport width",
+   "should not apply scroll lock when a touch-opened popup is narrower than the viewport"
+  ],
+  "submenu parent store subscription": [
+   "releases the subscriptions a submenu adds to its parent store when it unmounts",
+   "releases them under StrictMode",
+   "notifies submenu subscribers when shared parent state changes under StrictMode"
+  ],
+  "text navigation": [
+   "changes the highlighted item",
+   "skips items hidden with CSS in text navigation",
+   "skips natively disabled items in text navigation",
+   "changes the highlighted item using text navigation on label prop",
+   "skips the non-stringifiable items",
+   "navigate to options with diacritic characters",
+   "navigate to next options that begin with diacritic characters",
+   "does not trigger the onClick event when Space is pressed during text navigation",
+   "does not open a submenu when pressing Space during a typeahead session",
+   "opens a focused submenu trigger with Space when not typing",
+   "matches \"Item 2\" after \"Item \" currently matches \"Item 1\"",
+   "matches a submenu trigger label after a space + numeric suffix"
+  ],
+  "touch scroll lock": [
+   "should apply scroll lock when a touch-opened popup covers the viewport width",
+   "should not apply scroll lock when a touch-opened popup is narrower than the viewport"
+  ]
+ },
+ "MenuSubmenuTrigger.test.tsx": {
+  "prop: disabled": [
+   "should render with disabled attributes when disabled prop is set",
+   "does not open on hover when disabled",
+   "should warn when a disabled element is detected via render prop with JSX element",
+   "warns without an owner stack when React cannot provide one",
+   "does not inspect rendered disabled elements in production"
+  ]
+ },
+ "MenuTrigger.test.tsx": {
+  "impatient clicks with `openOnHover=true`": [
+   "does not close the menu if the user clicks too quickly",
+   "closes the menu if the user clicks patiently",
+   "sticks if the user clicks impatiently",
+   "sticks when clicked before the hover delay completes",
+   "should keep the menu open when re-hovered and clicked within the patient threshold"
+  ],
+  "prop: disabled": [
+   "should render a disabled button",
+   "should not open the menu when clicked"
+  ],
+  "style hooks": [
+   "should have the data-popup-open and data-pressed attributes when open",
+   "keeps the data-popup-open attribute and handle.isOpen when a controlled close is vetoed"
+  ],
+  "tabbing backward from the open trigger": [
+   "focuses the preceding element when modal=%s"
+  ]
+ },
+ "Menubar.test.tsx": {
+  "disabled state": [
+   "keeps the menubar reachable when the first trigger is disabled",
+   "disables menu items while the menubar is disabled"
+  ],
+  "filterable menubar menus": [
+   "preserves %s trigger navigation"
+  ],
+  "keyboard interactions": [
+   "should navigate between menubar items with arrow keys",
+   "moves focus to the first and last triggers with Home and End",
+   "should open the menu with Space key",
+   "should navigate within the menu using arrow keys",
+   "should open the submenu with right arrow key",
+   "should close the menu with Escape key",
+   "should close submenu with left arrow key and return focus to submenu trigger",
+   "closes open submenus when navigating to the next menubar item with ArrowRight",
+   "should navigate between menus using left/right arrow keys when menus are open"
+  ],
+  "prop: disabled": [
+   "disables child menus when menubar is disabled"
+  ],
+  "prop: loopFocus": [
+   "should loop around to the first item after the last one",
+   "should loop around to the last item after the first one",
+   "should stay on the last item when navigating beyond it",
+   "should stay on the first item when navigating before it"
+  ],
+  "scroll locking": [
+   "applies scroll lock when a touch-opened submenu covers the viewport width",
+   "does not apply scroll lock when a touch-opened submenu is narrower than the viewport",
+   "updates scroll lock when handing off between top-level touch-opened menus"
+  ]
+ },
+ "MeterRoot.test.tsx": {
+  "ARIA attributes": [
+   "sets the correct aria attributes",
+   "defaults aria-valuetext to the localized formatted value, matching Meter.Value",
+   "rounds the default aria-valuetext like the displayed value",
+   "refreshes aria-valuenow, aria-valuetext, the value text, and the indicator when value changes"
+  ]
+ },
+ "NavigationMenuContent.test.tsx": {
+  "server-side rendering": [
+   "keeps the content mounted (hidden) in the DOM when keepMounted is true",
+   "does not keep the content mounted in the DOM when keepMounted is false"
+  ]
+ },
+ "NavigationMenuLink.test.tsx": {
+  "prop: closeOnClick": [
+   "closes the menu when clicking a link when true",
+   "does not close the menu when clicking a link when false"
+  ]
+ },
+ "NavigationMenuRoot.test.tsx": {
+  "prop: actionsRef": [
+   "automatically unmounts with an actions ref and completes closing once",
+   "keeps the popup mounted until the unmount action completes closing",
+   "closes through the `close` action so `onValueChange` can opt out",
+   "keeps the opt-out when the `close` action is called again while closed",
+   "keeps the opt-out when focus leaves the trigger during a manual exit",
+   "ignores `unmount` while the popup is open",
+   "still unmounts on a later close after `unmount` was called while open",
+   "unmounts immediately when called while the popup is closing"
+  ],
+  "prop: defaultValue": [
+   "should respect defaultValue",
+   "disables popup and arrow transitions while a kept portal opens"
+  ],
+  "prop: disabled": [
+   "does not open on hover when the trigger is disabled",
+   "does not open on click when the trigger is disabled",
+   "does not open on touch when the trigger is disabled",
+   "does not open via keyboard when the trigger is disabled"
+  ]
+ },
+ "NumberFieldIncrement.test.tsx": {
+  "press and hold": [
+   "stops the hold on release when an ancestor stops pointerup propagation",
+   "starts the hold once a touch press settles and ignores the compatibility click",
+   "does not start the hold when the touch moves like a scroll",
+   "treats a touch press with several small moves as a tap"
+  ]
+ },
+ "NumberFieldRoot.test.tsx": {
+  "[data-focused] without a blur event": [
+   "is removed when the focused input becomes disabled",
+   "is removed when the focused input unmounts"
+  ],
+  "prop: defaultValue": [
+   "should accept a number value",
+   "should accept an `undefined` value"
+  ],
+  "prop: disabled": [
+   "should disable the input"
+  ],
+  "prop: readOnly": [
+   "should mark the input as readOnly",
+   "keeps focus state in sync on a readOnly field",
+   "does not render aria-readonly on stepper buttons"
+  ],
+  "prop: validationMode": [
+   "onSubmit",
+   "onChange",
+   "revalidates when the controlled value changes externally",
+   "onBlur"
+  ],
+  "prop: value": [
+   "should accept a number value that can change over time",
+   "should accept an `undefined` value",
+   "should accept a `null` value",
+   "should be `null` when the input is empty but not trimmed"
+  ]
+ },
+ "NumberFieldScrubArea.test.tsx": {
+  "prop: direction": [
+   "scrubs on vertical movement when direction is vertical",
+   "should only scrub if the pointer moved in the given direction"
+  ],
+  "prop: pixelSensitivity": [
+   "does not change the value for a zero-distance move when sensitivity is 0",
+   "should only increment if the pointer movement was greater than or equal to the value"
+  ],
+  "prop: teleportDistance": [
+   "wraps the virtual cursor around the allowed bounds"
+  ]
+ },
+ "OTPFieldRoot.test.tsx": {
+  "[data-focused] without a blur event": [
+   "is removed when the focused field becomes disabled",
+   "is removed when the focused field unmounts",
+   "is kept when a previously focused slot unmounts after focus moves to a sibling",
+   "is removed when the focused slot unmounts but its field remains"
+  ],
+  "prop: disabled": [
+   "disables every slot and prevents value changes"
+  ],
+  "prop: readOnly": [
+   "marks every slot as readonly and prevents value changes",
+   "tracks focus state when a readonly slot receives focus"
+  ],
+  "server-side rendering": [
+   "renders visible inputs with unique IDs",
+   "renders a hidden validation input with the provided length"
+  ]
+ },
+ "PopoverPositioner.test.tsx": {
+  "transform origin": [
+   "points to the anchor center for center alignment",
+   "points to the popup start edge for start alignment",
+   "points to the popup logical start edge for start alignment in RTL",
+   "uses the floating element direction for RTL alignment",
+   "points to the popup end edge for end alignment",
+   "points to the popup logical end edge for end alignment in RTL",
+   "places the side coordinate first for horizontal sides",
+   "points to the popup end edge for horizontal end alignment",
+   "accounts for sideOffset",
+   "accounts for sideOffset on top side",
+   "keeps the popup start edge as the origin with alignOffset",
+   "does not let the virtual arrow displace the popup on a narrow anchor",
+   "points to the flipped edge when the alignment flips",
+   "keeps the popup start edge as the origin for a 1px cross-axis shift",
+   "points to the anchor center when start alignment is shifted on the cross axis",
+   "points to the anchor center when end alignment is shifted on the cross axis",
+   "points to the anchor center when horizontal alignment is shifted on the cross axis",
+   "points to the arrow when present regardless of alignment",
+   "points to the anchor center when the popup is shifted to overlap the anchor"
+  ]
+ },
+ "PopoverRoot.detached-triggers.test.tsx": {
+  "does not re-render inactive triggers": [
+   "when a click opens and closes the popup",
+   "when a touch press opens and closes the popup",
+   "when a modal popup closes from Popover.Close",
+   "when the popup moves to another trigger",
+   "when a hover opens the popup",
+   "when a press takes over a hover-opened popup"
+  ],
+  "multiple detached triggers": [
+   "does not apply the trigger-change instant to a hover close after switching triggers",
+   "does not apply the trigger-change instant to a non-hover close after switching triggers",
+   "does not apply the trigger-change instant after switching back to the original trigger",
+   "does not restore the trigger-change instant after a reopen on the same trigger",
+   "does not apply the trigger-change instant to a prop-driven close after a switch",
+   "does not restore the trigger-change instant when a controlled close commits late",
+   "does not restore the trigger-change instant after a hover close has started",
+   "renders focus guards around the active detached trigger and reports it on close",
+   "keeps positioning correct when conditional triggers unmount and the tree remounts"
+  ]
+ },
+ "PopoverRoot.test.tsx": {
+  "nested menu interactions": [
+   "keeps the popover open when a nested menu opens via Enter using a shared container",
+   "keeps the popover open when a nested menu opens via pointer using a shared container"
+  ],
+  "nested popup interactions": [
+   "returns focus through nested programmatic popovers in close order",
+   "keeps the parent popover open when press starts in nested popover and ends outside",
+   "should not close popover when scrolling nested popup on touch",
+   "should close child popover when clicking parent popover"
+  ],
+  "prop: actionsRef": [
+   "unmounts the popover when the `unmount` method is called",
+   "does not repeat closing completion when `unmount` is called after the automatic unmount",
+   "keeps the opt-out when a controlled close is applied in a transition",
+   "ignores `unmount` while the popup is open",
+   "unmounts when `close` and `unmount` are called in one batch",
+   "still unmounts on a later close after `unmount` was called while open",
+   "still unmounts on a later close after `unmount` and a reopen in one batch",
+   "completes closing once when `unmount` is called twice in one batch",
+   "closes the popover when the `close` method is called"
+  ],
+  "prop: modal": [
+   "should render an internal backdrop when `true`",
+   "should only render focus guards inside the popup when `true`",
+   "should keep trigger focus guards when `true` without a close part",
+   "should not render an internal backdrop when `false`",
+   "enables modal behavior after a hover-open is clicked",
+   "reopens on hover after an impatient click is followed by a close button press"
+  ],
+  "scroll locking": [
+   "applies scroll lock when a touch-opened popup covers the viewport width",
+   "does not apply scroll lock when a touch-opened popup is narrower than the viewport"
+  ],
+  "touch scroll lock": [
+   "applies scroll lock when a touch-opened popup covers the viewport width",
+   "does not apply scroll lock when a touch-opened popup is narrower than the viewport"
+  ]
+ },
+ "PopoverTrigger.test.tsx": {
+  "impatient clicks with `openOnHover=true`": [
+   "closes the popover if the user clicks patiently",
+   "sticks if the user clicks impatiently",
+   "sticks when clicked before the hover delay completes",
+   "should keep the popover open when re-hovered and clicked within the patient threshold"
+  ],
+  "prop: disabled": [
+   "disables the popover",
+   "custom element",
+   "does not open on hover when disabled"
+  ],
+  "style hooks": [
+   "should have the data-popup-open and data-pressed attributes when open by clicking",
+   "should have the data-popup-open but not the data-pressed attribute when open by hover",
+   "should not have the data-popup-open and data-pressed attributes when open by click when `openOnHover=true` and `delay=0`",
+   "should have the data-popup-open and data-pressed attributes when open by click when `openOnHover=true`"
+  ]
+ },
+ "PreviewCardRoot.detached-triggers.test.tsx": {
+  "does not re-render inactive triggers": [
+   "when opened and closed imperatively",
+   "when the popup moves to another trigger",
+   "when focus opens and closes the popup",
+   "when hover opens and closes the popup"
+  ],
+  "multiple detached triggers": [
+   "should reposition to a different trigger when reopened with keepMounted=true",
+   "should close when the active detached trigger unmounts",
+   "opens immediately when entering trigger B during trigger A close transition",
+   "still respects trigger B open delay after trigger A close transition finishes",
+   "reopens immediately when re-hovering trigger A during its close transition",
+   "respects open delay on later same-trigger hovers after close lifecycle finishes"
+  ]
+ },
+ "PreviewCardRoot.test.tsx": {
+  "prop: actionsRef": [
+   "unmounts the preview card when the `unmount` method is called",
+   "closes the preview card when the `close` method is called"
+  ]
+ },
+ "ProgressRoot.test.tsx": {
+  "ARIA attributes": [
+   "sets the correct aria attributes",
+   "should update aria-valuenow when value changes"
+  ]
+ },
+ "RadioGroup.test.tsx": {
+  "[data-focused] without a blur event": [
+   "is removed when the focused group becomes disabled",
+   "is removed when the focused group unmounts",
+   "is kept when a previously focused radio unmounts after focus moves to a sibling",
+   "is removed when the focused radio unmounts but its group remains",
+   "is not acquired when focus lands on a disabled radio",
+   "is not reacquired when a radio disabled while focused is refocused",
+   "is reacquired when a radio that kept focus while disabled is re-enabled",
+   "is not acquired when a radio inherits disabled from Field.Item",
+   "is reacquired when an arrow key moves focus from a disabled radio to an enabled sibling"
+  ],
+  "prop: disabled": [
+   "should have the `aria-disabled` attribute",
+   "should not have the aria attribute when `disabled` is not set",
+   "should not change its state when clicked"
+  ],
+  "prop: readOnly": [
+   "should have the `aria-readonly` attribute",
+   "should not have the aria attribute when `readOnly` is not set",
+   "should not change its state when clicked"
+  ],
+  "prop: validationMode": [
+   "onSubmit",
+   "onBlur validates only when focus leaves the group"
+  ],
+  "style hooks": [
+   "should apply data-checked and data-unchecked to radio root and indicator"
+  ]
+ },
+ "RadioRoot.test.tsx": {
+  "prop: disabled": [
+   "uses aria-disabled instead of HTML disabled",
+   "does not acquire the field focused state when focused programmatically"
+  ],
+  "prop: readOnly": [
+   "acquires the field focused state on focus"
+  ]
+ },
+ "SelectItem.test.tsx": {
+  "style hooks": [
+   "should apply data-highlighted attribute when item is highlighted",
+   "should apply data-selected attribute when item is selected"
+  ]
+ },
+ "SelectPopup.test.tsx": {
+  "aligned popup scroll resizing": [
+   "anchors the popup to the viewport bottom when the selection sits near the list top",
+   "grows a bottom-anchored popup as the list is scrolled and re-pins it to the top",
+   "consumes a sub-pixel overscroll into the popup height",
+   "leaves the popup height alone when the list is already at the anchored edge",
+   "grows a top-anchored popup upward and keeps the list pinned to the bottom",
+   "stops growing a top-anchored popup once it fills the available height",
+   "pins a top-anchored popup that already fills the viewport to the end of the list",
+   "stops resizing once a max-height constrained popup is fully grown",
+   "treats a zero max-height as unconstrained rather than collapsing the popup",
+   "centers the transform origin when the positioner has no measurable height",
+   "never applies a non-positive height when the viewport collapses below the margins",
+   "ignores a pinch-zoomed visual viewport outside WebKit",
+   "ignores scroll events bubbling to the popup while a Select.List owns scrolling",
+   "grows the popup when it is itself the scroll container",
+   "closes the aligned popup when the window is resized"
+  ],
+  "rtl alignment": [
+   "aligns the selected item with the trigger inline end on first open in the docs-style rtl layout",
+   "seeds anchor width from the custom anchor on first open"
+  ]
+ },
+ "SelectRoot.test.tsx": {
+  "[data-focused] without a blur event": [
+   "is removed when the focused trigger becomes disabled",
+   "is removed when the focused trigger unmounts"
+  ],
+  "manual unmount lifecycle": [
+   "automatically unmounts with an actions ref and completes closing once",
+   "keeps the popup mounted until the unmount action completes closing",
+   "clears the opt-out when a controlled reopen interrupts a pending unmount",
+   "ignores an opt-out on a canceled close",
+   "keeps the opt-out when a controlled close is applied in a transition",
+   "closes through the `close` action so `onOpenChange` can opt out",
+   "ignores `unmount` while the popup is open",
+   "unmounts when `close` and `unmount` are called in one batch",
+   "still unmounts on a later close after `unmount` was called while open",
+   "still unmounts on a later close after `unmount` and a reopen in one batch",
+   "does not call `onOpenChange` when the `close` action is called while closed",
+   "completes closing once when `unmount` is called twice in one batch"
+  ],
+  "prop: actionsRef": [
+   "unmounts the select when the `unmount` method is called",
+   "clears scroll arrow visibility when manually unmounted (strict: %s)",
+   "does not leave a tabbable option while closed and kept mounted after tabbing out"
+  ],
+  "prop: defaultValue": [
+   "should select the item by default"
+  ],
+  "prop: disabled": [
+   "sets the disabled state",
+   "updates the disabled state when the disabled prop changes"
+  ],
+  "prop: highlightItemOnHover": [
+   "highlights an item on mouse move by default",
+   "highlights the first item after opening when alignItemWithTrigger is active and no value is selected",
+   "does not highlight items from mouse movement when disabled",
+   "does not remove highlight when mousing out of popup when disabled"
+  ],
+  "prop: isItemEqualToValue": [
+   "matches object values using the provided comparator",
+   "matches object values when the popup is mounted on the initial render",
+   "passes item as the first comparator argument in multiple mode"
+  ],
+  "prop: modal": [
+   "should render an internal backdrop when `true`",
+   "should not render an internal backdrop when `false`"
+  ],
+  "prop: multiple": [
+   "removes selections that no longer exist",
+   "removes selections replaced without changing the item count",
+   "should allow multiple selections when multiple is true",
+   "keeps the selection when items are added and none of the selected ones are removed",
+   "should deselect items when clicked again in multiple mode",
+   "should update selected items when the controlled value prop changes while open",
+   "keeps the active index on a deselected item in multiple mode",
+   "highlights the first selected item in rendered order regardless of value order",
+   "re-elects the anchor when the anchor item value changes in place",
+   "moves the anchor to the next selected item when the anchor item leaves the list",
+   "re-anchors backwards when a new isItemEqualToValue identity re-runs every item",
+   "aligns the first selected item with the trigger when alignItemWithTrigger is active",
+   "anchors to the first selected item when opened with the keyboard",
+   "continues arrow navigation from the anchor rather than the top of the list",
+   "keeps the highlight on an item deselected with the keyboard",
+   "anchors to the first selected item in rendered order across groups",
+   "scrolls the first selected item into view on open",
+   "should handle defaultValue as array in multiple mode",
+   "should serialize multiple values correctly for form submission",
+   "does not submit multiple values when disabled",
+   "should serialize empty array as empty string in multiple mode",
+   "does not mark the hidden input as required when selection exists",
+   "keeps the hidden input required when no selection exists",
+   "should not close popup when selecting items in multiple mode",
+   "should close popup in single select mode",
+   "should update selected items when value prop changes"
+  ],
+  "prop: readOnly": [
+   "sets the readOnly state",
+   "opens the popup when clicked",
+   "marks the listbox as readonly when rendered with Select.List",
+   "opens the popup with $name",
+   "does not commit a value when an item is clicked in a popup the user opened",
+   "does not commit a value with Enter on a highlighted item",
+   "does not commit a value with typeahead on a closed trigger",
+   "moves the highlight with typeahead while the popup is open"
+  ],
+  "prop: value": [
+   "should select the item specified by the value prop",
+   "selects the controlled value when the popup is mounted on the initial render",
+   "should update the selected item when the value prop changes",
+   "should not update the internal value if the controlled value prop does not change",
+   "updates <Select.Value /> label when the value prop changes before the popup opens"
+  ],
+  "scroll locking": [
+   "keeps touch interaction type when reopening quickly after close",
+   "keeps touch positioning during the close transition",
+   "keeps the selected item highlighted when reopening after a touch-driven mouseleave",
+   "recomputes positioning before the popup becomes visible again after touch dismiss",
+   "applies scroll lock when a touch-opened popup covers the viewport width",
+   "does not apply scroll lock when a touch-opened popup is narrower than the viewport"
+  ],
+  "select inside popover": [
+   "dismisses the popover with one outside press after reopening an aligned select",
+   "dismisses the popover after reopening a selected aligned select",
+   "keeps a modal popover open when choosing a non-modal aligned select item",
+   "does not bubble Escape from a non-modal select to the popover",
+   "returns focus to the opener when a select is opened programmatically inside a popover",
+   "does not consume the next outside press after a native drag from a modal select trigger outside all popups"
+  ],
+  "server-side rendering": [
+   "does not link Select.Label before hydration"
+  ],
+  "touch scroll lock": [
+   "applies scroll lock when a touch-opened popup covers the viewport width",
+   "does not apply scroll lock when a touch-opened popup is narrower than the viewport"
+  ]
+ },
+ "SelectTrigger.test.tsx": {
+  "disabled state": [
+   "is removed from the tab order when disabled and not rendered as a button",
+   "cannot be focused when disabled",
+   "does not toggle the popup when disabled"
+  ],
+  "placeholder state": [
+   "should have the data-placeholder attribute when provided `null` value",
+   "should have the data-placeholder attribute when provided custom property with `itemToStringValue`",
+   "should have the data-placeholder attribute when provided { value: null }",
+   "should not have the data-placeholder attribute when provided a value",
+   "should not have the data-placeholder attribute when multiple mode has a default value"
+  ],
+  "style hooks": [
+   "sets data-popup-side to the current popup side",
+   "sets data-popup-side to the resolved side when alignItemWithTrigger is active",
+   "should have the data-popup-open and data-pressed attributes when open"
+  ]
+ },
+ "SelectValue.test.tsx": {
+  "prop: items (array format)": [
+   "displays the label from items array when no children are provided",
+   "updates the label when value changes with items array",
+   "falls back to raw value when value is not in items array",
+   "supports ReactNode labels in items array",
+   "is not stale after being updated"
+  ],
+  "prop: items (object format)": [
+   "displays the label from items object when no children are provided",
+   "updates the label when value changes with items object",
+   "falls back to raw value when value is not in items object",
+   "supports ReactNode labels in items object",
+   "can lookup null value"
+  ],
+  "prop: multiple": [
+   "displays comma-separated labels for multiple values with items object",
+   "displays comma-separated labels for multiple values with items array",
+   "supports ReactNode labels for multiple selections",
+   "falls back to raw values when no items are provided",
+   "displays single value when only one value is selected in multiple mode",
+   "displays empty when no values are selected in multiple mode",
+   "children function receives array of values in multiple mode",
+   "children prop takes precedence over items in multiple mode",
+   "defaults to empty array when no value is provided"
+  ],
+  "prop: placeholder": [
+   "displays placeholder when no value is selected",
+   "displays placeholder when value is null",
+   "does not display placeholder when value is selected",
+   "children prop takes precedence over placeholder",
+   "children function takes precedence over placeholder",
+   "null item label in items takes precedence over placeholder",
+   "uses placeholder when items have null value without label",
+   "displays placeholder when object items do not have a null key",
+   "null key label in object items takes precedence over placeholder",
+   "supports ReactNode as placeholder"
+  ]
+ },
+ "SliderRoot.test.tsx": {
+  "$direction, orientation: $orientation": [
+   "decrements the value",
+   "decrements the value by largeStep when Shift is pressed",
+   "stops at min when decrementing while Shift is pressed",
+   "increments the value",
+   "rounds fractional values to the configured step",
+   "increments the value by largeStep when Shift is pressed",
+   "stops at max when incrementing while Shift is pressed",
+   "sets value to max in a single value slider",
+   "sets value to the maximum possible value in a range slider",
+   "sets value to min in a single value slider",
+   "sets value to the minimum possible value in a range slider",
+   "increments the value by largeStep",
+   "preserves largeStep increments when step uses a different grid",
+   "does not exceed max",
+   "decrements the value by largeStep",
+   "does not go below min"
+  ],
+  "ARIA attributes": [
+   "has the correct aria attributes",
+   "should update aria-valuenow",
+   "should set default aria-valuetext on range slider thumbs"
+  ],
+  "[data-focused] without a blur event": [
+   "is removed when the focused thumb becomes disabled",
+   "is removed when the focused thumb unmounts",
+   "is kept when focus moved to a sibling before the first thumb is disabled",
+   "is kept when a sibling thumb is disabled or unmounted"
+  ],
+  "key: End": [
+   "sets value to max in a single value slider",
+   "sets value to the maximum possible value in a range slider"
+  ],
+  "key: Home": [
+   "sets value to min in a single value slider",
+   "sets value to the minimum possible value in a range slider"
+  ],
+  "key: PageDown": [
+   "decrements the value by largeStep",
+   "does not go below min"
+  ],
+  "key: PageUp": [
+   "increments the value by largeStep",
+   "preserves largeStep increments when step uses a different grid",
+   "does not exceed max"
+  ],
+  "keyboard interactions": [
+   "decrements the value",
+   "decrements the value by largeStep when Shift is pressed",
+   "stops at min when decrementing while Shift is pressed",
+   "increments the value",
+   "rounds fractional values to the configured step",
+   "increments the value by largeStep when Shift is pressed",
+   "stops at max when incrementing while Shift is pressed",
+   "sets value to max in a single value slider",
+   "sets value to the maximum possible value in a range slider",
+   "sets value to min in a single value slider",
+   "sets value to the minimum possible value in a range slider",
+   "increments the value by largeStep",
+   "preserves largeStep increments when step uses a different grid",
+   "does not exceed max",
+   "decrements the value by largeStep",
+   "does not go below min",
+   "keypresses should correct invalid values"
+  ],
+  "prop: disabled": [
+   "should render data-disabled on all subcomponents",
+   "explicitly blurs the focused thumb when disabled",
+   "should not respond to drag events after becoming disabled",
+   "should not respond to drag events if disabled",
+   "does not drag a thumb disabled via the `disabled` prop",
+   "does not drag a disabled thumb with touch events",
+   "does not change a single disabled thumb when pressing the track",
+   "does not select a disabled thumb when pressing the track"
+  ],
+  "prop: validate": [
+   "validationMode=onSubmit",
+   "moves focus to the range input on invalid submit",
+   "validationMode=onBlur",
+   "validationMode=onBlur preserves single-element array values",
+   "validationMode=onChange",
+   "validates once when changed by the user",
+   "validates once with an array value for range sliders when changed by the user",
+   "revalidates when the controlled value changes externally",
+   "receives an array value for range sliders",
+   "does not call validate on change when validationMode is omitted"
+  ],
+  "server-side rendering": [
+   "does not link Slider.Label before hydration"
+  ]
+ },
+ "SliderThumb.test.tsx": {
+  "ARIA attributes": [
+   "forwards $attr to the input",
+   "prefers getAriaValueText over a direct aria-valuetext prop"
+  ],
+  "positions the thumb when dragged": [
+   "single thumb",
+   "multiple thumbs",
+   "prevents thumbs from passing each other when set to \"none\"",
+   "pushes adjacent thumbs forward when set to \"push\"",
+   "allows thumbs to swap when set to \"swap\"",
+   "maintains minimum steps between values when swapping"
+  ],
+  "positions the thumb when the controlled value changes externally": [
+   "single thumb",
+   "multiple thumbs"
+  ],
+  "prop: thumbCollisionBehavior": [
+   "prevents thumbs from passing each other when set to \"none\"",
+   "pushes adjacent thumbs forward when set to \"push\"",
+   "allows thumbs to swap when set to \"swap\"",
+   "maintains minimum steps between values when swapping"
+  ],
+  "server-side rendering": [
+   "single thumb",
+   "renders the inline pre-hydration script for edge-aligned thumbs",
+   "renders a single pre-hydration script with the last thumb",
+   "multiple thumbs"
+  ]
+ },
+ "SwitchRoot.test.tsx": {
+  "[data-focused] without a blur event": [
+   "is removed when the focused switch becomes disabled",
+   "is removed when the focused switch unmounts"
+  ],
+  "explicit association": [
+   "when the label is sibling to the switch",
+   "when rendering a non-native button",
+   "when rendering a non-native label"
+  ],
+  "prop: disabled": [
+   "uses aria-disabled instead of HTML disabled",
+   "should not have the `disabled` attribute when `disabled` is not set",
+   "should not change its state when clicked"
+  ],
+  "prop: readOnly": [
+   "should have the `aria-readonly` attribute",
+   "should not have the aria attribute when `readOnly` is not set",
+   "should not change its state when clicked",
+   "should not change its state when its label is clicked"
+  ]
+ },
+ "TabsIndicator.test.tsx": {
+  "pre-hydration script execution": [
+   "positions the indicator once a hidden streamed segment becomes visible",
+   "does not resurrect the indicator when the captured tab is no longer active",
+   "stops once hydration has revealed the indicator",
+   "keeps observing until the active tab is fully measurable"
+  ]
+ },
+ "TabsList.test.tsx": {
+  "prop: loopFocus": [
+   "does not wrap focus past the first tab when `loopFocus` is false",
+   "does not wrap focus past the last tab when `loopFocus` is false"
+  ]
+ },
+ "TabsRoot.test.tsx": {
+  "keyboard navigation when focus is on a tab": [
+   "moves focus to the last tab without activating it if focus is on the first tab",
+   "moves focus to the previous tab without activating it",
+   "moves focus to a disabled tab without activating it",
+   "moves focus to the last tab while activating it if focus is on the first tab",
+   "moves focus to the previous tab while activating it",
+   "moves focus to a disabled tab without activating it",
+   "moves focus to the first tab without activating it if focus is on the last tab",
+   "moves focus to the next tab without activating it",
+   "moves focus to a disabled tab without activating it",
+   "moves focus to the first tab while activating it if focus is on the last tab",
+   "moves focus to the next tab while activating it",
+   "moves focus to a disabled tab without activating it",
+   "does not move focus when modifier key: $modifierKey is pressed",
+   "when `activateOnFocus = false`, moves focus to the first tab without activating it",
+   "when `activateOnFocus = true`, moves focus to the first tab while activating it",
+   "when `activateOnFocus = $activateOnFocus`, moves focus to a disabled tab without activating it",
+   "when `activateOnFocus = false`, moves focus to the last tab without activating it",
+   "when `activateOnFocus = true`, moves focus to the last tab while activating it",
+   "when `activateOnFocus = $activateOnFocus`, moves focus to a disabled tab without activating it",
+   "should allow to focus first tab when there are no active tabs"
+  ],
+  "prop: value": [
+   "should pass selected prop to children",
+   "should support values of different types",
+   "should support a function as the default value"
+  ]
+ },
+ "TabsTab.test.tsx": {
+  "prop: nativeButton": [
+   "renders as an anchor and toggles selection when `nativeButton` is false",
+   "renders a react-router Link",
+   "settles when the rendered component recreates its merged ref"
+  ]
+ },
+ "ToastRoot.test.tsx": {
+  "supports multiple swipe directions": [
+   "up + right",
+   "right + left",
+   "up + down"
+  ]
+ },
+ "Toggle.test.tsx": {
+  "pressed state": [
+   "controlled",
+   "uncontrolled"
+  ],
+  "prop: disabled": [
+   "disables the component"
+  ]
+ },
+ "ToggleGroup.test.tsx": {
+  "keyboard interactions": [
+   "$direction, orientation: $orientation moves focus with arrow keys",
+   "Home key moves focus to the first item",
+   "End key moves focus to the last item",
+   "key: $key toggles the pressed state"
+  ],
+  "prop: disabled": [
+   "can disable the whole group",
+   "can disable individual items"
+  ],
+  "prop: multiple": [
+   "sets data-multiple only when true",
+   "multiple items can be pressed when true",
+   "only one item can be pressed when false",
+   "when Toggles omit value"
+  ]
+ },
+ "ToolbarButton.test.tsx": {
+  "prop: disabled": [
+   "disables the button",
+   "uses the disabled attribute when focusableWhenDisabled is false",
+   "allows hover handlers while blocking activation"
+  ],
+  "prop: nativeButton": [
+   "custom element: dispatches real clicks from Space keyboard activation",
+   "custom element: dispatches real clicks from Enter keyboard activation"
+  ]
+ },
+ "ToolbarGroup.test.tsx": {
+  "ARIA attributes": [
+   "renders a group"
+  ],
+  "prop: disabled": [
+   "disables all toolbar items except links in the group"
+  ]
+ },
+ "ToolbarLink.test.tsx": {
+  "ARIA attributes": [
+   "renders an anchor"
+  ]
+ },
+ "ToolbarRoot.test.tsx": {
+  "ARIA attributes": [
+   "has role=\"toolbar\""
+  ],
+  "prop: disabled": [
+   "disables all toolbar items except links"
+  ],
+  "prop: focusableWhenDisabled": [
+   "toolbar items can be focused when disabled by default",
+   "toolbar items can individually disable focusableWhenDisabled",
+   "moves the initial tab stop off a disabled, non-focusable first item",
+   "keeps an enabled item with focusableWhenDisabled={false} navigable",
+   "skips a disabled Toolbar.Input with focusableWhenDisabled={false}"
+  ]
+ },
+ "TooltipPortal.test.tsx": {
+  "prop: keepMounted": [
+   "renders the closed popup as hidden instead of unmounting it",
+   "unmounts the closed popup by default"
+  ]
+ },
+ "TooltipRoot.detached-triggers.test.tsx": {
+  "does not re-render inactive triggers": [
+   "when opened and closed imperatively",
+   "when the popup moves to another trigger",
+   "when focus opens and closes the popup",
+   "when hover opens and closes the popup"
+  ],
+  "multiple detached triggers": [
+   "should close when focusing a disabled trigger while another trigger is open",
+   "should close when the active detached trigger unmounts",
+   "should close when hovering a disabled trigger while another trigger is open",
+   "should switch to a rendered disabled button trigger when trigger hover is enabled"
+  ]
+ },
+ "TooltipRoot.test.tsx": {
+  "prop: actionsRef": [
+   "unmounts the tooltip when the `unmount` method is called",
+   "closes the tooltip when the `close` method is called"
+  ],
+  "prop: disabled": [
+   "should not open when disabled",
+   "should not open on focus when the trigger is disabled",
+   "should close if open when becoming disabled",
+   "does not throw error when combined with defaultOpen",
+   "marks the trigger as disabled when the root is disabled",
+   "keeps the tooltip disabled when the root is disabled and the trigger opts back in"
+  ]
+ },
+ "detachedTriggersConformanceTests.tsx": {
+  "root ownership": [
+   "ignores imperative calls while no root is attached and follows the root across remounts",
+   "registers a detached trigger declared after the root",
+   "resolves a trigger still registered to the previous root during a transient overlap"
+  ]
+ },
+ "dialogRootSharedTests.tsx": {
+  "prop: actionsRef": [
+   "unmounts the popup when the `unmount` method is called",
+   "clears manual unmount state after the `unmount` method is called",
+   "closes the popup when the `close` method is called"
+  ]
+ },
+ "popupConformanceTests.tsx": {
+  "ARIA attributes": [
+   "has the ${expectedPopupRole} role on the popup",
+   "has the `aria-controls` attribute on the trigger",
+   "opens on trigger click and sets `aria-expanded` on the trigger",
+   "has the `aria-haspopup` attribute on the trigger",
+   "allows a custom `id` prop"
+  ],
+  "controlled mode": [
+   "opens the popup with the `open` prop"
+  ],
+  "prop: onOpenChangeComplete": [
+   "is not called on mount when closed",
+   "is called on open when there is no enter animation",
+   "is called on close when there is no exit animation",
+   "is called on open once the enter animation finishes",
+   "is called on close once the exit animation finishes"
+  ]
+ },
+ "popupFocusPropsTests.tsx": {
+  "prop: finalFocus": [
+   "focuses the trigger by default",
+   "focuses the element of a ref",
+   "focuses the right element when a function returns $name",
+   "does not move focus when `false`",
+   "passes the close type to a function"
+  ],
+  "prop: initialFocus": [
+   "focuses the first focusable element by default",
+   "focuses the element of a ref",
+   "focuses the right element when a function returns $name",
+   "does not move focus when `false`",
+   "passes the interaction type to a function, and does nothing when it returns undefined",
+   "is not called again when the popup closes"
+  ]
+ },
+ "popupStoreUtils.test.tsx": {
+  "popupId selector": [
+   "syncs the floating id into the popup store for trigger ownership selectors",
+   "omits popup id when the floating id is empty",
+   "prefers an explicit popup element id over the generated floating id",
+   "associates a lone trigger with the popup id unless the popup opened without a trigger"
+  ]
+ },
+ "positionerConformanceTests.tsx": {
+  "prop: $prop": [
+   "offsets the positioner when a number is specified",
+   "offsets the positioner when a function is specified",
+   "reads $description inside the function"
+  ]
+ },
+ "resolveValueLabel.test.ts": {
+  "record items with prototype member names": [
+   "falls back to the stringified label when the value matches an Object.prototype member",
+   "resolves an own key that matches an Object.prototype member",
+   "keeps resolving the null placeholder key in a record",
+   "falls back to the stringified label when an own key has a nullish label"
+  ]
+ },
+ "useButton.test.tsx": {
+  "arbitrary props": [
+   "are passed to the host component"
+  ],
+  "event handlers": [
+   "key: Space fires keyup then click on non-composite buttons",
+   "key: Space fires keydown then click on composite buttons",
+   "key: Space fires keydown then click on composite links",
+   "does not click composite links when Space is prevented for text navigation",
+   "does not click composite gridcells when Space is prevented",
+   "clicks composite switches when Space is prevented",
+   "key: Space fires keydown then click on native composite buttons",
+   "does not fire duplicate clicks for Space on native composite buttons",
+   "fires a single click for nested non-native composite buttons",
+   "key: Space preserves native submit semantics on composite buttons",
+   "key: Space preserves native reset semantics on composite buttons",
+   "does not click composite buttons when keydown calls preventBaseUIHandler",
+   "does not click non-composite buttons when keydown/keyup calls preventBaseUIHandler",
+   "key: Enter does not click non-native buttons when keydown calls preventDefault",
+   "key: Space does not click non-native buttons when keyup calls preventDefault",
+   "key: Space fires keydown then click when in composite root context",
+   "key: Space fires keydown then click on native buttons in composite root context",
+   "`composite=false` keeps keyup activation inside composite root context",
+   "key: Enter fires keydown then click on non-native buttons"
+  ],
+  "keyboard interactions": [
+   "can be activated with $key key",
+   "does not set a type prop",
+   "can be activated with Enter when the keyboard event originates inside a shadow root"
+  ],
+  "server-side rendering": [
+   "should server-side render",
+   "adds disabled attribute"
+  ]
+ },
+ "useControlled.test.tsx": {
+  "prop: defaultValue": [
+   "stores a function default value instead of calling it",
+   "warns when changed after initial rendering",
+   "does not warn when controlled",
+   "does not warn when NaN",
+   "does not warn when an array",
+   "does not throw when defaultValue has React elements",
+   "does not throw when defaultValue has function",
+   "does not throw when defaultValue has bigint",
+   "should warn only when defaultValue changes",
+   "should warn only when defaultValue has functions/components and changes",
+   "should not fail on null values"
+  ]
+ },
+ "useDismiss.test.tsx": {
+  "options set to false": [
+   "does not dismiss with escape key",
+   "does not dismiss with outside press",
+   "does not dismiss with reference pointer down",
+   "does not dismiss when clicking portaled children",
+   "outsidePress function guard"
+  ]
+ },
+ "useHoverReferenceInteraction.test.tsx": {
+  "hover semantics": [
+   "opens on mouseenter",
+   "closes on mouseleave",
+   "closes when the pointer moves onto the floating element without safePolygon",
+   "symmetric number",
+   "open",
+   "close",
+   "open with close 0",
+   "restMs + nullish open delay should respect restMs",
+   "restMs",
+   "restMs does not reset timer for minor mouse movement",
+   "reports the hover reason"
+  ]
+ },
+ "useIdleCallback.test.tsx": {
+  "IdleCallback class": [
+   "create() returns a new instance each time",
+   "runs the scheduled callback after the current task",
+   "clear() cancels a pending callback",
+   "start() clears any previously scheduled callback",
+   "can be reused after the callback has run",
+   "disposeEffect() returns the clear function"
+  ]
+ },
+ "useListNavigation.test.tsx": {
+  "prop: loopFocus": [
+   "ArrowDown looping",
+   "ArrowUp looping"
+  ]
+ },
+ "useMenuFilterItem.test.tsx": {
+  "item text resolution": [
+   "matches text that a descendant rendered after the item registered",
+   "stops matching text that a descendant no longer renders",
+   "matches an item whose children are an array while it is filtered out",
+   "keeps the rendered text of a hidden item whose children render different text",
+   "matches the new children of an item that changed while it was filtered out",
+   "matches the updated text of an item rendered through its render element",
+   "matches a render element whose text changed while the item was filtered out"
+  ]
+ },
+ "useMenuFilterSubmenuTrigger.test.tsx": {
+  "accessible semantics of a plain submenu": [
+   "reports a menu popup on a trigger whose submenu has no filter",
+   "lets a consumer override aria-haspopup",
+   "lets a consumer override aria-haspopup on the root trigger"
+  ]
+ },
+ "useNumberFieldStepperButton.test.tsx": {
+  "ARIA attributes": [
+   "has the ${label} label",
+   "exposes aria-controls on the stepper"
+  ],
+  "press and hold": [
+   "steps continuously when holding pointerdown",
+   "does not step twice with pointerdown and click",
+   "stops calling onValueChange once the boundary is reached",
+   "commits on release after a hold reaches the boundary",
+   "does not commit a stale value when the first hold tick is canceled after dirty input",
+   "stops stepping after mouseleave",
+   "starts stepping again after mouseleave then mouseenter",
+   "does not start stepping again after mouseleave then mouseenter after pointerup",
+   "cancels an active mouse press-and-hold interaction when disabled",
+   "cancels the compatibility click from a touch press when disabled",
+   "removes the global release listener when unmounted during a hold"
+  ]
+ }
+}

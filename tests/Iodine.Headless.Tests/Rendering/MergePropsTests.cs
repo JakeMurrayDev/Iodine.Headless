@@ -141,6 +141,51 @@ public sealed class MergePropsTests
         Assert.True(prevented);
     }
 
+    // internals/useRenderElement.test.tsx's title: ArrayPropsTestComponent merges [elementProps, { className }], so the
+    // consumer's onContextMenu is the first input and the only handler for the event.
+    [Fact(DisplayName = "makes obscure multi-prop array events preventable when the event handler is first")]
+    [Trait("Requirement", "RND-EVT-06")]
+    [Trait("Coverage", "citations-internal")]
+    public async Task Makes_obscure_multi_prop_array_events_preventable_when_the_event_handler_is_first()
+    {
+        int calls = 0;
+
+        AttributeList mergedProps = MergeProps.Merge(
+            With("oncontextmenu", Handler<MouseEventArgs>(e =>
+            {
+                e.PreventPartHandler();
+                calls++;
+            })),
+            With("class", "test-component"));
+
+        await Invoke(mergedProps, "oncontextmenu", new MouseEventArgs());
+
+        Assert.Equal(1, calls);
+    }
+
+    // RND-EVT-08 in Blazor's terms: a bag handler takes the one EventArgs Blazor's renderer dispatches (ADR 02's relaxation of
+    // RND-EVT-07), so "all arguments" is that instance, and every handler of the chain receives it.
+    [Fact(DisplayName = "port: every handler of a merged chain receives the event the chain was invoked with")]
+    [Trait("Requirement", "RND-EVT-08")]
+    [Trait("Coverage", "citations-internal")]
+    public async Task Every_handler_of_a_merged_chain_receives_the_event_the_chain_was_invoked_with()
+    {
+        List<(string Handler, MouseEventArgs Event)> log = [];
+        MouseEventArgs mouseDown = new();
+
+        AttributeList mergedProps = MergeProps.Merge(
+            With("onmousedown", Handler<MouseEventArgs>(e => log.Add(("ours", e)))),
+            With("onmousedown", Handler<MouseEventArgs>(e => log.Add(("theirs", e)))));
+
+        await Invoke(mergedProps, "onmousedown", mouseDown);
+
+        Assert.Equal(2, log.Count);
+        Assert.Equal("theirs", log[0].Handler);
+        Assert.Same(mouseDown, log[0].Event);
+        Assert.Equal("ours", log[1].Handler);
+        Assert.Same(mouseDown, log[1].Event);
+    }
+
     [Fact(DisplayName = "merges styles")]
     [Trait("Requirement", "RND-ALG-06")]
     public void Merges_styles()

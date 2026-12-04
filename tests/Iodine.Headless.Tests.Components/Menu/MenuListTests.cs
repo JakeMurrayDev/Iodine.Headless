@@ -84,4 +84,17 @@ public sealed class MenuListTests : BunitContext
         cut.WaitForAssertion(() => Assert.Equal(cut.Find("[data-testid=list]").Id, cut.Find("#first").GetAttribute("aria-controls")));
         Assert.Equal(passesBeforeList, cut.Instance.SecondTriggerPasses);
     }
+
+    // MNU-ARIA-13 (MenuSubmenuTrigger.tsx:66, 241): only Menu.Trigger points at a list (MenuStore.ts:100-104's
+    // `triggerControlsId`); a submenu trigger names its submenu's popup, list or not (the Menu audit's F6, 2026-12-01).
+    [Fact(DisplayName = "port: a submenu trigger points aria-controls at its popup, not at the submenu's list")]
+    [Trait("Requirement", "MNU-ARIA-13")]
+    public void A_submenu_trigger_points_at_its_popup_not_at_the_list()
+    {
+        IRenderedComponent<MenuSubmenuListHost> cut = Render<MenuSubmenuListHost>();
+
+        IElement popup = cut.Find("[data-testid=submenu-popup]");
+        Assert.False(string.IsNullOrEmpty(popup.Id));
+        cut.WaitForAssertion(() => Assert.Equal(popup.Id, cut.Find("[data-testid=submenu-trigger]").GetAttribute("aria-controls")));
+    }
 }

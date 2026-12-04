@@ -5,19 +5,24 @@
 @*
     The `number-field-toolbar` fixture (tests/browser/toolbar.spec.ts, its NumberField block; ToolbarInput.test.tsx's
     "rendering NumberField" titles): a horizontal toolbar whose input is substituted by a number field's input, between the
-    field's steppers (min 1, max 10, defaultValue 5). `?case=disabled` disables the toolbar input. Every OnValueChange is
-    recorded as `value/reason` in data-changes; data-attached is rendered once the number-field module and the toolbar's
-    input item are attached.
+    field's steppers (min 1, max 10, defaultValue 5). `?case=disabled` disables the toolbar input. `?case=vertical`
+    (tests/browser/number-field.input.spec.ts, audit finding F8) makes the toolbar vertical and adds a toolbar button after
+    the field, `?case=vertical-disabled` also disables the toolbar input. Every OnValueChange is recorded as `value/reason`
+    in data-changes; data-attached is rendered once the number-field module and the toolbar's input item are attached.
 *@
 <FixtureContainer Name="number-field-toolbar" data-attached="@(attached ? "true" : "false")" data-changes="@string.Join(' ', changes)">
-    <ToolbarRoot>
+    <ToolbarRoot Orientation="@(Vertical ? Orientation.Vertical : Orientation.Horizontal)">
         <NumberFieldRoot Min="1" Max="10" DefaultValue="5" Culture="s_enUs" OnValueChange="Change">
             <NumberFieldGroup>
                 <NumberFieldDecrement />
-                <ToolbarInput @ref="toolbarInput" Disabled="@(Case == "disabled")" Render="substitute" />
+                <ToolbarInput @ref="toolbarInput" Disabled="@(Case is "disabled" or "vertical-disabled")" Render="substitute" />
                 <NumberFieldIncrement />
             </NumberFieldGroup>
         </NumberFieldRoot>
+        @if (Vertical)
+        {
+            <ToolbarButton data-testid="after">after</ToolbarButton>
+        }
     </ToolbarRoot>
 </FixtureContainer>
 
@@ -31,6 +36,8 @@
 
     [SupplyParameterFromQuery(Name = "case")]
     public string? Case { get; set; }
+
+    private bool Vertical => Case is "vertical" or "vertical-disabled";
 
     protected override void OnInitialized()
     {

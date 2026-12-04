@@ -8,37 +8,74 @@
     `validate` returns "error" for `a`, over a required root with an Input (`input`), a Clear kept mounted (`clear`) and the
     items a and b, and a submit button. Each validation is recorded as `data-validations`. For a repro, `mode=onChange` sets
     the Field's validation mode and `optional=true` drops `required`.
+    Case `autofill` (audit F1, 2026-12-01): a root named `country` over an Input and the items US and CA shown as United
+    States and Canada, as plain children, or through `Items` with `items=true`; each value change is `data-value-changes`.
 *@
 <FixtureContainer Name="combobox-form" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync"
                   data-open-changes="@OpenChanges" data-open-change-completes="@OpenChangeCompletes" @attributes="Records">
     @SyncButton
-    <Form>
-        <FieldRoot Validate="Validate" ValidationMode="@(Query("mode") == "onChange" ? ValidationMode.OnChange : ValidationMode.OnSubmit)">
-            <ComboboxRoot TValue="string" @ref="root" Required="@(QueryFlag("optional") != true)">
-                <ComboboxInput @ref="input" data-testid="input" />
-                <ComboboxClear data-testid="clear" KeepMounted="true" />
-                <ComboboxPortal>
-                    <ComboboxPositioner>
-                        <ComboboxPopup>
+    @if (Case == "autofill")
+    {
+        <ComboboxRoot TValue="string" @ref="root" Name="country" Items="@(QueryFlag("items") == true ? s_countries : null)"
+                      OnValueChange="@(EventCallback.Factory.Create<ValueChangeEventArgs<string>>(this, RecordValueChange))">
+            <ComboboxInput @ref="input" data-testid="input" />
+            <ComboboxPortal>
+                <ComboboxPositioner>
+                    <ComboboxPopup>
+                        @if (QueryFlag("items") == true)
+                        {
                             <ComboboxList TValue="string">
-                                <ComboboxItem TValue="string" Value="@("a")">a</ComboboxItem>
-                                <ComboboxItem TValue="string" Value="@("b")">b</ComboboxItem>
+                                <ItemContent>
+                                    <ComboboxItem TValue="string" Value="@context.Value" @key="context.Value">@Country(context.Value)</ComboboxItem>
+                                </ItemContent>
                             </ComboboxList>
-                        </ComboboxPopup>
-                    </ComboboxPositioner>
-                </ComboboxPortal>
-            </ComboboxRoot>
-        </FieldRoot>
-        <button type="submit">submit</button>
-    </Form>
+                        }
+                        else
+                        {
+                            <ComboboxList TValue="string">
+                                <ComboboxItem TValue="string" Value="@("US")">United States</ComboboxItem>
+                                <ComboboxItem TValue="string" Value="@("CA")">Canada</ComboboxItem>
+                            </ComboboxList>
+                        }
+                    </ComboboxPopup>
+                </ComboboxPositioner>
+            </ComboboxPortal>
+        </ComboboxRoot>
+    }
+    else
+    {
+        <Form>
+            <FieldRoot Validate="Validate" ValidationMode="@(Query("mode") == "onChange" ? ValidationMode.OnChange : ValidationMode.OnSubmit)">
+                <ComboboxRoot TValue="string" @ref="root" Required="@(QueryFlag("optional") != true)">
+                    <ComboboxInput @ref="input" data-testid="input" />
+                    <ComboboxClear data-testid="clear" KeepMounted="true" />
+                    <ComboboxPortal>
+                        <ComboboxPositioner>
+                            <ComboboxPopup>
+                                <ComboboxList TValue="string">
+                                    <ComboboxItem TValue="string" Value="@("a")">a</ComboboxItem>
+                                    <ComboboxItem TValue="string" Value="@("b")">b</ComboboxItem>
+                                </ComboboxList>
+                            </ComboboxPopup>
+                        </ComboboxPositioner>
+                    </ComboboxPortal>
+                </ComboboxRoot>
+            </FieldRoot>
+            <button type="submit">submit</button>
+        </Form>
+    }
 </FixtureContainer>
 
 @code {
+    private static readonly string[] s_countries = ["US", "CA"];
+
     private ComboboxRoot<string>? root;
     private ComboboxInput? input;
 
     protected override IEnumerable<Task> Attachments =>
         [root?.SessionAttached ?? Task.CompletedTask, input?.TwinAttached ?? Task.CompletedTask];
+
+    private static string Country(string code) => code == "US" ? "United States" : "Canada";
 
     private ValueTask<FieldValidationResult?> Validate(FieldValidationArguments arguments)
     {

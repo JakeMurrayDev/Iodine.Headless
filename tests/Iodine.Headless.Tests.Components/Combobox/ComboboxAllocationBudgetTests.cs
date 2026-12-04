@@ -77,6 +77,6 @@ public sealed class ComboboxAllocationBudgetTests : IDisposable
     }
 
     private int Updates() =>
-        test.ComboboxHandle.Invocations["update"].Count + test.CompositeHandle.Invocations["update"].Count
-        + test.InteractionsHandle.Invocations["update"].Count + test.FormHandle.Invocations["update"].Count;
+        test.Snap(test.ComboboxHandle, "update").Length + test.Snap(test.CompositeHandle, "update").Length
+        + test.Snap(test.InteractionsHandle, "update").Length + test.Snap(test.FormHandle, "update").Length;
 }

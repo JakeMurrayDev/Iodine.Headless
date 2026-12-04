@@ -73,6 +73,9 @@ public sealed class ComboboxItemIndicator : PartBase<ComboboxItemIndicatorState>
     }
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataSelected;
+
+    /// <inheritdoc />
     protected override void OnInitialized()
     {
         behavior = new ComboboxItemIndicatorBehavior(new ComboboxPartServices("Combobox", JSRuntime, Logger, IdGenerator, StateHasChanged, InvokeAsync, DispatchExceptionAsync));

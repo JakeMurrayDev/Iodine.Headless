@@ -1,0 +1,24 @@
+@namespace Iodine.Headless.Tests.Components.Rendering
+@* A menu open from the start holding one item whose consumer onclick is the test's handler, for the handler chain's
+   asynchronous titles (AsyncConsumerHandlerTests). *@
+<MenuRoot TPayload="NoPayload" DefaultOpen="true" OnOpenChange="RecordOpenChange">
+    <MenuTrigger TPayload="NoPayload" data-testid="trigger">Open</MenuTrigger>
+    <MenuPortal>
+        <MenuPositioner>
+            <MenuPopup data-testid="popup">
+                <MenuItem id="item" @onclick="OnClick">Item</MenuItem>
+            </MenuPopup>
+        </MenuPositioner>
+    </MenuPortal>
+</MenuRoot>
+
+@code {
+    [Parameter]
+    public Func<MouseEventArgs, Task> Click { get; set; } = _ => Task.CompletedTask;
+
+    public List<string> OpenChanges { get; } = [];
+
+    private void RecordOpenChange(ValueChangeEventArgs<bool> args) => OpenChanges.Add($"{args.Value}:{args.Details.Reason}");
+
+    private Task OnClick(MouseEventArgs e) => Click(e);
+}

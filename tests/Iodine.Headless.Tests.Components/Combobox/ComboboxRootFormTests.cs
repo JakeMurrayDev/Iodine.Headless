@@ -155,12 +155,12 @@ public sealed class ComboboxRootFormTests : IDisposable
     };
 
     private FormTwin HiddenControlTwin() =>
-        ((DotNetObjectReference<FormTwin>)test.Form.Invocations["attach"].Last(attach => attach.Arguments[1] is string json && json.Contains("\"reportAutofill\":true", StringComparison.Ordinal)).Arguments[2]!).Value;
+        ((DotNetObjectReference<FormTwin>)test.Snap(test.Form, "attach").Last(attach => attach.Arguments[1] is string json && json.Contains("\"reportAutofill\":true", StringComparison.Ordinal)).Arguments[2]!).Value;
 
     private string LastFormControlOptions()
     {
         string? options = null;
-        foreach (JSRuntimeInvocation attach in test.Form.Invocations["attach"])
+        foreach (JSRuntimeInvocation attach in test.Snap(test.Form, "attach"))
         {
             if (attach.Arguments[1] is string json && json.Contains("\"reportAutofill\":true", StringComparison.Ordinal))
             {
@@ -168,7 +168,7 @@ public sealed class ComboboxRootFormTests : IDisposable
             }
         }
 
-        foreach (JSRuntimeInvocation update in test.FormHandle.Invocations["update"])
+        foreach (JSRuntimeInvocation update in test.Snap(test.FormHandle, "update"))
         {
             if (update.Arguments[0] is string json && json.Contains("\"reportAutofill\":true", StringComparison.Ordinal))
             {

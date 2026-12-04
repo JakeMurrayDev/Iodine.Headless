@@ -1,3 +1,4 @@
+using Iodine.Headless.Utilities;
 using Microsoft.AspNetCore.Components;
 
 namespace Iodine.Headless;
@@ -17,8 +18,10 @@ namespace Iodine.Headless;
 /// <summary>The values of a menubar that its menus read as their parent.</summary>
 internal sealed class MenubarContext : IMenuParentContext, IFloatingNodeContext
 {
-    private readonly List<Action> listeners = [];
-    private readonly List<Action> flagListeners = [];
+    // ADR 16 (the listener lists' follow-up, 2026-12-04): one or two subscriptions per bar menu (its root's and its
+    // triggers'), removed in O(1) amortized.
+    private readonly ListenerList<Action> listeners = new();
+    private readonly ListenerList<Action> flagListeners = new();
     private readonly List<MenuRootContext> openMenus = [];
     private readonly Action flagChanged;
     private readonly Func<Exception, Task> dispatchException;
@@ -70,6 +73,13 @@ internal sealed class MenubarContext : IMenuParentContext, IFloatingNodeContext
 
     /// <inheritdoc />
     public bool IsNotifying { get; private set; }
+
+    // A deterministic measure of the two listener lists' bookkeeping (the values' subscribers and the flag's, one or two per
+    // bar menu), which MenubarListenerTests reads instead of a wall time (the StoreScalingTests precedent, ADR 05 Amendments
+    // 2026-12-01).
+    /// <summary>Gets the number of list slots the listener lists' bookkeeping has touched since the context was created.</summary>
+    /// <value>One per subscription, lookup or unsubscription, plus every slot a scan for a listener, a compaction or a re-indexing passes over.</value>
+    internal long ListenerSlots => listeners.TouchedSlots + flagListeners.TouchedSlots;
 
     // MBR-EDGE-01 (menubar/MenubarContext.ts:24-30): the required read throws Base UI's message in the port's form. Menu's
     // parts read the context optionally and never call it.
@@ -145,6 +155,8 @@ internal sealed class MenubarContext : IMenuParentContext, IFloatingNodeContext
         else
         {
             openMenus.Remove(menu);
+
+            // Menubar.tsx:112-117 (MBR-STA-03): any other reason, an absent one (reported as `none`) included, leaves menu mode.
             if (reason is not (EventReason.SiblingOpen or EventReason.ListNavigation))
             {
                 SetFlag(menu, false);
@@ -214,7 +226,9 @@ internal sealed class MenubarContext : IMenuParentContext, IFloatingNodeContext
         }
     }
 
-    private static void Notify(List<Action> subscribers)
+    // The pass runs a copy of the list: a subscriber added during it waits for the next change, and one removed during it
+    // still runs.
+    private static void Notify(ListenerList<Action> subscribers)
     {
         foreach (Action listener in subscribers.ToArray())
         {
@@ -222,7 +236,7 @@ internal sealed class MenubarContext : IMenuParentContext, IFloatingNodeContext
         }
     }
 
-    private sealed class Subscription(List<Action> listeners, Action listener) : IDisposable
+    private sealed class Subscription(ListenerList<Action> listeners, Action listener) : IDisposable
     {
         /// <inheritdoc />
         public void Dispose() => listeners.Remove(listener);

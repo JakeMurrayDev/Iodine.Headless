@@ -104,6 +104,24 @@ public sealed class TabsIndicatorTests : IDisposable
         Assert.Contains("\"style\":\"color: blue\"", update, StringComparison.Ordinal);
     }
 
+    // The Tabs, ScrollArea and OtpField audit of 2026-12-01, F6 (ADR 16 rule 8): the measurement is JS-written and frozen in
+    // C#'s render, so the module reports it only while a state function reads it.
+    [Fact(DisplayName = "port: the indicator asks the module for its measurement only while a state function reads it")]
+    [Trait("Requirement", "TAB-STA-20")]
+    [Trait("Requirement", "TAB-DOM-31")]
+    public void Port_the_indicator_asks_for_its_measurement_only_while_a_state_function_reads_it()
+    {
+        Context.Render<TabsRoot<int>>(p => p.Add(x => x.Value, 0).AddChildContent(List(Tab(0), Part<TabsIndicator>())));
+        Context.Render<TabsRoot<int>>(p => p.Add(x => x.Value, 0).AddChildContent(List(
+            Tab(0),
+            Part<TabsIndicator>(i => i.Add(x => x.ClassValue, (Func<TabsIndicatorState, string?>)(_ => null))))));
+
+        string[] indicators = [.. test.TabsAttaches.Where(json => json.Contains("\"part\":\"indicator\"", StringComparison.Ordinal))];
+        Assert.Equal(2, indicators.Length);
+        Assert.DoesNotContain("\"reportMeasurements\":true", indicators[0], StringComparison.Ordinal);
+        Assert.Contains("\"reportMeasurements\":true", indicators[1], StringComparison.Ordinal);
+    }
+
     // TabsIndicator.test.tsx "exposes null active tab state when the selected value has no matching tab" (its measurement is
     // L4) and "perf: single tab resize does not fan out excessive indicator rerenders", restated as a mirror count (issue 104
     // deliverable 10): a report that changes the measurement renders the Indicator once, the List and the Tabs not at all.

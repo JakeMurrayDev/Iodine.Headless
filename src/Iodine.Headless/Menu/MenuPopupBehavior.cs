@@ -25,7 +25,7 @@ namespace Iodine.Headless;
 /// <summary>The behavior of a menu popup: focus, transitions, its list handle and its labels.</summary>
 internal sealed class MenuPopupBehavior : IAsyncDisposable
 {
-    private const string OpenSelector = "[data-open]";
+    private const string OpenSelector = TransitionsOpenMarker.DataOpenSelector;
     private const string StartingStyle = "transition: none";
 
     private static readonly PopupOptions s_freeKeys = new() { Popup = new PopupElementOptions { StopCompositeKeys = false } };
@@ -37,6 +37,7 @@ internal sealed class MenuPopupBehavior : IAsyncDisposable
     private readonly Action requestRender;
     private readonly Action mirrorChanged;
     private readonly Func<Func<Task>, Task> invokeAsync;
+    private readonly Func<Exception, Task> dispatchException;
     private readonly CompositeRootBehavior list;
     private readonly PopupModuleAttachment module;
     private readonly TaskCompletionSource attached = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -102,6 +103,7 @@ internal sealed class MenuPopupBehavior : IAsyncDisposable
         this.requestRender = requestRender;
         this.mirrorChanged = mirrorChanged;
         this.invokeAsync = invokeAsync;
+        this.dispatchException = dispatchException;
         list = new CompositeRootBehavior(jsRuntime, idGenerator, requestRender, dispatchException, onKeyDown);
         module = new PopupModuleAttachment(jsRuntime);
     }
@@ -247,7 +249,7 @@ internal sealed class MenuPopupBehavior : IAsyncDisposable
         subscription.Select(MenuSelectors.RootId);
         retainRegistration = menu.OnUnmountPreventionChanging(AnnounceRetainExit);
         focus = new FocusManagerBehavior(jsRuntime, invokeAsync, snapshot =>
-            menu.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut) { Event = snapshot }));
+            menu.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut) { Event = snapshot }), dispatchException);
         boundaryPart = menu.RegisterBoundaryPart();
         this.positioner.AddListener(mirrorChanged);
         list.SetList(menu.List, CompositeListRole.Floating);
@@ -265,8 +267,10 @@ internal sealed class MenuPopupBehavior : IAsyncDisposable
 
             // MenuFilterSubmenuRoot.tsx:203-213 (MNU-KEY-32): a filterable submenu's close key closes it with the
             // list-navigation reason; the module returns focus to the parent.
-            filterModule.Twin.SubmenuKey += report => _ = invokeAsync(() =>
-                menu.RequestOpenAsync(report.Open, new OpenChangeEventDetails(EventReason.ListNavigation, report.Event)));
+            filterModule.Twin.SubmenuKey += report => ConsumerTasks.Observe(
+                invokeAsync,
+                () => menu.RequestOpenAsync(report.Open, new OpenChangeEventDetails(EventReason.ListNavigation, report.Event)),
+                dispatchException);
         }
     }
 
@@ -476,6 +480,7 @@ internal sealed class MenuPopupBehavior : IAsyncDisposable
             || (kind == MenuParentKind.Menubar && openChangeReason!.Value != EventReason.OutsidePress);
         return new FocusManagerInputs
         {
+            OpenSelector = TransitionsOpenMarker.DataOpenSelector,
             Open = open!.Value,
             Modal = kind == MenuParentKind.ContextMenu,
             Disabled = !mounted!.Value,
@@ -537,7 +542,10 @@ internal sealed class MenuPopupBehavior : IAsyncDisposable
         {
             transitions = new TransitionsTwin(jsRuntime);
             transitions.StatusChanged += change => root?.MirrorStatus(change.Status);
-            transitions.TransitionCompleted += opened => _ = invokeAsync(() => root!.CompleteTransitionAsync(opened));
+            // The sweep of 2026-12-02: an OnOpenChangeComplete that fails reaches the part (ADR 05 Amendments 2026-12-02).
+            transitions.TransitionCompleted += opened => ConsumerTasks.Observe(invokeAsync, () => root!.CompleteTransitionAsync(opened), dispatchException);
+            // ADR 04 Amendments 2026-12-03: a completion of an open state the popup has left is dropped.
+            transitions.OpenRevision = () => root!.OpenRevision;
         }
 
         if (transitionsHandle is null)
@@ -563,6 +571,7 @@ internal sealed class MenuPopupBehavior : IAsyncDisposable
         OpenSelector = OpenSelector,
         UnmountRequests = unmountRequests!.Value,
         RetainExit = retainExit!.Value,
+        OpenRevision = root!.OpenRevision,
         DisableTransitionWhileStarting = true,
         Style = consumerStyle ?? string.Empty,
     };

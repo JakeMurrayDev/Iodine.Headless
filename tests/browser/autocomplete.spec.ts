@@ -79,13 +79,22 @@ test.describe('<Autocomplete.Root />', () => {
     await expect(page.getByTestId('item-banana')).toHaveAttribute('data-highlighted', '');
   });
 
+  // AutocompleteRoot.test.tsx:800-839, as Base UI writes it (the Autocomplete audit's F7, 2026-12-01): autoHighlight, the
+  // key `a`, and the last call is alpha's with the reason none; the port had run `always` with a click and asserted any call.
   test('calls onItemHighlighted when the popup auto highlights on open', async ({ page, mode }) => {
-    const fixture = await goto(page, mode, { autoHighlight: 'always', openOnInputClick: true });
+    const fixture = await goto(page, mode, { autoHighlight: 'true', items: 'al' });
     await input(page).click();
-    await expect(options(page)).toHaveCount(3);
+    await input(page).pressSequentially('a');
 
-    await expect(page.getByTestId('item-apple')).toHaveAttribute('data-highlighted', '');
-    await expect.poll(() => recorded(fixture, 'data-highlights')).toContain('apple:none:0');
+    const firstOption = page.getByRole('option', { name: 'alpha' });
+    await expect(firstOption).toBeVisible();
+    await expect.poll(async () => (await recorded(fixture, 'data-highlights')).length).toBeGreaterThan(0);
+    await settle(fixture);
+
+    const [value, reason] = (await recorded(fixture, 'data-highlights')).at(-1)!.split(':');
+    expect(value).toBe('alpha');
+    expect(reason).toBe('none');
+    await expect(firstOption).toHaveAttribute('data-highlighted', '');
   });
 
   test('links aria-activedescendant to the highlighted item after filtering', async ({ page, mode }) => {
@@ -127,6 +136,20 @@ test.describe('<Autocomplete.Root />', () => {
     expect(before).not.toBeNull();
     await expect(input(page)).toHaveAttribute('aria-activedescendant', (await options(page).first().getAttribute('id'))!);
     await expect(options(page).first()).toHaveAttribute('data-highlighted', '');
+  });
+
+  // The Autocomplete audit's F4 (2026-12-01; AUT-STA-05, AUT-STA-12): a typed query that keeps banana first emits no
+  // highlight (AriaCombobox.tsx:1213-1227), so the completion the Backspace cleared stays cleared.
+  test('port: mode="both" with autoHighlight lets a Backspace shorten a completed match', async ({ page, mode }) => {
+    const fixture = await goto(page, mode, { mode: 'both', autoHighlight: 'true' });
+    await typeText(page, 'b');
+    await expect(input(page)).toHaveValue('banana');
+
+    await input(page).press('Backspace');
+    await expect.poll(() => recorded(fixture, 'data-value-changes')).toEqual(['b:input-change', 'banan:input-change']);
+    await settle(fixture);
+
+    await expect(input(page)).toHaveValue('banan');
   });
 
   test('mode="both": inline overlay + autocomplete handles filtering', async ({ page, mode }) => {
@@ -181,15 +204,62 @@ test.describe('<Autocomplete.Root />', () => {
     await expect(input(page)).toHaveValue('apple');
   });
 
+  // AutocompleteRoot.test.tsx:452-498, as Base UI writes it (the Autocomplete audit's F7, 2026-12-01): the input inside the
+  // popup (a kept-mounted Portal, Base UI's browser run), opened by the Trigger; the Escape returns the focus to the Trigger,
+  // whose Value shows the typed text, and the reopened input keeps it with the list filtered. The port had run the
+  // outside-popup layout and waited for the listbox before the Escape (the Autocomplete audit's F3 is the Escape's own title).
   test('preserves the typed value when the popup is dismissed with Escape', async ({ page, mode }) => {
-    const fixture = await goto(page, mode);
-    await typeText(page, 'ap');
-    await expect(page.getByRole('listbox')).toBeVisible();
+    const fixture = await goto(page, mode, { insidePopup: true, items: 'al', keepMounted: true });
+    const trigger = page.getByTestId('trigger');
+    await trigger.click();
+    await expect(input(page)).toBeFocused();
+    await input(page).pressSequentially('al');
+    await page.keyboard.press('Escape');
 
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveText('al');
+    expect((await recorded(fixture, 'data-value-changes')).at(-1)).toBe('al:input-change');
+
+    await trigger.click();
+
+    await expect(input(page)).toHaveValue('al');
+    await expect(page.getByRole('option', { name: 'alpha' })).toBeVisible();
+    await expect(page.getByRole('option', { name: 'alpine' })).toBeVisible();
+    await expect(page.getByRole('option', { name: 'beta' })).toHaveCount(0);
+
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  // The Autocomplete audit's F3 (2026-12-01; AUT-KEY-06, CMB-DIS-02): Base UI's typed change opens the popup in the same
+  // handler, so an Escape right after the keys meets an open popup: it closes it, the text stays, and the key goes no further.
+  // On Server the open is a round trip away; an Escape pressed inside it was the closed Escape, which cleared the text.
+  // WebAssembly runs C# inside the keystroke's dispatch, so the window is Server's: its run is a coverage run (ADR 11
+  // Amendments 2026-12-01).
+  test('port: an Escape pressed right after typing closes the popup and keeps the typed text', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    if (mode === 'server') {
+      await delayCircuit(page, 150);
+    }
+    const fixture = await goto(page, mode);
+    const outside: string[] = [];
+    await page.exposeFunction('recordOutsideEscape', (key: string) => outside.push(key));
+    await page.evaluate(() => document.body.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        (window as unknown as { recordOutsideEscape: (key: string) => void }).recordOutsideEscape(event.key);
+      }
+    }));
+    await input(page).click();
+
+    await input(page).pressSequentially('ap');
     await input(page).press('Escape');
+    await expect.poll(() => recorded(fixture, 'data-value-changes')).toContain('ap:input-change');
+    await settle(fixture);
+
     await expect(page.getByRole('listbox')).toHaveCount(0);
     await expect(input(page)).toHaveValue('ap');
     expect(await recorded(fixture, 'data-value-changes')).toEqual(['a:input-change', 'ap:input-change']);
+    expect(outside).toEqual([]);
   });
 
   test('port: the closed Escape after an activation clears the text and stops the keydown, and the next closed Escape does not', async ({ page, mode }) => {
@@ -523,6 +593,59 @@ test.describe('<Autocomplete.Root />', () => {
 // The attach order (the brief's L4 plan; the lesson of CI run 40461905812): the Input's `combobox` and list handles and the
 // root's session each wait for their module, and a gesture after it arrives runs once. A route holds the module, matched
 // with or without WebAssembly's fingerprint.
+// ADR 01's row "AUT-PTR-03 (the submission of an item press)" (added 2026-12-01, the audit's AUT F10): Base UI fills the
+// input and requests the form's submission inside the item's click (ComboboxItem.tsx:150-161, flushSync then
+// requestSubmit). The port's `combobox` module requests it from the `update` that carries the filled text, so the order
+// holds (fill, then submit) on both modes. On WebAssembly the submission lands inside the click's task (measured
+// 2026-12-01: 10–11 ms after the click, 3 runs); on Server about two round trips later (324–331 ms with the circuit delayed
+// 75 ms each way, 3 runs). A capture `click` listener schedules a 0 ms task: a submission before it ran is inside the
+// click's task.
+test.describe('<Autocomplete.Root /> Server relaxations (ADR 01)', () => {
+  // `@coverage`: it measures and pins behaviour the base had (ADR 01's row), no change of this branch.
+  test('port: with submitOnItemClick an item press submits the filled text inside the click on WebAssembly and round trips later on Server', { tag: '@coverage' }, async ({ page, mode }) => {
+    if (mode === 'server') {
+      await delayCircuit(page, 75);
+    }
+    await goto(page, mode, { submit: true });
+    await typeText(page, 'ch');
+    const item = page.getByTestId('item-cherry');
+    await expect(item).toBeVisible();
+    await page.evaluate(() => {
+      const record = window as unknown as { press: { elapsed: number; insideClick: boolean; value: string; input: string } | null };
+      record.press = null;
+      let clickAt = 0;
+      let clickTaskOver = true;
+      document.addEventListener('click', () => {
+        clickAt = performance.now();
+        clickTaskOver = false;
+        setTimeout(() => { clickTaskOver = true; }, 0);
+      }, { capture: true });
+      const form = document.querySelector('[data-testid=form]') as HTMLFormElement;
+      form.addEventListener('submit', () => {
+        record.press = {
+          elapsed: performance.now() - clickAt,
+          insideClick: !clickTaskOver,
+          value: String(new FormData(form).get('tag')),
+          input: (document.querySelector('[data-testid=input]') as HTMLInputElement).value,
+        };
+      });
+    });
+
+    await item.click();
+
+    await expect.poll(() => page.evaluate(() => (window as unknown as { press: { value: string } | null }).press?.value ?? null)).toBe('cherry');
+    const press = await page.evaluate(() => (window as unknown as { press: { elapsed: number; insideClick: boolean; value: string; input: string } }).press);
+    test.info().annotations.push({ type: 'submit after click', description: `${mode}: ${Math.round(press.elapsed)} ms, inside the click's task: ${press.insideClick}` });
+    expect(press.input).toBe('cherry');
+    if (mode === 'server') {
+      expect(press.insideClick).toBe(false);
+      expect(press.elapsed).toBeGreaterThan(150);
+    } else {
+      expect(press.insideClick).toBe(true);
+    }
+  });
+});
+
 test.describe('<Autocomplete.Root /> attach order', () => {
   async function stall(page: Page, module: string): Promise<{ release: () => Promise<void>; held: () => number }> {
     const held: Route[] = [];

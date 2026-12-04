@@ -5,8 +5,9 @@
 @*
     The `switch-field` fixture (tests/browser/switch.spec.ts): SwitchRoot.test.tsx's Field titles that need a browser. A
     switch in a field that the page can disable or unmount (the focused state without a blur event), switches named by a
-    sibling and a wrapping Field.Label, a switch inside a non-native Field.Label, and a switch whose field's filled state
-    the spec watches (the "FFI registration" row of ADR 01).
+    sibling and a wrapping Field.Label, a switch inside a non-native Field.Label, a switch whose field's filled state
+    the spec watches (the "FFI registration" row of ADR 01), and a switch in an onBlur field whose validator rejects the
+    checked state, with a button after it (`on-blur`).
 *@
 <FixtureContainer Name="switch-field" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync">
     <button type="button" data-sync-button @onclick="() => Sync++">Sync</button>
@@ -57,6 +58,14 @@
             <SwitchRoot @ref="filledRoot" data-switch />
         </FieldRoot>
     </div>
+
+    <div data-case="on-blur">
+        <FieldRoot data-root ValidationMode="ValidationMode.OnBlur" Validate="ErrorWhenChecked">
+            <SwitchRoot @ref="onBlurRoot" data-switch />
+            <FieldError data-error Match="ValidityFlag.CustomError" />
+        </FieldRoot>
+        <button type="button" data-after>After</button>
+    </div>
 </FixtureContainer>
 
 @code {
@@ -67,13 +76,17 @@
     private SwitchRoot? wrappingRoot;
     private SwitchRoot? nonNativeRoot;
     private SwitchRoot? filledRoot;
+    private SwitchRoot? onBlurRoot;
     private FieldLabel? siblingLabel;
     private FieldLabel? wrappingLabel;
     private FieldLabel? nonNativeLabel;
 
     /// <inheritdoc />
-    protected override IEnumerable<SwitchRoot?> Switches => [focusRoot, siblingRoot, wrappingRoot, nonNativeRoot, filledRoot];
+    protected override IEnumerable<SwitchRoot?> Switches => [focusRoot, siblingRoot, wrappingRoot, nonNativeRoot, filledRoot, onBlurRoot];
 
     /// <inheritdoc />
     protected override IEnumerable<object?> OtherParts => [siblingLabel, wrappingLabel, nonNativeLabel];
+
+    private static ValueTask<FieldValidationResult?> ErrorWhenChecked(FieldValidationArguments args) =>
+        ValueTask.FromResult<FieldValidationResult?>(args.Value is true ? "checked" : null);
 }

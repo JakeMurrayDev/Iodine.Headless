@@ -160,7 +160,7 @@ public sealed class FixturePopupRoot<TPayload> : ComponentBase, IAsyncDisposable
         await sync;
     }
 
-    private Task RouteAsync(OpenChangeRequest request) => behavior.Store.RequestOpenAsync(request.Open, request.Details);
+    private Task<bool> RouteAsync(OpenChangeRequest request) => behavior.Store.RequestOpenAsync(request.Open, request.Details);
 
     private void OnCommitted()
     {

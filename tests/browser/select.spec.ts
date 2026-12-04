@@ -2,7 +2,7 @@
 import { delayCircuit, expect, test, throttleCpu } from './helpers';
 import { waitForPositioned } from './helpers/positioner';
 import { popupConformanceTests } from './suites/popupConformanceTests';
-import { gotoPopupFixture } from './suites/popupFixture';
+import { gotoPopupFixture, settle } from './suites/popupFixture';
 import { popupFocusPropsTests } from './suites/popupFocusPropsTests';
 import { popupListConformanceTests } from './suites/popupListConformanceTests';
 import { positionerConformanceTests } from './suites/positioner-conformance';
@@ -64,6 +64,27 @@ test.describe('Select: smoke', () => {
     await trigger.click();
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
     await page.getByRole('option', { name: 'Fuji' }).click();
+    await expect(fixture).toHaveAttribute('data-value-changes', 'fuji:item-press');
+  });
+
+  // The Select audit's F4 (2026-12-01; SEL-PTR-08, SEL-PTR-12, SEL-EVT-04): Base UI closes inside the item's click, and its
+  // Positioner is inert from that commit (SelectItem.tsx:146-149, SelectPositioner.tsx:132), so the second click of a double
+  // click reaches no item. On Server the close reaches the browser a round trip after the first click; on WebAssembly the
+  // close runs inside the first click, so that run is coverage (ADR 11 Amendments 2026-12-01).
+  test('port: a double click on an item selects it once', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    if (mode === 'server') {
+      await delayCircuit(page, 75);
+    }
+    const fixture = await gotoPopupFixture(page, mode, 'select-basic', { align: 'false' });
+    const trigger = page.getByTestId('trigger');
+    await trigger.click();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await waitForPositioned(page.getByTestId('positioner'));
+
+    await page.getByRole('option', { name: 'Fuji' }).dblclick();
+
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await settle(fixture);
     await expect(fixture).toHaveAttribute('data-value-changes', 'fuji:item-press');
   });
 

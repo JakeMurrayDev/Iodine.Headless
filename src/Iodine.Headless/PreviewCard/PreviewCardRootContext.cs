@@ -30,8 +30,8 @@ internal abstract class PreviewCardRootContext
 
     /// <summary>Runs the store's open-change sequence for a request of a part's browser-side behavior.</summary>
     /// <param name="request">The request.</param>
-    /// <returns>A task that completes when the sequence has run.</returns>
-    public abstract Task RequestAsync(OpenChangeRequest request);
+    /// <returns><see langword="true"/> if the store applied the change; <see langword="false"/> if it was canceled or not run.</returns>
+    public abstract Task<bool> RequestAsync(OpenChangeRequest request);
 
     /// <summary>Subscribes a part to the selections it reads.</summary>
     /// <param name="changed">Called when one of the selections changed, the part's <c>StateHasChanged</c>.</param>
@@ -112,6 +112,10 @@ internal abstract class PreviewCardStoreView : IDisposable
     /// <summary>Gets a value indicating whether the current close keeps the popup mounted until the unmount action runs.</summary>
     public abstract bool PreventUnmountingOnClose { get; }
 
+    // ADR 04 Amendments 2026-12-03: the popup's transitions handle stamps its completions with it.
+    /// <summary>Gets the number of times the popup's effective open state has changed.</summary>
+    public abstract int OpenRevision { get; }
+
     /// <inheritdoc />
     public abstract void Dispose();
 
@@ -155,7 +159,7 @@ internal sealed class PreviewCardRootContext<TPayload>(PreviewCardStore<TPayload
     public override string? FloatingId => store.Popup.FloatingId;
 
     /// <inheritdoc />
-    public override Task RequestAsync(OpenChangeRequest request) => store.RequestOpenAsync(request.Open, request.Details);
+    public override Task<bool> RequestAsync(OpenChangeRequest request) => store.RequestOpenAsync(request.Open, request.Details);
 
     /// <inheritdoc />
     public override PreviewCardStoreView CreateView(Action changed, PreviewCardSelection selection) => new View(store, changed, selection);
@@ -247,6 +251,9 @@ internal sealed class PreviewCardRootContext<TPayload>(PreviewCardStore<TPayload
 
         /// <inheritdoc />
         public override bool PreventUnmountingOnClose => store.Popup.PreventUnmountingOnClose;
+
+        /// <inheritdoc />
+        public override int OpenRevision => store.OpenRevision;
 
         /// <inheritdoc />
         public override void Dispose()

@@ -399,7 +399,10 @@ public sealed class CheckboxRoot : PartBase<CheckboxRootState>
         {
             group.AddListener(groupChanged);
             fieldBehavior.GroupRefresh = group.RefreshMembersAsync;
+            fieldBehavior.GroupValueReaction = group.FlushValueReaction;
         }
+
+        fieldBehavior.SyncInput = SyncInput;
     }
 
     /// <inheritdoc />
@@ -774,6 +777,10 @@ public sealed class CheckboxRoot : PartBase<CheckboxRootState>
         checkedRestores++;
         StateHasChanged();
     }
+
+    // ADR 05 Amendments 2026-12-03: a commit that runs the value reaction before the after-render sends the input's state
+    // first, as the after-render does.
+    private void SyncInput() => ConsumerTasks.Observe(AttachInputAsync(), this);
 
     private async Task AttachInputAsync()
     {

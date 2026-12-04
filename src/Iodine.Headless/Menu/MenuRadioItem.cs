@@ -159,7 +159,7 @@ public sealed class MenuRadioItem<TValue> : PartBase<MenuRadioItemState>
     protected override void OnParametersSet()
     {
         bool disabled = Disabled || radio.GroupDisabled;
-        behavior!.Apply(LandedId, new MenuItemParameters(disabled, Label, NativeButton, CloseOnClick), AdditionalAttributes);
+        behavior!.Apply(LandedId, new MenuItemParameters(disabled, Label, NativeButton, CloseOnClick), AdditionalAttributes, ChildContent ?? Render);
         radio.Apply(Value, disabled, behavior.Highlighted);
         ChildContent = radio.CascadeContent(ChildContent);
     }

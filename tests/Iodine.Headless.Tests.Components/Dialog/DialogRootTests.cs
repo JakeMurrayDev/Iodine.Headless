@@ -242,6 +242,35 @@ public sealed class DialogRootTests : IDisposable
         Assert.Empty(cut.FindAll("[role=dialog]"));
     }
 
+    // ADR 04 Amendments 2026-12-04 (gap 14's last case): the `interactions` module's own closes are answered with the store's
+    // result once C# ran them, so a close the page dropped meanwhile is sent only after a canceled one (FLT-PTR-30's note).
+    [Fact(DisplayName = "port: a dialog's session and popup answer each request with the store's result, false for a close the consumer cancels")]
+    [Trait("Requirement", "DLG-PTR-05")]
+    [Trait("Requirement", "FLT-DIS-11")]
+    [Trait("Requirement", "FLT-PTR-30")]
+    public async Task A_dialog_s_session_and_popup_answer_each_request_with_the_store_s_result()
+    {
+        int closes = 0;
+        IRenderedComponent<DialogHarness> cut = test.Context.Render<DialogHarness>(p => p
+            .Add(x => x.DefaultOpen, true)
+            .Add(x => x.Modal, false)
+            .Add(x => x.OnOpenChange, args =>
+            {
+                if (!args.Value && closes++ < 2)
+                {
+                    args.Details.Cancel();
+                }
+            }));
+
+        Assert.False(await test.RequestAsync(cut, open: false, "outside-press", DialogTestContext.PointerDownJson));
+        Assert.False(await test.FloatingRequestAsync(cut, open: false, "escape-key", DialogTestContext.EscapeJson));
+        Assert.NotNull(cut.Find("[role=dialog]").GetAttribute("data-open"));
+
+        Assert.True(await test.RequestAsync(cut, open: false, "outside-press", DialogTestContext.PointerDownJson));
+        Assert.Equal(["false:outside-press", "false:escape-key", "false:outside-press"], cut.Instance.OpenChanges);
+        Assert.Null(cut.Find("[role=dialog]").GetAttribute("data-open"));
+    }
+
     // Issue 147 as chosen by the user 2026-10-29 ((B1) with issue 148, ADR 04 Amendments 2026-10-29): the call announces the
     // retained close to the popup's transitions module at once, and under Dialog's call-time opt-out a close the callback
     // then cancels keeps it, since the next close that is not canceled stays mounted (DLG-EVT-05).

@@ -128,7 +128,7 @@ public sealed class MenuItem : PartBase<MenuItemState>
     }
 
     /// <inheritdoc />
-    protected override void OnParametersSet() => behavior!.Apply(LandedId, new MenuItemParameters(Disabled, Label, NativeButton, CloseOnClick), AdditionalAttributes);
+    protected override void OnParametersSet() => behavior!.Apply(LandedId, new MenuItemParameters(Disabled, Label, NativeButton, CloseOnClick), AdditionalAttributes, ChildContent ?? Render);
 
     // MNU-STA-15 (M5 track 12): an item the menu's filter hides renders nothing.
     /// <inheritdoc />

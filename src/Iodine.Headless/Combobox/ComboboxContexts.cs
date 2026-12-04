@@ -71,7 +71,7 @@ internal sealed class ComboboxGroupContext<TValue> : IComboboxGroupContext
 /// <summary>The state a chips container shares with its chips: the registry.</summary>
 internal sealed class ComboboxChipsContext
 {
-    private readonly List<ComboboxChipContext> chips = [];
+    private readonly RegistrationOrder<ComboboxChipContext> chips = new();
 
     private readonly Action changed;
 
@@ -86,6 +86,12 @@ internal sealed class ComboboxChipsContext
 
     /// <summary>Gets the composite list the chips register in.</summary>
     public CompositeListContext List { get; }
+
+    // A deterministic measure of the registry's bookkeeping, which ComboboxChipsRegistryScalingTests reads instead of a wall
+    // time (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the chip registry's bookkeeping has touched since the context was created.</summary>
+    /// <value>One per membership test, addition and removal, plus every slot a compaction passes over.</value>
+    internal long RegistrySlots => chips.TouchedSlots;
 
     /// <summary>Adds a chip.</summary>
     /// <param name="chip">The chip's context.</param>
@@ -112,7 +118,15 @@ internal sealed class ComboboxChipsContext
     /// <returns>The ids; an unindexed chip is left out.</returns>
     public string[] OrderedIds()
     {
-        List<ComboboxChipContext> indexed = chips.FindAll(static chip => chip.Index >= 0 && chip.Id is not null);
+        List<ComboboxChipContext> indexed = [];
+        foreach (ComboboxChipContext chip in chips)
+        {
+            if (chip.Index >= 0 && chip.Id is not null)
+            {
+                indexed.Add(chip);
+            }
+        }
+
         indexed.Sort(static (left, right) => left.Index.CompareTo(right.Index));
         string[] ids = new string[indexed.Count];
         for (int i = 0; i < ids.Length; i++)
@@ -125,7 +139,7 @@ internal sealed class ComboboxChipsContext
 }
 
 /// <summary>The state a chip shares with its remove button.</summary>
-internal sealed class ComboboxChipContext
+internal sealed class ComboboxChipContext : IRegistrationSlot
 {
     /// <summary>Occurs when the chip's index changes.</summary>
     public event Action? IndexChanged;
@@ -135,6 +149,9 @@ internal sealed class ComboboxChipContext
 
     /// <summary>Gets the chip's index among the chips, or -1 before the list indexed it.</summary>
     public int Index { get; private set; } = -1;
+
+    /// <inheritdoc />
+    public int RegistrationSlot { get; set; } = -1;
 
     /// <summary>Records the chip's index and notifies the listeners when it changed.</summary>
     /// <param name="index">The index the composite list reported.</param>

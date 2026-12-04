@@ -629,6 +629,59 @@ public sealed class PopoverRootTests : IDisposable
         Assert.DoesNotContain(logger.Entries, entry => entry.Message.Contains("no root using this handle is mounted", StringComparison.Ordinal));
     }
 
+    // ADR 04 Amendments 2026-12-04 (gap 14's last case): the `interactions` module's own closes are answered with the store's
+    // result once C# ran them, so a close the page dropped meanwhile is sent only after a canceled one (FLT-PTR-30's note).
+    [Fact(DisplayName = "port: the session answers an outside press with the store's result, false for a close the consumer cancels and true for one it commits")]
+    [Trait("Requirement", "FLT-DIS-11")]
+    [Trait("Requirement", "FLT-PTR-30")]
+    public async Task The_session_answers_an_outside_press_with_the_store_s_result()
+    {
+        int closes = 0;
+        IRenderedComponent<PopupTestHost> cut = Render(new PopoverSpec
+        {
+            DefaultOpen = true,
+            OnOpenChange = EventCallback.Factory.Create<ValueChangeEventArgs<bool>>(this, args =>
+            {
+                if (!args.Value && ++closes == 1)
+                {
+                    args.Details.Cancel();
+                }
+            }),
+        });
+
+        Assert.False(await test.SessionRequestAsync(cut, open: false, "outside-press"));
+        Assert.Equal("true", cut.Find("[data-testid=\"trigger-1\"]").GetAttribute("aria-expanded"));
+
+        Assert.True(await test.SessionRequestAsync(cut, open: false, "outside-press"));
+        Assert.Equal("false", cut.Find("[data-testid=\"trigger-1\"]").GetAttribute("aria-expanded"));
+    }
+
+    [Fact(DisplayName = "port: a trigger's and the positioner's requests are answered with the store's result")]
+    [Trait("Requirement", "FLT-PTR-30")]
+    [Trait("Requirement", "FLT-PTR-15")]
+    public async Task A_trigger_s_and_the_positioner_s_requests_are_answered_with_the_store_s_result()
+    {
+        int closes = 0;
+        IRenderedComponent<PopupTestHost> cut = Render(new PopoverSpec
+        {
+            OpenOnHover = true,
+            OnOpenChange = EventCallback.Factory.Create<ValueChangeEventArgs<bool>>(this, args =>
+            {
+                if (!args.Value && ++closes == 1)
+                {
+                    args.Details.Cancel();
+                }
+            }),
+        });
+
+        Assert.True(await test.HoverAsync(cut, "trigger-1", open: true));
+        Assert.False(await test.HoverAsync(cut, "trigger-1", open: false));
+        Assert.Equal("true", cut.Find("[data-testid=\"trigger-1\"]").GetAttribute("aria-expanded"));
+
+        Assert.True(await test.FloatingRequestAsync(cut, open: false, "trigger-hover"));
+        Assert.Equal("false", cut.Find("[data-testid=\"trigger-1\"]").GetAttribute("aria-expanded"));
+    }
+
     private static PopoverSpec Shape(string shape) => shape switch
     {
         "detached triggers" => new PopoverSpec { DetachedTriggers = true, Handle = new PopoverHandle<int>() },

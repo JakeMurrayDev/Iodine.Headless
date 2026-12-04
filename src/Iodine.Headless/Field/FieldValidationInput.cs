@@ -11,6 +11,7 @@ internal sealed class FieldValidationInput
 {
     private readonly Action<FieldValidationInput> ownMessageChanged;
     private string? flushedMessage;
+    private bool replaced;
 
     /// <summary>Initializes a new instance of the <see cref="FieldValidationInput"/> class.</summary>
     /// <param name="ownMessageChanged">Sends the field's own message to the browser-side behavior after a commit changed it.</param>
@@ -26,6 +27,12 @@ internal sealed class FieldValidationInput
     /// <summary>Gets or sets the id of the element focused when a form blocks a submission on this input's field.</summary>
     /// <value>The control element's id, or <see langword="null"/>.</value>
     public string? ControlId { get; set; }
+
+    // FFI-FRM-09/10 (audit F15): a message someone else replaced or withdrew since the last flush is installed again by the
+    // next flush, even when the field's message is unchanged, so its owner sends it even if its options are equal.
+    /// <summary>Gets a value indicating whether the flush in progress installs again a message someone else replaced.</summary>
+    /// <value><see langword="true"/> inside the owner's callback of such a flush; otherwise <see langword="false"/>.</value>
+    public bool Reinstalling { get; private set; }
 
     /// <summary>Gets the custom message the field wants installed on the input.</summary>
     /// <value>The message, or <see langword="null"/> when the field has none installed.</value>
@@ -45,6 +52,7 @@ internal sealed class FieldValidationInput
         State = state;
         if (!state.OwnMessageInstalled)
         {
+            replaced |= flushedMessage is not null;
             flushedMessage = null;
         }
     }
@@ -52,6 +60,18 @@ internal sealed class FieldValidationInput
     /// <summary>Records the custom message the field wants installed.</summary>
     /// <param name="message">The message, or <see langword="null"/> to withdraw it.</param>
     public void SetOwnMessage(string? message) => OwnMessage = message;
+
+    // The second review of ADR 05 Amendments 2026-12-03, item 1b: a commit that runs after its element moved on reads the
+    // native state its event reported; nothing about the field's own message changes, so none of Report's bookkeeping runs.
+    /// <summary>Replaces the native state without a report, for a commit that reads the state its event reported.</summary>
+    /// <param name="state">The state to read.</param>
+    /// <returns>The state it replaced.</returns>
+    public NativeValidity Swap(NativeValidity state)
+    {
+        NativeValidity previous = State;
+        State = state;
+        return previous;
+    }
 
     /// <summary>Sends the field's own message when it changed since the last flush.</summary>
     public void Flush()
@@ -62,6 +82,15 @@ internal sealed class FieldValidationInput
         }
 
         flushedMessage = OwnMessage;
-        ownMessageChanged(this);
+        Reinstalling = replaced && OwnMessage is not null;
+        replaced = false;
+        try
+        {
+            ownMessageChanged(this);
+        }
+        finally
+        {
+            Reinstalling = false;
+        }
     }
 }

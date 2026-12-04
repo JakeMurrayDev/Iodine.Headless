@@ -11,7 +11,12 @@ namespace Iodine.Headless.Interop;
 /// <see langword="true"/> when the request belongs to a tooltip group's instant phase, so the popup renders its instant
 /// state in the same render as its open state; the default is <see langword="false"/>.
 /// </param>
-internal sealed record InteractionsRequest(bool Open, string Reason, EventSnapshot? Event, string? TriggerId, bool Instant = false);
+/// <param name="Request">
+/// The number a trigger's handle gave the request, which the session answers in <see cref="InteractionsSessionOptions.Ran"/>
+/// once the popup's store ran it, committed or not; 0, the default, for a request of another
+/// handle.
+/// </param>
+internal sealed record InteractionsRequest(bool Open, string Reason, EventSnapshot? Event, string? TriggerId, bool Instant = false, int Request = 0);
 
 // Deferred: M5 track 2, the consumer's declined onmousedown (ADR 01 Amendments 2026-11-04).
 /// <summary>The payload of a press reported after its dispatch: the open state it computed and how it happened.</summary>
@@ -24,7 +29,11 @@ internal sealed record InteractionsRequest(bool Open, string Reason, EventSnapsh
 /// <see langword="true"/> when the press fired after a frame or a touch delay, so Blazor already dispatched its event to
 /// the trigger; the default is <see langword="false"/>.
 /// </param>
-internal sealed record InteractionsPress(bool Open, string Reason, string? TriggerId, string InteractionType, EventSnapshot Event, bool Deferred = false);
+/// <param name="Request">
+/// The number the trigger's handle gave the press, which the session answers in
+/// <see cref="InteractionsSessionOptions.Ran"/> once the press ran, committed, canceled or vetoed.
+/// </param>
+internal sealed record InteractionsPress(bool Open, string Reason, string? TriggerId, string InteractionType, EventSnapshot Event, bool Deferred = false, int Request = 0);
 
 // Deferred: M5 track 2, the consumer's declined onmousedown (ADR 01 Amendments 2026-11-04).
 /// <summary>The press handed over inside the dispatch just before the press decision point asks about it.</summary>
@@ -36,7 +45,11 @@ internal sealed record InteractionsPress(bool Open, string Reason, string? Trigg
 /// <see langword="true"/> when the press fired after a frame or a touch delay, so Blazor already dispatched its event to
 /// the trigger; the default is <see langword="false"/>.
 /// </param>
-internal sealed record InteractionsPressing(bool Open, string Reason, string? TriggerId, string InteractionType, bool Deferred = false);
+/// <param name="Request">
+/// The number the trigger's handle gave the press, which the session answers in
+/// <see cref="InteractionsSessionOptions.Ran"/> once the press ran, committed, canceled or vetoed.
+/// </param>
+internal sealed record InteractionsPressing(bool Open, string Reason, string? TriggerId, string InteractionType, bool Deferred = false, int Request = 0);
 
 // FLT-EVT-01: the reasons the module requests with. Events/ has no parser (it is not this track's to edit), so the
 // mapping of the module's literals lives here.

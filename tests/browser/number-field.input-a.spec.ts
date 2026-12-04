@@ -211,3 +211,18 @@ test('reports an unchanged value once when a paste event carries no clipboard da
   await expect(fixture).toHaveAttribute('data-changes', '12/input-paste');
   await expect(input).toHaveValue('12');
 });
+
+// Audit finding F13 (2026-12-01): an edit with a character the input does not accept (an IME commit, a drop, a script) is
+// reverted, and Base UI marks the text dirty before it checks the characters (NumberFieldInput.tsx:237), so the next step
+// parses the text the input shows. The display rounds 1.23456 to "1.235": the step goes from 1.235, not from 1.23456.
+test('port: a rejected edit marks the text dirty, so the next step starts from the text shown (F13, NUM-EVT-15)', async ({ page, mode }) => {
+  const { fixture, input } = await gotoInput(page, mode, 'a-precise');
+  await expect(input).toHaveValue('1.235');
+
+  await page.keyboard.insertText('a');
+  await expect(input).toHaveValue('1.235');
+  await page.keyboard.press('ArrowUp');
+
+  await expect(fixture).toHaveAttribute('data-changes', '2.235/keyboard');
+  await expect(input).toHaveValue('2.235');
+});

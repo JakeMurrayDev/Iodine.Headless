@@ -71,7 +71,7 @@ internal static class ComboboxTypedHarnessSteps
     public static Task HighlightAsync<TValue>(this IRenderedComponent<ComboboxTypedHarness<TValue>> cut, ComboboxTestContext test, int index, string name)
     {
         string json = $$"""{"index":{{index}},"itemId":"{{cut.Option(name).Id}}","event":{{ComboboxTestContext.Key("ArrowDown")}},"revision":1000}""";
-        JSRuntimeInvocation attach = test.Composite.Invocations["attach"].Last(invocation => invocation.Arguments[1] is string options && options.Contains("\"virtual\":true", StringComparison.Ordinal));
+        JSRuntimeInvocation attach = test.Snap(test.Composite, "attach").Last(invocation => invocation.Arguments[1] is string options && options.Contains("\"virtual\":true", StringComparison.Ordinal));
         CompositeTwin twin = ((DotNetObjectReference<CompositeTwin>)attach.Arguments[2]!).Value;
         return cut.InvokeAsync(() => twin.OnListHighlight(json));
     }
@@ -98,7 +98,7 @@ internal static class ComboboxTypedHarnessSteps
     /// <returns>A task that completes once the autofill was handled.</returns>
     public static Task AutofillAsync<TValue>(this IRenderedComponent<ComboboxTypedHarness<TValue>> cut, ComboboxTestContext test, string text)
     {
-        JSRuntimeInvocation attach = test.Form.Invocations["attach"].Last(invocation => invocation.Arguments[1] is string json && json.Contains("\"reportAutofill\":true", StringComparison.Ordinal));
+        JSRuntimeInvocation attach = test.Snap(test.Form, "attach").Last(invocation => invocation.Arguments[1] is string json && json.Contains("\"reportAutofill\":true", StringComparison.Ordinal));
         FormTwin twin = ((DotNetObjectReference<FormTwin>)attach.Arguments[2]!).Value;
         string payload = $$"""{"text":{{System.Text.Json.JsonSerializer.Serialize(text)}},"defaultPrevented":false,"event":{{ComboboxTestContext.InputEvent}}}""";
         return cut.InvokeAsync(() => twin.OnAutofill(payload));
@@ -113,7 +113,7 @@ internal static class ComboboxTypedHarnessSteps
     {
         string id = cut.Find("[data-testid=trigger]").Id!;
         string marker = "\"triggerId\":\"" + id + "\"";
-        JSRuntimeInvocation attach = test.Interactions.Invocations["attach"].Last(invocation => invocation.Arguments[1] is string json && json.Contains(marker, StringComparison.Ordinal));
+        JSRuntimeInvocation attach = test.Snap(test.Interactions, "attach").Last(invocation => invocation.Arguments[1] is string json && json.Contains(marker, StringComparison.Ordinal));
         InteractionsTwin twin = ((DotNetObjectReference<InteractionsTwin>)attach.Arguments[2]!).Value;
         return cut.InvokeAsync(() => twin.OnRequest($$"""{"open":true,"reason":"trigger-press","event":{{ComboboxTestContext.Click}},"triggerId":"{{id}}"}"""));
     }

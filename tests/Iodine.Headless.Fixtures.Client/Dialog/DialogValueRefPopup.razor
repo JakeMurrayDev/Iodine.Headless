@@ -1,0 +1,18 @@
+@namespace Iodine.Headless.Fixtures.Client.DialogFixtures
+@using Iodine.Headless
+
+@*
+    The `value-ref` popup of `dialog-focus-props` (2026-12-01, the Dialog audit's F2; PSH-FOC-02's port note): a consumer
+    component that renders the popup and passes its `@ref` field of the input `inside-2` as the InitialFocus value. It takes
+    no parameters, so the page's later renders do not render it again, and the value it passes is the one read when it
+    rendered the popup, before `inside-2` existed.
+*@
+<DialogPopup InitialFocus="@inside2">
+    <input data-testid="inside-1" />
+    <input data-testid="inside-2" @ref="inside2" />
+    <DialogClose>Close</DialogClose>
+</DialogPopup>
+
+@code {
+    private ElementReference inside2;
+}

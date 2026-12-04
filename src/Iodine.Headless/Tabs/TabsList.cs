@@ -52,7 +52,7 @@ public sealed class TabsList : PartBase<TabsListState>
 
     private readonly EventCallback onKeyDown;
     private readonly Action rootChanged;
-    private readonly Action<TabsSelection> onSelection;
+    private readonly Func<TabsSelection, Task> onSelection;
     private readonly Action<TabsTabEvent> onTabEvent;
     private readonly Action<TabsActivationDirection> onDirection;
     private readonly Action onItems;
@@ -74,7 +74,7 @@ public sealed class TabsList : PartBase<TabsListState>
     {
         onKeyDown = CreateHandler<KeyboardEventArgs>("onkeydown", e => composite!.HandleKeyDownAsync(e));
         rootChanged = OnRootChanged;
-        onSelection = selection => _ = InvokeAsync(() => ActivateFromReportAsync(selection));
+        onSelection = selection => InvokeAsync(() => ActivateFromReportAsync(selection));
         onTabEvent = tabEvent => _ = InvokeAsync(() => RunTabEventAsync(tabEvent));
         onDirection = direction => _ = InvokeAsync(() => root!.MirrorDirection(direction));
         onItems = () => _ = InvokeAsync(PublishTabsAsync);
@@ -125,6 +125,11 @@ public sealed class TabsList : PartBase<TabsListState>
     /// <summary>Gets a task that completes when the list's composite and tabs behaviors are attached to its element.</summary>
     /// <value>A task that completes after the first interactive render has attached them.</value>
     internal Task TwinAttached => Task.WhenAll(composite!.TwinAttached, tabsAttachedSource.Task);
+
+    // For TabsReportScalingTests: the registry whose lookups by element id the test counts.
+    /// <summary>Gets the registry the list shares with its tabs.</summary>
+    /// <value>Set when the list initializes.</value>
+    internal TabsListContext Registry => listContext!;
 
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The list is not placed within a <see cref="TabsRoot{TValue}"/>.</exception>
@@ -191,7 +196,7 @@ public sealed class TabsList : PartBase<TabsListState>
 
             if (twin is not null)
             {
-                twin.SelectionReported -= onSelection;
+                twin.SelectionHandler = null;
                 twin.TabEventReported -= onTabEvent;
                 twin.DirectionChanged -= onDirection;
                 twin.SelectionDecider = null;
@@ -233,13 +238,7 @@ public sealed class TabsList : PartBase<TabsListState>
 
         IReadOnlyList<CompositeItemBehavior> items = composite!.OrderedItems;
         List<TabsTabEntry> ordered = new(items.Count);
-        for (int i = 0; i < items.Count; i++)
-        {
-            if (listContext!.Find(items[i].Registration.Id) is { } tab)
-            {
-                ordered.Add(tab);
-            }
-        }
+        listContext!.FindAll(items, ordered);
 
         try
         {
@@ -290,7 +289,8 @@ public sealed class TabsList : PartBase<TabsListState>
     }
 
     // The module's report of an activation no C# chain ran inside the dispatch (Server): the consumer's handler, then the
-    // request, a round trip late (ADR 01's "C#-origin consumer vetoes" row).
+    // request, a round trip late (ADR 01's "C#-origin consumer vetoes" row). The report's answer completes with this task, so
+    // the module keeps the activation as the Tab a later gesture compares against until it ran (audit F4).
     private async Task ActivateFromReportAsync(TabsSelection selection)
     {
         if (disposed || selection.Event is null || listContext!.Find(selection.TabId) is not { } tab)
@@ -363,7 +363,7 @@ public sealed class TabsList : PartBase<TabsListState>
         if (twin is null)
         {
             twin = new TabsTwin(JSRuntime) { SelectionDecider = DecideSelection };
-            twin.SelectionReported += onSelection;
+            twin.SelectionHandler = onSelection;
             twin.TabEventReported += onTabEvent;
             twin.DirectionChanged += onDirection;
         }
@@ -406,7 +406,11 @@ public sealed class TabsList : PartBase<TabsListState>
     private bool UpdateState()
     {
         Orientation orientation = root!.Orientation;
-        TabsActivationDirection direction = root.Direction;
+        // ADR 16 rule 8 (the Tabs, ScrollArea and OtpField audit of 2026-12-01, F6; ScrollArea's precedent): the direction is
+        // written by the `tabs` module and frozen in this part's render, so the state mirrors it only for a state function
+        // that reads it; otherwise a change of the mirror would render this part for nothing.
+        bool readsState = ClassValue is not null || StyleValue is not null || RenderFunction is not null;
+        TabsActivationDirection direction = readsState ? root.Direction : TabsActivationDirection.None;
         if (state is { } current && current.Orientation == orientation && current.TabActivationDirection == direction)
         {
             return false;

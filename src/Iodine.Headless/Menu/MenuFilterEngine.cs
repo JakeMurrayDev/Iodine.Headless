@@ -95,7 +95,7 @@ internal sealed class MenuFilterEngine
     public MenuFilterEngine(Action requestPublish) => registry = new KeyedItemRegistry<MenuFilterItem, MenuFilterItem>(requestPublish);
 
     /// <summary>Gets the number of registered items, updated as items register and unregister.</summary>
-    public int RegisteredCount => registry.LiveItems.Count;
+    public int RegisteredCount => registry.LiveCount;
 
     /// <summary>Gets the registered items, in registration order, including those registered since the last snapshot.</summary>
     public IReadOnlyList<MenuFilterItem> Items => registry.LiveValues;
@@ -107,7 +107,7 @@ internal sealed class MenuFilterEngine
     public bool HasVisibleSet => visibleItems is not null;
 
     /// <summary>Gets a value indicating whether the menu shows no item: no item registered and no visible set, or an empty visible set.</summary>
-    public bool IsEmpty => visibleItems is null ? registry.LiveItems.Count == 0 : visibleItems.Count == 0;
+    public bool IsEmpty => visibleItems is null ? registry.LiveCount == 0 : visibleItems.Count == 0;
 
     // STA-19: open and (Always, or true with a non-empty trimmed query).
     /// <summary>Determines whether the automatic highlight applies to the current query.</summary>
@@ -150,7 +150,7 @@ internal sealed class MenuFilterEngine
         {
             Publish(null);
             lastKnownVisible = -1;
-            if (autoHighlightEnabled && registry.LiveItems.Count > 0)
+            if (autoHighlightEnabled && registry.LiveCount > 0)
             {
                 return queryChanged || !pass.HasHighlight ? MenuFilterHighlight.First : MenuFilterHighlight.Keep;
             }
@@ -159,7 +159,7 @@ internal sealed class MenuFilterEngine
         }
 
         // :155-159 (STA-16): publishing an empty result before anything registered would hide every item as it arrives.
-        if (visibleItems is null && registry.LiveItems.Count == 0)
+        if (visibleItems is null && registry.LiveCount == 0)
         {
             return MenuFilterHighlight.Keep;
         }
@@ -254,6 +254,7 @@ internal sealed class MenuFilterRootContext
 {
     private readonly MenuFilterProviderContext provider;
     private readonly MenuRootContext root;
+    private readonly BrowserCulture? browserCulture;
     private readonly List<Action> subscribers = [];
     private readonly List<Action> partSubscribers = [];
     private IReadOnlyList<string> textIds = [];
@@ -276,14 +277,18 @@ internal sealed class MenuFilterRootContext
     private bool inputCheckPending;
     private bool openedWithoutHighlight;
     private int pendingRequests;
+    private Dictionary<string, MenuFilterItem>? itemsById;
+    private long lookupSlots;
 
     /// <summary>Initializes a new instance of the <see cref="MenuFilterRootContext"/> class.</summary>
     /// <param name="provider">The provider the root consumed.</param>
     /// <param name="root">The filterable root.</param>
-    public MenuFilterRootContext(MenuFilterProviderContext provider, MenuRootContext root)
+    /// <param name="browserCulture">The browser's culture, which the default filter uses while the provider has no culture; <see langword="null"/> for none.</param>
+    public MenuFilterRootContext(MenuFilterProviderContext provider, MenuRootContext root, BrowserCulture? browserCulture = null)
     {
         this.provider = provider;
         this.root = root;
+        this.browserCulture = browserCulture;
 
         // A registration change asks for the next flush, the filter's batch boundary, which publishes the snapshot.
         Engine = new MenuFilterEngine(() => dirty = true);
@@ -295,7 +300,8 @@ internal sealed class MenuFilterRootContext
         inputCheckPending = wasOpen;
     }
 
-    // MNU-STA-16, STA-23: the match the provider sets, or the collator's contains under its culture (MNU-API-54, API-56).
+    // MNU-STA-16, STA-23: the match the provider sets, or the collator's contains under its culture (MNU-API-54, API-56); with
+    // no culture, the browser's once reported (the audit's AUT F10, 2026-12-01).
     private Func<string, string, bool>? Match
     {
         get
@@ -305,15 +311,20 @@ internal sealed class MenuFilterRootContext
                 return provider.Filter;
             }
 
-            if (defaultMatch is null || !Equals(defaultCulture, provider.Culture))
+            CultureInfo culture = DefaultCulture;
+            if (defaultMatch is null || !Equals(defaultCulture, culture))
             {
-                defaultCulture = provider.Culture;
-                defaultMatch = MenuFilter.Create(provider.Culture).Contains;
+                defaultCulture = culture;
+                defaultMatch = MenuFilter.Create(culture).Contains;
             }
 
             return defaultMatch;
         }
     }
+
+    // Resolved to a culture, so a browser culture equal to the current one (WebAssembly's usual case) makes no new match.
+    /// <summary>Gets the culture the default filter uses now: the provider's, the browser's, or the current culture.</summary>
+    public CultureInfo DefaultCulture => provider.Culture ?? browserCulture?.Reported ?? CultureInfo.CurrentCulture;
 
     /// <summary>Gets the filter engine.</summary>
     public MenuFilterEngine Engine { get; }
@@ -384,6 +395,12 @@ internal sealed class MenuFilterRootContext
 
     /// <summary>Gets the highlight the last recompute asked for, which the list's virtual focus applies.</summary>
     public MenuFilterHighlight PendingHighlight { get; private set; }
+
+    // A deterministic measure of the text reports' lookups by id, which MenuFilterScalingTests reads instead of a wall time
+    // (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of items and ids the text reports' joins of ids to items have read since the context was created.</summary>
+    /// <value>One per registered item a report's index reads, plus one per reported id it looks up.</value>
+    internal long LookupSlots => lookupSlots;
 
     /// <summary>Registers the menu's input, its focus owner.</summary>
     /// <returns>The registration; disposing it unregisters the input.</returns>
@@ -561,6 +578,25 @@ internal sealed class MenuFilterRootContext
         }
     }
 
+    // The audit's AUT F10 (2026-12-01): the browser's culture arrived after the menu rendered. A provider with no culture
+    // re-filters every item under it (MNU-STA-15, as a new Culture does); the query stays.
+    /// <summary>Filters again under the browser's culture once it is reported, when the provider has no culture of its own.</summary>
+    public void RefreshCulture()
+    {
+        // Nothing filtered yet, or the same culture: the next flush needs nothing new.
+        if (provider.FilterSupplied || defaultMatch is null || Equals(defaultCulture, DefaultCulture))
+        {
+            return;
+        }
+
+        Track();
+        Flush();
+        for (int i = 0; i < partSubscribers.Count; i++)
+        {
+            partSubscribers[i]();
+        }
+    }
+
     // MNU-EVT-16 (FilterDropdownInput.tsx:96-121, FilterDropdownRoot.tsx:155-178): the provider runs onValueChange and commits
     // unless canceled. An input edit is the input's text already, so a commit of it sends nothing to write; a canceled or
     // rewritten one moves the revision and the module writes the committed query back, React's re-render of the controlled
@@ -600,25 +636,48 @@ internal sealed class MenuFilterRootContext
         }
     }
 
+    // ADR 16 (the listener lists' follow-up, 2026-12-04; the Tabs List's report precedent): the report's ids are joined to the
+    // items through an index built once per report, so a report of n items costs O(n), where a scan of the items per
+    // reported id cost O(n²). The index holds the first registered item of each id, the one the scan found; an id the
+    // module never reports, null, finds the first item without one, as the scan's comparison did. The index is the
+    // context's own, taken for the report's duration, so a report nested in an item's change builds its own.
     private void ApplyTexts(IReadOnlyList<string> ids, IReadOnlyList<string> texts)
     {
         IReadOnlyList<MenuFilterItem> items = Engine.Items;
-        for (int i = 0; i < ids.Count && i < texts.Count; i++)
+        Dictionary<string, MenuFilterItem> index = itemsById ?? new(StringComparer.Ordinal);
+        itemsById = null;
+        MenuFilterItem? withoutId = null;
+        try
         {
             for (int j = 0; j < items.Count; j++)
             {
+                lookupSlots++;
                 MenuFilterItem item = items[j];
-                if (string.Equals(item.Id, ids[i], StringComparison.Ordinal))
+                if (item.Id is { } id)
                 {
-                    if (!string.Equals(item.Text, texts[i], StringComparison.Ordinal))
-                    {
-                        item.Text = texts[i];
-                        ItemChanged(item);
-                    }
-
-                    break;
+                    index.TryAdd(id, item);
+                }
+                else
+                {
+                    withoutId ??= item;
                 }
             }
+
+            for (int i = 0; i < ids.Count && i < texts.Count; i++)
+            {
+                lookupSlots++;
+                MenuFilterItem? item = ids[i] is { } id ? index.GetValueOrDefault(id) : withoutId;
+                if (item is not null && !string.Equals(item.Text, texts[i], StringComparison.Ordinal))
+                {
+                    item.Text = texts[i];
+                    ItemChanged(item);
+                }
+            }
+        }
+        finally
+        {
+            index.Clear();
+            itemsById = index;
         }
 
         Flush();
@@ -679,7 +738,14 @@ internal sealed class MenuFilterRootContext
         if (closed && provider.Value.Length > 0)
         {
             closeQuery = provider.Value;
-            _ = ResetOnCloseAsync();
+
+            // The sweep of 2026-12-02 (ADR 05 Amendments 2026-12-02): the reset's query request, the consumer's
+            // OnValueChange among it, fails into the provider instead of a discarded task.
+            Task reset = ResetOnCloseAsync();
+            if (provider.Owner is { } owner)
+            {
+                ConsumerTasks.Observe(reset, owner);
+            }
         }
         else if ((isOpen || !mounted.Value) && closeQuery is not null)
         {
@@ -839,6 +905,10 @@ internal sealed class MenuFilterRootContext
 
 // The filter half of an item part's behaviour (MenuItemBehavior, MenuSubmenuTriggerBehavior): its registration with the
 // menu's filter by Label (design point 2 (b′); the rendered text comes through the List's handle) and its visibility.
+// MNU-STA-17, MNU-EDGE-09 (useFilterDropdownItem.ts:99-118, 151-160; the Menu audit's F3, 2026-12-01, which withdrew
+// deviation (i)): a filtered-out item renders no element, so its children's text stands in, read without rendering them
+// (MenuChildrenText). As in Base UI, the cached text wins unless the children changed: their text is read when the item
+// is hidden and at each later parameter set while it stays hidden, and a change re-matches the item.
 /// <summary>Represents one item's registration with its menu's filter.</summary>
 internal sealed class MenuFilterItemSlot : IDisposable
 {
@@ -847,6 +917,8 @@ internal sealed class MenuFilterItemSlot : IDisposable
     private readonly MenuFilterItem item;
     private IDisposable? registration;
     private MenuFilterGroupContext.Member? member;
+    private RenderFragment? children;
+    private string? hiddenChildrenText;
 
     /// <summary>Initializes a new instance of the <see cref="MenuFilterItemSlot"/> class.</summary>
     /// <param name="filter">The menu's filter.</param>
@@ -858,6 +930,7 @@ internal sealed class MenuFilterItemSlot : IDisposable
         this.group = group;
         item = new MenuFilterItem(() =>
         {
+            ReadHiddenChildren();
             member?.Changed();
             changed();
         });
@@ -900,6 +973,43 @@ internal sealed class MenuFilterItemSlot : IDisposable
         }
     }
 
+    // MNU-STA-17: the children's text stands in for a filtered-out item's.
+    /// <summary>Applies the item's children, whose text stands in for a filtered-out item's.</summary>
+    /// <param name="children">The part's <c>ChildContent</c>, else its <c>Render</c> fragment, or <see langword="null"/>.</param>
+    public void ApplyChildren(RenderFragment? children)
+    {
+        // useFilterDropdownItem.ts:151-160 re-reads only when the children changed identity (an effect's dependency); the same
+        // fragment again is no change.
+        if (ReferenceEquals(children, this.children))
+        {
+            return;
+        }
+
+        this.children = children;
+        if (hiddenChildrenText is not { } previous)
+        {
+            return;
+        }
+
+        string text = MenuChildrenText.Read(children);
+        if (string.Equals(text, previous, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        hiddenChildrenText = text;
+        if (!string.Equals(item.Text, text, StringComparison.Ordinal))
+        {
+            item.Text = text;
+            filter.ItemChanged(item);
+        }
+    }
+
     /// <summary>Recomputes the menu's visible set when it changed; called after the item's render.</summary>
     public void Flush() => filter.Flush();
+
+    // The children's text as the item hides (the baseline a later change is told by); nothing is read while it is visible,
+    // where the List's handle reports what it renders, nor for an item with a Label.
+    private void ReadHiddenChildren() =>
+        hiddenChildrenText = item.Visible || item.Label is not null ? null : MenuChildrenText.Read(children);
 }

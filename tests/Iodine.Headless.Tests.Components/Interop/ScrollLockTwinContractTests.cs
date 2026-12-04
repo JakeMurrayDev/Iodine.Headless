@@ -63,6 +63,33 @@ public sealed class ScrollLockTwinContractTests
         Assert.Single(handle.Invocations["dispose"]);
     }
 
+    // DLG-DOM-27 (audit 2026-12-01, dialog F5): Base UI releases the lock in the close's commit (useScrollLock.ts:310-317). On
+    // Server a close can land while the lock's attach is in flight: the disable it sends then is remembered and sent once the
+    // attach answers (issue 213's pattern), rather than dropped, which left the page locked after the close.
+    // A test double's methods, which BL0016 reads as JS interop calls to guard.
+#pragma warning disable BL0016
+    [Fact]
+    [Trait("Requirement", "DLG-DOM-27")]
+    public async Task Port_a_disable_applied_while_the_attach_is_in_flight_is_sent_once_it_answers()
+    {
+        using BunitContext context = new();
+        BunitJSModuleInterop module = context.JSInterop.SetupModule(ModulePath);
+        BunitJSModuleInterop handle = SetupHandle(module);
+        HeldAttachRuntime runtime = new(context.JSInterop.JSRuntime, "scroll-lock.js");
+        await using PopupScrollLockBehavior behavior = new(runtime);
+        ElementReference popup = new("popup-3");
+
+        Task enabling = behavior.ApplyAsync(popup, enabled: true);
+        await runtime.WaitForHeldAttachAsync(options => options.Contains("\"enabled\":true", StringComparison.Ordinal));
+        await behavior.ApplyAsync(popup, enabled: false);
+        runtime.Release();
+        await enabling;
+
+        Assert.Single(module.Invocations["attach"]);
+        Assert.Equal(["""{"enabled":false}"""], handle.Invocations["update"].Select(invocation => invocation.Arguments[0] as string));
+    }
+#pragma warning restore BL0016
+
     private static BunitJSModuleInterop SetupHandle(BunitJSModuleInterop module)
     {
         BunitJSModuleInterop handle = module.SetupModule("attach", _ => true);

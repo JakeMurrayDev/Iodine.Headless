@@ -1,0 +1,118 @@
+@namespace Iodine.Headless.Tests.Components
+@inherits SelectTestBase
+@using System.Text.Json
+@using Bunit
+@using Microsoft.Extensions.DependencyInjection
+@using Microsoft.Extensions.Time.Testing
+@using Microsoft.JSInterop
+@*
+    The Select audit's F2 (2026-12-01; SEL-POS-07, SEL-DOM-27, SEL-DOM-32, SEL-PTR-05): the positioner's `select` handle is
+    synchronized by the Positioner, the Popup and the List, whose after-renders race its first attach on Server. A render
+    during that attach awaited it and sent nothing, so the handle ran with the options of whichever render started the
+    attach: no List (the aligned layout and the scroller fall on the Popup) or a stale `open` (no placement, no press gates).
+    The held runtime is a test double, not interop: the analyzer reads its members as JS interop.
+*@
+
+@code {
+#pragma warning disable BL0016
+    // The trigger's onfocus force-mounts the closed list 0 ms later (SEL-STA-09); the timer runs under this clock.
+    private readonly FakeTimeProvider clock = new();
+
+    public SelectModuleAttachTests()
+    {
+        Services.AddSingleton<TimeProvider>(clock);
+    }
+
+    [Fact(DisplayName = "port: the positioner's select handle receives the list rendered while its first attach is in flight")]
+    [Trait("Requirement", "SEL-POS-07")]
+    [Trait("Requirement", "SEL-DOM-32")]
+    public async Task The_positioners_select_handle_receives_the_list_rendered_while_its_first_attach_is_in_flight()
+    {
+        HeldAttachRuntime runtime = Hold();
+        RenderSelect(@<SelectRoot TValue="string" DefaultOpen="true">
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner>
+                    <SelectPopup>
+                        <SelectList>
+                            <SelectItem Value="@("a")">a</SelectItem>
+                            <SelectItem Value="@("b")">b</SelectItem>
+                        </SelectList>
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+        await runtime.WaitForHeldAttachAsync(IsPositioner);
+
+        runtime.Release();
+
+        Assert.True(await LastPositionerOptionsAsync(options => HasReference(options, "list") && HasReference(options, "popup")));
+    }
+
+    [Fact(DisplayName = "port: the positioner's select handle receives an open made while its first attach is in flight")]
+    [Trait("Requirement", "SEL-POS-07")]
+    [Trait("Requirement", "SEL-PTR-05")]
+    public async Task The_positioners_select_handle_receives_an_open_made_while_its_first_attach_is_in_flight()
+    {
+        HeldAttachRuntime runtime = Hold();
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="string">
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner>
+                    <SelectPopup>
+                        <SelectList>
+                            <SelectItem Value="@("a")">a</SelectItem>
+                            <SelectItem Value="@("b")">b</SelectItem>
+                        </SelectList>
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+
+        // The trigger's focus force-mounts the closed list, whose positioner starts its attach (held, as a round trip holds it).
+        await cut.InvokeAsync(() => Trigger(cut).Focus());
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        await cut.InvokeAsync(() => { });
+        await runtime.WaitForHeldAttachAsync(IsPositioner);
+
+        // A keyboard open lands before the attach returns.
+        SelectStore<string> store = StoreOf<string>(cut);
+        await cut.InvokeAsync(() => store.RequestOpenAsync(true, new OpenChangeEventDetails(EventReason.ListNavigation)));
+        runtime.Release();
+
+        Assert.True(await LastPositionerOptionsAsync(options => options.Contains("\"open\":true", StringComparison.Ordinal)));
+    }
+
+    private static bool IsPositioner(string options) => options.Contains("\"part\":\"positioner\"", StringComparison.Ordinal);
+
+    private static bool HasReference(string options, string name)
+    {
+        using JsonDocument document = JsonDocument.Parse(options);
+        return document.RootElement.TryGetProperty(name, out JsonElement index) && index.ValueKind == JsonValueKind.Number;
+    }
+
+    // Polls on the renderer for up to two seconds until the positioner handle's latest options (its attach's, or its latest
+    // update's) match: no render follows a released attach, and bUnit's waits check on renders.
+    private async Task<bool> LastPositionerOptionsAsync(Func<string, bool> match)
+    {
+        for (int poll = 0; poll < 200; poll++)
+        {
+            if (await Renderer.Dispatcher.InvokeAsync(() => LastSelectOptions("\"part\":\"positioner\"") is { } options && match(options)))
+            {
+                return true;
+            }
+
+            await Task.Delay(10, Xunit.TestContext.Current.CancellationToken);
+        }
+
+        return false;
+    }
+
+    private HeldAttachRuntime Hold()
+    {
+        HeldAttachRuntime runtime = new(JSInterop.JSRuntime, "select.js", dispatcher: () => Renderer.Dispatcher);
+        Services.AddSingleton<IJSRuntime>(runtime);
+        return runtime;
+    }
+#pragma warning restore BL0016
+}

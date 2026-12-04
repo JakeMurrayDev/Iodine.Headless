@@ -51,7 +51,7 @@ internal class PopupStore<TState, TPayload> : PopupLifecycleStore<TState>, IPopu
     public PopupStore(TState state, string componentName, string? sessionToken, bool inert = false, ILogger? logger = null)
         : base(state, componentName, sessionToken, inert, logger)
     {
-        triggerId = new Controlled<string?>(componentName, "triggerId", logger);
+        triggerId = new Controlled<string?>(componentName, "triggerId", logger, this);
     }
 
     /// <inheritdoc />
@@ -130,6 +130,7 @@ internal class PopupStore<TState, TPayload> : PopupLifecycleStore<TState>, IPopu
             // transition (PSH-ANI-02, TRN-STA-02); a root disabled from its first render is not (TIP-STA-02, TIP-EDGE-10).
             bool initialOpen = PopupStoreState<TPayload>.IsEffectivelyOpen(current.Disabled, openProp, defaultOpen);
             (bool mounted, TransitionStatus? status) = TransitionStatusRules.Initial(initialOpen, enableIdleState: false, animateInitialOpen: false);
+            SeedOpenRevision(initialOpen);
             SetState(TState.WithPopup(State, current with
             {
                 Lifecycle = current.Lifecycle with { Open = defaultOpen, OpenProp = openProp, Mounted = mounted, TransitionStatus = status },
@@ -383,15 +384,12 @@ internal class PopupStore<TState, TPayload> : PopupLifecycleStore<TState>, IPopu
         {
             if (!triggers.TryGetById(currentId, out PopupTriggerElement registered))
             {
-                foreach (KeyValuePair<string, PopupTriggerElement> entry in triggers.Entries)
+                // The element's id by the registry's reverse index (each element is registered under one id).
+                if (state.ActiveTriggerElement is { } activeElement && triggers.TryGetId(activeElement, out string? claimedId))
                 {
-                    if (state.ActiveTriggerElement is { } activeElement && entry.Value == activeElement)
-                    {
-                        next = next with { ActiveTriggerId = entry.Key, ActiveTriggerElement = entry.Value };
-                        resolvedActiveTriggerId = entry.Key;
-                        claimed = true;
-                        break;
-                    }
+                    next = next with { ActiveTriggerId = claimedId, ActiveTriggerElement = activeElement };
+                    resolvedActiveTriggerId = claimedId;
+                    claimed = true;
                 }
 
                 if (!claimed)
@@ -422,7 +420,7 @@ internal class PopupStore<TState, TPayload> : PopupLifecycleStore<TState>, IPopu
 
         if (lostId is null && string.IsNullOrEmpty(currentId) && !state.OpenedWithoutTrigger && triggerCount == 1)
         {
-            KeyValuePair<string, PopupTriggerElement> only = triggers.Entries[0];
+            KeyValuePair<string, PopupTriggerElement> only = triggers.First;
             next = next with { ActiveTriggerId = only.Key, ActiveTriggerElement = only.Value };
             resolvedActiveTriggerId = only.Key;
         }

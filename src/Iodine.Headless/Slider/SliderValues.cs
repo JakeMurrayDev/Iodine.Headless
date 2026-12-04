@@ -177,7 +177,7 @@ internal readonly struct SliderValues : IUnion, IEquatable<SliderValues>
     /// <inheritdoc />
     public override string ToString() => kind switch
     {
-        SliderValuesKind.Number => value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        SliderValuesKind.Number => Utilities.NumberSerializer.Serialize(value),
         SliderValuesKind.List => "[" + string.Join(", ", ToInvariantStrings(values!)) + "]",
         _ => string.Empty,
     };
@@ -187,7 +187,7 @@ internal readonly struct SliderValues : IUnion, IEquatable<SliderValues>
         string[] texts = new string[list.Count];
         for (int index = 0; index < texts.Length; index++)
         {
-            texts[index] = list[index].ToString(System.Globalization.CultureInfo.InvariantCulture);
+            texts[index] = Utilities.NumberSerializer.Serialize(list[index]);
         }
 
         return texts;

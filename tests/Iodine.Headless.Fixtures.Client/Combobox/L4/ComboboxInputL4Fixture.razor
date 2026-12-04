@@ -149,6 +149,15 @@
                     RecordInputChange(args);
                 });
                 break;
+            case "controlled-upper":
+                // The Combobox audit's F4 (2026-12-01): a controlled input whose consumer transforms the text (uppercase).
+                rootParameters["InputValue"] = string.Empty;
+                rootParameters["OnInputValueChange"] = EventCallback.Factory.Create<ValueChangeEventArgs<string>>(this, args =>
+                {
+                    rootParameters["InputValue"] = args.Value.ToUpperInvariant();
+                    RecordInputChange(args);
+                });
+                break;
             case "readonly-type":
                 Single(["a", "b"]);
                 rootParameters["ReadOnly"] = true;

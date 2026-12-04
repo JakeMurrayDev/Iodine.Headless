@@ -1,5 +1,5 @@
 import { type Locator, type Route } from '@playwright/test';
-import { delayCircuit, expect, waitForPositioned, Fixture, fixtureUrl, test, type Page, type RenderMode } from './helpers';
+import { delayCircuit, expect, holdReports, waitForPositioned, Fixture, fixtureUrl, test, type Page, type RenderMode } from './helpers';
 import { gotoPopupFixture, openChangeCompletes, pressControl, settle, type PopupFixtureOptions } from './suites/popupFixture';
 
 // The [L4] rows of docs/components/navigation-menu.md (M5 track 5, issue 163) on the `navigation-menu-*` fixtures, every
@@ -241,6 +241,8 @@ async function recordNestedInertRenders(page: Page): Promise<void> {
 
 /** Gates on the page's circuit messages (`gatePageMessages`). */
 interface PageMessageGates {
+  /** Starts gate `index` holding, for a gate made unarmed; an armed gate holds from the page's first message. */
+  arm(index: number): void;
   /** Sends the messages gate `index` holds, in order, and lets its later matches through. */
   release(index: number): void;
   /** Releases every gate, in index order. */
@@ -250,11 +252,12 @@ interface PageMessageGates {
 /**
  * Holds the page's circuit messages that match each pattern until the title releases that gate (issue 241), splitting
  * binary frames into their SignalR messages as `delayPageMessagesMatching` does; a message takes the first gate it matches,
- * and the rest flow at once. Every gate is released by the title, never on a timer.
+ * and the rest flow at once. Every gate is released by the title, never on a timer. With `armed: false` the gates let
+ * every message through until the title arms them.
  */
-async function gatePageMessages(page: Page, patterns: readonly RegExp[]): Promise<PageMessageGates> {
+async function gatePageMessages(page: Page, patterns: readonly RegExp[], { armed = true }: { armed?: boolean } = {}): Promise<PageMessageGates> {
   const held: Array<Array<string | Buffer>> = patterns.map(() => []);
-  const open = patterns.map(() => false);
+  const open = patterns.map(() => !armed);
   let send: ((message: string | Buffer) => void) | null = null;
   await page.routeWebSocket(/_blazor/, (socket) => {
     const server = socket.connectToServer();
@@ -296,7 +299,10 @@ async function gatePageMessages(page: Page, patterns: readonly RegExp[]): Promis
       send?.(message);
     }
   };
-  return { release, releaseAll: () => patterns.forEach((_, index) => release(index)) };
+  const arm = (index: number) => {
+    open[index] = false;
+  };
+  return { arm, release, releaseAll: () => patterns.forEach((_, index) => release(index)) };
 }
 
 /** Base UI's `fireEvent.mouseMove(document, { clientX, clientY })`: a move the safe polygon reads, at a point. */
@@ -1317,13 +1323,14 @@ test.describe('<NavigationMenu.Root /> inline nested lock', () => {
     await page.clock.runFor(OPEN_DELAY + 10);
   }
 
-  async function openNested(page: Page, mode: RenderMode, options: PopupFixtureOptions): Promise<void> {
-    await gotoMenu(page, mode, { nested: 'inline', ...options });
+  async function openNested(page: Page, mode: RenderMode, options: PopupFixtureOptions): Promise<Locator> {
+    const fixture = await gotoMenu(page, mode, { nested: 'inline', ...options });
     await freezeClock(page);
     await hoverOpen(page, trigger(page, 1));
     await expect(content(page, 1)).toBeVisible();
     // Issue 191: the Positioner's first pass, with the clock stepped since it is frozen (PR 203's shared wait).
     await waitForPositioned(page.getByTestId('positioner'), { clockFrozen: true });
+    return fixture;
   }
 
   type Side = 'right' | 'left' | 'bottom' | 'top';
@@ -1404,10 +1411,14 @@ test.describe('<NavigationMenu.Root /> inline nested lock', () => {
 
   // Base UI's sequence event for event (NavigationMenuRoot.test.tsx:3059-3104), dispatched as its fireEvent calls are, with
   // the points taken from the fixture's layout where Base UI mocks the rects: its leave is 2 px inside nested trigger 1's
-  // edge that faces the Viewport, and its move is in the gap toward the Viewport. A real pointer would add the leaves of
-  // the Viewport and of trigger 2 that Base UI's title never sends, and their close timers.
+  // edge that faces the Viewport, and its move is in the gap toward the Viewport. Then the clock runs past the close delay,
+  // which Base UI's title never does: no hover-out closes the open inline submenu (NAV-DIS-08, amended 2026-12-01). The
+  // real pointer's form (before 301e96bf) mixed real and dispatched events: its dispatched moves at (0, 0) read as leaves to
+  // the safe polygon, and the pointer left resting on trigger 2 entered it again once the lock moved off it, a switch
+  // Base UI's handleActivation makes too. "port: an open inline submenu stays open when the pointer leaves it for the
+  // parent's links, past the close delay" is the real pointer's title.
   test('keeps inline safePolygon pointer events when returning to the original trigger before traversing again', async ({ page, mode }) => {
-    await openNested(page, mode, { nestedDefault: 'nested-1', nestedSide: 'right' });
+    const fixture = await openNested(page, mode, { nestedDefault: 'nested-1', nestedSide: 'right' });
     const first = nestedTrigger(page, 1);
     const box = (await first.boundingBox())!;
     const viewportBox = (await nestedViewport(page).boundingBox())!;
@@ -1438,6 +1449,42 @@ test.describe('<NavigationMenu.Root /> inline nested lock', () => {
     await expect(nestedTrigger(page, 2)).toHaveAttribute('aria-expanded', 'false');
     await expect(nestedContent(page, 1)).toBeVisible();
     await expect(nestedContent(page, 2)).toHaveCount(0);
+
+    await page.clock.runFor(CLOSE_DELAY + 50);
+    await settle(fixture);
+
+    await expect(first).toHaveAttribute('aria-expanded', 'true');
+    await expect(nestedContent(page, 1)).toBeVisible();
+  });
+
+  // NAV-DIS-08 (amended 2026-12-01): Base UI's inline nested Trigger keeps its hover hook and its safe polygon, which only
+  // manage the lock; every open change they request goes through handleOpenChange, which returns while the nested Root is
+  // open and has no Positioner (NavigationMenuTrigger.tsx:128, 438), as does the List's hover-floating close on the
+  // Viewport (NavigationMenuList.tsx:41-52). So no hover-out closes an open inline submenu.
+  test('port: an open inline submenu stays open when the pointer leaves it for the parent\'s links, past the close delay', async ({ page, mode }) => {
+    const fixture = await openNested(page, mode, { nestedDefault: 'nested-1', nestedSide: 'right' });
+    const away = (await page.getByTestId('link-1-a').boundingBox())!;
+
+    await hoverElement(page, nestedTrigger(page, 1));
+    await expect.poll(() => inlinePointerEvents(nestedList(page))).toBe('none');
+    await page.mouse.move(away.x + 4, away.y + 4);
+    await page.mouse.move(away.x + 8, away.y + 6);
+    await page.clock.runFor(CLOSE_DELAY + 50);
+    await settle(fixture);
+
+    await expect(nestedTrigger(page, 1)).toHaveAttribute('aria-expanded', 'true');
+    await expect(nestedContent(page, 1)).toBeVisible();
+
+    // Into the nested panel, then out of it to the parent's link.
+    await hoverElement(page, nestedViewport(page));
+    await page.mouse.move(away.x + 4, away.y + 4);
+    await page.mouse.move(away.x + 8, away.y + 6);
+    await page.clock.runFor(CLOSE_DELAY + 50);
+    await settle(fixture);
+
+    await expect(nestedTrigger(page, 1)).toHaveAttribute('aria-expanded', 'true');
+    await expect(nestedContent(page, 1)).toBeVisible();
+    await expect(trigger(page, 1)).toHaveAttribute('aria-expanded', 'true');
   });
 });
 
@@ -2290,27 +2337,156 @@ test.describe('Server relaxations', () => {
     expect(await valueChanges(fixture)).toContain('null:focus-out');
   });
 
-  test('port: a click on the trigger a hover switch just activated closes the menu on WebAssembly, and keeps it open within the round trip on Server', async ({ page, mode }) => {
-    if (mode === 'server') {
-      await delayCircuit(page, DELAY);
+  // F2: Base UI's hover hook is enabled from the commit that mounts the Positioner (NavigationMenuTrigger.tsx:129-130), so a
+  // leave right after a hover open closes the menu. Here the Trigger's after-render sent no hover role while the
+  // Positioner and the Viewport had not registered yet, and on Server the role came back a round trip later: a leave in
+  // between found no listener. The window is made certain by holding the page's render acknowledgements from the open's own
+  // on (the open's first acknowledgement goes, so the after-render that sent no role runs; every later one is held, so the
+  // after-render that would send it back never does): the leave must close the menu inside that window. A delay of the
+  // circuit alone passed on the old order on every run (6 of 6), the role's return closing the menu once it came back.
+  // WebAssembly sent both inside one dispatch.
+  test('port: a pointer that leaves right after a hover open closes the menu, under circuit latency on Server', async ({ page, mode }) => {
+    test.skip(mode !== 'server', 'the round trip without the hover role exists on Server only');
+    const gates = await gatePageMessages(page, [/OnRenderCompleted/], { armed: false });
+    try {
+      const fixture = await gotoMenu(page, mode);
+      await hoverTrigger(page, 1);
+      await page.clock.runFor(OPEN_DELAY + 10);
+      await expect(trigger(page, 1)).toHaveAttribute('aria-expanded', 'true');
+      gates.arm(0);
+      await expect(trigger(page, 1)).toHaveAttribute('aria-controls', /.+/);
+      // The after-render that sent no hover role went out with the one that registered the Popup; a pause on the test's own
+      // clock lets that update land, so the leave comes after the role went away and not before it.
+      await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+
+      await leaveMenu(page);
+      await page.clock.runFor(CLOSE_DELAY + 10);
+
+      await expect(trigger(page, 1)).toHaveAttribute('aria-expanded', 'false');
+      gates.releaseAll();
+      await expect(page.getByTestId('popup-root')).toHaveCount(0);
+      await settle(fixture);
+      expect(await valueChanges(fixture)).toEqual(['item-1:trigger-hover', 'null:trigger-hover']);
+    } finally {
+      gates.releaseAll();
     }
+  });
+
+  // F3: Base UI enables the dismissal and names the Popup in the active Trigger's `aria-controls` in the commit that mounts
+  // them (NavigationMenuList.tsx:43-54; NavigationMenuTrigger.tsx:663). Holding the page's render acknowledgements from the
+  // open on holds every after-render of the open on Server (the Menubar spec's precedent), so the key lands before any:
+  // it must not be lost. The hold is released after the key, since the server stops rendering once ten batches wait for
+  // their acknowledgement (CircuitOptions.MaxBufferedUnacknowledgedRenderBatches).
+  test('port: Escape right after a keyboard open, before any after-render of the open, closes the menu on Server', async ({ page, mode }) => {
+    test.skip(mode !== 'server', 'No render acknowledgements to hold on WebAssembly');
+    const gates = await gatePageMessages(page, [/OnRenderCompleted/], { armed: false });
+    try {
+      const fixture = await gotoMenu(page, mode);
+      await trigger(page, 1).focus();
+      gates.arm(0);
+      await page.keyboard.press('Enter');
+      await expect(trigger(page, 1)).toHaveAttribute('aria-expanded', 'true');
+
+      await page.keyboard.press('Escape');
+      gates.releaseAll();
+
+      await expect(trigger(page, 1)).toHaveAttribute('aria-expanded', 'false');
+      await settle(fixture);
+      expect(await valueChanges(fixture)).toEqual(['item-1:trigger-press', 'null:escape-key']);
+    } finally {
+      gates.releaseAll();
+    }
+  });
+
+  test('port: Shift+Tab right after a keyboard open, before any after-render of the open, closes the menu on Server', async ({ page, mode }) => {
+    test.skip(mode !== 'server', 'No render acknowledgements to hold on WebAssembly');
+    const gates = await gatePageMessages(page, [/OnRenderCompleted/], { armed: false });
+    try {
+      const fixture = await gotoMenu(page, mode);
+      await trigger(page, 1).focus();
+      gates.arm(0);
+      await page.keyboard.press('Enter');
+      await expect(trigger(page, 1)).toHaveAttribute('aria-expanded', 'true');
+
+      await page.keyboard.press('Shift+Tab');
+      await expect(page.getByTestId('before')).toBeFocused();
+      gates.releaseAll();
+
+      await expect(trigger(page, 1)).toHaveAttribute('aria-expanded', 'false');
+      await settle(fixture);
+      expect(await valueChanges(fixture)).toEqual(['item-1:trigger-press', 'null:focus-out']);
+    } finally {
+      gates.releaseAll();
+    }
+  });
+
+  // NAV-PTR-05, NAV-PTR-07: Base UI's hover switch makes trigger 2 the active item and resets the recorded open event in
+  // the same task (NavigationMenuTrigger.tsx:537-541, 571-576), so a click right after it toggles the menu closed
+  // (useClick.ts:112-123). The browser knows the switch it just requested, so the click role reads trigger 2 as the active
+  // one at once on Server too, whatever the circuit's delay. The WebAssembly run commits the switch inside the hover, so
+  // it guards the same flow (`@coverage-wasm`); a delay has nothing to slow there, so it runs once.
+  //
+  // The pointer reaches trigger 2 through the popup, which releases the List's lock (NAV-PTR-11): straight from trigger 1
+  // it would cross the locked List, no `mouseenter` would switch the menu, and the press would close it from outside (the
+  // per-mode title these replace passed on WebAssembly that way, with `null:outside-press`).
+  async function openThenReachTrigger2(page: Page, mode: RenderMode): Promise<Locator> {
     const fixture = await gotoMenu(page, mode);
     await hoverTrigger(page, 1);
     await page.clock.runFor(OPEN_DELAY + 10);
     await expect(content(page, 1)).toBeVisible();
-
-    // NAV-PTR-05, NAV-PTR-07: the click comes at once after the hover that switches to trigger 2.
-    await hoverTrigger(page, 2);
-    await clickInPlace(page);
     await settle(fixture);
+    await hoverElement(page, page.getByTestId('positioner'));
+    await expect.poll(() => inlinePointerEvents(page.getByTestId('list'))).toBe('');
+    return fixture;
+  }
 
-    if (mode === 'wasm') {
-      await expect(page.getByTestId('popup-root')).toHaveCount(0);
-      await expect(trigger(page, 2)).toHaveAttribute('aria-expanded', 'false');
-    } else {
-      await expect(trigger(page, 2)).toHaveAttribute('aria-expanded', 'true');
-      await expect(content(page, 2)).toBeVisible();
-    }
+  async function expectClosedByThePress(page: Page, fixture: Locator): Promise<void> {
+    await settle(fixture);
+    await expect(page.getByTestId('popup-root')).toHaveCount(0);
+    await expect(trigger(page, 2)).toHaveAttribute('aria-expanded', 'false');
+    expect(await valueChanges(fixture)).toEqual(['item-1:trigger-hover', 'item-2:trigger-hover', 'null:trigger-press']);
+  }
+
+  for (const delay of [50, 150]) {
+    test(`port: a click on the trigger a hover switch just activated closes the menu (${delay} ms one way on Server)`, { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+      test.skip(mode === 'wasm' && delay !== 50, 'No circuit to delay on WebAssembly; the 50 ms entry runs it');
+      if (mode === 'server') {
+        await delayCircuit(page, delay);
+      }
+      const fixture = await openThenReachTrigger2(page, mode);
+
+      // The click comes at once after the hover that switches to trigger 2.
+      await hoverTrigger(page, 2);
+      await clickInPlace(page);
+
+      await expectClosedByThePress(page, fixture);
+    });
+  }
+
+  // With no delay on the circuit a local round trip ends before a real pointer's next input, so the click comes in the
+  // hover's own task, as Base UI's titles fire them (`fireEvent.mouseEnter`, then `fireEvent.click`).
+  test('port: a click in the task of the hover that switched to its trigger closes the menu (0 ms one way on Server)', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    const fixture = await openThenReachTrigger2(page, mode);
+
+    await trigger(page, 2).evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const mouse = { bubbles: true, cancelable: true, composed: true, clientX: box.x + 10, clientY: box.y + 8, button: 0 };
+      const pointer = { ...mouse, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+      element.dispatchEvent(new PointerEvent('pointerover', pointer));
+      element.dispatchEvent(new PointerEvent('pointerenter', { ...pointer, bubbles: false }));
+      element.dispatchEvent(new MouseEvent('mouseover', mouse));
+      element.dispatchEvent(new MouseEvent('mouseenter', { ...mouse, bubbles: false }));
+      element.dispatchEvent(new PointerEvent('pointermove', pointer));
+      element.dispatchEvent(new MouseEvent('mousemove', mouse));
+      element.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, buttons: 1 }));
+      element.dispatchEvent(new MouseEvent('mousedown', { ...mouse, buttons: 1 }));
+      element.dispatchEvent(new PointerEvent('pointerup', pointer));
+      element.dispatchEvent(new MouseEvent('mouseup', mouse));
+      element.dispatchEvent(new MouseEvent('click', { ...mouse, detail: 1 }));
+    });
+
+    await expectClosedByThePress(page, fixture);
   });
 });
 
@@ -2447,3 +2623,44 @@ test.describe('attach order', () => {
   });
 });
 
+test.describe('<NavigationMenu.Viewport /> inline', () => {
+    // The pre-release audit's popup F3, extended to the inline Viewport's target (ADR 04 Amendments 2026-12-03): on Server the end of a first
+    // close reached C# after C# committed a reopen and a second close, and unmounted the menu in the middle of the second exit, calling onOpenChangeComplete(false) early. The page's exit ends wait on their way to
+    // the circuit until the title releases them; on WebAssembly C# runs inside the report.
+  test('port: a target exit end that a reopen and a second close overtook leaves the second exit to finish', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    const hold = await holdReports(page, (text) => text.includes('OnExitComplete'));
+    const fixture = await gotoMenu(page, mode, { value: 'item-1', inline: true, animations: 1 });
+    const root = page.getByTestId('root');
+    const target = page.locator('[data-testid="viewport"] > div');
+    await expect(content(page, 1)).toBeVisible();
+
+    // The first exit ends at once (the target does not animate yet); on Server its report is held.
+    await pressControl(fixture.locator('[data-set-value="none"]'));
+    await expect(root).not.toHaveAttribute('data-open');
+    if (mode === 'server') {
+      await expect.poll(() => hold.held()).toBeGreaterThan(0);
+    } else {
+      await expect.poll(() => openChangeCompletes(fixture)).toEqual(['false']);
+    }
+
+    // The second exit outlasts the title: the target animates while the menu is closed.
+    await page.addStyleTag({
+      content: '@keyframes nav-target-out { to { opacity: 0.5; } } [data-testid="root"]:not([data-open]) [data-testid="viewport"] > div { animation: nav-target-out 60s; }',
+    });
+    await pressControl(fixture.locator('[data-set-value="item-1"]'));
+    await expect(root).toHaveAttribute('data-open', '');
+    await expect(content(page, 1)).toBeVisible();
+    const before = await openChangeCompletes(fixture);
+    await pressControl(fixture.locator('[data-set-value="none"]'));
+    await expect(root).not.toHaveAttribute('data-open');
+    await expect.poll(() => target.evaluate((element) => element.getAnimations().length)).toBeGreaterThan(0);
+
+    hold.release();
+    await settle(fixture);
+    expect(await openChangeCompletes(fixture)).toEqual(before);
+
+    // The second exit's own end completes the close.
+    await target.evaluate((element) => element.getAnimations().forEach((animation) => animation.finish()));
+    await expect.poll(() => openChangeCompletes(fixture)).toEqual([...before, 'false']);
+  });
+});

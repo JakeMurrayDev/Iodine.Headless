@@ -68,9 +68,6 @@ public sealed class MenuViewport : PartBase<MenuViewportState>
     [CascadingParameter]
     private PositionerContext? PositionerContext { get; set; }
 
-    [CascadingParameter]
-    private PopupPortalContext? Portal { get; set; }
-
     /// <inheritdoc />
     protected override string DefaultTagName => "div";
 
@@ -102,7 +99,7 @@ public sealed class MenuViewport : PartBase<MenuViewportState>
     protected override void OnInitialized()
     {
         behavior = new MenuViewportBehavior("Menu", JSRuntime, StateHasChanged, InvokeAsync);
-        behavior.Subscribe(RootContext, PositionerContext, Portal);
+        behavior.Subscribe(RootContext, PositionerContext);
         base.OnInitialized();
     }
 
@@ -129,4 +126,9 @@ public sealed class MenuViewport : PartBase<MenuViewportState>
 
         base.Dispose(disposing);
     }
+
+    // Issue 176 (audit F3, 2026-12-01): on a page's first popup the `popup` module attaches the viewport role when it loads,
+    // from the session the marker names, before the behavior's attach, which adopts it.
+    /// <inheritdoc />
+    protected override void AddPartAttributes(AttributeList attributes) => attributes.Set(PopupMarkerAttributes.Viewport, behavior!.SessionToken);
 }

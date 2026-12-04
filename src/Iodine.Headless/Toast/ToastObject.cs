@@ -71,7 +71,10 @@ public record ToastObject<TData>
         }
     }
 
-    /// <summary>Gets rich content rendered by the toast's title part instead of <see cref="Title"/>.</summary>
+    /// <summary>
+    /// Gets rich content rendered by the toast's title part instead of <see cref="Title"/>, and announced instead of it for a
+    /// high-priority toast.
+    /// </summary>
     /// <value>The content, or <see langword="null"/> to render <see cref="Title"/>.</value>
     public RenderFragment? TitleContent
     {
@@ -98,7 +101,10 @@ public record ToastObject<TData>
         }
     }
 
-    /// <summary>Gets rich content rendered by the toast's description part instead of <see cref="Description"/>.</summary>
+    /// <summary>
+    /// Gets rich content rendered by the toast's description part instead of <see cref="Description"/>, and announced
+    /// instead of it for a high-priority toast.
+    /// </summary>
     /// <value>The content, or <see langword="null"/> to render <see cref="Description"/>.</value>
     public RenderFragment? DescriptionContent
     {

@@ -1,0 +1,45 @@
+@namespace Iodine.Headless.Fixtures.Client.FormFixtures
+@using Iodine.Headless
+@using Iodine.Headless.Fixtures.Client.FieldFixtures
+@inherits FieldFixtureBase
+
+@*
+    The `form-actions` fixture (tests/browser/form.spec.ts): Form.test.tsx's "prop: actionsRef" App verbatim, Base UI's
+    actionsRef being the Form's ValidateAsync reached by @ref (FRM-API-05). The `validate` button validates every field, or
+    with `?name=quantity` that field only, whose validator then answers "number field error" (the second title's App).
+    Nothing is typed or focused before the click: the empty required username is invalid from the first render.
+*@
+<FixtureContainer Name="form-actions" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync">
+    <button type="button" data-sync-button @onclick="() => Sync++">Sync</button>
+
+    <div>
+        <Form @ref="form">
+            <FieldRoot Name="username">
+                <FieldControl @ref="username" DefaultValue="" required />
+                <FieldError data-testid="error" />
+            </FieldRoot>
+            <FieldRoot Name="quantity" Validate="QuantityError">
+                <NumberFieldRoot DefaultValue="5">
+                    <NumberFieldInput />
+                </NumberFieldRoot>
+                <FieldError data-testid="error" />
+            </FieldRoot>
+            <button type="submit">submit</button>
+        </Form>
+        <button type="button" @onclick="() => form!.ValidateAsync(Name)">validate</button>
+    </div>
+</FixtureContainer>
+
+@code {
+    private Form? form;
+    private FieldControl? username;
+
+    [SupplyParameterFromQuery(Name = "name")]
+    public string? Name { get; set; }
+
+    /// <inheritdoc />
+    protected override IEnumerable<object?> Parts => [form, username];
+
+    private ValueTask<FieldValidationResult?> QuantityError(FieldValidationArguments arguments) =>
+        new(Name == "quantity" ? "number field error" : "error");
+}

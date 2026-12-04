@@ -7,7 +7,8 @@
     id `otp` and `?length=` slots (6), each `slot-{i}` with `aria-label="Character {i+1} of {length}"` from slot 1 on, then an
     `outside` button. `?value=` the default value, `?type=` numeric (default), alpha, alphanumeric or none, `?readonly`,
     `?disabled`, `?mask`, `?name=` (the root's Name), `?required`; `?form` puts the label, the root and a submit and a `reset`
-    button in a `<form data-testid="form">` whose submit is prevented; `?cancel=` cancels every OnValueChange whose reason is that literal, or `all`. `?veto=` gives every
+    button in a `<form data-testid="form">` whose submit is prevented; `?cancel=` cancels every OnValueChange whose reason is that literal, or `all`;
+    `?asyncChange` makes OnValueChange asynchronous: it records and cancels synchronously, then awaits a 50 ms delay. `?veto=` gives every
     slot onkeydown, oninput, onpaste, onmousedown, onfocus and onblur handlers; those of the listed types (comma-separated:
     keydown, input, paste, mousedown, focus, blur; `?veto` alone lists all) call PreventPartHandler() and are recorded in
     data-vetoes (`keydown:{key}` for a key). The `make-disabled` and `make-readonly` buttons
@@ -68,6 +69,7 @@
     private bool veto;
     private HashSet<string> vetoTypes = [];
     private string cancel = string.Empty;
+    private bool asyncChange;
 
     /// <inheritdoc />
     protected override void OnInitialized()
@@ -91,14 +93,21 @@
         veto = vetoList != "false";
         vetoTypes = vetoList.Length == 0 ? ["keydown", "input", "paste", "mousedown", "focus", "blur"] : [.. vetoList.Split(',')];
         cancel = Query("cancel", string.Empty);
+        asyncChange = Flag("asyncChange");
     }
 
-    private void Change(ValueChangeEventArgs<string> args)
+    private async Task Change(ValueChangeEventArgs<string> args)
     {
         RecordChange(args);
         if (cancel == "all" || cancel == args.Details.Reason.ToLiteral())
         {
             args.Details.Cancel();
+        }
+
+        if (asyncChange)
+        {
+            // A consumer's asynchronous work after the change (logging, an API call): the audit's F2 scenario.
+            await Task.Delay(50);
         }
     }
 

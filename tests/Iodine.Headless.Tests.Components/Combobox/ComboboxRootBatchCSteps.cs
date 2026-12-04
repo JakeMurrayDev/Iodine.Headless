@@ -150,7 +150,7 @@ internal static class ComboboxRootBatchCSteps
     {
         string id = cut.Find(selector).Id!;
         string marker = "\"triggerId\":\"" + id + "\"";
-        JSRuntimeInvocation attach = test.Interactions.Invocations["attach"].Last(invocation => invocation.Arguments[1] is string json && json.Contains(marker, StringComparison.Ordinal));
+        JSRuntimeInvocation attach = test.Snap(test.Interactions, "attach").Last(invocation => invocation.Arguments[1] is string json && json.Contains(marker, StringComparison.Ordinal));
         InteractionsTwin twin = ((DotNetObjectReference<InteractionsTwin>)attach.Arguments[2]!).Value;
         string state = open ? "true" : "false";
         await cut.InvokeAsync(() => twin.OnRequest($$"""{"open":{{state}},"reason":"{{reason}}","event":{{ComboboxTestContext.Click}},"triggerId":"{{id}}"}"""));
@@ -169,7 +169,7 @@ internal static class ComboboxRootBatchCSteps
     public static async Task<FormSubmitAnswer> SubmitAsync<T>(this ComboboxTestContext test, IRenderedComponent<T> cut, params FormControlState[] controls)
         where T : IComponent
     {
-        JSRuntimeInvocation attach = test.Form.Invocations["attach"]
+        JSRuntimeInvocation attach = test.Snap(test.Form, "attach")
             .Last(invocation => invocation.Arguments[1] is string json && System.Text.Json.JsonSerializer.Deserialize(json, IodineJsonContext.Default.FormOptions)!.Submit is not null);
         FormTwin twin = ((DotNetObjectReference<FormTwin>)attach.Arguments[2]!).Value;
         FormSubmitRequest request = new()
@@ -332,7 +332,7 @@ internal static class ComboboxRootBatchCSteps
     private static List<string> ListOptions(this ComboboxTestContext test)
     {
         List<string> options = [];
-        foreach (JSRuntimeInvocation attach in test.Composite.Invocations["attach"])
+        foreach (JSRuntimeInvocation attach in test.Snap(test.Composite, "attach"))
         {
             if (attach.Arguments[1] is string json)
             {
@@ -340,7 +340,7 @@ internal static class ComboboxRootBatchCSteps
             }
         }
 
-        foreach (JSRuntimeInvocation update in test.CompositeHandle.Invocations["update"])
+        foreach (JSRuntimeInvocation update in test.Snap(test.CompositeHandle, "update"))
         {
             if (update.Arguments[0] is string json)
             {
@@ -353,13 +353,13 @@ internal static class ComboboxRootBatchCSteps
 
     // The list's floating handle, whose reports also move the items' mirrored highlight.
     private static CompositeTwin ListTwin(this ComboboxTestContext test) =>
-        test.Composite.Invocations["attach"].Any(invocation => invocation.Arguments[1] is string json && json.Contains("\"floating\":", StringComparison.Ordinal))
+        test.Snap(test.Composite, "attach").Any(invocation => invocation.Arguments[1] is string json && json.Contains("\"floating\":", StringComparison.Ordinal))
             ? test.CompositeTwin("\"floating\":")
             : test.CompositeTwin("\"virtual\":true");
 
     private static CompositeTwin CompositeTwin(this ComboboxTestContext test, string marker)
     {
-        JSRuntimeInvocation attach = test.Composite.Invocations["attach"].Last(invocation => invocation.Arguments[1] is string json && json.Contains(marker, StringComparison.Ordinal));
+        JSRuntimeInvocation attach = test.Snap(test.Composite, "attach").Last(invocation => invocation.Arguments[1] is string json && json.Contains(marker, StringComparison.Ordinal));
         return ((DotNetObjectReference<CompositeTwin>)attach.Arguments[2]!).Value;
     }
 }

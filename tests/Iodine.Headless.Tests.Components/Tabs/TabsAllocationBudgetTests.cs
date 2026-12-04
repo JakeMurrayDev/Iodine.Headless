@@ -89,11 +89,16 @@ public sealed class TabsAllocationBudgetTests : IDisposable
         }
 
         // Twenty activations left tab 0 active; this one activates tab 1. bUnit's dispatcher runs the call inline, so the
-        // measurement stays on the test thread.
+        // measurement stays on the test thread. From 2026-12-01 OnSelect returns the activation's task (the Tabs, ScrollArea
+        // and OtpField audit, F4); it is taken inside an Action so bUnit runs the overload the budget was pinned with, whose
+        // Func<Task> sibling costs 72 B of the harness's own (measured that day: 46,392 B through either, the library's share
+        // unchanged from before the change).
+        Task activated = Task.CompletedTask;
         long before = GC.GetAllocatedBytesForCurrentThread();
-        Task reported = cut.InvokeAsync(() => twin.OnSelect(selections[1]));
+        Task reported = cut.InvokeAsync(() => { activated = twin.OnSelect(selections[1]); });
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         await reported;
+        await activated;
 
         Assert.Equal("true", Tabs(cut)[1].GetAttribute("aria-selected"));
         AllocationSampler.AssertWithinBudget(allocated, ActivationBudgetBytes, "an activation");

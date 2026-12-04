@@ -1,12 +1,15 @@
+using System.Text.Json.Serialization;
+
 namespace Iodine.Headless.Interop;
 
 // ADR 04 §1 (the `slider` component module), §2 (the Slider.Thumb and Slider.Indicator row) and Amendments 2026-10-18 (the
 // handover) and 2026-11-18 (the bands, the revision rule). Design point 1 (a') of track 4: one handle on the Root element,
 // which is the key surface (SLD-STR-05: a thumb anywhere under the Root takes keys); the Control and the Indicators cross
 // as references (ADR 04 Amendments 2026-10-27), the thumbs as their inputs' ids by index, from which the module finds each
-// thumb element as the input's parent. C# owns the values; the module computes every candidate (SLD §4.1) and moves the
-// thumbs at once, and an `update` older than the module's last act is ignored unless it carries a rollback. Handlers read
-// the options of the latest update.
+// thumb element as the input's nearest ancestor carrying the thumb's `data-index` (F4 of the slider audit, 2026-12-01: the
+// input may be any descendant of the thumb element). C# owns the values; the module computes every candidate (SLD §4.1)
+// and moves the thumbs at once, and an `update` older than the module's last act is ignored unless it carries a rollback.
+// Handlers read the options of the latest update.
 /// <summary>
 /// The options of the <c>slider</c> module, sent on <c>attach</c> and on every <c>update</c>: the values, the bounds, the
 /// thumbs and the flags of one slider.
@@ -83,6 +86,14 @@ internal sealed record SliderOptions : TwinOptions
     /// <value><see langword="true"/> when C# refused a report (a cancel, or a controlled value the consumer did not change).</value>
     public bool Rollback { get; init; }
 
+    // F1 of the slider audit (2026-12-01): a request computed on the optimistic value of one C# refused is dropped, and its
+    // answer says so, so the module computes its newest such act again from the restored values. Not a rollback: the
+    // rollback of the refused act already undid every act computed on it.
+    /// <summary>Gets a value indicating whether C# dropped the request this update answers, as computed on a value it refused.</summary>
+    /// <value><see langword="true"/> when the request named a base revision older than the last refused request; not sent when <see langword="false"/>.</value>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Stale { get; init; }
+
     // SLD-STA-09, SLD-EVT-10: C# compares a candidate with the raw value, so an unsorted or out-of-range controlled value
     // reports a candidate equal to the normalized one.
     /// <summary>Gets a value indicating whether the raw value differs from the normalized values.</summary>
@@ -127,6 +138,7 @@ internal sealed record SliderOptions : TwinOptions
             && ControlRef == other.ControlRef
             && Revision == other.Revision
             && Rollback == other.Rollback
+            && Stale == other.Stale
             && RawDiffers == other.RawDiffers
             && KeyHandlers == other.KeyHandlers
             && PressHandler == other.PressHandler

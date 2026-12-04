@@ -32,6 +32,27 @@ test.describe('perf', () => {
       });
     });
   }
+
+  // MenuFilterRoot.test.tsx; MNU-EDGE-11, restored on 2026-12-01 (the Menu audit's F8, the test-forensics audit's F10): the
+  // render counts this title asserts are observable in the port as the plain-menu title's are.
+  test('does not rerender unaffected items when the highlight moves', { tag: '@coverage' }, async ({ page, mode }) => {
+    const fixture = await gotoPopupFixture(page, mode, 'menu-perf', { filter: true });
+    await expect(fixture).toHaveAttribute('data-popup-attached', 'true');
+    const input = page.getByRole('searchbox', { name: 'Filter actions' });
+    await input.click();
+    await expect(input).toBeFocused();
+    await settle(fixture);
+    await settle(fixture);
+    const before = (await recorded(fixture, 'data-renders')).map(Number);
+
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('#item-1')).toHaveAttribute('data-highlighted', '');
+    await settle(fixture);
+    const after = (await recorded(fixture, 'data-renders')).map(Number);
+
+    // Rename re-renders as it takes the highlight; both re-render once for the barrier's own render (the title above).
+    expect(after.map((count, index) => count - (before[index] ?? 0))).toEqual([2, 1, 0, 0]);
+  });
 });
 
 test.describe('useTriggerFocusGuards', () => {
@@ -185,8 +206,9 @@ test.describe('useTriggerFocusGuards', () => {
 
 test.describe('<Dialog.Root /> with a nested menu', () => {
   // Issue 392 (its CI sightings: the nightly run 45806350985 and PR 390's run 45858561582, both on WebAssembly): the corner
-  // press came 4 ms after the menu showed, before its Positioner's floating handle attached, so it dismissed nothing.
-  // Outside press arms with that handle (ADR 01's row of 2026-11-24, issue 268), so the press waits for the marker.
+  // press came 4 ms after the menu showed, before its Positioner's floating handle attached, and dismissed nothing. The
+  // session now judges such a press at the attach (FLT-DIS-01's note of 2026-12-01), so the title presses as soon as the
+  // menu shows; 543df00e's wait for the marker is withdrawn.
   test('should not dismiss the dialog when dismissing outside a nested modal menu', async ({ page, mode }) => {
     const fixture = await gotoPopupFixture(page, mode, 'menu-nesting', { case: 'dialog' });
     await page.getByTestId('dialog-trigger').click();
@@ -194,7 +216,6 @@ test.describe('<Dialog.Root /> with a nested menu', () => {
 
     await page.getByTestId('menu-trigger').click();
     await expect(page.getByRole('menu')).toBeVisible();
-    await expect(fixture).toHaveAttribute('data-positioner-attached', 'true');
 
     // A real press at the page's corner lands on the topmost internal backdrop: the menu's, then the dialog's.
     await page.mouse.click(2, 2);

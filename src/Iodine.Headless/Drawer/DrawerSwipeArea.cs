@@ -258,13 +258,34 @@ public sealed class DrawerSwipeArea : PartBase<DrawerSwipeAreaState>
         await handle.UpdateAsync(options, references);
     }
 
-    // DRW-PTR-28, PTR-30: the gesture's open or close, with the area as the trigger; answered whatever its outcome.
+    // DRW-PTR-28, PTR-30: the gesture's open or close, with the area as the trigger; answered whatever its outcome. An
+    // exception of the consumer's callbacks answers it too, so the module ends a release's wait for it, and then reaches
+    // the part's error boundary (the audit of 2026-12-01, F4); the answer goes first, as the boundary may remove the part.
     private async Task OpenAsync(DrawerOpenRequest request)
     {
         OpenChangeEventDetails details = new(EventReason.Swipe, request.Event, new EventTrigger(Id, Element));
-        await Context!.RequestOpenAsync(request.Open, details);
+        Exception? fault = null;
+        try
+        {
+            await Context!.RequestOpenAsync(request.Open, details);
+        }
+        catch (Exception exception)
+        {
+            fault = exception;
+        }
+
         answeredOpen = Math.Max(answeredOpen, request.Request);
-        await SyncTwinAsync();
+        try
+        {
+            await SyncTwinAsync();
+        }
+        finally
+        {
+            if (fault is not null)
+            {
+                await DispatchExceptionAsync(fault);
+            }
+        }
     }
 
     private void SyncTwinLater() => _ = InvokeAsync(SyncTwinAsync);

@@ -365,12 +365,12 @@ public sealed class ComboboxFieldTests : IDisposable
 
         await cut.InvokeAsync(() => cut.Find("[data-testid=item-banana]").Click());
         // The Field.Error leaves after its exit transition, which the `transitions` module reports.
-        TransitionsTwin[] exits = [.. test.Context.JSInterop.Invocations
+        TransitionsTwin[] exits = [.. test.AllInvocations()
             .Where(invocation => invocation.Identifier == "attach" && invocation.Arguments.Count > 2 && invocation.Arguments[2] is DotNetObjectReference<TransitionsTwin>)
             .Select(invocation => ((DotNetObjectReference<TransitionsTwin>)invocation.Arguments[2]!).Value)];
         foreach (TransitionsTwin exit in exits)
         {
-            await cut.InvokeAsync(() => exit.OnTransitionComplete("""{"open":false}"""));
+            await cut.InvokeAsync(() => exit.ReportCompletion(open: false));
         }
 
         Assert.Empty(cut.FindAll("[data-testid=error]"));

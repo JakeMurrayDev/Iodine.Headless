@@ -59,6 +59,7 @@ internal sealed class FieldValidation : IDisposable
     /// <param name="cancelPending"><see langword="true"/> to only cancel pending work, as unregistration and replacement do.</param>
     public void Change(object? value, bool cancelPending = false)
     {
+        bool invalidBefore = field.SettleValueChange();
         CancelDebounce();
         commitSequence++;
         if (cancelPending)
@@ -80,22 +81,26 @@ internal sealed class FieldValidation : IDisposable
             return;
         }
 
-        field.Observe(CommitAsync(value, revalidate: !onChange));
+        field.Observe(CommitAsync(value, revalidate: !onChange, invalidBefore));
     }
 
     // FFI-ALG-01; useFieldValidation.ts:123-347.
     /// <summary>Commits a value: reads the native state, runs the validator when it should, and publishes the result.</summary>
     /// <param name="value">The value to validate.</param>
     /// <param name="revalidate"><see langword="true"/> for the revalidate pass of a change outside change validation.</param>
+    /// <param name="invalidBeforeChange">
+    /// Whether the field was invalid when the change cleared its form error; the revalidate pass reads it with the live
+    /// state, as Base UI's commit reads the state of the render the change started from.
+    /// </param>
     /// <returns>
     /// A task that completes when the commit finished. Everything up to an asynchronous validator's first await has run
     /// when the method returns. The task faults with the validator's exception, in which case the published state is kept.
     /// </returns>
-    public Task CommitAsync(object? value, bool revalidate = false)
+    public Task CommitAsync(object? value, bool revalidate = false, bool invalidBeforeChange = false)
     {
         try
         {
-            return Commit(value, revalidate);
+            return Commit(value, revalidate, invalidBeforeChange);
         }
         catch (Exception exception)
         {
@@ -157,15 +162,15 @@ internal sealed class FieldValidation : IDisposable
     private static string[] NativeMessages(FieldValidationInput? element) =>
         element is not null && element.State.ValidationMessage.Length > 0 ? [element.State.ValidationMessage] : s_none;
 
-    private Task Commit(object? value, bool revalidate)
+    private Task Commit(object? value, bool revalidate, bool invalidBeforeChange)
     {
         int sequence = ++commitSequence;
         FieldValidationInput? element = Representative();
 
         if (revalidate)
         {
-            // FFI-FRM-05; useFieldValidation.ts:244-276.
-            if (field.State.Valid != false || element is null)
+            // FFI-FRM-05; useFieldValidation.ts:244-276. `state.valid` is the render-time state (audit F10).
+            if ((field.State.Valid != false && !invalidBeforeChange) || element is null)
             {
                 return Task.CompletedTask;
             }
@@ -196,7 +201,9 @@ internal sealed class FieldValidation : IDisposable
             return Task.CompletedTask;
         }
 
-        FormValues values = field.Form.Registry.BuildValues();
+        // ADR 16 rule 7 (audit F12): the values exist for the validator only; a field without one builds none, which would
+        // cost an array of every entry per keystroke in onChange mode.
+        FormValues values = field.HasValidator ? field.Form.Registry.BuildValues() : FormValues.Empty;
         ValueTask<FieldValidationResult?> pending = field.Validator(new FieldValidationArguments(value, values));
         if (!pending.IsCompleted)
         {

@@ -43,6 +43,11 @@ internal sealed class NavigationMenuModule : IAsyncDisposable
         await Twin.DisposeAsync();
     }
 
+    /// <summary>Determines whether the handle is attached to an element, so that the next sync sends an update rather than an attach.</summary>
+    /// <param name="element">The part's element.</param>
+    /// <returns><see langword="true"/> when the handle is attached to <paramref name="element"/>.</returns>
+    public bool IsAttachedTo(ElementReference element) => handle is not null && string.Equals(handle.Key, element.Id, StringComparison.Ordinal);
+
     /// <summary>Attaches the handle, or sends the options when they changed.</summary>
     /// <param name="element">The part's element.</param>
     /// <param name="options">The options; the root reference is filled in for every part but the root.</param>
@@ -119,6 +124,37 @@ internal sealed class NavigationMenuModule : IAsyncDisposable
 
         sent = options;
         attached.TrySetResult();
+    }
+}
+
+// The audit's F4 (2026-12-01): a part runs each module report through InvokeAsync, whose task carries the exception a
+// consumer callback threw (OnValueChange, OnOpenChangeComplete); observed here, it reaches the renderer's error handling
+// through the part's DispatchExceptionAsync, as Base UI's synchronous handlers let it propagate. A report that completed
+// in the call allocates nothing (ADR 16 rule 7).
+/// <summary>Observes the tasks the parts' module reports run, so a consumer exception reaches the renderer.</summary>
+internal static class NavigationMenuReports
+{
+    /// <summary>Observes a report's task.</summary>
+    /// <param name="task">The task <c>InvokeAsync</c> returned for the report.</param>
+    /// <param name="dispatchException">The part's <c>DispatchExceptionAsync</c>.</param>
+    public static void Observe(Task task, Func<Exception, Task> dispatchException)
+    {
+        if (!task.IsCompletedSuccessfully)
+        {
+            _ = ObserveAsync(task, dispatchException);
+        }
+    }
+
+    private static async Task ObserveAsync(Task task, Func<Exception, Task> dispatchException)
+    {
+        try
+        {
+            await task;
+        }
+        catch (Exception exception) when (!task.IsCanceled)
+        {
+            await dispatchException(exception);
+        }
     }
 }
 

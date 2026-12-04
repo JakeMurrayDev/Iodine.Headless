@@ -75,7 +75,7 @@ public static class NavigationMenuPopupCssVars
 /// </summary>
 public sealed class NavigationMenuPopup : PartBase<NavigationMenuPopupState>
 {
-    private const string OpenSelector = "[data-open]";
+    private const string OpenSelector = TransitionsOpenMarker.DataOpenSelector;
     private const string StartingStyle = "transition: none";
 
     private static readonly StateAttributesMapping<NavigationMenuPopupState> s_mapping = PopupStateMapping.CreatePopup<NavigationMenuPopupState>();
@@ -150,14 +150,19 @@ public sealed class NavigationMenuPopup : PartBase<NavigationMenuPopupState>
     internal Task TwinsAttached => Task.WhenAll(transitions!.Attached, module!.Attached);
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
+
+    /// <inheritdoc />
     protected override void OnInitialized()
     {
         root = NavigationMenuRootContext.Require(RootContext);
         NavigationMenuArrow.RequirePositioner(PositionerContext);
         NavigationMenuStore store = root.Store;
         transitions = new NavigationMenuTransitions(JSRuntime);
-        transitions.Twin.StatusChanged += change => _ = InvokeAsync(() => root.Store.MirrorStatus(change.Status));
-        transitions.Twin.TransitionCompleted += opened => _ = InvokeAsync(() => root.Store.CompleteTransitionAsync(opened));
+        transitions.Twin.StatusChanged += change => NavigationMenuReports.Observe(InvokeAsync(() => root.Store.MirrorStatus(change.Status)), DispatchExceptionAsync);
+        transitions.Twin.TransitionCompleted += opened => NavigationMenuReports.Observe(InvokeAsync(() => root.Store.CompleteTransitionAsync(opened)), DispatchExceptionAsync);
+        // ADR 04 Amendments 2026-12-03: a completion of an open state the menu has left is dropped.
+        transitions.Twin.OpenRevision = () => root.Store.OpenRevision;
         module = new NavigationMenuModule(JSRuntime);
 
         // Issue 147 ((B1)): the opt-out is announced through the transitions module's export ahead of any render of the close.
@@ -167,13 +172,17 @@ public sealed class NavigationMenuPopup : PartBase<NavigationMenuPopupState>
         base.OnInitialized();
     }
 
+    // NAV-ARIA-02, F3 (2026-12-01): the id is registered while the Popup renders, so the render that mounts it gives the
+    // active Trigger its `aria-controls` (Base UI's ref sets popupElement in that commit).
+    /// <inheritdoc />
+    protected override void OnParametersSet() => root!.Store.RegisterPopupId(this, RenderedId);
+
     /// <inheritdoc />
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         NavigationMenuRootContext menu = root!;
         if (Element is { } element && !disposed)
         {
-            menu.Store.SetPopupId(RenderedId);
             await PopupPortalContext.WhenMoved(Portal);
             if (!disposed)
             {
@@ -195,7 +204,7 @@ public sealed class NavigationMenuPopup : PartBase<NavigationMenuPopupState>
             PositionerContext?.RemoveListener(positionerChanged);
             retainRegistration?.Dispose();
             boundaryPart?.Dispose();
-            root?.Store.SetPopupId(null);
+            root?.Store.ReleasePopupId(this);
             if (transitions is not null)
             {
                 _ = transitions.DisposeAsync().AsTask();
@@ -283,6 +292,7 @@ public sealed class NavigationMenuPopup : PartBase<NavigationMenuPopupState>
         OpenSelector = OpenSelector,
         UnmountRequests = unmountRequests!.Value,
         RetainExit = retainExit!.Value,
+        OpenRevision = root!.Store.OpenRevision,
         DisableTransitionWhileStarting = true,
         Style = consumerStyle ?? string.Empty,
     };
@@ -332,7 +342,7 @@ public static class NavigationMenuBackdropDataAttributes
 /// </summary>
 public sealed class NavigationMenuBackdrop : PartBase<NavigationMenuBackdropState>
 {
-    private const string OpenSelector = "[data-open]";
+    private const string OpenSelector = TransitionsOpenMarker.DataOpenSelector;
     private const string BaseStyle = "user-select: none; -webkit-user-select: none";
 
     private static readonly StateAttributesMapping<NavigationMenuBackdropState> s_mapping = PopupStateMapping.CreateOpen<NavigationMenuBackdropState>();
@@ -384,6 +394,9 @@ public sealed class NavigationMenuBackdrop : PartBase<NavigationMenuBackdropStat
 
     /// <summary>Gets a task that completes once the backdrop's handle has attached.</summary>
     internal Task TwinAttached => transitions!.Attached;
+
+    /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
 
     /// <inheritdoc />
     protected override void OnInitialized()

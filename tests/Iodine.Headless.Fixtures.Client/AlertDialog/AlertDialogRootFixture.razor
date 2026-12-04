@@ -14,6 +14,9 @@
     - `animated`: the popup takes `alert-dialog-root-animated` (200 ms keyframes on `[data-open]` and `[data-ending-style]`;
       open the page with `?animations=1`);
     - `case=empty`: the popup holds no tabbable element (DLG-KEY-07);
+    - `case=otp` (the composite keys inside a popup, 2026-12-01): the popup holds an OtpField `otp` of four slots
+      `otp-0`..`otp-3`, default value "123", in place of the input; `data-otp-attached` is `true` once its module attached
+      after the open;
     - `case=remount` (with `triggers=detached`): `[data-toggle-root]` unmounts and mounts the root, and the popup holds
       "Unmount root" (AlertDialogRoot.test.tsx "rewires the trigger and keeps pointer dismissal disabled after the root
       remounts while open");
@@ -24,7 +27,7 @@
 *@
 <FixtureContainer Name="alert-dialog-root" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync" data-case="@Case"
                   data-open-changes="@OpenChanges" data-open-change-completes="@OpenChangeCompletes"
-                  data-handle-open-state="@(handle.IsOpen ? "true" : "false")">
+                  data-handle-open-state="@(handle.IsOpen ? "true" : "false")" data-otp-attached="@(otpAttached ? "true" : "false")">
     <style>
         @@keyframes alert-dialog-root-enter { from { opacity: 0; } }
         @@keyframes alert-dialog-root-exit { to { opacity: 0; } }
@@ -79,6 +82,8 @@
     private bool keepMounted;
     private bool rootMounted = true;
     private string? popupClass;
+    private OtpFieldRoot? otp;
+    private bool otpAttached;
 
     private AlertDialogHandle<NoPayload>? RootHandle => triggers == "contained" ? null : handle;
 
@@ -99,6 +104,18 @@
         viewport = QueryFlag("viewport") == true;
         keepMounted = QueryFlag("keepMounted") == true;
         popupClass = QueryFlag("animated") == true ? "alert-dialog-root-animated" : null;
+    }
+
+    // The OtpField mounts with the popup, in a later batch than the fixture: its attach is awaited from inside the popup.
+    private async Task OnOtpRendered()
+    {
+        if (otp is { } field)
+        {
+            await field.TwinAttached;
+        }
+
+        otpAttached = true;
+        StateHasChanged();
     }
 
     private void FollowOpenChange(ValueChangeEventArgs<bool> args)
@@ -135,6 +152,18 @@
         @if (Case == "empty")
         {
             <p>Alert dialog content</p>
+        }
+        else if (Case == "otp")
+        {
+            <p>Alert dialog content</p>
+            <OtpFieldRoot @ref="otp" Length="4" DefaultValue="123" aria-label="Verification code" data-testid="otp">
+                @for (int i = 0; i < 4; i++)
+                {
+                    <OtpFieldInput data-testid="@($"otp-{i}")" aria-label="@($"Character {i + 1} of 4")" />
+                }
+            </OtpFieldRoot>
+            <AlertDialogClose>Cancel</AlertDialogClose>
+            <Iodine.Headless.Fixtures.Client.DrawerFixtures.AfterRenderSignal Rendered="OnOtpRendered" />
         }
         else
         {

@@ -53,6 +53,10 @@ internal sealed class SliderTwin(IJSRuntime jsRuntime)
     /// </value>
     public Func<EventSnapshot, DecisionPolicy>? PressDecider { get; set; }
 
+    /// <summary>Gets the press the module handed over for the press decision it asks next, until the decision takes it.</summary>
+    /// <value>The press's fields, or <see langword="null"/>.</value>
+    public SliderPressHandover? PendingPress { get; private set; }
+
     /// <summary>Receives a candidate value the module applied optimistically.</summary>
     /// <param name="payloadJson">The JSON of a <see cref="SliderValueRequest"/>.</param>
     /// <exception cref="System.Text.Json.JsonException">The payload is not valid.</exception>
@@ -81,6 +85,22 @@ internal sealed class SliderTwin(IJSRuntime jsRuntime)
     {
         SliderFocusReport report = Deserialize(payloadJson, IodineJsonContext.Default.SliderFocusReport);
         FocusChanged?.Invoke(report);
+    }
+
+    // F8 of the slider audit (2026-12-01): ADR 04 §3's handover, on WebAssembly only, just before the `press` point.
+    /// <summary>Receives the fields of the control <c>pointerdown</c> the module asks the press decision point about next.</summary>
+    /// <param name="payloadJson">The JSON of a <see cref="SliderPressHandover"/>.</param>
+    /// <exception cref="System.Text.Json.JsonException">The payload is not valid.</exception>
+    [JSInvokable]
+    public void OnPressHandover(string payloadJson) => PendingPress = Deserialize(payloadJson, IodineJsonContext.Default.SliderPressHandover);
+
+    /// <summary>Takes the press handed over for the current press decision, leaving none.</summary>
+    /// <returns>The press's fields, or <see langword="null"/> when none was handed over.</returns>
+    public SliderPressHandover? TakePendingPress()
+    {
+        SliderPressHandover? press = PendingPress;
+        PendingPress = null;
+        return press;
     }
 
     /// <summary>Receives a key that reached a thumb input while no C# chain ran inside the dispatch.</summary>

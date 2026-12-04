@@ -9,7 +9,11 @@ namespace Iodine.Headless.Interop;
 /// <param name="Reason">The literal of the request's reason, or <see langword="null"/> when nothing is requested.</param>
 /// <param name="Direction">The literal of the new activation direction, or <see langword="null"/> to keep the current one.</param>
 /// <param name="Event">The event the activation came from.</param>
-internal sealed record NavigationMenuActivation(string? Reason, string? Direction, EventSnapshot? Event);
+/// <param name="Dispatching">
+/// <see langword="true"/> when the activation was invoked inside its click's dispatch (WebAssembly), so a later
+/// <c>OnDispatchEnd</c> reports the dispatch's end; otherwise <see langword="null"/>.
+/// </param>
+internal sealed record NavigationMenuActivation(string? Reason, string? Direction, EventSnapshot? Event, bool? Dispatching = null);
 
 // NAV-FOC-10, NAV-FOC-11, NAV-KEY-11, NAV-KEY-13: a blur or a guard that leaves the menu, a `focus-out` close request; the
 // module sends one at a time until the Root's Answered moves (ADR 04 Amendments 2026-10-28, widened 2026-10-29).

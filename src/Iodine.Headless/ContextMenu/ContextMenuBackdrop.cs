@@ -78,6 +78,9 @@ public sealed class ContextMenuBackdrop : PartBase<ContextMenuBackdropState>
     protected override StateAttributesMapping<ContextMenuBackdropState>? StateAttributesMapping => s_mapping;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
+
+    /// <inheritdoc />
     protected override void OnInitialized()
     {
         behavior = new MenuBackdropBehavior("ContextMenu", JSRuntime, StateHasChanged, InvokeAsync);

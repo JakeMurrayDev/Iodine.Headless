@@ -3580,7 +3580,7 @@ describe('highlightListEdge (port)', () => {
 
   // The review of the move queue (2026-12-03), item 1: Base UI reported the keys while the list was open; the module can no
   // longer report them before the close, and reported after it, C# would raise OnItemHighlighted on a closed list.
-  it('port: a close drops the moves waiting for the registry, and the close reports its clear at once', async () => {
+  it('port: a close drops the moves waiting for the registry, and the close reports its clear at once', { tags: ['coverage'] }, async () => {
     const harness = windowedList();
     await waitFor(() => {
       expect(descendantOf(harness.reference)).toBe(harness.item(2).id);

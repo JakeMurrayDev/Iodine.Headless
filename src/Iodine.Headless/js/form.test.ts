@@ -541,7 +541,7 @@ describe('control', () => {
     expect(reports[2]?.revision).toBe(1);
   });
 
-  it('reports no state of its own for a waiting commit\'s value the element shows', () => {
+  it('reports no state of its own for a waiting commit\'s value the element shows', { tags: ['coverage'] }, () => {
     const element = input('<input id="control" required pattern="[a-z]*" value="" />');
     const { handle, fake } = attachControl(element, { controlled: true, value: '', revision: 0 });
 
@@ -578,7 +578,7 @@ describe('control', () => {
   // The last review of ADR 05 Amendments 2026-12-03, item 1: a detached read that throws left the update without its sync,
   // so the commit waiting for it never ran. It reports no state for that value, which C# then reads from the live state,
   // and still answers with the sync.
-  it('reports no state for a value whose detached copy cannot be read, and still answers with the sync', () => {
+  it('reports no state for a value whose detached copy cannot be read, and still answers with the sync', { tags: ['coverage'] }, () => {
     const element = input('<input id="control" required value="" />');
     const { handle, fake } = attachControl(element, { controlled: true, value: '', revision: 0 });
     type(element, 'x');
@@ -612,7 +612,7 @@ describe('control', () => {
 
   // The last review of ADR 05 Amendments 2026-12-03, item 4: copying a custom element runs its constructor, which may throw
   // (a failed upgrade). A custom element is not copied: no state of its own is reported, and C# reads the live state.
-  it('does not copy a custom element, and reports no state of its own for it', () => {
+  it('does not copy a custom element, and reports no state of its own for it', { tags: ['coverage'] }, () => {
     let constructed = 0;
     class FormControlElement extends HTMLElement {
       value = '';

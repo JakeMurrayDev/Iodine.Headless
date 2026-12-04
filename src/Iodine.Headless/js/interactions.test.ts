@@ -1569,7 +1569,7 @@ describe('useDismiss', () => {
 
     // A dropped close whose replay sends nothing (its handle left, or its close was already requested) gives way to the
     // next one, and the listeners waiting on the drops (a held initial focus) hear the settle again.
-    it('port: a dropped close whose replay sends nothing gives way to the next dropped close', { tags: ['coverage'] }, () => {
+    it('port: a dropped close whose replay sends nothing gives way to the next dropped close', () => {
       const { popup } = renderApp({ escapeKey: true });
       const session = getSession(popup.token)!;
       const release = claimSessionClose(session)!;
@@ -1586,7 +1586,7 @@ describe('useDismiss', () => {
       expect(settled).toHaveBeenCalledTimes(2);
     });
 
-    it('port: a dropped close whose replay sends nothing lets the settle listeners run again', { tags: ['coverage'] }, () => {
+    it('port: a dropped close whose replay sends nothing lets the settle listeners run again', () => {
       const { popup } = renderApp({ escapeKey: true });
       const session = getSession(popup.token)!;
       const release = claimSessionClose(session)!;

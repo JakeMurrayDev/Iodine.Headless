@@ -1702,7 +1702,7 @@ describe('FloatingFocusManager', () => {
     // The review of 2026-12-03, item 2: Base UI's frame, with the popup still open, moved the focus in, and a focus move the
     // user made after it is the last word. A held initial focus runs at C#'s answer only while the focus is where it was at
     // the frame.
-    it('port: a canceled focus-out close does not run the held initial focus over a focus the user moved since the frame', async () => {
+    it('port: a canceled focus-out close does not run the held initial focus over a focus the user moved since the frame', { tags: ['coverage'] }, async () => {
       const app = renderApp({ modal: false });
       const other = element('input', 'other');
       document.body.append(other);
@@ -3451,7 +3451,7 @@ describe('FloatingFocusManager', () => {
     // FLT-ALG-22: a focus move to another registered trigger of the popup is no focus-out close in Base UI (the detached
     // triggers of a non-modal dialog inside a popover, `dialog.spec.ts` "closes a nonmodal dialog on Escape from an
     // inactive trigger inside a popover on every open"), so the replay judges the related target as the listener does.
-    it('port: a focus-out of the anchor to another registered trigger of the popup is not replayed at the attach', async () => {
+    it('port: a focus-out of the anchor to another registered trigger of the popup is not replayed at the attach', { tags: ['coverage'] }, async () => {
       const app = sessionApp();
       const second = element('button', 'second', { id: 'second' });
       document.body.append(second);

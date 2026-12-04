@@ -3,9 +3,11 @@ namespace Iodine.Headless.Tests;
 
 /// <summary>
 /// The cost of a filterable menu's per-item bookkeeping (ADR 16, no O(n²) over items; the follow-up of the item
-/// registries, 2026-12-02): the filter's keyed registry of its items (CMP-STA-19), and a filter group's members, whose
-/// visibility decides whether the group is hidden (MNU-STA-24). Each cost is the owner's own count of the slots its
-/// bookkeeping touches, not a wall time, as <c>StoreScalingTests</c> counts the store's subscriptions.
+/// registries, 2026-12-02): the filter's keyed registry of its items (CMP-STA-19), a filter group's members, whose
+/// visibility decides whether the group is hidden (MNU-STA-24), and the List's report of the items' rendered texts, which
+/// the filter joins to its items by id (MNU-STA-17; the follow-up of the listener lists, 2026-12-03). Each cost is the
+/// owner's own count of the slots its bookkeeping touches, not a wall time, as <c>StoreScalingTests</c> counts the store's
+/// subscriptions.
 /// </summary>
 public sealed class MenuFilterScalingTests
 {
@@ -19,6 +21,10 @@ public sealed class MenuFilterScalingTests
     // A member touches one slot as it registers, one per change of its visibility and one as it leaves. A recomputation
     // that reads every member, as the group's did, touches thousands of slots per member here.
     private const int SlotsPerMember = 10;
+
+    // An item is read once as the report's lookup is built and once as the report joins it. A scan of the items per reported
+    // id, as the filter made before, reads a thousand items per item here.
+    private const int ReadsPerItem = 4;
 
     [Fact(DisplayName = "port: registering and unregistering n filter items grows linearly with n")]
     [Trait("Requirement", "CMP-STA-19")]
@@ -100,6 +106,65 @@ public sealed class MenuFilterScalingTests
 
         nested.Dispose();
         Assert.False(parent.Hidden);
+    }
+
+    [Fact(DisplayName = "port: a report of n items' texts grows linearly with n")]
+    [Trait("Requirement", "MNU-STA-17")]
+    public void A_report_of_n_items_texts_grows_linearly_with_n()
+    {
+        long small = ReportTexts(Small);
+        long large = ReportTexts(Large);
+
+        Assert.True(small <= ReadsPerItem * Small, $"A report of {Small} items' texts read {small} items, over {ReadsPerItem} per item.");
+        Assert.True(large <= ReadsPerItem * Large, $"A report of {Large} items' texts read {large} items, over {ReadsPerItem} per item.");
+        Assert.True(large < small * 9, $"A report of {Large} items' texts read {large} items, {large / (double)small:F1} times the {small} of {Small} (linear is about 8, quadratic about 64).");
+    }
+
+    [Fact(DisplayName = "port: a text report sets the text of the first registered item with each reported id, the last text reported for it winning")]
+    [Trait("Requirement", "MNU-STA-17")]
+    public void A_text_report_sets_the_text_of_the_first_registered_item_with_each_id()
+    {
+        MenuFilterRootContext filter = NewFilter();
+        MenuFilterItem first = new(static () => { }) { Id = "same" };
+        MenuFilterItem second = new(static () => { }) { Id = "same" };
+        MenuFilterItem other = new(static () => { }) { Id = "other" };
+        MenuFilterItem withoutId = new(static () => { });
+        foreach (MenuFilterItem item in new[] { first, second, other, withoutId })
+        {
+            filter.RegisterItem(item);
+        }
+
+        filter.SetTexts(["same", "missing", "other", "same"], ["Copy", "Lost", "Paste", "Duplicate"]);
+
+        Assert.Equal("Duplicate", first.Text);
+        Assert.Null(second.Text);
+        Assert.Equal("Paste", other.Text);
+        Assert.Null(withoutId.Text);
+    }
+
+    private static MenuFilterRootContext NewFilter() =>
+        new(new MenuFilterProviderContext(null), new MenuStore<NoPayload>("popup", "token").CreateContext("Menu"));
+
+    // The items mount and register, then the List reports their rendered texts, in their order.
+    private static long ReportTexts(int count)
+    {
+        MenuFilterRootContext filter = NewFilter();
+        MenuFilterItem[] items = new MenuFilterItem[count];
+        string[] ids = new string[count];
+        string[] texts = new string[count];
+        for (int i = 0; i < count; i++)
+        {
+            ids[i] = "item-" + i;
+            texts[i] = "Item " + i;
+            items[i] = new MenuFilterItem(static () => { }) { Id = ids[i] };
+            filter.RegisterItem(items[i]);
+        }
+
+        filter.SetTexts(ids, texts);
+
+        Assert.Equal(texts[0], items[0].Text);
+        Assert.Equal(texts[count - 1], items[count - 1].Text);
+        return filter.LookupSlots;
     }
 
     // The items register as a filterable menu's items mount, then unregister; the last registered first, as Blazor disposes a

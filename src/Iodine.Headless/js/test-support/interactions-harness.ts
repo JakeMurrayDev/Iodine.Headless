@@ -52,6 +52,12 @@ export interface HarnessOptions {
    * held by the test. Without it the harness runs a request inside its invocation.
    */
   deferred?: boolean;
+  /**
+   * Whether C# answers each handle's requests as its behaviour does: a session request moves the answered counter, a
+   * trigger's moves only `ran`, the floating element's sends nothing, and a commit C# started moves no counter. Without it
+   * the harness moves the answered counter for every request it runs, the older model most titles were written against.
+   */
+  channelAnswers?: boolean;
   /** The consumer's `OnOpenChange`, which may cancel or allow propagation. */
   onOpenChange?: ((open: boolean, details: HarnessChangeDetails) => void) | undefined;
   /** The consumer's `onclick` on the trigger, run by the `press` decider; returning `false` vetoes (`PreventPartHandler()`). */
@@ -189,8 +195,11 @@ export function createPopupHarness(options: HarnessOptions = {}): PopupHarness {
   };
 
   // The popup store's open-change sequence (ADR 05 §2): the consumer first, a cancel honoured, then the write and the relay.
-  const commit = (payload: Record<string, unknown>): HarnessChangeDetails => {
+  const commit = (payload: Record<string, unknown>, channel: 'session' | 'trigger' | 'floating' | null = null): HarnessChangeDetails => {
     const next = payload.open === true;
+    // InteractionsSessionBehavior moves its answered counter for a request it routes; a trigger's request answers by `ran`.
+    const movesAnswered = options.channelAnswers !== true || channel === 'session';
+    const sendsAnswer = options.channelAnswers !== true || channel !== 'floating';
     const change = details(payload);
     changes.push({ open: next, details: change });
     options.onOpenChange?.(next, change);
@@ -202,14 +211,16 @@ export function createPopupHarness(options: HarnessOptions = {}): PopupHarness {
     if (change.isCanceled || options.commit === false) {
       // C# answers the request all the same (the commit-path `update` of the answered counter), unless a test plays
       // a commit that has not arrived yet.
-      if (answering && options.commit !== false) {
-        answered += 1;
+      if (answering && options.commit !== false && sendsAnswer) {
+        if (movesAnswered) {
+          answered += 1;
+        }
         runRequest(payload);
         sendSession();
       }
       return change;
     }
-    if (answering) {
+    if (answering && movesAnswered) {
       answered += 1;
     }
     runRequest(payload);
@@ -246,7 +257,7 @@ export function createPopupHarness(options: HarnessOptions = {}): PopupHarness {
     return change.isPropagationAllowed ? 'prevent' : 'prevent-and-stop';
   };
 
-  const twinFor = (): DotNetTwin => ({
+  const twinFor = (channel: 'session' | 'trigger' | 'floating'): DotNetTwin => ({
     invokeMethod<T>(methodName: string, ...args: unknown[]): T {
       if (!options.synchronous) {
         throw new Error('The current dispatcher does not support synchronous calls from JS to .NET.');
@@ -299,7 +310,7 @@ export function createPopupHarness(options: HarnessOptions = {}): PopupHarness {
         // ADR 04 Amendments 2026-12-04: the invocation settles once C# ran the request, with the store's result (whether the
         // change was applied); a request the harness records without running (`commit: false`) settles with none.
         const run = () => {
-          const change = commit(payload);
+          const change = commit(payload, channel);
           return (options.commit === false ? undefined : options.ignore !== true && !change.isCanceled) as T;
         };
         if (options.deferred === true) {
@@ -357,16 +368,16 @@ export function createPopupHarness(options: HarnessOptions = {}): PopupHarness {
         relay,
         session: { ...extra.session, open, activeTriggerId },
       };
-      sessionHandle = track(attach(null, JSON.stringify(sessionOptions), twinFor()));
+      sessionHandle = track(attach(null, JSON.stringify(sessionOptions), twinFor('session')));
       return sessionHandle;
     },
     attachTrigger(element, extra = {}) {
       ensureId(element);
-      return track(attach(element, JSON.stringify({ trigger: {}, ...extra, sessionToken: token }), twinFor()));
+      return track(attach(element, JSON.stringify({ trigger: {}, ...extra, sessionToken: token }), twinFor('trigger')));
     },
     attachFloating(element, extra = {}) {
       ensureId(element);
-      return track(attach(element, JSON.stringify({ floating: {}, ...extra, sessionToken: token }), twinFor()));
+      return track(attach(element, JSON.stringify({ floating: {}, ...extra, sessionToken: token }), twinFor('floating')));
     },
     updateSession(extra) {
       sessionOptions = { ...sessionOptions, ...extra, session: { ...sessionOptions.session, ...extra.session } };

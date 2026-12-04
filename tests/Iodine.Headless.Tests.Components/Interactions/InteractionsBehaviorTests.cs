@@ -129,6 +129,24 @@ public sealed class InteractionsBehaviorTests : IDisposable
         Assert.Equal("escape-key", update.GetProperty("relay").GetProperty("reason").GetString());
     }
 
+    // ADR 04 Amendments 2026-12-04 (the independent review's item 3): a route that throws before it returns a task fails the
+    // invocation, as before the answer existed, instead of an answer of null that hides the exception from everyone.
+    [Fact(DisplayName = "port: a session request whose route throws fails its invocation")]
+    public async Task A_session_request_whose_route_throws_fails_its_invocation()
+    {
+        await using InteractionsSessionBehavior session = new(
+            host.Context.JSInterop.JSRuntime,
+            "base-ui-9",
+            _ => throw new InvalidOperationException("The route failed."),
+            _ => Task.CompletedTask);
+        await session.AfterRenderAsync();
+
+        InvalidOperationException thrown = Assert.Throws<InvalidOperationException>(
+            () => host.SessionTwin.OnRequest("""{"open":false,"reason":"outside-press","event":null,"triggerId":null}"""));
+
+        Assert.Equal("The route failed.", thrown.Message);
+    }
+
     // ADR 04 Amendments 2026-12-01: a commit's relay set while a trigger's request runs answers it, so the update the root's
     // render sends carries the answer and the answer after the store's sequence sends nothing more (a committed request costs
     // no update of its own, as before the answer existed).

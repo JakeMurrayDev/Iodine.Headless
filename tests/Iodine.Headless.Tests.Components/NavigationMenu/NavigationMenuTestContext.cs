@@ -78,7 +78,7 @@ internal sealed class NavigationMenuTestContext : IDisposable
     }
 
     /// <summary>Hovers a trigger as the module reports a hover open or leave, with the number the module gave it (0 for none).</summary>
-    public Task HoverAsync(IRenderedComponent<NavigationMenuHarness> cut, string testId, bool open, int request = 0)
+    public Task<bool> HoverAsync(IRenderedComponent<NavigationMenuHarness> cut, string testId, bool open, int request = 0)
     {
         string triggerId = IdOf(cut, testId);
         string number = request == 0 ? string.Empty : ",\"request\":" + request;
@@ -88,7 +88,7 @@ internal sealed class NavigationMenuTestContext : IDisposable
     }
 
     /// <summary>Requests a change through the session, as the module reports Escape, an outside press or a focus-out.</summary>
-    public Task SessionRequestAsync(IRenderedComponent<NavigationMenuHarness> cut, bool open, string reason)
+    public Task<bool> SessionRequestAsync(IRenderedComponent<NavigationMenuHarness> cut, bool open, string reason)
     {
         string json = $$"""{"open":{{(open ? "true" : "false")}},"reason":"{{reason}}","event":{{Click}},"triggerId":null}""";
         InteractionsTwin twin = SessionTwin;

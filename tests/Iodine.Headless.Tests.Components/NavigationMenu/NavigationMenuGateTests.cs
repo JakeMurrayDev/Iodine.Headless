@@ -49,6 +49,27 @@ public sealed class NavigationMenuGateTests : IDisposable
         Assert.Single(cut.Instance.Changes);
     }
 
+    // ADR 04 Amendments 2026-12-04 (gap 14's last case): the `interactions` module's own closes are answered with the store's
+    // result once C# ran them, so a close the page dropped meanwhile is sent only after one the store did not apply. A close the
+    // gates ignore is answered as not applied, as a canceled one is; a hover close they let through, as applied.
+    [Fact(DisplayName = "port: a close the gates ignore is answered as not applied, and one they let through as applied")]
+    [Trait("Requirement", "NAV-PTR-08")]
+    [Trait("Requirement", "NAV-DIS-08")]
+    [Trait("Requirement", "FLT-PTR-30")]
+    public async Task A_close_the_gates_ignore_is_answered_as_not_applied()
+    {
+        IRenderedComponent<NavigationMenuHarness> cut = test.Render(p => p.Add(x => x.Nested, true).Add(x => x.NestedDefaultValue, "nested-1"));
+        await test.PressAsync(cut, "trigger-item-1", open: true);
+
+        Assert.False(await test.HoverAsync(cut, "nested-trigger-1", open: false));
+        Assert.False(await FloatingRequestAsync(cut, inline: true, open: false, "trigger-hover"));
+        Assert.False(await test.HoverAsync(cut, "trigger-item-2", open: false));
+        Assert.Equal("true", Expanded(cut, "trigger-item-1"));
+
+        Assert.True(await test.HoverAsync(cut, "trigger-item-1", open: false));
+        Assert.Equal("false", Expanded(cut, "trigger-item-1"));
+    }
+
     // The positioned menu keeps its hover close: the gate is the Positioner's absence, not the hover.
     [Fact(DisplayName = "port: a positioned menu still closes on its active trigger's hover close")]
     [Trait("Requirement", "NAV-PTR-08")]
@@ -117,7 +138,7 @@ public sealed class NavigationMenuGateTests : IDisposable
 
     // The floating role's request, as the interactions module reports a leave of the floating element: the inline
     // Viewport's (`"node":false`) or the Positioner's.
-    private Task FloatingRequestAsync(IRenderedComponent<NavigationMenuHarness> cut, bool inline, bool open, string reason)
+    private Task<bool> FloatingRequestAsync(IRenderedComponent<NavigationMenuHarness> cut, bool inline, bool open, string reason)
     {
         string node = inline ? "\"node\":false" : "\"node\":true";
         JSRuntimeInvocation attach = test.Interactions.Invocations["attach"].Last(invocation =>

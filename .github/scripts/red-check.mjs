@@ -13,7 +13,8 @@
 //
 // An added L4 title is judged in each project it runs in (ADR 11 Amendments 2026-12-01, audit F7): each run is an entry
 // of its own, `file::title [project]`, red unless the title carries `@coverage-<project>` (or `@coverage`), which makes
-// that project's run a coverage run that must pass. A project the title skips is left out.
+// that project's run a coverage run that must pass. A project the title skips is left out. The summary names each title
+// whose render modes disagree, with the mode where it fails and the one where it passes (Amendments 2026-12-05).
 //
 // The first half of the file is pure and unit-tested (red-check.test.mjs); the second half drives the tools.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -244,6 +245,31 @@ export function splitByProject({ added, coverage, projectCoverage, results }) {
   return split;
 }
 
+/**
+ * The L4 titles whose render modes disagree against the base (ADR 11 Amendments 2026-12-05; DP 1 (D) and E, chosen by
+ * the user 2026-12-01): each fails in one project and passes in another, so the summary names it with both. A project
+ * the title skips, or whose run never started, disagrees with nothing. `unmarked` lists the projects where it passes in
+ * an ordinary run, which fails the check (Amendments 2026-12-01, audit F7); `redCoverage` the projects where it fails in
+ * a coverage run (`@coverage`, or `@coverage-<project>` for that project), which fails the check too. A title with
+ * neither is settled by its tags.
+ * @param {{ added: string[], coverage: string[], projectCoverage: Map<string, Set<string>>,
+ *   results: Map<string, Map<string, string>> }} input the input of `splitByProject`
+ * @returns {{ name: string, failing: string[], passing: string[], unmarked: string[], redCoverage: string[] }[]}
+ */
+export function disagreeingModes({ added, coverage, projectCoverage, results }) {
+  const found = [];
+  const marked = new Set(coverage);
+  for (const name of [...added, ...coverage]) {
+    const byProject = [...(results.get(name) ?? [])];
+    const failing = byProject.filter(([, status]) => status === 'failed').map(([project]) => project);
+    const passing = byProject.filter(([, status]) => status === 'passed').map(([project]) => project);
+    if (failing.length === 0 || passing.length === 0) continue;
+    const isCoverage = (project) => marked.has(name) || (projectCoverage.get(name)?.has(project) ?? false);
+    found.push({ name, failing, passing, unmarked: passing.filter((project) => !isCoverage(project)), redCoverage: failing.filter(isCoverage) });
+  }
+  return found;
+}
+
 // ---- the base's working tree ----------------------------------------------------------------------------------------
 
 /**
@@ -307,9 +333,13 @@ export function judgeCoverage(coverage, outcomes, { buildFailed = false, failedF
 
 const names = (list) => list.map((name) => `- \`${name}\``).join('\n');
 
+/** A title whose render modes disagree, as the summary names it (ADR 11 Amendments 2026-12-05). */
+const modes = ({ name, failing, passing }) => `- \`${name}\`: fails on ${failing.join(', ')}, passes on ${passing.join(', ')}`;
+const tags = (projects) => projects.map((project) => `\`${COVERAGE_TAG}-${project}\``).join(', ');
+
 /**
  * @param {{ layer: string, added: string[], exempt: string[], coverage?: string[], verdict?: ReturnType<typeof judge>,
- *   coverageVerdict?: ReturnType<typeof judgeCoverage> }[]} layers
+ *   coverageVerdict?: ReturnType<typeof judgeCoverage>, disagreeing?: ReturnType<typeof disagreeingModes> }[]} layers
  */
 export function summarize(layers) {
   const lines = ['### Red check', ''];
@@ -325,9 +355,25 @@ export function summarize(layers) {
     lines.push(`| ${layer} | ${added.length} | ${verdict.red.length} | ${verdict.passed.length} |`);
     ok &&= verdict.ok;
   }
-  for (const { layer, exempt, verdict } of layers) {
+  for (const { layer, exempt, verdict, disagreeing = [] } of layers) {
     if (verdict && verdict.passed.length > 0) {
       lines.push('', `**${layer}: each of these passes against the base branch's src/, so it proves nothing about the change:**`, names(verdict.passed));
+    }
+    const unmarked = disagreeing.filter((title) => title.unmarked.length > 0);
+    if (unmarked.length > 0) {
+      lines.push(
+        '',
+        `**${layer}: these fail against the base branch's src/ on one render mode and pass on another, where the run is not marked as coverage, so that run proves nothing about the change (ADR 11 Amendments 2026-12-01, audit F7). A title whose behaviour exists on one mode only skips the other in its own \`test.skip\` condition, with the reason (Amendments 2026-11-19, issue 301); a title whose flow the other mode already has runs there too and is tagged \`${COVERAGE_TAG}-<project>\` for it:**`,
+        unmarked.map((title) => `${modes(title)} (skip ${title.unmarked.join(', ')}, or tag ${tags(title.unmarked)})`).join('\n'),
+      );
+    }
+    const settled = disagreeing.filter((title) => title.unmarked.length === 0 && title.redCoverage.length === 0);
+    if (settled.length > 0) {
+      lines.push(
+        '',
+        `${layer}: these fail against the base branch's src/ on one render mode and pass on another, where they are tagged as coverage, so each run is judged as its tag says:`,
+        settled.map((title) => `${modes(title)}, tagged ${tags(title.passing)}`).join('\n'),
+      );
     }
     const unloadable = verdict?.unloadable ?? [];
     if (unloadable.length > 0) {
@@ -350,7 +396,7 @@ export function summarize(layers) {
       '',
       `#### Coverage titles (\`${COVERAGE_TAG}\`, or the \`Coverage\` trait)`,
       '',
-      'Ports of behaviour the base branch already has: each runs against the base and must pass there. The pull request quotes each one failing under a planted fault (ADR 11 Amendments 2026-11-19).',
+      `Ports of behaviour the base branch already has: each runs against the base and must pass there, on every render mode that runs it (\`${COVERAGE_TAG}-<project>\` marks one mode's run). The pull request quotes each one failing under a planted fault (ADR 11 Amendments 2026-11-19).`,
       '',
       '| layer | coverage | passes | red | skipped |',
       '|---|---|---|---|---|',
@@ -358,10 +404,18 @@ export function summarize(layers) {
     for (const { layer, coverage, coverageVerdict } of covered) {
       lines.push(`| ${layer} | ${coverage.length} | ${coverageVerdict.passed.length} | ${coverageVerdict.red.length} | ${coverageVerdict.skipped.length} |`);
     }
-    for (const { layer, coverageVerdict } of covered) {
+    for (const { layer, coverageVerdict, disagreeing = [] } of covered) {
       ok &&= coverageVerdict.ok;
       if (coverageVerdict.red.length > 0) {
         lines.push('', `**${layer}: these are marked as coverage but fail against the base branch's src/, so they prove a change: drop the marker and let them count as red:**`, names(coverageVerdict.red));
+      }
+      const redOnOne = disagreeing.filter((title) => title.redCoverage.length > 0);
+      if (redOnOne.length > 0) {
+        lines.push(
+          '',
+          `**${layer}: of these, each passes against the base on one render mode and fails on another. A coverage title must pass there on every render mode that runs it (ADR 11 Amendments 2026-12-01 and 2026-12-05), so the base lacks the behaviour on the mode where it fails: the pull request changes it there (tag only the modes where it passes, \`${COVERAGE_TAG}-<project>\`, and let the other run count as red), or the title is not coverage there:**`,
+          redOnOne.map((title) => `${modes(title)} (tag ${tags(title.passing)} only)`).join('\n'),
+        );
       }
       if (coverageVerdict.notRun.length > 0) {
         lines.push('', `**${layer}: these coverage titles did not run against the base branch's src/:**`, names(coverageVerdict.notRun));
@@ -529,8 +583,11 @@ function main() {
       const { buildFailed, failedFiles } = run;
       let outcomes = run.outcomes;
       if (run.projectResults && !buildFailed) {
-        // L4: one entry per project the title ran in (ADR 11 Amendments 2026-12-01).
-        const split = splitByProject({ added: result.added, coverage, projectCoverage: result.projectCoverage, results: run.projectResults });
+        // L4: one entry per project the title ran in (ADR 11 Amendments 2026-12-01), and the titles whose render modes
+        // disagree, for the summary (Amendments 2026-12-05).
+        const input = { added: result.added, coverage, projectCoverage: result.projectCoverage, results: run.projectResults };
+        result.disagreeing = disagreeingModes(input);
+        const split = splitByProject(input);
         result.added = split.added;
         result.coverage = split.coverage;
         outcomes = split.outcomes;

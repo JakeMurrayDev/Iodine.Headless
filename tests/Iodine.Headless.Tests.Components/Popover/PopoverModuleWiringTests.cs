@@ -1,5 +1,6 @@
 using AngleSharp.Dom;
 using Bunit;
+using Iodine.Headless.Interop;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
@@ -395,6 +396,55 @@ public sealed class PopoverModuleWiringTests : IDisposable
         Assert.Contains("\"retainExit\":true", attach, StringComparison.Ordinal);
     }
 
+    // The last loss of onOpenChangeComplete(true) (2026-12-04, after PR 502; ADR 04 Amendments 2026-12-03, the completion
+    // revision): the popup reads its first attach's options once the transitions module is imported (issue 147), so a close
+    // that commits while the import is in flight is in them, and the module never sees the open the close ends. Base UI
+    // completes that open in its commit with animations off, before any close; the port completes it at the attach, ahead
+    // of the exit the module then reports.
+    [Fact(DisplayName = "port: an open closed while the transitions module is imported completes at the popup's first attach, ahead of the close's completion")]
+    [Trait("Requirement", "TRN-EVT-01")]
+    [Trait("Requirement", "TRN-EVT-02")]
+    public async Task An_open_closed_while_the_module_is_imported_completes_at_the_first_attach()
+    {
+        HeldAttachRuntime runtime = new(test.Context.JSInterop.JSRuntime, "transitions.js", holdImport: true, dispatcher: () => test.Context.Renderer.Dispatcher);
+        test.Context.Services.AddSingleton<IJSRuntime>(runtime);
+        List<bool> completes = [];
+        IRenderedComponent<PopupTestHost> cut = Render(new PopoverSpec { OnOpenChangeComplete = EventCallback.Factory.Create<bool>(this, completes.Add) });
+
+        Task opening = test.PressAsync(cut, "trigger-1", open: true);
+        cut.WaitForElement("[data-testid=\"popup\"][data-open]");
+        Task closing = test.PressAsync(cut, "trigger-1", open: false);
+        cut.WaitForElement("[data-testid=\"popup\"][data-closed]");
+        Assert.Empty(completes);
+
+        // The held runtime is a test double, not interop: the analyzer reads its members as JS interop calls.
+#pragma warning disable BL0016
+        runtime.Release();
+#pragma warning restore BL0016
+        await Task.WhenAll(opening, closing);
+
+        // No render follows the attach, and bUnit's waits check on renders: the record is polled, on the renderer.
+        JSRuntimeInvocation? attach = null;
+        for (int poll = 0; poll < 200 && attach is null; poll++)
+        {
+            attach = await cut.InvokeAsync(PopupAttach);
+            if (attach is null)
+            {
+                await Task.Delay(10, Xunit.TestContext.Current.CancellationToken);
+            }
+        }
+
+        Assert.NotNull(attach);
+        Assert.Contains("\"open\":false", (string)attach.Value.Arguments[1]!, StringComparison.Ordinal);
+        bool[] atAttach = await cut.InvokeAsync(() => completes.ToArray());
+        Assert.Equal([true], atAttach);
+
+        // The exit the module reports under the attach's count ends the close, after the open's completion.
+        TransitionsTwin twin = ((DotNetObjectReference<TransitionsTwin>)attach.Value.Arguments[2]!).Value;
+        await cut.InvokeAsync(() => twin.ReportCompletion(open: false));
+        cut.WaitForAssertion(() => Assert.Equal([true, false], completes));
+    }
+
     // Issue 147 ((B1)) for the backdrop: its own transitions handle keeps a retained close's ending phase as the popup's does,
     // so it announces the call through the export and carries the store's value in its options.
     [Fact(DisplayName = "port: the backdrop announces a retained close and carries it in its transitions options")]
@@ -528,6 +578,12 @@ public sealed class PopoverModuleWiringTests : IDisposable
             .Where(invocation => invocation.Identifier == "attach" && invocation.Arguments.Count > 1)
             .Select(invocation => invocation.Arguments[1] as string)
             .SingleOrDefault(json => json is not null && json.Contains("\"reportOpenComplete\":true", StringComparison.Ordinal));
+
+    private JSRuntimeInvocation? PopupAttach() =>
+        test.Context.JSInterop.Invocations
+            .Where(invocation => invocation.Identifier == "attach" && invocation.Arguments.Count > 2 && invocation.Arguments[1] is string json && json.Contains("\"reportOpenComplete\":true", StringComparison.Ordinal))
+            .Cast<JSRuntimeInvocation?>()
+            .SingleOrDefault();
 
     // The backdrop's options are the only transitions options in these trees that do not report the open's completion.
     private string? LastBackdropTransitionsOptions() =>

@@ -70,6 +70,9 @@ internal sealed class MenuPopupBehavior : IAsyncDisposable
     private TwinHandle<TransitionsOptions>? transitionsHandle;
     private TransitionsOptions? sentTransitions;
     private Task? attaching;
+
+    // ADR 04 Amendments 2026-12-04: the store's open count at the first render that showed the element; -1 before it.
+    private int shownRevision = -1;
     private string? frozenStyle;
     private string? renderedStyle;
     private string? consumerStyle;
@@ -339,6 +342,12 @@ internal sealed class MenuPopupBehavior : IAsyncDisposable
         attributes.Set(PopupMarkerAttributes.Focusable, string.Empty);
 
         // D11 (TRN-STA-03): the status attributes are C#'s until the transitions handle attaches (PopupTransitionAttributes).
+        // ADR 04 Amendments 2026-12-04: every open from this render to the attach is one the module never sees.
+        if (shownRevision < 0)
+        {
+            shownRevision = menu.OpenRevision;
+        }
+
         transitionAttributes.Add(attributes, status!.Value);
         if (state.RootId is { } rootId)
         {
@@ -599,6 +608,17 @@ internal sealed class MenuPopupBehavior : IAsyncDisposable
 
         TransitionsOptions options = TransitionsOptions();
         sentTransitions = options;
+
+        // ADR 04 Amendments 2026-12-04: an open whose close committed while the module was imported is completed ahead of
+        // anything the module reports.
+        if (OpenRevisions.OpenBefore(shownRevision, options.OpenRevision))
+        {
+            // Copied inside the block, so a closure is built only for a missed open (ADR 16 rule 7).
+            int shown = shownRevision;
+            int attach = options.OpenRevision;
+            ConsumerTasks.Observe(invokeAsync, () => root!.CompleteOpensBeforeAttachAsync(shown, attach), dispatchException);
+        }
+
         transitionAttributes.HandOver();
         transitionsHandle = await twin.AttachAsync(element, options);
         attaching = null;

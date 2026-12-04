@@ -291,11 +291,53 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>, IConsumerTa
                 return Task.CompletedTask;
             }
 
-            completedOpen = open;
-            return OnOpenChangeComplete.InvokeAsync(true);
+            return CompleteOpen(open);
         }
 
         return lifecycle.EffectiveOpen || lifecycle.PreventUnmountingOnClose ? Task.CompletedTask : RunUnmountAsync();
+    }
+
+    // The last loss of onOpenChangeComplete(true) (2026-12-04, after PR 502; ADR 04 Amendments 2026-12-04): a popup part reads
+    // its transitions handle's first options once the module is imported (issue 147) and sends the attach in that turn, so
+    // the open of the attach's count, and every later one, reaches the module, and every open before it, from the render that
+    // first showed the element, is one no handle saw: C# showed it at its starting style under `transition: none`, and its
+    // close committed before the module arrived. Base UI completes an open once its animations finish (at once with
+    // animations off), before the close's completion, and a reopen during the exit aborts that exit's completion
+    // (useOpenChangeComplete, TRN-EVT-05); with animations on it drops an open closed within its first frame, which the
+    // port cannot tell from one closed later (ADR 04 Amendments 2026-12-04, where the port differs).
+    /// <summary>Completes the opens the popup element showed before its <c>transitions</c> handle attached, which the module never sees.</summary>
+    /// <param name="shownRevision">
+    /// The store's <see cref="OpenRevision"/> at the render that first showed the element while no handle was attached; a
+    /// negative value completes nothing.
+    /// </param>
+    /// <param name="attachRevision">
+    /// The <see cref="OpenRevision"/> the handle's attach carries: the module completes the open of that count, and of every
+    /// later one, itself.
+    /// </param>
+    /// <returns>A task that completes when the callbacks have run.</returns>
+    /// <remarks>
+    /// Every open count from <paramref name="shownRevision"/> up to <paramref name="attachRevision"/> is completed in order, once:
+    /// a count already completed, here or by <see cref="CompleteTransitionAsync"/>, is not completed again. The part calls it
+    /// right before it sends the attach, so each completion comes ahead of anything the module reports.
+    /// </remarks>
+    public Task CompleteOpensBeforeAttachAsync(int shownRevision, int attachRevision)
+    {
+        // An open's count is odd (OpenRevisions.Next): the first at or after the render that showed the element, past the last
+        // one completed.
+        int open = Math.Max(shownRevision, completedOpen + 1) | 1;
+        if (IsInert || shownRevision < 0 || open >= attachRevision)
+        {
+            return Task.CompletedTask;
+        }
+
+        // One open in practice, the close's; each further one is a reopen during that exit.
+        Task completion = CompleteOpen(open);
+        for (open += 2; open < attachRevision; open += 2)
+        {
+            completion = Task.WhenAll(completion, CompleteOpen(open));
+        }
+
+        return completion;
     }
 
     // TRN-ALG-05's unmount action (Base UI's forceUnmount; TRN-EVT-08, TRN-ANI-19..22): a no-op once unmounted; while open, it
@@ -432,6 +474,12 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>, IConsumerTa
     {
     }
 
+    /// <summary>Runs before the store raises <c>OnOpenChangeComplete(true)</c> for an open.</summary>
+    /// <remarks>Menu clears an inherited instant type here, once the enter settles (MenuRoot.tsx:237-262).</remarks>
+    protected virtual void OnOpenCompleting()
+    {
+    }
+
     /// <summary>Writes a new open lifecycle, unless it equals the current one member by member.</summary>
     /// <param name="next">The open lifecycle to write.</param>
     protected internal void WriteLifecycle(in PopupLifecycleState next)
@@ -548,6 +596,14 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>, IConsumerTa
         return next.Mounted == mounted && next.TransitionStatus == status && next.PreventUnmountingOnClose == preventUnmounting
             ? next
             : next with { Mounted = mounted, TransitionStatus = status, PreventUnmountingOnClose = preventUnmounting };
+    }
+
+    // TRN-EVT-01: once per open count (completedOpen), from the module's report or from the attach that came after it.
+    private Task CompleteOpen(int open)
+    {
+        completedOpen = open;
+        OnOpenCompleting();
+        return OnOpenChangeComplete.InvokeAsync(true);
     }
 
     // PSH-STA-45, TRN-ANI-27 (popupStoreUtils.ts:586-595): clear mounted and the opt-out, then the family's cleanup, then the

@@ -250,7 +250,7 @@ internal sealed class DialogPopupBehavior : IAsyncDisposable
         }
 
         attributes.Set("style", NestedDialogsStyle(root.NestedOpenDialogCount));
-        transitions.AddStatusAttributes(attributes, root.TransitionStatus);
+        transitions.AddStatusAttributes(attributes, root.TransitionStatus, root.OpenRevision);
     }
 
     /// <summary>Renders the inside guard before the popup.</summary>

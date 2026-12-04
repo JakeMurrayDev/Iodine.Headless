@@ -75,6 +75,9 @@ public sealed class PreviewCardPopup : PartBase<PreviewCardPopupState>
     private TwinHandle<TransitionsOptions>? transitionsHandle;
     private TransitionsOptions? sentTransitions;
     private Task? attaching;
+
+    // ADR 04 Amendments 2026-12-04: the store's open count at the first render that showed the element; -1 before it.
+    private int shownRevision = -1;
     private IDisposable? retainRegistration;
     private bool announcedRetain;
     private string? consumerStyle;
@@ -195,6 +198,12 @@ public sealed class PreviewCardPopup : PartBase<PreviewCardPopupState>
     protected override void AddPartAttributes(AttributeList attributes)
     {
         // D11 (TRN-STA-03): the status attributes are C#'s until the transitions handle attaches (PopupTransitionAttributes).
+        // ADR 04 Amendments 2026-12-04: every open from this render to the attach is one the module never sees.
+        if (shownRevision < 0)
+        {
+            shownRevision = view!.OpenRevision;
+        }
+
         transitionAttributes.Add(attributes, view!.TransitionStatus);
 
         // PRV-DOM-12 (FOCUSABLE_POPUP_PROPS, popupStoreUtils.ts:27-30).
@@ -332,6 +341,18 @@ public sealed class PreviewCardPopup : PartBase<PreviewCardPopupState>
 
         TransitionsOptions options = TransitionsOptions(current);
         sentTransitions = options;
+
+        // ADR 04 Amendments 2026-12-04: an open whose close committed during the move or the import is completed ahead of
+        // anything the module reports.
+        if (OpenRevisions.OpenBefore(shownRevision, options.OpenRevision))
+        {
+            // Copied inside the block, so a closure is built only for a missed open (ADR 16 rule 7).
+            PreviewCardStoreView store = current;
+            int shown = shownRevision;
+            int attach = options.OpenRevision;
+            InvokeObserved(() => store.CompleteOpensBeforeAttachAsync(shown, attach));
+        }
+
         transitionAttributes.HandOver();
         transitionsHandle = await twin.AttachAsync(element, options);
         attaching = null;

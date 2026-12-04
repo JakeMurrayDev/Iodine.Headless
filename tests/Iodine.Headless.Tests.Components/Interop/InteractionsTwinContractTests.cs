@@ -225,10 +225,14 @@ public sealed class InteractionsTwinContractTests
     {
         await using InteractionsTwin twin = new(new NoRuntime());
         List<InteractionsRequest> reported = [];
-        twin.RequestReported += reported.Add;
+        twin.RequestHandler = request =>
+        {
+            reported.Add(request);
+            return ValueTask.FromResult(true);
+        };
 
-        twin.OnRequest($$"""{"open":true,"reason":"trigger-hover","event":{{ClickJson}},"triggerId":"base-ui-7","instant":true}""");
-        twin.OnRequest("""{"open":false,"reason":"none","event":null,"triggerId":null}""");
+        await twin.OnRequest($$"""{"open":true,"reason":"trigger-hover","event":{{ClickJson}},"triggerId":"base-ui-7","instant":true}""");
+        await twin.OnRequest("""{"open":false,"reason":"none","event":null,"triggerId":null}""");
 
         Assert.Equal(2, reported.Count);
         Assert.True(reported[0].Open);
@@ -240,6 +244,21 @@ public sealed class InteractionsTwinContractTests
         Assert.Null(reported[1].Event);
         Assert.Null(reported[1].TriggerId);
         Assert.False(reported[1].Instant);
+    }
+
+    // ADR 04 Amendments 2026-12-04 (gap 14's last case): the request's invocation answers with the store's result, which the
+    // module reads to know whether the close it had in flight committed.
+    [Fact(DisplayName = "port: OnRequest answers with the request handler's result, and false without a handler")]
+    public async Task OnRequest_answers_with_the_request_handler_s_result_and_false_without_one()
+    {
+        await using InteractionsTwin twin = new(new NoRuntime());
+        const string Close = """{"open":false,"reason":"outside-press","event":null,"triggerId":null}""";
+
+        Assert.False(await twin.OnRequest(Close));
+
+        twin.RequestHandler = request => ValueTask.FromResult(!request.Open);
+        Assert.True(await twin.OnRequest(Close));
+        Assert.False(await twin.OnRequest("""{"open":true,"reason":"trigger-hover","event":null,"triggerId":null}"""));
     }
 
     [Fact]

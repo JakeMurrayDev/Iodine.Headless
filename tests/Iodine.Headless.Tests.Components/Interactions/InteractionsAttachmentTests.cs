@@ -17,7 +17,7 @@ public sealed class InteractionsAttachmentTests
     public async Task A_change_made_while_the_attach_is_in_flight_reaches_the_handle_once_the_attach_completes()
     {
         StallingRuntime runtime = new();
-        await using InteractionsSessionBehavior session = new(runtime, new PartIdGenerator(), _ => Task.CompletedTask, _ => Task.CompletedTask);
+        await using InteractionsSessionBehavior session = new(runtime, new PartIdGenerator(), _ => Task.FromResult(false), _ => Task.CompletedTask);
 
         Task first = session.AfterRenderAsync();
         session.Open = true;
@@ -37,7 +37,7 @@ public sealed class InteractionsAttachmentTests
         StallingRuntime runtime = new();
         runtime.CompleteAttach();
         PopupPortalContext portal = new();
-        await using InteractionsFloatingBehavior floating = new(runtime, _ => Task.CompletedTask, _ => Task.CompletedTask)
+        await using InteractionsFloatingBehavior floating = new(runtime, _ => Task.FromResult(false), _ => Task.CompletedTask)
         {
             SessionToken = "base-ui-1",
             PortalContext = portal,
@@ -60,7 +60,7 @@ public sealed class InteractionsAttachmentTests
     {
         StallingRuntime runtime = new();
         runtime.CompleteAttach();
-        await using InteractionsFloatingBehavior floating = new(runtime, _ => Task.CompletedTask, _ => Task.CompletedTask) { SessionToken = "base-ui-1" };
+        await using InteractionsFloatingBehavior floating = new(runtime, _ => Task.FromResult(false), _ => Task.CompletedTask) { SessionToken = "base-ui-1" };
 
         await floating.AfterRenderAsync(true, null, "base-ui-2");
 

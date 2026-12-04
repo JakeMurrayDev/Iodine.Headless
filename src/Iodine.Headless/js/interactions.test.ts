@@ -1729,6 +1729,27 @@ describe('useDismiss', () => {
         expect(reasons()).toEqual(['outside-press', 'outside-press', 'escape-key']);
       });
 
+      // A controlled root whose page ignores the value: the store applies the close (its relay moves) and the popup stays open,
+      // so Base UI's next close runs against an open store and calls `onOpenChange` again.
+      it('port: a close dropped while the session\'s close is in flight is sent once C# answers that the close it applied left the popup open', async () => {
+        const popup = harness({ open: true, deferred: true, keepOpen: true });
+        popup.attachSession({ session: { dismiss: {} } });
+        const reference = element('button');
+        popup.attachTrigger(reference, { trigger: { referencePress: true } });
+        popup.setReference(reference);
+        popup.attachFloating(element('div'));
+        const outside = element('button');
+        const closes = () => popup.requests.filter((request) => request.method === 'OnRequest' && request.payload.open === false).map((request) => request.payload.reason);
+
+        press(outside);
+        press(reference);
+        popup.runRequests();
+        await settle();
+
+        expect(popup.open).toBe(true);
+        expect(closes()).toEqual(['outside-press', 'trigger-press']);
+      });
+
       it('port: a close dropped while the session\'s outside-press close is in flight is not sent once C# answers that close committed', { tags: ['coverage'] }, async () => {
         const { popup, reference, outside, closes, reasons } = render();
 

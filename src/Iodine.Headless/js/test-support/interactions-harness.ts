@@ -43,6 +43,11 @@ export interface HarnessOptions {
   /** Whether a request's invocation rejects (a call that cannot reach C#). */
   reject?: boolean;
   /**
+   * Whether a close the consumer does not cancel leaves the popup open: a controlled root whose page ignores the value, whose
+   * store applies the close (its relay moves) while the open state it renders stays.
+   */
+  keepOpen?: boolean;
+  /**
    * Whether C# runs each reported `OnRequest` only when the test calls `runRequests()`: the round trip of Blazor Server,
    * held by the test. Without it the harness runs a request inside its invocation.
    */
@@ -208,7 +213,7 @@ export function createPopupHarness(options: HarnessOptions = {}): PopupHarness {
       answered += 1;
     }
     runRequest(payload);
-    open = next;
+    open = next || options.keepOpen === true;
     revision += 1;
     if (next && change.triggerId !== null) {
       activeTriggerId = change.triggerId;

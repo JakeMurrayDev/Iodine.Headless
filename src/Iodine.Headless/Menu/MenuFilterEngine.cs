@@ -277,6 +277,7 @@ internal sealed class MenuFilterRootContext
     private bool inputCheckPending;
     private bool openedWithoutHighlight;
     private int pendingRequests;
+    private Dictionary<string, MenuFilterItem>? itemsById;
     private long lookupSlots;
 
     /// <summary>Initializes a new instance of the <see cref="MenuFilterRootContext"/> class.</summary>
@@ -397,8 +398,8 @@ internal sealed class MenuFilterRootContext
 
     // A deterministic measure of the text reports' lookups by id, which MenuFilterScalingTests reads instead of a wall time
     // (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
-    /// <summary>Gets the number of registered items the text reports' lookups by id have compared since the context was created.</summary>
-    /// <value>One per registered item a lookup compares.</value>
+    /// <summary>Gets the number of items and ids the text reports' joins of ids to items have read since the context was created.</summary>
+    /// <value>One per registered item a report's index reads, plus one per reported id it looks up.</value>
     internal long LookupSlots => lookupSlots;
 
     /// <summary>Registers the menu's input, its focus owner.</summary>
@@ -635,26 +636,48 @@ internal sealed class MenuFilterRootContext
         }
     }
 
+    // ADR 16 (the listener lists' follow-up, 2026-12-04; the Tabs List's report precedent): the report's ids are joined to the
+    // items through an index built once per report, so a report of n items costs O(n), where a scan of the items per
+    // reported id cost O(n²). The index holds the first registered item of each id, the one the scan found; an id the
+    // module never reports, null, finds the first item without one, as the scan's comparison did. The index is the
+    // context's own, taken for the report's duration, so a report nested in an item's change builds its own.
     private void ApplyTexts(IReadOnlyList<string> ids, IReadOnlyList<string> texts)
     {
         IReadOnlyList<MenuFilterItem> items = Engine.Items;
-        for (int i = 0; i < ids.Count && i < texts.Count; i++)
+        Dictionary<string, MenuFilterItem> index = itemsById ?? new(StringComparer.Ordinal);
+        itemsById = null;
+        MenuFilterItem? withoutId = null;
+        try
         {
             for (int j = 0; j < items.Count; j++)
             {
                 lookupSlots++;
                 MenuFilterItem item = items[j];
-                if (string.Equals(item.Id, ids[i], StringComparison.Ordinal))
+                if (item.Id is { } id)
                 {
-                    if (!string.Equals(item.Text, texts[i], StringComparison.Ordinal))
-                    {
-                        item.Text = texts[i];
-                        ItemChanged(item);
-                    }
-
-                    break;
+                    index.TryAdd(id, item);
+                }
+                else
+                {
+                    withoutId ??= item;
                 }
             }
+
+            for (int i = 0; i < ids.Count && i < texts.Count; i++)
+            {
+                lookupSlots++;
+                MenuFilterItem? item = ids[i] is { } id ? index.GetValueOrDefault(id) : withoutId;
+                if (item is not null && !string.Equals(item.Text, texts[i], StringComparison.Ordinal))
+                {
+                    item.Text = texts[i];
+                    ItemChanged(item);
+                }
+            }
+        }
+        finally
+        {
+            index.Clear();
+            itemsById = index;
         }
 
         Flush();

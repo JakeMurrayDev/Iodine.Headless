@@ -242,24 +242,27 @@ test.describe('<Menu.Trigger />', () => {
     });
 
     // 2026-12-05 (popover.spec.ts's hover-then-click title, PR 472): the re-hover's 100 ms delay and the patient window
-    // (MNU-PTR-06) run on the page's clock. Issue 154: a slow host, throttled once the page is ready; the recorded changes
-    // show the press opened the menu inside the new hover's delay, after the close on the way out.
+    // (MNU-PTR-06) run on the page's clock. Left running, they ran in the test's time, and on a slow host the delay ended
+    // before the press, so a hover open came first. Base UI fires the leave, the re-hover and the click with no tick
+    // between, so the clock is held from before the leave until the press. The recorded changes show the press opened the
+    // menu inside the new hover's delay, after the close on the way out.
     test('should keep the menu open when re-hovered and clicked within the patient threshold', async ({ page, mode }) => {
       const fixture = await render(page, mode, { openOnHover: true, delay: 100, content: 'items', items: 'Content' });
+      // Issue 154: a slow host, as a CI runner's WebAssembly page is; throttled once the page is ready.
       await throttleCpu(page, 20);
       await withClock(page, async () => {
         await moveTo(page, trigger(page));
         await page.clock.runFor(100);
-        await page.clock.resume();
         await expect(page.getByTestId('item-Content')).toBeVisible();
 
         await page.clock.runFor(500);
-        await page.clock.resume();
 
         // A real pointer closes on the way out, then opens again by the press inside the new hover's delay.
+        await holdClock(page);
         await parkPointer(page);
         await moveTo(page, trigger(page));
         await clickThrough(page, trigger(page));
+        await page.clock.resume();
         await settle(fixture);
 
         await expect(page.getByTestId('item-Content')).toBeVisible();

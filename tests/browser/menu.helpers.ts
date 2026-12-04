@@ -45,9 +45,12 @@ export async function recorded(fixture: Locator, attribute: string, separator: '
 }
 
 /**
- * Runs a timed title with `page.clock`: time flows after `install` until a `runFor`, which leaves it held, so a title
- * resumes it once its timers have run (C#'s renders reach the page through timers too), and again here because the clock
- * belongs to the worker's context (tests/browser/CONTEXT.md).
+ * Runs a timed title with `page.clock`: time flows after `install`, and a `runFor` on a flowing clock runs the page's
+ * timers to its target and then lets time flow again (Playwright 1.64.1 pauses the real-time sync for the run only); a
+ * clock held by `holdClock` stays held through a `runFor`. A title whose page time must not pass between two steps, such
+ * as a hover and an impatient click inside the 500 ms patient window, holds the clock first and resumes it once its timers
+ * have run (C#'s renders reach the page through timers too); it is resumed again here because the clock belongs to the
+ * worker's context (tests/browser/CONTEXT.md).
  */
 export async function withClock(page: Page, body: () => Promise<void>): Promise<void> {
   await page.clock.install();
@@ -63,9 +66,23 @@ export function waitFrames(page: Page): Promise<void> {
   return page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 }
 
-/** Holds the page's clock from now on, until `page.clock.resume`: no timer of the page runs, and no window closes. */
+/**
+ * Holds the page's clock from now on, until `page.clock.resume`: no timer of the page runs, and no window closes. The
+ * page's clock runs on while the target travels to the browser, so the target sits a margin ahead, read again if the clock
+ * passed it on a slow host (2026-12-05: at CPU x20 on Server, 3 of 40 holds met "Cannot fast-forward to the past"), as
+ * navigation-menu.spec.ts's `freezeClock` does.
+ */
 export async function holdClock(page: Page): Promise<void> {
-  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100);
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 100);
+      return;
+    } catch (error) {
+      if (attempt === 3 || !String(error).includes('Cannot fast-forward to the past')) {
+        throw error;
+      }
+    }
+  }
 }
 
 /**

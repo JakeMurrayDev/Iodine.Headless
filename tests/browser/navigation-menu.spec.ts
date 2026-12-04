@@ -418,11 +418,14 @@ test.describe('<NavigationMenu.Root /> delays and the patient click', () => {
   });
 
   // 2026-12-05 (popover.spec.ts's hover-then-click title, PR 472): the patient window (500 ms from the relayed hover open,
-  // NAV-PTR-05) runs on the page's clock. Issue 154: a slow host, throttled once the page is ready; the recorded changes
-  // show the click met the hover's open and kept it.
+  // NAV-PTR-05) runs on the page's clock. Left running, it ran in the test's time, and a slow host took the click past it.
+  // Base UI ticks to the open and clicks at once, so the clock is frozen from before the hover and the click lands inside
+  // the window however long the host takes. The recorded changes show the click met the hover's open and kept it.
   test('stays open if hovered then clicked within the patient threshold', async ({ page, mode }) => {
     const fixture = await gotoMenu(page, mode);
+    // Issue 154: a slow host, as a CI runner's WebAssembly page is; throttled once the page is ready.
     await throttleCpu(page, 20);
+    await freezeClock(page);
     await hoverTrigger(page, 1);
     await page.clock.runFor(OPEN_DELAY + 10);
     await expect(content(page, 1)).toBeVisible();
@@ -450,11 +453,14 @@ test.describe('<NavigationMenu.Root /> delays and the patient click', () => {
     await expect(trigger(page, 1)).toHaveAttribute('aria-expanded', 'false');
   });
 
-  // 2026-12-05: as the title above, the quick click's half. A click after the window closed the menu and the hover on
+  // 2026-12-05: as the title above, for the quick click. A click after the window closed the menu and the hover on
   // trigger 2 opened it again, so the title passed without its quick click; it now asserts the click kept the menu open.
+  // The clock is frozen from before the hover until that assertion, then runs as Base UI's real timers do.
   test('restores hover open after a quick click then trigger switch', async ({ page, mode }) => {
     const fixture = await gotoMenu(page, mode);
+    // Issue 154: a slow host, as a CI runner's WebAssembly page is; throttled once the page is ready.
     await throttleCpu(page, 20);
+    await freezeClock(page);
     await hoverTrigger(page, 1);
     await page.clock.runFor(OPEN_DELAY + 10);
     await expect(content(page, 1)).toBeVisible();
@@ -463,6 +469,7 @@ test.describe('<NavigationMenu.Root /> delays and the patient click', () => {
     await settle(fixture);
     await expect(trigger(page, 1)).toHaveAttribute('aria-expanded', 'true');
     expect(await valueChanges(fixture)).toEqual(['item-1:trigger-hover']);
+    await page.clock.resume();
     await hoverTrigger(page, 2);
     await expect(content(page, 2)).toBeVisible();
 

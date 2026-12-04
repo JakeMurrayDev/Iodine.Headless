@@ -3558,7 +3558,7 @@ describe('FloatingFocusManager', () => {
       expect(document.activeElement).toBe(other);
     });
 
-    it('port: a list floating handle that detached no longer counts: the next open\'s initial focus waits for the list again', async () => {
+    it('port: a list floating handle that detached no longer counts: a focus manager attached after it waits for the list again', async () => {
       const app = listPopup();
       app.surface.focus();
       app.attachList().handle.dispose();
@@ -3571,6 +3571,72 @@ describe('FloatingFocusManager', () => {
       expect(document.activeElement).toBe(app.floating);
     });
 
+    it('port: a focus held for a close in flight and for the list runs only once the close is answered and the list attached', async () => {
+      const app = listPopup();
+      app.surface.focus();
+      attachManager(app.floating, { modal: true, initialFocusAwaitsList: true, sessionToken: app.popup.token });
+      expect(claimSessionClose(getSession(app.popup.token)!)).not.toBeNull();
+      await settle();
+
+      // C# answers the request without a commit: the focus still waits for the list.
+      app.popup.updateSession({ session: { open: true, answered: 1 } });
+      await settle();
+      expect(document.activeElement).toBe(app.surface);
+
+      app.attachList();
+      await settle();
+      expect(document.activeElement).toBe(app.floating);
+    });
+
+    it('port: a close committed while the focus waits for the list moves no focus into the popup', async () => {
+      const app = listPopup();
+      app.surface.focus();
+      const focused: EventTarget[] = [];
+      app.floating.addEventListener('focusin', (event) => focused.push(event.target!));
+      attachManager(app.floating, { modal: true, initialFocusAwaitsList: true, sessionToken: app.popup.token });
+      await settle();
+
+      app.popup.setOpen(false, 'escape-key');
+      app.floating.removeAttribute('data-open');
+      await settle();
+      app.attachList();
+      await settle();
+
+      expect(focused).toEqual([]);
+      expect(document.activeElement).toBe(app.surface);
+    });
+
+    // Base UI's frame picks the default target with the list's props applied; a focus held for the list picks it once the
+    // list has attached, from the popup as it is then.
+    it('port: a focus held for the list picks its default target once the list has attached', async () => {
+      const app = listPopup();
+      app.surface.focus();
+      attachManager(app.floating, { modal: true, initialFocusAwaitsList: true, sessionToken: app.popup.token });
+      await settle();
+
+      const first = element('button', 'first');
+      app.floating.prepend(first);
+      app.attachList();
+      await settle();
+
+      expect(document.activeElement).toBe(first);
+    });
+
+    it('port: a tab stop written inside the popup while the focus waits for the list moves no focus in before the list attaches', async () => {
+      const app = listPopup();
+      app.surface.focus();
+      attachManager(app.floating, { modal: true, initialFocusAwaitsList: true, sessionToken: app.popup.token });
+      await settle();
+
+      app.items[1]!.setAttribute('tabindex', '0');
+      await settle();
+      expect(document.activeElement).toBe(app.surface);
+
+      app.attachList();
+      await settle();
+      expect(app.floating.contains(document.activeElement)).toBe(true);
+    });
+
     it('port: an initial focus whose list never attaches runs once the wait\'s bound passes', async () => {
       vi.useFakeTimers();
       try {
@@ -3580,7 +3646,11 @@ describe('FloatingFocusManager', () => {
         await vi.advanceTimersByTimeAsync(100);
         expect(document.activeElement).toBe(app.surface);
 
-        await vi.advanceTimersByTimeAsync(5_000);
+        // The bound counts from the held frame, after the attach's microtask and frame.
+        await vi.advanceTimersByTimeAsync(4_890);
+        expect(document.activeElement).toBe(app.surface);
+
+        await vi.advanceTimersByTimeAsync(210);
         expect(document.activeElement).toBe(app.floating);
       } finally {
         vi.useRealTimers();

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Iodine.Headless.Interop;
 
 // ADR 04 Amendments 2026-10-27 (the `popup` row, chosen by the user 2026-10-27); design point 5 of M4 track 5 (one role
@@ -91,6 +93,25 @@ internal sealed record PopupTriggerOptions
     /// <summary>Gets the popup's id, whose parent is the positioner the guards' destinations skip.</summary>
     /// <value>The id, or <see langword="null"/>.</value>
     public string? PopupId { get; init; }
+
+    // ADR 04 Amendments 2026-12-03.
+    /// <summary>Gets how many guard closes C# has answered, canceled or not.</summary>
+    /// <value>
+    /// The count; the default is 0, not sent. The module releases the session's close it claimed for its guard closes when
+    /// it reaches the number of guard closes the module sent, unless <see cref="AnsweredClose"/> is <see langword="true"/>.
+    /// </value>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int Answered { get; init; }
+
+    // ADR 04 Amendments 2026-12-03 (the final review).
+    /// <summary>Gets a value indicating whether the guard close C# answered last closed the popup.</summary>
+    /// <value>
+    /// <see langword="true"/> when it committed the close; otherwise, <see langword="false"/> (canceled, failed, or no close
+    /// yet), and then not sent. When <see langword="true"/>, the module keeps the session's close claimed until the session's
+    /// relay brings the closed state, whatever the order of the answer and the closing render.
+    /// </value>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AnsweredClose { get; init; }
 }
 
 // POP-KEY-12, DLG-KEY-09.

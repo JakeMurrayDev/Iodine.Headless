@@ -51,6 +51,10 @@ internal abstract class MenuRootContext
     /// <summary>Gets the filter of a filterable menu, or <see langword="null"/> for a plain menu.</summary>
     public MenuFilterRootContext? Filter { get; internal set; }
 
+    // ADR 04 Amendments 2026-12-03: the popup's transitions handle stamps its completions with it.
+    /// <summary>Gets the number of times the popup's effective open state has changed.</summary>
+    public abstract int OpenRevision { get; }
+
     /// <summary>Gets the registered submenus, for the tree's closes.</summary>
     internal IReadOnlyList<MenuRootContext> ChildMenus => Children;
 
@@ -328,6 +332,9 @@ internal sealed class MenuRootContext<TPayload> : MenuRootContext
 
     /// <summary>Gets or sets the delegate that routes an exception of a cascaded request to the root.</summary>
     public Func<Exception, Task>? DispatchException { get; set; }
+
+    /// <inheritdoc />
+    public override int OpenRevision => store.OpenRevision;
 
     /// <inheritdoc />
     internal override MenuParent PositionParent => store.PositionParent;

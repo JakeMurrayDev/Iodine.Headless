@@ -26,6 +26,7 @@
     - `container=shadow`: the portal renders nothing until a page script attaches an open shadow root to
       `[data-shadow-host]` after the first render and hands it to C# (Base UI's `container: shadowRoot`).
     - `count=true`: a consumer `onkeydown` on the popup counts its calls in `data-popup-keydowns` (issue 251);
+      `consumerOpen=true`: the popup carries a consumer `data-open` (the review of 2026-12-03);
       `keyless=true`: the page has no other C# key handler: the root is controlled, a plain button `open-plain` (a click
       handler only) opens it in place of the trigger, and the controls below carry no key handler.
     `data-positioner-attaches` counts the mounted Positioners whose handles attached, one per open of a popup that unmounts
@@ -193,7 +194,7 @@
     // `count=true`: the popup carries a consumer keydown handler that counts its calls.
     private Dictionary<string, object>? PopupAttributes => count
         ? new() { ["onkeydown"] = EventCallback.Factory.Create<KeyboardEventArgs>(this, () => popupKeyDowns++) }
-        : null;
+        : QueryFlag("consumerOpen") == true ? new() { ["data-open"] = string.Empty } : null;
 
     // A controlled root receives Open only when the query names it, so an uncontrolled root never sees the parameter.
     private Dictionary<string, object> RootAttributes => controlled ? new() { ["Open"] = open } : [];

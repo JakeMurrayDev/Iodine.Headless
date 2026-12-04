@@ -1,5 +1,5 @@
 import { type Locator } from '@playwright/test';
-import { test, expect, fixtureUrl, gotoFixture, type Page, type RenderMode } from './helpers';
+import { test, expect, fixtureUrl, gotoFixture, holdCircuit, type Page, type RenderMode } from './helpers';
 
 // The [L4] rows of docs/components/checkbox.md that render neither Field, Form nor CheckboxGroup, and the L4 clauses of
 // its L2 rows, on CheckboxRoot over the `button` module's hidden-input bridge and the `dom` primitive's `checked` and
@@ -666,6 +666,25 @@ test.describe('<Checkbox.Root />', () => {
       });
     });
 
+    // CHK-FRM-11 (ADR 05 Amendments 2026-12-03): Base UI validates the toggle's change in the click and commits in the blur,
+    // so the commit's verdict stands. The port validates the change after the render that shows it, a round trip after the
+    // click on Server, so a blur inside that round trip committed first and the late change's revalidate pass cleared the
+    // commit's error; on WebAssembly the two waited on one refresh and resumed newest first (audit F11).
+    test('port: a toggle and a blur right after it keep the blur commit\'s error', async ({ page, mode }) => {
+      const fixture = await gotoCheckboxes(page, mode, 'checkbox-field');
+      const { container, root } = checkboxCase(fixture, 'on-blur');
+      await root.focus();
+
+      await container.evaluate((element) => {
+        element.querySelector<HTMLElement>('[data-checkbox]')!.click();
+        element.querySelector<HTMLElement>('[data-after]')!.focus();
+      });
+
+      await expect(root).toHaveAttribute('aria-checked', 'true');
+      await expect(root).toHaveAttribute('aria-invalid', 'true');
+      await expect(container.locator('[data-error]')).toHaveText('checked');
+    });
+
     test.describe('Field.Label', () => {
       test('when label and checkbox are siblings', async ({ page, mode }) => {
         const fixture = await gotoCheckboxes(page, mode, 'checkbox-field');
@@ -1039,6 +1058,49 @@ test.describe('<Checkbox.Indicator />', () => {
     return container.evaluate((node) => (node as unknown as { indicatorRecords: IndicatorRecord[] }).indicatorRecords);
   }
 
+  // The final review of 2026-12-03 (ADR 04 Amendments 2026-12-03): an indicator builds its `transitions` options before its
+  // first attach awaits the module's import, so a box toggled during the import is attached with the count of its first
+  // options while the page shows a later state. The handle took the page's state as C#'s state at that count, every later
+  // count named the opposite state, and the indicator's exit report was dropped for good: it never left. The module's
+  // script is held until the box was unchecked, checked and unchecked again.
+  test('port: an indicator toggled while its module loads leaves once unchecked', async ({ page, mode }) => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(/\/_content\/Iodine\.Headless\/js\/transitions(\.[a-z0-9]+)?\.js$/, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto(fixtureUrl(mode, 'checkbox-indicator'), { waitUntil: 'commit' });
+    await page.locator('html[data-iodine-started]').waitFor({ state: 'attached' });
+    await page.locator('[data-fixture="checkbox-indicator"][data-interactive="true"]').first().waitFor({ state: 'attached' });
+    const fixture = page.locator('[data-fixture="checkbox-indicator"]');
+    const { root, toggle, indicator } = checkboxCase(fixture, 'none');
+    await expect(indicator).toHaveCount(1);
+
+    for (let press = 0; press < 3; press++) {
+      await toggle.click();
+      await settle(fixture);
+    }
+    await expect(root).toHaveAttribute('data-unchecked', '');
+    release();
+
+    await expect(indicator).toHaveCount(0);
+  });
+
+  // The review of 2026-12-03 (ADR 04 Amendments 2026-12-03): the `transitions` module read the indicator's open state from
+  // `[data-checked]`, which a consumer's `data-checked` overrides (RND-DOM-10): the unchecked indicator read as checked and
+  // never left. The module reads a marker only the part writes.
+  test('port: an indicator whose consumer passes data-checked leaves once unchecked', async ({ page, mode }) => {
+    const fixture = await gotoCheckboxes(page, mode, 'checkbox-indicator');
+    const { root, toggle, indicator } = checkboxCase(fixture, 'consumer-attribute');
+    await expect(indicator).toHaveCount(1);
+
+    await toggle.click();
+
+    await expect(root).toHaveAttribute('data-unchecked', '');
+    await expect(indicator).toHaveCount(0);
+  });
+
   test('should not render indicator by default', async ({ page, mode }) => {
     const fixture = await gotoCheckboxes(page, mode, 'checkbox-indicator', { animations: true });
 
@@ -1237,6 +1299,34 @@ test.describe('<Checkbox.Indicator />', () => {
       await expect(root).not.toHaveAttribute('aria-invalid');
       await container.locator('[data-submit]').click();
       await expect(container).toHaveAttribute('data-submits', '1');
+    });
+
+    // FFI-FRM-04 (the second review of ADR 05 Amendments 2026-12-03, item A): the box's blur (the submit button's press) ran
+    // the reaction its toggle's after-render owed, and the box then read as current while the render that re-registers its
+    // value was unacknowledged, so the submission skipped its read and validated the unchecked box. The circuit's messages
+    // to the page are held from the toggle's render until the page asks for the submission.
+    // Server-only: on WebAssembly C# renders before the next event, so the title passes there on the base as well.
+    test('port: a box its validator asks for, checked and submitted inside one round trip, submits its form', { tag: '@coverage' }, async ({ page, mode }) => {
+      const hold = await holdCircuit(page, {
+        from: (text) => text.includes('RenderBatch'),
+        until: (text) => text.includes('OnSubmitRequest'),
+      });
+      const fixture = await gotoCheckboxes(page, mode, 'checkbox-base-ui-form');
+      const { container, root } = checkboxCase(fixture, 'validated');
+
+      hold.arm();
+      await root.click();
+      if (mode === 'server') {
+        await hold.opened();
+      }
+      await container.locator('[data-submit]').click();
+      if (mode === 'server') {
+        await hold.released();
+      }
+
+      await expect(container).toHaveAttribute('data-submits', '1');
+      await expect(root).toHaveAttribute('data-checked', '');
+      await expect(root).not.toHaveAttribute('aria-invalid');
     });
   });
 });

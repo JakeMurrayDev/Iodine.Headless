@@ -13,6 +13,8 @@
       SubmitOnItemClick, the List's test id `listbox`;
     - `on-submit`: a Form around a Field whose `validate` returns "error" for `one`, over a required root with the items one
       (Option 1) and two (Option 2), and a submit button;
+    - `on-blur-typed` (2026-12-03, ADR 05 Amendments 2026-12-03): the `on-submit` Field in onBlur mode over a root that is not
+      required, with a button `outside` after it;
     - `no-form`: a root with DefaultOpen and SubmitOnItemClick over apple, in no form;
     - `no-request-submit`: the same in a form labelled `search` (the page removes its `requestSubmit`);
     - `popup-validate`: a Field validating on blur around a root with DefaultOpen and DefaultValue `query`, a Trigger, and the
@@ -73,6 +75,26 @@
                     </AutocompleteRoot>
                 </FieldRoot>
                 <button type="submit">submit</button>
+            </Form>
+            break;
+        case "on-blur-typed":
+            <Form @ref="form">
+                <FieldRoot Validate="Validate" ValidationMode="ValidationMode.OnBlur">
+                    <AutocompleteRoot TValue="string" @ref="root">
+                        <AutocompleteInput @ref="input" data-testid="input" />
+                        <AutocompletePortal>
+                            <AutocompletePositioner>
+                                <AutocompletePopup>
+                                    <AutocompleteList TValue="string">
+                                        <AutocompleteItem TValue="string" Value="@("one")">Option 1</AutocompleteItem>
+                                        <AutocompleteItem TValue="string" Value="@("two")">Option 2</AutocompleteItem>
+                                    </AutocompleteList>
+                                </AutocompletePopup>
+                            </AutocompletePositioner>
+                        </AutocompletePortal>
+                    </AutocompleteRoot>
+                </FieldRoot>
+                <button type="button" data-testid="outside">Outside</button>
             </Form>
             break;
         case "no-form":

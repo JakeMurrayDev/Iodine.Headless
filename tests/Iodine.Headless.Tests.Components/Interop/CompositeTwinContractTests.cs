@@ -393,6 +393,25 @@ public sealed class CompositeTwinContractTests
         Assert.Equal(1, Assert.Single(matches).Index);
     }
 
+    // ADR 04 Amendments 2026-12-03 (the last review of the field-refresh-order branch, item 5): the moves a list committed
+    // while its registry was stale reach C# in one report, their array, and each is raised in order, as Base UI calls
+    // onItemHighlighted on every keyboard move.
+    [Fact(DisplayName = "port: a list's highlight report of several moves raises each, in order")]
+    [Trait("Requirement", "CMP-EVT-04")]
+    [Trait("Requirement", "CMB-EVT-05")]
+    public void A_lists_highlight_report_of_several_moves_raises_each_in_order()
+    {
+        using BunitContext context = new();
+        CompositeTwin twin = new(context.JSInterop.JSRuntime);
+        List<CompositeListHighlight> highlights = [];
+        twin.ListHighlightChanged += highlights.Add;
+
+        twin.OnListHighlight($$"""[{"index":5,"itemId":null,"event":{{KeydownJson}},"revision":1,"act":7},{"index":6,"itemId":"base-ui-9","event":{{KeydownJson}},"revision":1,"act":8}]""");
+
+        Assert.Equal([(5, (string?)null, 7), (6, "base-ui-9", 8)], highlights.Select(highlight => (highlight.Index ?? -1, highlight.ItemId, highlight.Act)));
+        Assert.All(highlights, highlight => Assert.Equal("keydown", highlight.Event?.Type));
+    }
+
     // Design point 9 (a) of M5 track 6 (settled by the orchestrator 2026-11-04; ADR 04 Amendments 2026-11-04): the highlight
     // report's label, absent when no item is highlighted or the item has none.
     [Fact(DisplayName = "port: the highlight report's label is read by its module name, and an absent one is null")]

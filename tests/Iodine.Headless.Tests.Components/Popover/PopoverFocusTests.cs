@@ -161,6 +161,73 @@ public sealed class PopoverFocusTests : IDisposable
         Assert.Equal("false", cut.Find("[data-testid=\"trigger-1\"]").GetAttribute("aria-expanded"));
     }
 
+    // The review of 2026-12-03 (ADR 04 Amendments 2026-12-03): the guard's close claims the session's close in the browser,
+    // so the trigger answers it, canceled or not, as the focus manager answers its own focus-out close.
+    [Fact(DisplayName = "port: a focused trigger guard's close is answered in the trigger's popup options, canceled or not")]
+    [Trait("Requirement", "POP-FOC-04")]
+    [Trait("Requirement", "FLT-FOC-06")]
+    public async Task A_focused_trigger_guards_close_is_answered()
+    {
+        IRenderedComponent<PopupTestHost> cut = Render(new PopoverSpec
+        {
+            OnOpenChange = EventCallback.Factory.Create<ValueChangeEventArgs<bool>>(this, args =>
+            {
+                if (!args.Value)
+                {
+                    args.Details.Cancel();
+                }
+            }),
+        });
+        await test.PressAsync(cut, "trigger-1", open: true);
+        PopupTwin twin = test.PopupTwinOf("trigger");
+
+        await cut.InvokeAsync(() => twin.OnGuardFocus("""{"guard":"before","event":{"kind":"FocusEvent","type":"focusin"}}"""));
+
+        Assert.Equal("true", cut.Find("[data-testid=\"trigger-1\"]").GetAttribute("aria-expanded"));
+        Assert.Contains("\"answered\":1", test.LastPopupOptions("trigger") ?? string.Empty, StringComparison.Ordinal);
+    }
+
+    // The final review: the answer carries the outcome, so the module keeps the claim for the session's relay of a committed
+    // close, whatever the order of the answer and the closing render.
+    [Fact(DisplayName = "port: a focused trigger guard's committed close is answered with its outcome in the trigger's popup options")]
+    [Trait("Requirement", "POP-FOC-04")]
+    [Trait("Requirement", "FLT-FOC-06")]
+    public async Task A_committed_trigger_guard_close_is_answered_with_its_outcome()
+    {
+        IRenderedComponent<PopupTestHost> cut = Render(new PopoverSpec());
+        await test.PressAsync(cut, "trigger-1", open: true);
+        PopupTwin twin = test.PopupTwinOf("trigger");
+
+        await cut.InvokeAsync(() => twin.OnGuardFocus("""{"guard":"before","event":{"kind":"FocusEvent","type":"focusin"}}"""));
+
+        Assert.Equal("false", cut.Find("[data-testid=\"trigger-1\"]").GetAttribute("aria-expanded"));
+        string options = test.LastPopupOptions("trigger") ?? string.Empty;
+        Assert.Contains("\"answered\":1", options, StringComparison.Ordinal);
+        Assert.Contains("\"answeredClose\":true", options, StringComparison.Ordinal);
+    }
+
+    // The final review of 2026-12-03, item 5: a trigger that no longer renders its element when a guard close it attached is
+    // answered (the consumer turned the part off while the guard's focus was on its way) still sends the answer to the role,
+    // so the role releases the session close it claimed for that close.
+    [Fact(DisplayName = "port: a trigger guard's close is answered to the attached role when the trigger no longer renders its element")]
+    [Trait("Requirement", "POP-FOC-04")]
+    [Trait("Requirement", "FLT-FOC-06")]
+    public async Task A_trigger_guard_close_is_answered_when_the_trigger_no_longer_renders_its_element()
+    {
+        PopoverSpec spec = new();
+        IRenderedComponent<PopupTestHost> cut = test.Render((builder, _) => PopoverTree.Build(builder, spec));
+        await test.PressAsync(cut, "trigger-1", open: true);
+        PopupTwin twin = test.PopupTwinOf("trigger");
+
+        spec = spec with { TriggerEnabled = false };
+        await cut.Instance.SetAsync("trigger-enabled", false);
+        Assert.Empty(cut.FindAll("[data-testid=\"trigger-1\"]"));
+
+        await cut.InvokeAsync(() => twin.OnGuardFocus("""{"guard":"before","event":{"kind":"FocusEvent","type":"focusin"}}"""));
+
+        Assert.Contains("\"answered\":1", test.LastPopupOptions("trigger") ?? string.Empty, StringComparison.Ordinal);
+    }
+
     private JsonElement Options() => JsonDocument.Parse(test.LastFocusOptions() ?? "{}").RootElement;
 
     private IRenderedComponent<PopupTestHost> Render(PopoverSpec spec) => test.Render((builder, _) => PopoverTree.Build(builder, spec));

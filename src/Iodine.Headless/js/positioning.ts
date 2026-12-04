@@ -44,7 +44,7 @@ import {
   type Strategy,
   type VirtualElement,
 } from './floating-ui';
-import { isElement, ownerDocument, ownerWindow, styleWriter, type StyleLayer } from './dom';
+import { isElement, ownerDocument, ownerWindow, styleWriter, type StyleLayer, PART_OPEN_SELECTOR } from './dom';
 import {
   acquireSession,
   findLineIndex,
@@ -868,7 +868,7 @@ export function attach(
   let arrowLayer: StyleLayer | null = null;
   let arrowDeclarations: Declarations = new Map();
 
-  let open = element.matches(options.openSelector || '[data-open]');
+  let open = element.matches(options.openSelector || PART_OPEN_SELECTOR);
   let alignedActive = false;
   let onAlignedPass: (() => void) | undefined;
   let mounted = !element.hidden;
@@ -1401,7 +1401,7 @@ export function attach(
   };
 
   const observe = () => {
-    const selector = options.openSelector || '[data-open]';
+    const selector = options.openSelector || PART_OPEN_SELECTOR;
     if (selector === observedSelector) {
       return;
     }

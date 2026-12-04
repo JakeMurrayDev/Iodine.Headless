@@ -124,6 +124,9 @@ public sealed class FieldError : PartBase<FieldErrorState>
     private TransitionsOptions? sentOptions;
     private bool disposed;
 
+    // ADR 04 Amendments 2026-12-03: how many times the rendered state changed.
+    private int openRevision;
+
     /// <summary>Initializes a new instance of the <see cref="FieldError"/> class.</summary>
     public FieldError()
     {
@@ -334,12 +337,14 @@ public sealed class FieldError : PartBase<FieldErrorState>
             // FLD-ANI-05: a message rendered in the part's first render mounts without 'starting'.
             evaluated = true;
             rendered = nextRendered;
+            openRevision = OpenRevisions.Next(openRevision, rendered);
             (mounted, transitionStatus) = TransitionStatusRules.Initial(rendered, enableIdleState: false, animateInitialOpen: false);
             changed = true;
         }
         else if (nextRendered != rendered)
         {
             rendered = nextRendered;
+            openRevision = OpenRevisions.Next(openRevision, rendered);
             ApplyOpenState();
             changed = true;
         }
@@ -447,7 +452,9 @@ public sealed class FieldError : PartBase<FieldErrorState>
 
         if (transitionsHandle is not null)
         {
-            if (sentOptions!.Open != rendered)
+            // ADR 04 Amendments 2026-12-03 (the review of the same day): an input the options carry takes the count with them, so a
+            // close and a reopen between two after-renders (Server) do not leave the module on an older count.
+            if (sentOptions!.Open != rendered || sentOptions.OpenRevision != openRevision)
             {
                 sentOptions = NewOptions();
                 await transitionsHandle.UpdateAsync(sentOptions);
@@ -461,6 +468,7 @@ public sealed class FieldError : PartBase<FieldErrorState>
             transitionsTwin = new TransitionsTwin(JSRuntime);
             transitionsTwin.StatusChanged += onTransitionStatus;
             transitionsTwin.TransitionCompleted += onTransitionCompleted;
+            transitionsTwin.OpenRevision = () => openRevision;
         }
 
         sentOptions = NewOptions();
@@ -475,6 +483,7 @@ public sealed class FieldError : PartBase<FieldErrorState>
         Open = rendered,
         Mounted = mounted,
         Status = renderedTransition,
+        OpenRevision = openRevision,
     };
 
     private void RenderContent(RenderTreeBuilder builder)

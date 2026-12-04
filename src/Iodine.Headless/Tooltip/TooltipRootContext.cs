@@ -123,6 +123,10 @@ internal abstract class TooltipStoreView : IDisposable
     /// <summary>Gets a value indicating whether the current close keeps the popup mounted until the unmount action runs.</summary>
     public abstract bool PreventUnmountingOnClose { get; }
 
+    // ADR 04 Amendments 2026-12-03: the popup's transitions handle stamps its completions with it.
+    /// <summary>Gets the number of times the popup's effective open state has changed.</summary>
+    public abstract int OpenRevision { get; }
+
     /// <inheritdoc />
     public abstract void Dispose();
 
@@ -274,6 +278,9 @@ internal sealed class TooltipRootContext<TPayload>(TooltipStore<TPayload> store)
 
         /// <inheritdoc />
         public override bool PreventUnmountingOnClose => store.Popup.PreventUnmountingOnClose;
+
+        /// <inheritdoc />
+        public override int OpenRevision => store.OpenRevision;
 
         /// <inheritdoc />
         public override void Dispose()

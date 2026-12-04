@@ -25,7 +25,7 @@ namespace Iodine.Headless;
 /// <summary>The behavior of a menu popup: focus, transitions, its list handle and its labels.</summary>
 internal sealed class MenuPopupBehavior : IAsyncDisposable
 {
-    private const string OpenSelector = "[data-open]";
+    private const string OpenSelector = TransitionsOpenMarker.DataOpenSelector;
     private const string StartingStyle = "transition: none";
 
     private static readonly PopupOptions s_freeKeys = new() { Popup = new PopupElementOptions { StopCompositeKeys = false } };
@@ -480,6 +480,7 @@ internal sealed class MenuPopupBehavior : IAsyncDisposable
             || (kind == MenuParentKind.Menubar && openChangeReason!.Value != EventReason.OutsidePress);
         return new FocusManagerInputs
         {
+            OpenSelector = TransitionsOpenMarker.DataOpenSelector,
             Open = open!.Value,
             Modal = kind == MenuParentKind.ContextMenu,
             Disabled = !mounted!.Value,
@@ -543,6 +544,8 @@ internal sealed class MenuPopupBehavior : IAsyncDisposable
             transitions.StatusChanged += change => root?.MirrorStatus(change.Status);
             // The sweep of 2026-12-02: an OnOpenChangeComplete that fails reaches the part (ADR 05 Amendments 2026-12-02).
             transitions.TransitionCompleted += opened => ConsumerTasks.Observe(invokeAsync, () => root!.CompleteTransitionAsync(opened), dispatchException);
+            // ADR 04 Amendments 2026-12-03: a completion of an open state the popup has left is dropped.
+            transitions.OpenRevision = () => root!.OpenRevision;
         }
 
         if (transitionsHandle is null)
@@ -568,6 +571,7 @@ internal sealed class MenuPopupBehavior : IAsyncDisposable
         OpenSelector = OpenSelector,
         UnmountRequests = unmountRequests!.Value,
         RetainExit = retainExit!.Value,
+        OpenRevision = root!.OpenRevision,
         DisableTransitionWhileStarting = true,
         Style = consumerStyle ?? string.Empty,
     };

@@ -12,7 +12,7 @@ namespace Iodine.Headless.Tests.Components;
 public sealed class CheckboxIndicatorTests : IDisposable
 {
     private const string IndicatorSelector = "[data-testid=indicator]";
-    private const string OpenSelector = "[data-checked], [data-indeterminate]";
+    private const string OpenSelector = "[data-checked]:not([data-iodine-overridden]), [data-indeterminate]:not([data-iodine-overridden]), [data-iodine-open]";
 
     private readonly CheckboxTestContext test = new();
 
@@ -52,7 +52,7 @@ public sealed class CheckboxIndicatorTests : IDisposable
         IElement indicator = cut.Find(IndicatorSelector);
         Assert.False(indicator.HasAttribute("data-starting-style"));
         Assert.Equal(
-            $$"""{"open":true,"mounted":true,"enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false,"openSelector":"{{OpenSelector}}"}""",
+            $$"""{"open":true,"mounted":true,"enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false,"openSelector":"{{OpenSelector}}","openRevision":1}""",
             Assert.Single(test.TransitionsAttaches));
     }
 
@@ -117,7 +117,7 @@ public sealed class CheckboxIndicatorTests : IDisposable
 
         Assert.Equal(string.Empty, cut.Find(IndicatorSelector).GetAttribute("data-starting-style"));
         Assert.Equal(
-            $$"""{"open":true,"mounted":true,"status":"starting","enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false,"openSelector":"{{OpenSelector}}"}""",
+            $$"""{"open":true,"mounted":true,"status":"starting","enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false,"openSelector":"{{OpenSelector}}","openRevision":1}""",
             Assert.Single(test.TransitionsAttaches));
         Assert.Equal(TransitionStatus.Starting, statuses[^1]);
 
@@ -167,6 +167,28 @@ public sealed class CheckboxIndicatorTests : IDisposable
         Assert.False(indicator.HasAttribute("data-starting-style"));
         Assert.Single(test.TransitionsAttaches);
         Assert.Empty(test.TransitionsHandle.Invocations["dispose"]);
+    }
+
+    // The pre-release audit's popup F3, every consumer of the transitions module's completion (ADR 04 Amendments
+    // 2026-12-03): on Server the first exit's end can reach C# after C# applied a second open change and a third, whose
+    // batches the page had not applied when it reported. The revisions are the part's count of open changes: the module
+    // stamps the last count it received plus the changes it applied since.
+    [Fact(DisplayName = "port: an exit completion that a check and a second uncheck overtook leaves the indicator until the second exit ends")]
+    [Trait("Requirement", "CHK-ANI-04")]
+    [Trait("Requirement", "TRN-ANI-18")]
+    public async Task Port_an_exit_completion_that_a_check_and_a_second_uncheck_overtook_leaves_the_indicator()
+    {
+        IRenderedComponent<CheckboxRoot> cut = RenderRoot(@checked: true);
+        await test.ToggleAsync(cut, false);
+        await test.ToggleAsync(cut, true);
+        await test.ToggleAsync(cut, false);
+
+        // The first uncheck's end: attached at count 1, the open state it was first shown in, one change applied since.
+        await cut.InvokeAsync(() => test.TransitionsTwin().OnTransitionComplete("""{"open":false,"revision":2}"""));
+        Assert.Single(cut.FindAll(IndicatorSelector));
+
+        await cut.InvokeAsync(() => test.TransitionsTwin().OnTransitionComplete("""{"open":false,"revision":4}"""));
+        Assert.Empty(cut.FindAll(IndicatorSelector));
     }
 
     [Fact(DisplayName = "port: a kept indicator is never removed, and its exit still reports the ending status")]

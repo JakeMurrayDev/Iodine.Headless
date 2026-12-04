@@ -315,11 +315,13 @@
             break;
 
         case "hidden-popup-input":
+            @* The default-open popup's focus manager is one of the handles `data-attached` waits for: Base UI's `render` returns
+               with the popup's effects attached (its focus-out listeners), and the title's focus move must meet them. *@
             <ComboboxRoot TValue="string" @ref="root" DefaultOpen="true">
                 <ComboboxTrigger @ref="trigger" data-testid="trigger">Open</ComboboxTrigger>
                 <ComboboxPortal>
                     <ComboboxPositioner style="position: relative; z-index: 1">
-                        <ComboboxPopup>
+                        <ComboboxPopup @ref="popup">
                             <ComboboxInput @ref="input" />
                         </ComboboxPopup>
                     </ComboboxPositioner>
@@ -369,6 +371,7 @@
     private DialogRoot<NoPayload>? dialog;
     private DialogTrigger<NoPayload>? dialogTrigger;
     private ToolbarRoot? toolbar;
+    private ComboboxPopup? popup;
     private string[] formItems = [];
     private bool deferredOpen = true;
     private bool dialogOpen;
@@ -382,7 +385,7 @@
     protected override IEnumerable<Task> Attachments =>
         [root?.SessionAttached ?? Task.CompletedTask, input?.TwinAttached ?? Task.CompletedTask, languageRoot?.SessionAttached ?? Task.CompletedTask, form?.TwinAttached ?? Task.CompletedTask,
          countryRoot?.SessionAttached ?? Task.CompletedTask, trigger?.TwinAttached ?? Task.CompletedTask, dialog?.SessionAttached ?? Task.CompletedTask,
-         dialogTrigger?.TwinAttached ?? Task.CompletedTask, toolbar?.TwinAttached ?? Task.CompletedTask];
+         dialogTrigger?.TwinAttached ?? Task.CompletedTask, toolbar?.TwinAttached ?? Task.CompletedTask, popup?.TwinAttached ?? Task.CompletedTask];
 
     // Base UI's static toggles (`setProps`), pressed without moving focus (a Shift keydown on a control).
     private RenderFragment Toggles => @<div>

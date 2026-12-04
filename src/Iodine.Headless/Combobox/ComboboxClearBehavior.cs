@@ -15,7 +15,7 @@ namespace Iodine.Headless;
 /// <summary>The behavior of a combobox-family clear button: its visibility, its transitions and its clear request.</summary>
 internal sealed class ComboboxClearBehavior : IAsyncDisposable
 {
-    private const string OpenSelector = "[data-visible]";
+    private const string OpenSelector = TransitionsOpenMarker.DataVisibleSelector;
 
     private readonly ComboboxPartServices services;
 
@@ -60,6 +60,9 @@ internal sealed class ComboboxClearBehavior : IAsyncDisposable
     private bool initialized;
 
     private bool disposed;
+
+    // ADR 04 Amendments 2026-12-03: how many times the visibility changed.
+    private int openRevision;
 
     /// <summary>Initializes a new instance of the <see cref="ComboboxClearBehavior"/> class.</summary>
     /// <param name="services">The part's services.</param>
@@ -173,6 +176,7 @@ internal sealed class ComboboxClearBehavior : IAsyncDisposable
         {
             initialized = true;
             visible = next;
+            openRevision = OpenRevisions.Next(openRevision, next);
             (mounted, status) = TransitionStatusRules.Initial(next, enableIdleState: false, animateInitialOpen: false);
             return;
         }
@@ -180,6 +184,7 @@ internal sealed class ComboboxClearBehavior : IAsyncDisposable
         if (next != visible)
         {
             visible = next;
+            openRevision = OpenRevisions.Next(openRevision, next);
             ApplyVisibility();
         }
     }
@@ -286,7 +291,7 @@ internal sealed class ComboboxClearBehavior : IAsyncDisposable
             // With OpenSelector the module reads the visibility from the applied batch; only KeepMounted is sent again.
             if (sentTransitions!.KeepMounted != keepMounted)
             {
-                sentTransitions = sentTransitions with { KeepMounted = keepMounted };
+                sentTransitions = sentTransitions with { KeepMounted = keepMounted, OpenRevision = openRevision };
                 await transitionsHandle.UpdateAsync(sentTransitions);
             }
 
@@ -298,6 +303,7 @@ internal sealed class ComboboxClearBehavior : IAsyncDisposable
             transitions = new TransitionsTwin(services.JSRuntime);
             transitions.StatusChanged += onStatus;
             transitions.TransitionCompleted += onCompleted;
+            transitions.OpenRevision = () => openRevision;
         }
 
         // Mounted and Status are what the element was rendered with, read on attach only.
@@ -308,6 +314,7 @@ internal sealed class ComboboxClearBehavior : IAsyncDisposable
             Status = renderedStatus,
             KeepMounted = keepMounted,
             OpenSelector = OpenSelector,
+            OpenRevision = openRevision,
         };
         transitionsHandle = await transitions.AttachAsync(target, sentTransitions);
         attached.TrySetResult();

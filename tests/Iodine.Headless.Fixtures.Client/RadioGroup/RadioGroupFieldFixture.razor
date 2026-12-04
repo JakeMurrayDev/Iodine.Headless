@@ -6,7 +6,8 @@
 @*
     The `radio-group-field` fixture (tests/browser/radio-group.spec.ts): RadioGroup.test.tsx's Field titles. The "[data-focused]
     without a blur event" pages, each a field with a group whose disabled state or radios a toggle changes; the onBlur page
-    with its validator's calls as data attributes; and the Field.Label pages, which a click on a label selects through.
+    with its validator's calls as data attributes; an onBlur page at `b` whose validator rejects `a` (`on-blur-change`); and
+    the Field.Label pages, which a click on a label selects through.
 *@
 <FixtureContainer Name="radio-group-field" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync">
     <button type="button" data-sync-button @onclick="() => Sync++">Sync</button>
@@ -89,6 +90,17 @@
         </div>
     </RadioCaseFrame>
 
+    <RadioCaseFrame Name="on-blur-change" Case="onBlurChange">
+        <FieldRoot data-field ValidationMode="ValidationMode.OnBlur" Validate="ErrorAtA">
+            <RadioGroup @ref="Group" TValue="string" DefaultValue="@("b")">
+                <RadioRoot @ref="Radio" Value="@("a")" data-radio data-value="a" />
+                <RadioRoot @ref="Radio" Value="@("b")" data-radio data-value="b" />
+                <RadioRoot @ref="Radio" Value="@("c")" data-radio data-value="c" />
+            </RadioGroup>
+            <FieldError data-error Match="ValidityFlag.CustomError" />
+        </FieldRoot>
+    </RadioCaseFrame>
+
     <RadioCaseFrame Name="labels-implicit" Case="labelsImplicit">
         <FieldRoot data-field Name="options">
             <RadioGroup @ref="Group" TValue="string" OnValueChange="labelsImplicit.Change">
@@ -134,6 +146,7 @@
     private readonly RadioCase toggleDisabled = new();
     private readonly RadioCase itemDisabled = new();
     private readonly RadioCase onBlur = new();
+    private readonly RadioCase onBlurChange = new();
     private readonly RadioCase labelsImplicit = new();
     private readonly RadioCase labelsExplicit = new();
     private readonly List<string> validated = [];
@@ -149,4 +162,7 @@
         StateHasChanged();
         return ValueTask.FromResult<FieldValidationResult?>((string?)args.Value == "a" ? "error" : null);
     }
+
+    private static ValueTask<FieldValidationResult?> ErrorAtA(FieldValidationArguments args) =>
+        ValueTask.FromResult<FieldValidationResult?>((string?)args.Value == "a" ? "a is taken" : null);
 }

@@ -79,7 +79,7 @@ public static class PopoverPopupCssVars
 /// <summary>Represents the container of a popover's content, Base UI's <c>Popover.Popup</c>, rendered as a <c>div</c>.</summary>
 public sealed class PopoverPopup : PartBase<PopoverPopupState>
 {
-    private const string OpenSelector = "[data-open]";
+    private const string OpenSelector = TransitionsOpenMarker.DataOpenSelector;
     private const string StartingStyle = "transition: none";
 
     private static readonly StateAttributesMapping<PopoverPopupState> s_mapping = PopupStateMapping.CreateOpen<PopoverPopupState>();
@@ -233,6 +233,9 @@ public sealed class PopoverPopup : PartBase<PopoverPopupState>
 
     /// <summary>Gets the popup's <c>popup</c> twin attachment, for the tests.</summary>
     internal PopupModuleAttachment Module => module!;
+
+    /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
 
     /// <inheritdoc />
     public override Task SetParametersAsync(ParameterView parameters)
@@ -460,6 +463,8 @@ public sealed class PopoverPopup : PartBase<PopoverPopupState>
             transitions.StatusChanged += change => RootContext?.MirrorStatus(change.Status);
             // The sweep of 2026-12-02: an OnOpenChangeComplete that fails reaches the part (ADR 05 Amendments 2026-12-02).
             transitions.TransitionCompleted += opened => InvokeObserved(() => RootContext!.CompleteTransitionAsync(opened));
+            // ADR 04 Amendments 2026-12-03: a completion of an open state the popup has left is dropped.
+            transitions.OpenRevision = () => RootContext!.OpenRevision;
         }
 
         if (transitionsHandle is null)
@@ -486,6 +491,7 @@ public sealed class PopoverPopup : PartBase<PopoverPopupState>
         OpenSelector = OpenSelector,
         UnmountRequests = unmountRequests!.Value,
         RetainExit = retainExit!.Value,
+        OpenRevision = RootContext!.OpenRevision,
 
         // TRN-DOM-05, POP-DOM-29 (ADR 04 Amendments 2026-10-28): the module writes transition: none on the starting frame
         // from the handover on, under the consumer's style, which it applies as its writer's consumer band.
@@ -553,6 +559,7 @@ public sealed class PopoverPopup : PartBase<PopoverPopupState>
         ElementReference? preGuard = trigger?.PreGuard;
         return new FocusManagerInputs
         {
+            OpenSelector = TransitionsOpenMarker.DataOpenSelector,
             Open = open!.Value,
             Modal = trapped,
             Disabled = !mounted!.Value || hoverOpened!.Value,

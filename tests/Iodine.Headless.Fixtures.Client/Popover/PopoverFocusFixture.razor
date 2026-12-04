@@ -14,7 +14,9 @@
     the open, is the reference; `value-ref`, initialFocus only, renders PopoverValueRefPopup, a parameterless consumer
     component that passes its `@ref` field of `inside-2` as the InitialFocus value, read before `inside-2` existed); with `popupInputs=true` it holds inputs `inside-1` and `inside-2`, then a close labeled
     "Close". The container records each call of a resolver as
-    `data-initial-focus-calls` and `data-final-focus-calls` (the interaction types, `unknown` for Base UI's `''`).
+    `data-initial-focus-calls` and `data-final-focus-calls` (the interaction types, `unknown` for Base UI's `''`). With
+    `keepMounted=true` the portal keeps the popup mounted, so its focus manager is attached before an open (FLT-FOC-06's
+    note of 2026-12-03).
 *@
 <FixtureContainer Name="popover-focus" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync"
                   data-open-changes="@OpenChanges" data-open-change-completes="@OpenChangeCompletes"
@@ -23,7 +25,7 @@
     <input data-testid="outside-before" aria-label="Outside before" />
     <PopoverRoot TPayload="NoPayload" @ref="root" OnOpenChange="RecordOpenChange" OnOpenChangeComplete="RecordOpenChangeComplete">
         <PopoverTrigger TPayload="NoPayload" @ref="trigger">Open</PopoverTrigger>
-        <PopoverPortal>
+        <PopoverPortal KeepMounted="@keepMounted">
             <PopoverPositioner>
                 @if (initialOption == "value-ref")
                 {
@@ -53,6 +55,7 @@
     private PopoverRoot<NoPayload>? root;
     private PopoverTrigger<NoPayload>? trigger;
     private bool popupInputs;
+    private bool keepMounted;
     private string? initialOption;
     private string? finalOption;
     private ElementReference inside2;
@@ -68,6 +71,7 @@
     protected override void OnInitialized()
     {
         popupInputs = QueryFlag("popupInputs") == true;
+        keepMounted = QueryFlag("keepMounted") == true;
         initialOption = Query("initialFocus");
         finalOption = Query("finalFocus");
         (initialFocus, initialResolver) = Prop(initialOption, () => inside2, lateRef: true, initialCalls, keyboardElse: null);

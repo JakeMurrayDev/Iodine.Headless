@@ -244,6 +244,9 @@ public sealed class TooltipPositioner : PartBase<TooltipPositionerState>
     internal Task TwinAttached => behavior?.TwinAttached ?? Task.CompletedTask;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
+
+    /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The positioner is placed outside a <see cref="TooltipRoot{TPayload}"/> or a <see cref="TooltipPortal"/>.</exception>
     protected override void OnInitialized()
     {

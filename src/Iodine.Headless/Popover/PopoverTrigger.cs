@@ -75,6 +75,8 @@ public sealed class PopoverTrigger<TPayload> : PartBase<PopoverTriggerState>, IP
     private InteractionsTriggerBehavior? interactions;
     private OptionInputs builtInputs;
     private PopupModuleAttachment? guards;
+    private int guardAnswered;
+    private bool guardAnsweredClose;
     private StoreSelectionHolder selections;
     private PopoverTriggerState state = new(false, false);
     private bool payloadSupplied;
@@ -245,17 +247,7 @@ public sealed class PopoverTrigger<TPayload> : PartBase<PopoverTriggerState>, IP
         await button!.AfterRenderAsync(Enabled, Element, Id, composite: false);
         await interactionsSync;
 
-        // Design point 5 of M4 track 5: the `popup` module's Trigger role listens on the guards, attached the first time
-        // they render and kept after, so a trigger that never owned the open popover costs nothing.
-        if (Element is { } element && (selections.HasFocusGuards || guards!.Attached.IsCompleted))
-        {
-            PopoverStore<TPayload> store = behavior.Store;
-            await guards!.SyncAsync(element, new PopupOptions
-            {
-                SessionToken = store.SessionToken,
-                Trigger = new PopupTriggerOptions { Guards = selections.HasFocusGuards, PopupId = ((IPopoverState)store.State).PopupId },
-            });
-        }
+        await SyncGuardsAsync();
     }
 
     /// <inheritdoc />
@@ -394,18 +386,60 @@ public sealed class PopoverTrigger<TPayload> : PartBase<PopoverTriggerState>, IP
         return store.RequestOpenAsync(request.Open, request.Details);
     }
 
+    // Design point 5 of M4 track 5: the `popup` module's Trigger role listens on the guards, attached the first time they
+    // render and kept after, so a trigger that never owned the open popover costs nothing.
+    private Task SyncGuardsAsync()
+    {
+        // A trigger with no element now still answers the role it attached (the final review of 2026-12-03); one that never
+        // attached it builds nothing.
+        ElementReference? element = Element;
+        if (guards is null || (!guards.Attached.IsCompleted && (element is null || !selections.HasFocusGuards)))
+        {
+            return Task.CompletedTask;
+        }
+
+        PopoverStore<TPayload> store = behavior.Store;
+        PopupOptions options = new()
+        {
+            SessionToken = store.SessionToken,
+            Trigger = new PopupTriggerOptions
+            {
+                Guards = selections.HasFocusGuards,
+                PopupId = ((IPopoverState)store.State).PopupId,
+                Answered = guardAnswered,
+                AnsweredClose = guardAnsweredClose,
+            },
+        };
+        return element is { } target ? guards.SyncAsync(target, options) : guards.UpdateAttachedAsync(options);
+    }
+
     // useTriggerFocusGuards.ts:42-49: a focused guard closes with `focus-out`, its event and the guard as the trigger (design
     // point 4's sub-point (i)); on WebAssembly this runs inside the `guard` decision, so the close commits before the module
     // moves focus.
     private void OnGuardFocused(string guard, EventSnapshot snapshot)
     {
         ElementReference? element = guard == "before" ? preGuard : focusTarget;
-        // The sweep of 2026-12-02: a failure of the close, the consumer's OnOpenChange among it, reaches the part.
-        InvokeObserved(() => behavior.Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut)
+        // The sweep of 2026-12-02: a failure of the close, the consumer's OnOpenChange among it, reaches the part. The review
+        // of 2026-12-03 (ADR 04 Amendments 2026-12-03): the close is answered after it ran, closed, canceled or failed, so the
+        // module releases the session close it claimed for it.
+        InvokeObserved(async () =>
         {
-            Event = snapshot,
-            Trigger = new EventTrigger(null, element),
-        }));
+            bool closed = false;
+            try
+            {
+                closed = await behavior.Store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.FocusOut)
+                {
+                    Event = snapshot,
+                    Trigger = new EventTrigger(null, element),
+                });
+            }
+            finally
+            {
+                guardAnswered++;
+                guardAnsweredClose = closed;
+                await SyncGuardsAsync();
+            }
+        });
     }
 
     // The inputs of the interactions handle's options (SyncInteractions).

@@ -34,13 +34,23 @@ import {
   styleWriter,
   type Dimensions,
   type StyleLayer,
+  isPartOpen,
+  OPEN_MARKER_ATTRIBUTES,
 } from './dom';
 import { eventInfo } from './event-info';
 import { getNextTabbable, getPreviousTabbable, getTabbableNearElement, isOutsideEvent, disableFocusInside, enableFocusInside } from './focus-manager';
 import { clearSessionOpenEvent, getNodeChildren, getSession } from './interactions';
 import { platform } from './platform';
 import { getPopupAnchoringStyles, type PhysicalSide } from './popup';
-import { createAnimationsWatcher, createFrameSlot, ENDING_STYLE, STARTING_STYLE, type AnimationsWatcher, type FrameSlot } from './transitions';
+import {
+  createAnimationsWatcher,
+  createCompletionRevision,
+  createFrameSlot,
+  ENDING_STYLE,
+  STARTING_STYLE,
+  type AnimationsWatcher,
+  type FrameSlot,
+} from './transitions';
 import {
   createTwinChannel,
   disposeOnLost,
@@ -143,6 +153,23 @@ export interface NavigationMenuOptions extends TwinOptions {
   // The Viewport's options.
   /** Whether the Viewport is inside a Positioner. */
   hasPositioner?: boolean;
+  /**
+   * C#'s count of the menu's open changes when the Viewport built its options, sent with the attach and with an options
+   * change only. The inline target's exit report carries it plus the open changes the Root's batches brought since, and C#
+   * drops one whose count is not its own (ADR 04 Amendments 2026-12-03).
+   */
+  openRevision?: number | null;
+}
+
+/** A part's handle: the twin handle, and for the Viewport the answer to an exit report C# dropped (ADR 04 Amendments 2026-12-03). */
+export interface NavigationMenuTwinHandle extends TwinHandle {
+  /**
+   * The Viewport's: takes C#'s count of the menu's open changes after C# dropped an exit report whose count was not its own,
+   * and reports the exit again under it, once, when no open change was applied since and the menu is still closed. Queued to
+   * a microtask: on WebAssembly C# answers inside the report it drops.
+   * @param revision C#'s current count of the menu's open changes.
+   */
+  resync?(revision: number): void;
 }
 
 /** What an activation reports. */
@@ -326,7 +353,7 @@ interface MenuState extends Menu {
 }
 
 function isOpen(menu: Menu): boolean {
-  return menu.root.hasAttribute('data-open');
+  return isPartOpen(menu.root);
 }
 
 function popupStatus(menu: Menu): string | undefined {
@@ -366,7 +393,7 @@ function findActiveContent(menu: Menu): HTMLElement | null {
     return null;
   }
   for (const child of container.children) {
-    if (isHTMLElement(child) && child.hasAttribute('data-open') && !child.hidden) {
+    if (isHTMLElement(child) && isPartOpen(child) && !child.hidden) {
       return child;
     }
   }
@@ -549,7 +576,7 @@ function getMenu(root: HTMLElement): MenuState {
     inertReported: false,
     answered: 0,
     passQueued: false,
-    lastOpen: root.hasAttribute('data-open'),
+    lastOpen: isPartOpen(root),
     lastStatus: undefined,
     lastPopup: null,
     lastPositioner: null,
@@ -587,7 +614,7 @@ function getMenu(root: HTMLElement): MenuState {
   };
 
   menu.rootObserver = new MutationObserver(() => menu.invalidate());
-  menu.rootObserver.observe(root, { attributes: true, attributeFilter: ['data-open'] });
+  menu.rootObserver.observe(root, { attributes: true, attributeFilter: ['data-open', ...OPEN_MARKER_ATTRIBUTES] });
   // Until the Viewport's handle attaches (a round trip or two after the open's render on Server), the menu routes the
   // Viewport's guards for the active Trigger, as that handle would: one document listener per menu (the audit's F11,
   // 2026-12-01), where each Trigger had its own.
@@ -702,7 +729,7 @@ function syncTargetObserver(menu: MenuState): void {
     return;
   }
   const observer = new MutationObserver(() => menu.invalidate());
-  observer.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-open', 'hidden'] });
+  observer.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-open', 'hidden', ...OPEN_MARKER_ATTRIBUTES] });
   menu.targetObserver = observer;
 }
 
@@ -1458,7 +1485,7 @@ function attachContent(element: HTMLElement, menu: MenuState): TwinHandle {
     }
   };
   const observer = new MutationObserver(write);
-  observer.observe(element, { attributes: true, attributeFilter: ['data-open', 'data-closed', 'hidden'] });
+  observer.observe(element, { attributes: true, attributeFilter: ['data-open', 'data-closed', 'hidden', ...OPEN_MARKER_ATTRIBUTES] });
   element.addEventListener('focusin', onFocusIn);
   element.addEventListener('focusout', onFocusOut);
   menu.followers.add(write);
@@ -1605,7 +1632,7 @@ function attachPopup(element: HTMLElement, menu: MenuState): TwinHandle {
     syncAnchoring();
     menu.invalidate();
   });
-  statusObserver.observe(element, { attributes: true, attributeFilter: [STARTING_STYLE, ENDING_STYLE, 'data-open', 'data-closed'] });
+  statusObserver.observe(element, { attributes: true, attributeFilter: [STARTING_STYLE, ENDING_STYLE, 'data-open', 'data-closed', ...OPEN_MARKER_ATTRIBUTES] });
   menu.popup = element;
   // NavigationMenuPopup.tsx:40-47: Base UI renders the styles in the commit that sets data-side. A follower, so the pass
   // the Positioner's attach queues writes them when the Popup attached first, rather than the Popup's next status change.
@@ -1638,7 +1665,7 @@ function attachPopup(element: HTMLElement, menu: MenuState): TwinHandle {
 }
 
 // NAV-DOM-34, KEY-10..12, FOC-07, ARIA-05: the Viewport's target, its guards and their routing, and its blur.
-function attachViewport(element: HTMLElement, initial: NavigationMenuOptions, menu: MenuState, channel: TwinChannel): TwinHandle {
+function attachViewport(element: HTMLElement, initial: NavigationMenuOptions, menu: MenuState, channel: TwinChannel): NavigationMenuTwinHandle {
   let options = initial;
   let disposed = false;
   // Found by position: with a Positioner the guards are the Viewport's siblings and the Viewport is the target; without
@@ -1692,12 +1719,18 @@ function attachViewport(element: HTMLElement, initial: NavigationMenuOptions, me
   const exitWatcher = createAnimationsWatcher(() => menu.target);
   let exitAbort: AbortController | null = null;
   let wasOpen = isOpen(menu);
+  // ADR 04 Amendments 2026-12-03 (the pre-release audit's popup F3): the revision the exit report carries.
+  const revision = createCompletionRevision(options.openRevision ?? 0, () => wasOpen);
+  // The attach's count names the menu's open state by its parity; a page that shows the other state takes it as the next
+  // count, which a resync corrects (the final review of 2026-12-03).
+  revision.applyAt(options.openRevision ?? 0, () => {});
   const onRootChange = () => {
     const open = isOpen(menu);
     if (open === wasOpen) {
       return;
     }
     wasOpen = open;
+    revision.openChanged();
     exitAbort?.abort();
     exitAbort = null;
     if (!open && options.hasPositioner !== true && menu.target !== null) {
@@ -1706,13 +1739,13 @@ function attachViewport(element: HTMLElement, initial: NavigationMenuOptions, me
       exitWatcher.run(() => {
         if (exitAbort === abort) {
           exitAbort = null;
-          channel.report(VIEWPORT_EXIT_REPORT, {});
+          channel.report(VIEWPORT_EXIT_REPORT, { revision: revision.stamp(false) });
         }
       }, abort.signal);
     }
   };
   const rootObserver = new MutationObserver(onRootChange);
-  rootObserver.observe(menu.root, { attributes: true, attributeFilter: ['data-open'] });
+  rootObserver.observe(menu.root, { attributes: true, attributeFilter: ['data-open', ...OPEN_MARKER_ATTRIBUTES] });
 
   const observer = new MutationObserver(sync);
   const scope = options.hasPositioner === true ? element.parentElement : element;
@@ -1727,8 +1760,27 @@ function attachViewport(element: HTMLElement, initial: NavigationMenuOptions, me
     update(optionsJson: string) {
       if (!disposed) {
         options = parseOptions<NavigationMenuOptions>(optionsJson);
+        // The Root's open state when the options were built: their count's.
+        if (options.openRevision != null) {
+          revision.takeAt(options.openRevision, onRootChange);
+        }
         sync();
       }
+    },
+    resync(count: number) {
+      queueMicrotask(() => {
+        if (disposed) {
+          return;
+        }
+        if (!revision.takeAt(count, onRootChange)) {
+          return;
+        }
+        // A report C# dropped stands when no open change was applied since and the menu is still closed: C# counted a change
+        // the page never showed.
+        if (!isOpen(menu) && exitAbort === null && revision.restamp(false, count)) {
+          channel.report(VIEWPORT_EXIT_REPORT, { revision: count });
+        }
+      });
     },
     dispose() {
       if (disposed) {
@@ -1792,7 +1844,7 @@ export function attach(
     return { update() {}, dispose() {} };
   }
   const channel = createTwinChannel(twinReference);
-  let handle: TwinHandle;
+  let handle: NavigationMenuTwinHandle;
   switch (options.part) {
     case ROOT_PART:
       handle = attachRoot(options, menu);
@@ -1822,9 +1874,12 @@ export function attach(
       handle = attachViewport(element, options, menu, channel);
       break;
   }
-  const wrapped: TwinHandle = {
+  const wrapped: NavigationMenuTwinHandle = {
     update(nextOptionsJson, nextReferences, nextCaptures) {
       handle.update(nextOptionsJson, nextReferences, nextCaptures);
+    },
+    resync(count) {
+      handle.resync?.(count);
     },
     dispose() {
       if (element[attachedHandle] === wrapped) {

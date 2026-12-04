@@ -51,3 +51,59 @@ export function pressWhenShown(page: Page, shown: string, target: string): Promi
     observer.observe(document, { childList: true, subtree: true, attributes: true });
   }), { shown, target });
 }
+
+/**
+ * Moves the focus to an element without a press the moment a popup trigger's `aria-expanded` becomes `true` (the open's
+ * batch), in the `MutationObserver`'s callback: a focus move a script or a keyboard shortcut makes, before the popup's
+ * handles attach from C#'s `OnAfterRender`.
+ * @param page The page.
+ * @param trigger A selector for the trigger.
+ * @param target A selector for the element to focus.
+ * @returns Once the focus has moved.
+ */
+export function focusWhenExpanded(page: Page, trigger: string, target: string): Promise<void> {
+  return page.evaluate(({ trigger, target }) => new Promise<void>((resolve) => {
+    const element = document.querySelector(trigger) as HTMLElement;
+    const observer = new MutationObserver(() => {
+      if (element.getAttribute('aria-expanded') !== 'true') {
+        return;
+      }
+      observer.disconnect();
+      (document.querySelector(target) as HTMLElement).focus();
+      resolve();
+    });
+    observer.observe(element, { attributes: true, attributeFilter: ['aria-expanded'] });
+  }), { trigger, target });
+}
+
+/**
+ * Presses a focusable element as a mouse does, the moment an attached popup's element gets `data-open` (the open's batch),
+ * in the `MutationObserver`'s callback, which runs after the handles' own observers of that batch: `pointerdown`,
+ * `mousedown`, the focus the press's default moves, `pointerup`, `mouseup` and `click`.
+ * @param page The page.
+ * @param popup A selector for the popup element, already in the document (kept mounted).
+ * @param target A selector for the element to press.
+ * @returns Once the press is dispatched.
+ */
+export function pressWhenOpened(page: Page, popup: string, target: string): Promise<void> {
+  return page.evaluate(({ popup, target }) => new Promise<void>((resolve) => {
+    const element = document.querySelector(popup) as HTMLElement;
+    const observer = new MutationObserver(() => {
+      if (!element.hasAttribute('data-open')) {
+        return;
+      }
+      observer.disconnect();
+      const pressed = document.querySelector(target) as HTMLElement;
+      const box = pressed.getBoundingClientRect();
+      const init = { bubbles: true, cancelable: true, composed: true, button: 0, detail: 1, clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
+      pressed.dispatchEvent(new PointerEvent('pointerdown', { ...init, buttons: 1, pointerType: 'mouse', isPrimary: true }));
+      pressed.dispatchEvent(new MouseEvent('mousedown', { ...init, buttons: 1 }));
+      pressed.focus();
+      pressed.dispatchEvent(new PointerEvent('pointerup', { ...init, pointerType: 'mouse', isPrimary: true }));
+      pressed.dispatchEvent(new MouseEvent('mouseup', init));
+      pressed.dispatchEvent(new MouseEvent('click', init));
+      resolve();
+    });
+    observer.observe(element, { attributes: true, attributeFilter: ['data-open'] });
+  }), { popup, target });
+}

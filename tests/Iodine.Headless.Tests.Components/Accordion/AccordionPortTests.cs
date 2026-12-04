@@ -91,7 +91,7 @@ public sealed class AccordionPortTests : IDisposable
         string panelId = cut.Find("[data-testid=panel1]").Id!;
 
         Assert.Equal(
-            $$"""{"open":true,"mounted":true,"status":"idle","keepMounted":false,"hiddenUntilFound":false,"suppressOpenAnimation":true,"panelId":"{{panelId}}","openSelector":"[data-open]","heightVariable":"--accordion-panel-height","widthVariable":"--accordion-panel-width","reportStatus":true,"style":"color: red"}""",
+            $$"""{"open":true,"mounted":true,"status":"idle","keepMounted":false,"hiddenUntilFound":false,"suppressOpenAnimation":true,"panelId":"{{panelId}}","openSelector":"[data-open]:not([data-iodine-overridden]), [data-iodine-open]","heightVariable":"--accordion-panel-height","widthVariable":"--accordion-panel-width","reportStatus":true,"openRevision":1,"style":"color: red"}""",
             Assert.Single(host.AttachOptions(host.CollapsibleModule)));
         Assert.Equal("--accordion-panel-height: auto; --accordion-panel-width: auto; color: red; animation-name: none;", cut.Find("[data-testid=panel1]").GetAttribute("style"));
     }
@@ -133,9 +133,32 @@ public sealed class AccordionPortTests : IDisposable
         cut.Find("button").Click();
         cut.InvokeAsync(() => twin.OnPanelStatusChange("""{"status":"ending"}"""));
         Assert.Equal(TransitionStatus.Ending, seen!.TransitionStatus);
-        cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false}"""));
+        cut.InvokeAsync(() => twin.ReportCompletion(open: false));
         Assert.Empty(cut.FindAll("[data-testid=panel1]"));
         Assert.Null(cut.FindComponent<AccordionItem<int>>().Instance.Context.Collapsible.State.TransitionStatus);
+    }
+
+    // The pre-release audit's popup F3, extended to the Accordion panel (ADR 04 Amendments 2026-12-03): on Server the end of a first
+    // close can reach C# after C# committed a reopen and a second close the page had not applied when it reported. The
+    // revisions are the item's count of open changes: the module stamps the last count it received plus the open changes it applied since.
+    [Fact(DisplayName = "port: an exit completion that a reopen and a second close overtook keeps the item's panel until the second exit ends")]
+    [Trait("Requirement", "ACC-ANI-01")]
+    [Trait("Requirement", "COL-ANI-16")]
+    public void An_exit_completion_that_a_reopen_and_a_second_close_overtook_keeps_the_items_panel()
+    {
+        IRenderedComponent<AccordionScenarios> cut = host.Render(AccordionScenario.OneItem);
+        cut.Find("button").Click();
+        CollapsibleTwin twin = host.PanelTwins()[0];
+        cut.Find("button").Click();
+        cut.Find("button").Click();
+        cut.Find("button").Click();
+
+        // The first close's end: attached at count 1 (the open that mounted it), one change applied since.
+        cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":2}"""));
+        Assert.Single(cut.FindAll("[data-testid=panel1]"));
+
+        cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":4}"""));
+        Assert.Empty(cut.FindAll("[data-testid=panel1]"));
     }
 
     [Fact(DisplayName = "port: a reveal opens the item through the root value and closes the other item in single mode")]
@@ -387,7 +410,7 @@ public sealed class AccordionPortTests : IDisposable
         // Collapsible's attach JSON is unchanged: the option is omitted.
         string options = Assert.IsType<string>(Assert.Single(host.AttachOptions(host.CollapsibleModule)));
         Assert.DoesNotContain("reportStatus", options, StringComparison.Ordinal);
-        Assert.Contains("\"openSelector\":\"[data-open]\"", options, StringComparison.Ordinal);
+        Assert.Contains("\"openSelector\":\"[data-open]:not([data-iodine-overridden]), [data-iodine-open]\"", options, StringComparison.Ordinal);
     }
 
     // Design point D3 (option (a), settled by the orchestrator 2026-10-26; track 1's design point 2 (a)): an item of the

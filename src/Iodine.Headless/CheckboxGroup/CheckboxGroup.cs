@@ -184,7 +184,7 @@ public sealed class CheckboxGroup : PartBase<CheckboxGroupState>
 
         // Design point G2: the registration id without a consumer id, drawn in render order and never rendered (CKG-API-06).
         registrationId = IdGenerator.Next();
-        context = new CheckboxGroupContext(CurrentValue, RequestAsync, OnBoxRendered);
+        context = new CheckboxGroupContext(CurrentValue, RequestAsync, OnBoxRendered) { ValueReaction = FlushValueReaction };
         participation = new EditContextParticipation(OnEditContextMessages);
         fieldScope = FieldContext;
         if (fieldScope is not null)
@@ -295,6 +295,21 @@ public sealed class CheckboxGroup : PartBase<CheckboxGroupState>
         }
 
         return true;
+    }
+
+    // ADR 05 Amendments 2026-12-03: Base UI reacts to a value in the commit that stores it, before any later event; the port
+    // reacts after the render that shows it, a round trip after the event on Server. A commit runs the reaction it finds still
+    // owed first, for the value C# holds, so the change's validation (and its refresh request) precedes the commit's, and a
+    // later change reacts after it.
+    private void FlushValueReaction()
+    {
+        if (disposed || observedValue is null || ReferenceEquals(observedValue, CurrentValue))
+        {
+            return;
+        }
+
+        context!.SyncMemberInputs();
+        ReactToValue();
     }
 
     // A box's render after a commit: the value reaction, once per new value.

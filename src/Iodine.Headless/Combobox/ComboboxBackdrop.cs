@@ -83,6 +83,9 @@ public sealed class ComboboxBackdrop : PartBase<ComboboxBackdropState>
     protected override StateAttributesMapping<ComboboxBackdropState>? StateAttributesMapping => s_mapping;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
+
+    /// <inheritdoc />
     protected override void OnInitialized()
     {
         behavior = new ComboboxBackdropBehavior(new ComboboxPartServices("Combobox", JSRuntime, Logger, IdGenerator, StateHasChanged, InvokeAsync, DispatchExceptionAsync));

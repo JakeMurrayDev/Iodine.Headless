@@ -681,6 +681,13 @@ public sealed class RadioGroup<TValue> : PartBase<RadioGroupState>
             return;
         }
 
+        // ADR 05 Amendments 2026-12-03: the reaction to a selection made before focus left runs before the commit.
+        if (observed && (observedSelected != Selected || !Equality.Is(observedValue, CurrentValue)))
+        {
+            context!.SyncMemberInputs();
+            ReactToValue();
+        }
+
         using (fieldScope.Batch())
         {
             fieldScope.SetTouched(true);

@@ -1,5 +1,5 @@
 import { type Locator } from '@playwright/test';
-import { test, expect, fixtureUrl, Fixture, gotoFixture, type Page, type RenderMode } from './helpers';
+import { test, expect, fixtureUrl, Fixture, gateCircuit, gotoFixture, type Page, type RenderMode } from './helpers';
 import { gotoPopupFixture, openChanges, settle as settlePopup } from './suites/popupFixture';
 
 // The [L4] rows of docs/architecture/field-and-form-infrastructure.md (FFI) and docs/components/field.md (FLD): the titles
@@ -229,6 +229,133 @@ test.describe('Field', () => {
       await expect(control).toHaveAttribute('data-invalid', '');
       await expect(control).toHaveAttribute('aria-invalid', 'true');
     });
+
+    // FLD-EVT-06, FFI-FRM-03 (ADR 05 Amendments 2026-12-03): Base UI validates a controlled value's change after its commit,
+    // before a later blur, and commits in the blur, so the commit's verdict stands. The port validates the change after the
+    // render that shows the consumer's value, a round trip after the input on Server, so a blur inside that round trip
+    // committed first and the late change's revalidate pass cleared the commit's error. Server-only bug: on WebAssembly the
+    // consumer's render and its after-render run inside the input event.
+    test('port: a controlled edit and a blur right after it keep the blur commit\'s error', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+      const fixture = await gotoField(page, mode, 'field-validation');
+      const scope = fixture.locator('[data-case="controlled-blur"]');
+      const control = scope.locator('[data-testid="control"]');
+      await control.focus();
+
+      await scope.evaluate((element) => {
+        const typed = element.querySelector<HTMLInputElement>('[data-testid="control"]')!;
+        typed.value = 'bad';
+        typed.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'bad' }));
+        element.querySelector<HTMLElement>('[data-after]')!.focus();
+      });
+
+      await expect(control).toHaveValue('bad');
+      await expect(control).toHaveAttribute('aria-invalid', 'true');
+      await expect(scope.locator('[data-testid="error"]')).toHaveText('custom error');
+    });
+  });
+
+  // FLD-FRM-17 with FLD-EVT-06 (ADR 05 Amendments 2026-12-03): the consumer's blur handler trims the typed " ab " while the
+  // typed value's change validation is still on its way (on Server it starts after the render that shows the value, a round
+  // trip after the input). Base UI validates " ab " in the input, commits " ab " at the blur, then validates the trimmed
+  // "ab" once more, so the verdict is the trimmed value's: "too short". Coverage: green on the base and with the commit's wait
+  // removed, on both modes, since the trimmed value's recommit runs last either way; the title guards that the wait (which
+  // here runs the recommit at once) keeps it so.
+  test('port: a controlled edit the blur handler normalizes right after it ends on the normalized value\'s verdict', { tag: '@coverage' }, async ({ page, mode }) => {
+    const fixture = await gotoField(page, mode, 'field-validation');
+    const scope = fixture.locator('[data-case="controlled-normalize"]');
+    const control = scope.locator('[data-testid="control"]');
+    await control.focus();
+
+    await scope.evaluate((element) => {
+      const typed = element.querySelector<HTMLInputElement>('[data-testid="control"]')!;
+      typed.value = ' ab ';
+      typed.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: ' ab ' }));
+      element.querySelector<HTMLElement>('[data-after]')!.focus();
+    });
+
+    await expect(control).toHaveValue('ab');
+    await expect(control).toHaveAttribute('aria-invalid', 'true');
+    await expect(scope.locator('[data-testid="error"]')).toHaveText('too short');
+  });
+
+  // FLD-FRM-17, FFI-FRM-05 (the final review of ADR 05 Amendments 2026-12-03, items 2 and 4; ADR 04 Amendments 2026-12-03):
+  // the user types "a", the consumer stores "A", which fails pattern [a-z]*, and the user blurs before the rewrite reaches
+  // the input, so the blur's commit waits for the state of "A". The circuit delivers the rewrite (whose own sync reports the
+  // input showing "A"), then holds the blur's refresh while the user refocuses and clears the input; when the refresh
+  // arrives the input shows "", so the module also reads the state of "A" from a detached copy. Base UI: commit("A") fails
+  // the pattern; the clear finds the field invalid and the value missing, so it commits "": required.
+  // Server-only: on WebAssembly C# renders the rewrite before the blur, so the title passes there on the base as well.
+  test('port: a rewrite that fails the pattern, a blur, a refocus and a clear before the blur\'s refresh end required', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    const gate = await gateCircuit(page);
+    const fixture = await gotoField(page, mode, 'field-validation');
+    const scope = fixture.locator('[data-case="controlled-rewrite"]');
+    const control = scope.locator('[data-testid="control"]');
+    await control.focus();
+
+    if (mode === 'server') {
+      gate.hold();
+    }
+    await control.press('a');
+    await scope.locator('[data-after]').focus();
+    if (mode === 'server') {
+      // The control's two updates: the rewrite's (a rollback of the edit, which writes "A") and the blur's refresh. The
+      // rewrite and everything before the refresh reach the page; the refresh stays held.
+      const update = (text: string) => text.includes('reportEvents');
+      await gate.held(update, 2);
+      await gate.release(update, 2);
+      await expect(control).toHaveValue('A');
+    }
+    await control.focus();
+    await control.press('End');
+    await control.press('Backspace');
+    if (mode === 'server') {
+      await gate.release();
+    }
+
+    await expect(control).toHaveValue('');
+    await expect(control).toHaveAttribute('aria-invalid', 'true');
+    await expect(scope.locator('[data-testid="missing"]')).toHaveText('required');
+    await expect(scope.locator('[data-testid="pattern"]')).toHaveCount(0);
+  });
+
+  // FLD-FRM-17, FFI-FRM-32 (the gap found with the final review of ADR 05 Amendments 2026-12-03, fixed by the coordinator's
+  // decision): the user types "abc" and blurs; the consumer's blur handler stores "ABC", which fails pattern [a-z]*. The
+  // circuit holds everything the server sends from the blur, so the user refocuses and clears the input before the render
+  // of "ABC" comes back; that render's update then asks the module for the state of "ABC", which the input no longer shows,
+  // and the module reads it from a detached copy. Base UI: commit("abc") passes; the microtask's commit("ABC") fails the
+  // pattern; the clear finds the field invalid and the value missing, so it commits "": required.
+  // Server-only: on WebAssembly the normalization renders before the user's next event, so the title passes there on the
+  // base as well.
+  test('port: a blur handler\'s normalization, a refocus and a clear inside the blur\'s round trip end required', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    const gate = await gateCircuit(page);
+    const fixture = await gotoField(page, mode, 'field-validation');
+    const scope = fixture.locator('[data-case="controlled-blur-upper"]');
+    const control = scope.locator('[data-testid="control"]');
+    await control.focus();
+    await control.pressSequentially('abc');
+    await settle(fixture);
+
+    if (mode === 'server') {
+      gate.hold();
+    }
+    await scope.locator('[data-after]').focus();
+    if (mode === 'server') {
+      // The server answered the blur (its render of "ABC" among the held messages).
+      await gate.held(() => true);
+    }
+    // One edit clears it, as Base UI's input would have been cleared from "ABC" (removing a character at a time would pass
+    // through values whose revalidate pass publishes valid, FFI-FRM-05).
+    await control.focus();
+    await control.press('ControlOrMeta+a');
+    await control.press('Backspace');
+    if (mode === 'server') {
+      await gate.release();
+    }
+
+    await expect(control).toHaveValue('');
+    await expect(control).toHaveAttribute('aria-invalid', 'true');
+    await expect(scope.locator('[data-testid="missing"]')).toHaveText('required');
+    await expect(scope.locator('[data-testid="pattern"]')).toHaveCount(0);
   });
 
   test.describe('custom validity ownership', () => {

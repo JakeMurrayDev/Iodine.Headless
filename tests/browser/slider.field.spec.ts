@@ -264,6 +264,28 @@ test.describe('<Slider.Root />', () => {
         await expect(input).toHaveAttribute('aria-invalid', 'true');
       });
 
+      // SLD-FRM-04, SLD-FRM-06 (ADR 05 Amendments 2026-12-03): Base UI validates a key step's change in the keydown and commits
+      // in the blur, so the commit's verdict stands. The other field controls validated a change after the render that shows
+      // it, a round trip after the event on Server, so a blur inside that round trip committed first; the Slider runs its
+      // field reaction in the step's own request, so it never had the window. Coverage that guards that order (green on the
+      // base on both modes). The first step only sets the field's starting value.
+      test('port: a key step and a blur right after it keep the blur commit\'s error', { tag: '@coverage' }, async ({ page, mode }) => {
+        const fixture = await open(page, mode, 'slider-field', { mode: 'onBlur', validate: 'gt1' });
+        const input = fixture.getByRole('slider');
+        await input.focus();
+        await page.keyboard.press('ArrowRight');
+        await expect(input).toHaveAttribute('aria-valuenow', '1');
+        await settle(fixture);
+
+        await input.evaluate((element) => {
+          element.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', bubbles: true, cancelable: true }));
+          (element as HTMLElement).blur();
+        });
+
+        await expect(input).toHaveAttribute('aria-valuenow', '2');
+        await expect(input).toHaveAttribute('aria-invalid', 'true');
+      });
+
       // SLD-FRM-06, SLD-STA-04.
       test('validationMode=onBlur preserves single-element array values', async ({ page, mode }) => {
         const fixture = await open(page, mode, 'slider-field', { mode: 'onBlur', validate: 'record', values: '25' });

@@ -144,6 +144,9 @@ public sealed class ComboboxPopup : PartBase<ComboboxPopupState>
     internal Task TwinAttached => behavior?.TwinAttached ?? Task.CompletedTask;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
+
+    /// <inheritdoc />
     public override Task SetParametersAsync(ParameterView parameters)
     {
         // The part replaces ChildContent with its boundary, so a parameter set without content must not keep it.

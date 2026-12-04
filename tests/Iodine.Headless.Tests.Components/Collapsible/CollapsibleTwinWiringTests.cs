@@ -61,8 +61,8 @@ public sealed class CollapsibleTwinWiringTests : IDisposable
 
         Assert.Equal(
             [
-                """{"open":true,"mounted":true,"status":"idle","enableIdleState":true,"deferEndingState":true,"keepMounted":true,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":true,"openSelector":"[data-open]"}""",
-                """{"open":true,"mounted":true,"status":"idle","enableIdleState":true,"deferEndingState":true,"keepMounted":true,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":true,"openSelector":"[data-panel-open]"}""",
+                """{"open":true,"mounted":true,"status":"idle","enableIdleState":true,"deferEndingState":true,"keepMounted":true,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":true,"openSelector":"[data-open]:not([data-iodine-overridden]), [data-iodine-open]"}""",
+                """{"open":true,"mounted":true,"status":"idle","enableIdleState":true,"deferEndingState":true,"keepMounted":true,"hiddenUntilFound":false,"hiddenWhenUnmounted":false,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":true,"openSelector":"[data-panel-open]:not([data-iodine-overridden]), [data-iodine-open]"}""",
             ],
             host.AttachOptions(host.TransitionsModule).Order(StringComparer.Ordinal));
 
@@ -116,7 +116,7 @@ public sealed class CollapsibleTwinWiringTests : IDisposable
         string renderedStyle = cut.Find("#panel").GetAttribute("style")!;
 
         Assert.Equal(
-            """{"open":true,"mounted":true,"status":"idle","keepMounted":false,"hiddenUntilFound":false,"suppressOpenAnimation":true,"panelId":"panel","openSelector":"[data-open]","style":"color: red"}""",
+            """{"open":true,"mounted":true,"status":"idle","keepMounted":false,"hiddenUntilFound":false,"suppressOpenAnimation":true,"panelId":"panel","openSelector":"[data-open]:not([data-iodine-overridden]), [data-iodine-open]","openRevision":1,"style":"color: red"}""",
             Assert.Single(host.AttachOptions(host.CollapsibleModule)));
         Assert.Equal("--collapsible-panel-height: auto; --collapsible-panel-width: auto; color: red; animation-name: none;", renderedStyle);
 
@@ -124,7 +124,7 @@ public sealed class CollapsibleTwinWiringTests : IDisposable
         cut.Find("button").Click();
         Assert.Equal(renderedStyle, cut.Find("#panel").GetAttribute("style"));
         Assert.Equal(
-            """{"open":false,"mounted":true,"status":"idle","keepMounted":false,"hiddenUntilFound":false,"suppressOpenAnimation":false,"panelId":"panel","openSelector":"[data-open]","style":"color: blue"}""",
+            """{"open":false,"mounted":true,"status":"idle","keepMounted":false,"hiddenUntilFound":false,"suppressOpenAnimation":false,"panelId":"panel","openSelector":"[data-open]:not([data-iodine-overridden]), [data-iodine-open]","openRevision":2,"style":"color: blue"}""",
             host.UpdateOptions(host.CollapsibleHandle)[^1]);
     }
 
@@ -180,15 +180,42 @@ public sealed class CollapsibleTwinWiringTests : IDisposable
 
         cut.Find("button").Click();
         cut.Find("button").Click();
-        cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false}"""));
+        cut.InvokeAsync(() => twin.ReportCompletion(open: false));
         Assert.True(cut.Instance.Context.State.Mounted);
         Assert.Single(cut.FindAll("[data-testid=panel]"));
 
         cut.Find("button").Click();
-        cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false}"""));
+        cut.InvokeAsync(() => twin.ReportCompletion(open: false));
         Assert.False(cut.Instance.Context.State.Mounted);
         Assert.Empty(cut.FindAll("[data-testid=panel]"));
         Assert.Equal(1, cut.Instance.Context.State.UnmountRequests);
+    }
+
+    // The pre-release audit's popup F3, extended to the panel's own module (ADR 04 Amendments 2026-12-03): on Server the end of a first
+    // close can reach C# after C# committed a reopen and a second close the page had not applied when it reported. The
+    // revisions are the root's count of open changes: the module stamps the last count it received plus the open changes it applied since.
+    [Fact(DisplayName = "port: an exit completion that a reopen and a second close overtook keeps the panel until the second exit ends")]
+    [Trait("Requirement", "COL-STA-04")]
+    [Trait("Requirement", "COL-ANI-16")]
+    public void An_exit_completion_that_a_reopen_and_a_second_close_overtook_keeps_the_panel()
+    {
+        IRenderedComponent<CollapsibleRoot> cut = Context.Render<CollapsibleRoot>(p => p
+            .Add(x => x.DefaultOpen, true)
+            .AddChildContent<CollapsibleTrigger>()
+            .AddChildContent<CollapsiblePanel>(panel => panel.AddUnmatched("data-testid", "panel")));
+        CollapsibleTwin twin = host.PanelTwin();
+        cut.Find("button").Click();
+        cut.Find("button").Click();
+        cut.Find("button").Click();
+
+        // The first close's end: attached at count 1, the open state it was first shown in, one change applied since.
+        cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":2}"""));
+        Assert.True(cut.Instance.Context.State.Mounted);
+        Assert.Single(cut.FindAll("[data-testid=panel]"));
+
+        cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":4}"""));
+        Assert.False(cut.Instance.Context.State.Mounted);
+        Assert.Empty(cut.FindAll("[data-testid=panel]"));
     }
 
     [Fact(DisplayName = "both detected motions log the warning once per session")]

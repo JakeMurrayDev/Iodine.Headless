@@ -1,5 +1,7 @@
 import type { Page } from '@playwright/test';
 
+const textOf = (message: string | Buffer): string => (typeof message === 'string' ? message : message.toString('latin1'));
+
 /**
  * Adds a one-way delay to the Blazor Server circuit's WebSocket in each direction (ADR 06 §2: CDP network emulation
  * does not delay it). Messages keep their order in each direction.
@@ -53,6 +55,50 @@ export async function delayCircuitMessages(page: Page, oneWayMs: number, marker:
   });
 }
 
+/** A hold on some of the page's reports to the Server circuit (`holdReports`). */
+export interface ReportHold {
+  /** The number of reports held so far. */
+  held(): number;
+  /** Sends the held reports in their order and holds no more. */
+  release(): void;
+}
+
+/**
+ * Holds the page's messages to the Server circuit that `matches` accepts, from the first one, until the title releases them;
+ * every other message flows. The pre-release audit's popup F3 (ADR 04 Amendments 2026-12-03): a completion held so reaches C#
+ * after the page's later presses, the order of a page whose presses left before its exit ended. Call it before the page's
+ * first navigation; on WebAssembly there is no circuit and nothing is held.
+ */
+export async function holdReports(page: Page, matches: (text: string) => boolean): Promise<ReportHold> {
+  let held: (string | Buffer)[] | null = [];
+  let count = 0;
+  let release = (): void => {
+    held = null;
+  };
+  await page.routeWebSocket(/_blazor/, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      if (held !== null && matches(textOf(message))) {
+        held.push(message);
+        count += 1;
+        return;
+      }
+      server.send(message);
+    });
+    server.onMessage((message) => socket.send(message));
+    release = () => {
+      for (const message of held ?? []) {
+        server.send(message);
+      }
+      held = null;
+    };
+  });
+  return { held: () => count, release: () => release() };
+}
+
+/** The exit end the `transitions` and `collapsible` modules report (`OnTransitionComplete` with `open: false`). */
+export const exitCompletion = (text: string): boolean => text.includes('OnTransitionComplete') && /open\\?":false/.test(text);
+
 /** The SignalR messages of one binary WebSocket frame, each with its VarInt length prefix. */
 function splitMessages(frame: Buffer): Buffer[] {
   const messages: Buffer[] = [];
@@ -73,7 +119,66 @@ function splitMessages(frame: Buffer): Buffer[] {
   return messages;
 }
 
-const textOf = (message: string | Buffer): string => (typeof message === 'string' ? message : message.toString('latin1'));
+
+/** A count of the Server circuit's messages each way, with a hold on the page's render acknowledgements (`watchCircuit`). */
+export interface CircuitWatch {
+  /** The page's messages to the circuit that `matches` accepts, from the navigation on, held ones included. */
+  sent(matches: (text: string) => boolean): number;
+  /** The circuit's messages to the page that `matches` accepts, from the navigation on; each SignalR message of a frame counts once. */
+  received(matches: (text: string) => boolean): number;
+  /** Holds the page's render acknowledgements (`OnRenderCompleted`) from now on, so C#'s after-renders wait for `release()`. */
+  holdAcknowledgements(): void;
+  /** Sends the held acknowledgements in their order and holds no more; returns how many were held. */
+  release(): number;
+}
+
+/**
+ * Counts the Server circuit's messages each way and, once armed, holds the page's render acknowledgements: on Server a
+ * part's after-render runs when the page acknowledges the batch, so the renders C# commits while they are held reach their
+ * after-renders together, as on a busy circuit (the review of 2026-12-03, ADR 04 Amendments 2026-12-03). Call it before the
+ * page's first navigation; on WebAssembly there is no circuit, nothing is counted and nothing is held.
+ */
+export async function watchCircuit(page: Page): Promise<CircuitWatch> {
+  const up: string[] = [];
+  const down: string[] = [];
+  let holding = false;
+  const held: (string | Buffer)[] = [];
+  let send: ((message: string | Buffer) => void) | null = null;
+  await page.routeWebSocket(/_blazor/, (socket) => {
+    const server = socket.connectToServer();
+    send = (message) => server.send(message);
+    socket.onMessage((message) => {
+      const text = textOf(message);
+      up.push(text);
+      if (holding && text.includes('OnRenderCompleted')) {
+        held.push(message);
+        return;
+      }
+      server.send(message);
+    });
+    server.onMessage((frame) => {
+      for (const message of typeof frame === 'string' ? [frame] : splitMessages(frame)) {
+        down.push(textOf(message));
+      }
+      socket.send(frame);
+    });
+  });
+  return {
+    sent: (matches) => up.filter(matches).length,
+    received: (matches) => down.filter(matches).length,
+    holdAcknowledgements: () => {
+      holding = true;
+    },
+    release: () => {
+      holding = false;
+      const count = held.length;
+      for (const message of held.splice(0)) {
+        send?.(message);
+      }
+      return count;
+    },
+  };
+}
 
 /** A hold on the Server circuit's messages to the page (`holdCircuit`). */
 export interface CircuitHold {
@@ -96,6 +201,21 @@ export interface CircuitHold {
    * for it. Fails when the gate has not opened within `maxMs` of the call.
    */
   opened(): Promise<void>;
+  /**
+   * Lets the held messages `deliverable` matches through one at a time, in order, until `shown` holds in the page, and
+   * keeps holding every other message where it is: the server's work a title lets land before its input, such as a render
+   * Blazor sent in more than one batch, without releasing what the title holds the hold for, wherever the server put it
+   * among those batches. `shown` is read before each message and after the page has run the task the message queued; with
+   * no deliverable message held it waits for the next message, never on a timer. Fails when the gate never opened, or when
+   * the hold ended (its `maxMs` ceiling, `until`) before `shown` held.
+   */
+  releaseUntil(shown: () => Promise<boolean>, deliverable: (text: string) => boolean): Promise<void>;
+  /**
+   * Waits until a held message matches `match`: the server has sent it and the hold keeps it from the page. A title whose
+   * input must race that message waits for it, so the race is set up before the input, and fails loudly when it never comes.
+   * Fails when the hold ended (its `maxMs` ceiling, `until`, `release()`) first.
+   */
+  holding(match: (text: string) => boolean): Promise<void>;
 }
 
 /**
@@ -137,10 +257,21 @@ export async function holdCircuit(
   const openedSignal = new Promise<void>((resolve) => {
     signalOpened = resolve;
   });
-  let gate: Promise<void> = Promise.resolve();
+  // The held messages, in order, while the gate is shut; `release` lets them and every later one through.
+  let holding = false;
+  const held: (string | Buffer)[] = [];
+  let wake: (() => void) | null = null;
+  let signalEnded: () => void = () => {};
+  const ended = new Promise<void>((resolve) => {
+    signalEnded = resolve;
+  });
   let chain: Promise<void> = Promise.resolve();
+  let deliver: (message: string | Buffer) => void = () => {};
   await page.routeWebSocket(/_blazor/, (socket) => {
     const server = socket.connectToServer();
+    deliver = (message) => {
+      chain = chain.then(() => socket.send(message));
+    };
     socket.onMessage((message) => {
       const text = textOf(message);
       if (requested && !armed && options.armOn?.(text)) {
@@ -157,38 +288,49 @@ export async function holdCircuit(
     });
     server.onMessage((frame) => {
       for (const message of typeof frame === 'string' ? [frame] : splitMessages(frame)) {
-        let wait = gate;
+        let hold = holding;
         if (armed && options.from(textOf(message))) {
           requested = false;
           armed = false;
           opened = true;
           signalOpened();
           if (!untilBeforeGate && !releasedEarly) {
-            gate = new Promise<void>((resolve) => {
-              const timer = setTimeout(() => {
-                failure = new Error(`holdCircuit: nothing ended the hold (\`until\`, \`release()\`) within ${maxMs} ms of the gate`);
-                release?.();
-              }, maxMs);
-              release = () => {
-                clearTimeout(timer);
-                release = null;
-                resolve();
-              };
-            });
-            if (options.holdMatch !== false) {
-              wait = gate;
-            }
+            holding = true;
+            const timer = setTimeout(() => {
+              failure = new Error(`holdCircuit: nothing ended the hold (\`until\`, \`release()\`) within ${maxMs} ms of the gate`);
+              release?.();
+            }, maxMs);
+            release = () => {
+              clearTimeout(timer);
+              release = null;
+              holding = false;
+              for (const next of held.splice(0)) {
+                deliver(next);
+              }
+              signalEnded();
+              wake?.();
+            };
+            hold = options.holdMatch !== false;
           }
         }
-        chain = chain.then(() => wait).then(() => socket.send(message));
+        if (hold) {
+          held.push(message);
+          wake?.();
+        } else {
+          deliver(message);
+        }
       }
     });
   });
+  // A page task after the messages delivered so far: the page has run the tasks they queued.
+  const pageTask = (): Promise<void> => page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0))));
   const released = async (): Promise<void> => {
     if (!opened) {
       throw new Error('holdCircuit: the gate never opened (no message to the page matched `from` after `arm()`)');
     }
-    await gate;
+    if (holding) {
+      await ended;
+    }
     await chain;
     if (failure) {
       throw failure;
@@ -209,6 +351,44 @@ export async function holdCircuit(
       await released();
     },
     released,
+    releaseUntil: async (shown, deliverable) => {
+      if (!opened) {
+        throw new Error('holdCircuit: the gate never opened (no message to the page matched `from` after `arm()`)');
+      }
+      for (;;) {
+        await chain;
+        await pageTask();
+        if (await shown()) {
+          return;
+        }
+        if (!holding) {
+          throw failure ?? new Error('holdCircuit: the hold ended before the page showed the state `releaseUntil` waits for');
+        }
+        const next = held.findIndex((message) => deliverable(textOf(message)));
+        if (next === -1) {
+          await new Promise<void>((resolve) => {
+            wake = resolve;
+          });
+          wake = null;
+          continue;
+        }
+        deliver(held.splice(next, 1)[0]!);
+      }
+    },
+    holding: async (match) => {
+      for (;;) {
+        if (held.some((message) => match(textOf(message)))) {
+          return;
+        }
+        if (!holding) {
+          throw failure ?? new Error('holdCircuit: the hold ended before it held the message `holding` waits for');
+        }
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+        });
+        wake = null;
+      }
+    },
     opened: async () => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const ceiling = new Promise<never>((_, reject) => {
@@ -219,6 +399,71 @@ export async function holdCircuit(
       } finally {
         clearTimeout(timer);
       }
+    },
+  };
+}
+
+/** A gate on the Server circuit's messages to the page (`gateCircuit`). */
+export interface CircuitGate {
+  /** Holds every message to the page from now on, in order, until a `release` delivers it. */
+  hold(): void;
+  /** Waits until `count` held messages match. Fails when they have not within `maxMs` of the call. */
+  held(match: (text: string) => boolean, count?: number): Promise<void>;
+  /**
+   * Delivers the held messages before the `occurrence`-th one `before` matches, which stays held with every message after
+   * it (the gate keeps holding); without `before`, delivers them all and stops holding. Then waits until the page has run
+   * the tasks they queued (a page task after them).
+   */
+  release(before?: (text: string) => boolean, occurrence?: number): Promise<void>;
+}
+
+/**
+ * A gate the title opens in steps: it holds the Server circuit's messages to the page from `hold()` and delivers them, in
+ * order, a prefix at a time (`release(before)`), so the page acts between two messages the server sent back to back (the
+ * final review of ADR 05 Amendments 2026-12-03: the user's edit between a rewrite reaching the input and the refresh sent
+ * after it). Nothing is released on a timer. Call it before the page's first navigation.
+ */
+export async function gateCircuit(page: Page, maxMs = 5_000): Promise<CircuitGate> {
+  let holding = false;
+  const queue: { message: string | Buffer; text: string }[] = [];
+  let deliver: (message: string | Buffer) => void = () => {};
+  await page.routeWebSocket(/_blazor/, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => server.send(message));
+    deliver = (message) => socket.send(message);
+    server.onMessage((frame) => {
+      for (const message of typeof frame === 'string' ? [frame] : splitMessages(frame)) {
+        if (holding) {
+          queue.push({ message, text: textOf(message) });
+        } else {
+          socket.send(message);
+        }
+      }
+    });
+  });
+  return {
+    hold: () => {
+      holding = true;
+    },
+    held: async (match, count = 1) => {
+      const deadline = Date.now() + maxMs;
+      while (queue.filter((entry) => match(entry.text)).length < count) {
+        if (Date.now() > deadline) {
+          throw new Error(`gateCircuit: no held message matched within ${maxMs} ms`);
+        }
+        await new Promise<void>((resolve) => setTimeout(resolve, 20));
+      }
+    },
+    release: async (before, occurrence = 1) => {
+      let seen = 0;
+      const stop = before === undefined ? -1 : queue.findIndex((entry) => before(entry.text) && ++seen === occurrence);
+      for (const entry of queue.splice(0, stop < 0 ? queue.length : stop)) {
+        deliver(entry.message);
+      }
+      if (before === undefined) {
+        holding = false;
+      }
+      await page.evaluate(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
     },
   };
 }

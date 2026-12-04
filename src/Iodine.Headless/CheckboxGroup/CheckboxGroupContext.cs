@@ -56,6 +56,10 @@ internal sealed class CheckboxGroupContext
     /// <value>The scope, or <see langword="null"/> outside a field; a box that shares it claims no control id.</value>
     public LabelableScope? Scope { get; set; }
 
+    /// <summary>Gets or sets the group's flush of the value reaction it owes.</summary>
+    /// <value>The group's work, or <see langword="null"/>.</value>
+    public Action? ValueReaction { get; set; }
+
     // A deterministic measure of the registry's bookkeeping, which CheckboxGroupRegistryScalingTests reads instead of a wall
     // time (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
     /// <summary>Gets the number of list slots the member registry's bookkeeping has touched since the context was created.</summary>
@@ -83,6 +87,19 @@ internal sealed class CheckboxGroupContext
     /// <summary>Removes a member added with <see cref="RegisterMember"/>.</summary>
     /// <param name="behavior">The member's field behavior.</param>
     public void UnregisterMember(CheckableFieldBehavior behavior) => members.Remove(behavior);
+
+    // ADR 05 Amendments 2026-12-03: a member's onBlur commit runs the group's value reaction first when it is still owed.
+    /// <summary>Runs now the value reaction the group owes for its value, when one is owed.</summary>
+    public void FlushValueReaction() => ValueReaction?.Invoke();
+
+    /// <summary>Sends every member's hidden input state, as the members' after-renders do.</summary>
+    public void SyncMemberInputs()
+    {
+        foreach (CheckableFieldBehavior member in members)
+        {
+            member.SyncInput?.Invoke();
+        }
+    }
 
     // DP6 for a group: a commit reads every member input's native state from a fresh report.
     /// <summary>Brings the native state of every member's hidden input up to date.</summary>

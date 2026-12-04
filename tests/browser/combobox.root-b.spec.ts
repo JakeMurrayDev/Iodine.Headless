@@ -685,6 +685,14 @@ test.describe('<Combobox.Root />', () => {
       await field.pressSequentially('b');
 
       await expect.poll(() => scrollTopOf(list)).toBe(0);
+      // Base UI's `user.type` resolves inside `act`, after React committed the page's filtered children, so its `waitFor` and
+      // the steps after it meet the filtered list. Here the `combobox` module resets the scroll in the typed `input` event and
+      // the page renders the filtered children when C# has the text, a round trip later on Server: the title waits for that
+      // render, then checks the reset survived it, before it scrolls and hovers. Hovering earlier measured `beta-5` in the
+      // unfiltered list, below the list's visible rows, and the pointer never reached it (docs/_qa-notes.md, 2026-12-03).
+      await expect(page.getByRole('option', { name: /^alpha-/ })).toHaveCount(0);
+      await expect(page.getByRole('option')).toHaveCount(25);
+      expect(await scrollTopOf(list)).toBe(0);
 
       // A later highlight must not consume a typed-input reset that should already be cleared.
       await setScrollTop(list, 40);

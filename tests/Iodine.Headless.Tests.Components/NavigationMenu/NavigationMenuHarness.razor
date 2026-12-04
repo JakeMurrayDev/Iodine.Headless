@@ -57,6 +57,12 @@ else
             </NavigationMenuItem>
         }
     </NavigationMenuList>
+    @if (Inline)
+    {
+        <NavigationMenuViewport data-testid="viewport" />
+    }
+    else
+    {
     <NavigationMenuPortal KeepMounted="KeepMountedPortal" data-testid="portal">
         @if (WithBackdrop)
         {
@@ -73,6 +79,7 @@ else
             </NavigationMenuPopup>
         </NavigationMenuPositioner>
     </NavigationMenuPortal>
+    }
 </text>;
 
     public NavigationMenuRoot<string>? Root { get; private set; }
@@ -82,6 +89,10 @@ else
     public List<(string? Value, OpenChangeEventDetails Details)> NestedChanges { get; } = [];
 
     public List<bool> Completions { get; } = [];
+
+    /// <summary>Renders the Viewport inline after the List, with no Portal, Positioner or Popup.</summary>
+    [Parameter]
+    public bool Inline { get; set; }
 
     [Parameter] public string[] Values { get; set; } = ["item-1", "item-2"];
 

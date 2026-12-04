@@ -277,6 +277,7 @@ internal sealed class MenuFilterRootContext
     private bool inputCheckPending;
     private bool openedWithoutHighlight;
     private int pendingRequests;
+    private long lookupSlots;
 
     /// <summary>Initializes a new instance of the <see cref="MenuFilterRootContext"/> class.</summary>
     /// <param name="provider">The provider the root consumed.</param>
@@ -393,6 +394,12 @@ internal sealed class MenuFilterRootContext
 
     /// <summary>Gets the highlight the last recompute asked for, which the list's virtual focus applies.</summary>
     public MenuFilterHighlight PendingHighlight { get; private set; }
+
+    // A deterministic measure of the text reports' lookups by id, which MenuFilterScalingTests reads instead of a wall time
+    // (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of registered items the text reports' lookups by id have compared since the context was created.</summary>
+    /// <value>One per registered item a lookup compares.</value>
+    internal long LookupSlots => lookupSlots;
 
     /// <summary>Registers the menu's input, its focus owner.</summary>
     /// <returns>The registration; disposing it unregisters the input.</returns>
@@ -635,6 +642,7 @@ internal sealed class MenuFilterRootContext
         {
             for (int j = 0; j < items.Count; j++)
             {
+                lookupSlots++;
                 MenuFilterItem item = items[j];
                 if (string.Equals(item.Id, ids[i], StringComparison.Ordinal))
                 {

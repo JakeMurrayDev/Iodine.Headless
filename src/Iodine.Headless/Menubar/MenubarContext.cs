@@ -19,6 +19,7 @@ internal sealed class MenubarContext : IMenuParentContext, IFloatingNodeContext
 {
     private readonly List<Action> listeners = [];
     private readonly List<Action> flagListeners = [];
+    private long listenerSlots;
     private readonly List<MenuRootContext> openMenus = [];
     private readonly Action flagChanged;
     private readonly Func<Exception, Task> dispatchException;
@@ -70,6 +71,13 @@ internal sealed class MenubarContext : IMenuParentContext, IFloatingNodeContext
 
     /// <inheritdoc />
     public bool IsNotifying { get; private set; }
+
+    // A deterministic measure of the two listener lists' bookkeeping (the values' subscribers and the flag's, one or two per
+    // bar menu), which MenubarListenerTests reads instead of a wall time (the StoreScalingTests precedent, ADR 05 Amendments
+    // 2026-12-01).
+    /// <summary>Gets the number of list slots the listener lists' bookkeeping has touched since the context was created.</summary>
+    /// <value>One per subscription, plus every slot an unsubscription's scan and shift pass over.</value>
+    internal long ListenerSlots => listenerSlots;
 
     // MBR-EDGE-01 (menubar/MenubarContext.ts:24-30): the required read throws Base UI's message in the port's form. Menu's
     // parts read the context optionally and never call it.
@@ -157,15 +165,17 @@ internal sealed class MenubarContext : IMenuParentContext, IFloatingNodeContext
     /// <inheritdoc />
     public IDisposable Subscribe(Action changed)
     {
+        listenerSlots++;
         listeners.Add(changed);
-        return new Subscription(listeners, changed);
+        return new Subscription(this, listeners, changed);
     }
 
     /// <inheritdoc />
     public IDisposable SubscribeToFlag(Action changed)
     {
+        listenerSlots++;
         flagListeners.Add(changed);
-        return new Subscription(flagListeners, changed);
+        return new Subscription(this, flagListeners, changed);
     }
 
     private void SetFlag(MenuRootContext menu, bool value)
@@ -224,9 +234,15 @@ internal sealed class MenubarContext : IMenuParentContext, IFloatingNodeContext
         }
     }
 
-    private sealed class Subscription(List<Action> listeners, Action listener) : IDisposable
+    private void Remove(List<Action> subscribers, Action listener)
+    {
+        listenerSlots += subscribers.Count;
+        subscribers.Remove(listener);
+    }
+
+    private sealed class Subscription(MenubarContext owner, List<Action> listeners, Action listener) : IDisposable
     {
         /// <inheritdoc />
-        public void Dispose() => listeners.Remove(listener);
+        public void Dispose() => owner.Remove(listeners, listener);
     }
 }

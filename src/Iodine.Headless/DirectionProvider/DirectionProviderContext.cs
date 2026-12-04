@@ -11,10 +11,17 @@ namespace Iodine.Headless;
 internal sealed class DirectionProviderContext
 {
     private readonly List<Action> listeners = [];
+    private long listenerSlots;
 
     /// <summary>Gets the reading direction.</summary>
     /// <value>The provider's direction; <see cref="TextDirection.Ltr"/> until the provider sets it.</value>
     public TextDirection Direction { get; private set; }
+
+    // A deterministic measure of the listener list's bookkeeping, one listener per direction-reading component, which
+    // DirectionProviderListenerTests reads instead of a wall time (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the listener list's bookkeeping has touched since the context was created.</summary>
+    /// <value>One per listener added, plus every slot a removal's scan and shift pass over.</value>
+    internal long ListenerSlots => listenerSlots;
 
     /// <summary>Reads the direction a reader receives from the nearest provider.</summary>
     /// <param name="context">The cascaded context, or <see langword="null"/> without a provider.</param>
@@ -44,11 +51,19 @@ internal sealed class DirectionProviderContext
 
     /// <summary>Adds a listener that runs after every change of <see cref="Direction"/>.</summary>
     /// <param name="listener">The listener.</param>
-    public void AddListener(Action listener) => listeners.Add(listener);
+    public void AddListener(Action listener)
+    {
+        listenerSlots++;
+        listeners.Add(listener);
+    }
 
     /// <summary>Removes a listener added with <see cref="AddListener"/>.</summary>
     /// <param name="listener">The listener.</param>
-    public void RemoveListener(Action listener) => listeners.Remove(listener);
+    public void RemoveListener(Action listener)
+    {
+        listenerSlots += listeners.Count;
+        listeners.Remove(listener);
+    }
 
     /// <summary>Gets the fragment that cascades this context to <paramref name="content"/>.</summary>
     /// <param name="content">The content that receives the context.</param>

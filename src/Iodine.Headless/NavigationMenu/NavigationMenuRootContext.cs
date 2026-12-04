@@ -22,6 +22,7 @@ internal abstract class NavigationMenuRootContext
 
     private readonly List<NavigationMenuItemContext> items = [];
     private readonly List<Action> targetListeners = [];
+    private long targetListenerSlots;
     private readonly Func<ElementReference?> rootElement;
 
     /// <summary>Initializes a new instance of the <see cref="NavigationMenuRootContext"/> class.</summary>
@@ -73,6 +74,13 @@ internal abstract class NavigationMenuRootContext
     /// <summary>Gets a value indicating whether the interactions may change the value: closed, or a Positioner is mounted.</summary>
     protected bool InteractionsEnabled => !Store.State.Open || Store.State.MountedPositioners > 0;
 
+    // A deterministic measure of the target listeners' bookkeeping, one listener per Item's Content, which
+    // NavigationMenuTargetListenerTests reads instead of a wall time (the StoreScalingTests precedent, ADR 05 Amendments
+    // 2026-12-01).
+    /// <summary>Gets the number of list slots the target listeners' bookkeeping has touched since the context was created.</summary>
+    /// <value>One per listener added, plus every slot a removal's scan and shift pass over.</value>
+    internal long TargetListenerSlots => targetListenerSlots;
+
     /// <summary>Throws the error of a navigation menu part rendered outside a root.</summary>
     /// <param name="context">The cascaded context, or <see langword="null"/>.</param>
     /// <returns>The context.</returns>
@@ -106,11 +114,19 @@ internal abstract class NavigationMenuRootContext
 
     /// <summary>Adds a listener that runs when the viewport target changes.</summary>
     /// <param name="listener">The listener.</param>
-    public void AddTargetListener(Action listener) => targetListeners.Add(listener);
+    public void AddTargetListener(Action listener)
+    {
+        targetListenerSlots++;
+        targetListeners.Add(listener);
+    }
 
     /// <summary>Removes a listener added with <see cref="AddTargetListener"/>.</summary>
     /// <param name="listener">The listener.</param>
-    public void RemoveTargetListener(Action listener) => targetListeners.Remove(listener);
+    public void RemoveTargetListener(Action listener)
+    {
+        targetListenerSlots += targetListeners.Count;
+        targetListeners.Remove(listener);
+    }
 
     // NAV-STA-08: the Viewport registers the element its contents move into, and unregisters it when it leaves.
     /// <summary>Registers the viewport target, or unregisters it with <see langword="null"/>.</summary>

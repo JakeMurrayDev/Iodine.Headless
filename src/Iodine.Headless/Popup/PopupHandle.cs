@@ -31,6 +31,7 @@ public abstract class PopupHandle<TPayload>
 {
     private readonly List<IPopupStore<TPayload>> attachedStores = [];
     private readonly List<Action> storeListeners = [];
+    private long storeListenerSlots;
     private readonly string componentName;
     private readonly bool throwOnMissingTrigger;
     private IPopupStore<TPayload>? attachedStore;
@@ -68,6 +69,12 @@ public abstract class PopupHandle<TPayload>
 
     /// <summary>Gets a value indicating whether more than one root attached since the last overlap check.</summary>
     internal bool OverlapCheckPending => overlapCheckPending;
+
+    // A deterministic measure of the store listeners' bookkeeping, one listener per detached trigger, which
+    // PopupHandleListenerTests reads instead of a wall time (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
+    /// <summary>Gets the number of list slots the store listeners' bookkeeping has touched since the handle was created.</summary>
+    /// <value>One per listener added, plus every slot a removal's scan and shift pass over.</value>
+    internal long StoreListenerSlots => storeListenerSlots;
 
     // PSH-ALG-06 openByTrigger, PSH-STA-38, PSH-EVT-06, PSH-EDGE-02..05.
     /// <summary>Opens the popup of the root that uses this handle.</summary>
@@ -162,6 +169,7 @@ public abstract class PopupHandle<TPayload>
     internal IDisposable SubscribeStore(Action listener)
     {
         ArgumentNullException.ThrowIfNull(listener);
+        storeListenerSlots++;
         storeListeners.Add(listener);
         return new Subscription(this, listener);
     }
@@ -231,6 +239,12 @@ public abstract class PopupHandle<TPayload>
         }
     }
 
+    private void RemoveStoreListener(Action listener)
+    {
+        storeListenerSlots += storeListeners.Count;
+        storeListeners.Remove(listener);
+    }
+
     private void Warn(string message)
     {
         if (logger is not null && DevelopmentWarnings.IsEnabled)
@@ -257,6 +271,6 @@ public abstract class PopupHandle<TPayload>
     private sealed class Subscription(PopupHandle<TPayload> handle, Action listener) : IDisposable
     {
         /// <inheritdoc />
-        public void Dispose() => handle.storeListeners.Remove(listener);
+        public void Dispose() => handle.RemoveStoreListener(listener);
     }
 }

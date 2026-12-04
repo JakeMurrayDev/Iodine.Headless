@@ -150,6 +150,31 @@ public sealed class PopupTransitionsTests : IDisposable
         Assert.Equal([true], calls);
     }
 
+    // PR 502's CI (2026-12-04; ADR 04 Amendments 2026-12-03, the completion revision): on Server a close can reach C# before
+    // the completion of the open it ends, since the transitions handle attaches a round trip after the open's batch. Base
+    // UI completes the open in the open's commit when nothing animates, or when its animations finish before the close
+    // commits (useOpenChangeComplete), so onOpenChangeComplete(true) comes before the close's. A completion stamped with the
+    // open's count, one change before C#'s, is the module finishing the open before it applied the close.
+    [Fact(DisplayName = "port: an enter completion that only the close overtook completes the open, once, ahead of the close's own completion")]
+    [Trait("Requirement", "TRN-ANI-18")]
+    [Trait("Requirement", "TRN-EVT-02")]
+    public async Task An_enter_completion_that_only_the_close_overtook_completes_the_open()
+    {
+        List<bool> calls = [];
+        IRenderedComponent<PopupTestHost> cut = RenderTree(new() { ["open"] = false, ["onOpenChangeComplete"] = (Action<bool>)calls.Add });
+        await cut.Instance.SetAsync("open", true);
+        cut.WaitForAssertion(() => Assert.NotNull(Popup(cut).Transitions));
+        await cut.Instance.SetAsync("open", false);
+
+        // The open's end, stamped before the module applied the close; a second report of it completes nothing more.
+        await cut.InvokeAsync(() => Popup(cut).Transitions!.OnTransitionComplete("""{"open":true,"revision":1}"""));
+        await cut.InvokeAsync(() => Popup(cut).Transitions!.OnTransitionComplete("""{"open":true,"revision":1}"""));
+        Assert.Equal([true], calls);
+
+        await cut.InvokeAsync(() => Popup(cut).Transitions!.OnTransitionComplete("""{"open":false,"revision":2}"""));
+        cut.WaitForAssertion(() => Assert.Equal([true, false], calls));
+    }
+
     private static TestPopupPopup<string> Popup(IRenderedComponent<PopupTestHost> cut) => cut.FindComponent<TestPopupPopup<string>>().Instance;
 
     // What the module reports when the side finished with no animation running.

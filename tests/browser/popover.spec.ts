@@ -332,6 +332,28 @@ test.describe('<Popover.Popup /> with a consumer data-open', () => {
   });
 });
 
+test.describe('<Popover.Popup /> a close ahead of the open\'s completion', () => {
+  // PR 502's CI (2026-12-04): the title above failed on Server 3 of 40 under load, and with no consumer data-open too. Its
+  // Escape reached C# before the transitions handle's completion of the open (the handle attaches a round trip after the
+  // open's batch), so C# dropped the completion as one of an open state the popup had left, and onOpenChangeComplete(true)
+  // never came. Base UI completes the open in its commit when nothing animates, before any Escape. At 150 ms one way the
+  // Escape always overtakes the completion.
+  test('port: an Escape that reaches C# before the open\'s completion still completes the open first, under circuit latency on Server @coverage-wasm', async ({ page, mode }) => {
+    if (mode === 'server') {
+      await delayCircuit(page, 150);
+    }
+    const fixture = await gotoPopupFixture(page, mode, 'popover-root');
+    await page.getByTestId('trigger').click();
+    await expect(page.getByTestId('popover-popup')).toBeVisible();
+
+    await page.keyboard.press('Escape');
+
+    await expect(fixture).toHaveAttribute('data-open-changes', 'true:trigger-press false:escape-key');
+    await expect(page.getByTestId('popover-popup')).toHaveCount(0);
+    await expect(fixture).toHaveAttribute('data-open-change-completes', 'true false');
+  });
+});
+
 test.describe('<Popover.Popup /> starting frame', () => {
   test('port: a reopened popup carries transition: none with data-starting-style and drops both on the clearing frame', async ({ page, mode }) => {
     await gotoPopupFixture(page, mode, 'popover-conformance');

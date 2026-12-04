@@ -1,6 +1,6 @@
 import { type Locator } from '@playwright/test';
 import { type Route } from '@playwright/test';
-import { delayCircuit, expect, gotoFixture, test, type Page, type RenderMode } from './helpers';
+import { delayCircuit, expect, gotoFixture, test, throttleCpu, type Page, type RenderMode } from './helpers';
 import { center, clickThrough, fire, holdClock, moveTo, parkPointer, recordSelectors, recorded, runClockUntil, selectorSeen, touchTest, waitFrames, waitMs, withClock } from './menu.helpers';
 import { gotoPopupFixture, openChanges, pressInPage, settle, type PopupFixtureOptions } from './suites/popupFixture';
 
@@ -241,8 +241,12 @@ test.describe('<Menu.Trigger />', () => {
       });
     });
 
+    // 2026-12-05 (popover.spec.ts's hover-then-click title, PR 472): the re-hover's 100 ms delay and the patient window
+    // (MNU-PTR-06) run on the page's clock. Issue 154: a slow host, throttled once the page is ready; the recorded changes
+    // show the press opened the menu inside the new hover's delay, after the close on the way out.
     test('should keep the menu open when re-hovered and clicked within the patient threshold', async ({ page, mode }) => {
       const fixture = await render(page, mode, { openOnHover: true, delay: 100, content: 'items', items: 'Content' });
+      await throttleCpu(page, 20);
       await withClock(page, async () => {
         await moveTo(page, trigger(page));
         await page.clock.runFor(100);
@@ -259,6 +263,7 @@ test.describe('<Menu.Trigger />', () => {
         await settle(fixture);
 
         await expect(page.getByTestId('item-Content')).toBeVisible();
+        expect(await openChanges(fixture)).toEqual(['true:trigger-hover', 'false:trigger-hover', 'true:trigger-press']);
       });
     });
   });

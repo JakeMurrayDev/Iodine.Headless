@@ -1,5 +1,5 @@
 import { type Locator, type Route } from '@playwright/test';
-import { delayCircuit, expect, holdReports, waitForPositioned, Fixture, fixtureUrl, test, type Page, type RenderMode } from './helpers';
+import { delayCircuit, expect, holdReports, throttleCpu, waitForPositioned, Fixture, fixtureUrl, test, type Page, type RenderMode } from './helpers';
 import { gotoPopupFixture, openChangeCompletes, pressControl, settle, type PopupFixtureOptions } from './suites/popupFixture';
 
 // The [L4] rows of docs/components/navigation-menu.md (M5 track 5, issue 163) on the `navigation-menu-*` fixtures, every
@@ -417,8 +417,12 @@ test.describe('<NavigationMenu.Root /> delays and the patient click', () => {
     await expect(trigger(page, 1)).toHaveAttribute('aria-expanded', 'false');
   });
 
+  // 2026-12-05 (popover.spec.ts's hover-then-click title, PR 472): the patient window (500 ms from the relayed hover open,
+  // NAV-PTR-05) runs on the page's clock. Issue 154: a slow host, throttled once the page is ready; the recorded changes
+  // show the click met the hover's open and kept it.
   test('stays open if hovered then clicked within the patient threshold', async ({ page, mode }) => {
     const fixture = await gotoMenu(page, mode);
+    await throttleCpu(page, 20);
     await hoverTrigger(page, 1);
     await page.clock.runFor(OPEN_DELAY + 10);
     await expect(content(page, 1)).toBeVisible();
@@ -428,6 +432,7 @@ test.describe('<NavigationMenu.Root /> delays and the patient click', () => {
 
     await expect(content(page, 1)).toBeVisible();
     await expect(trigger(page, 1)).toHaveAttribute('aria-expanded', 'true');
+    expect(await valueChanges(fixture)).toEqual(['item-1:trigger-hover']);
   });
 
   test('closes if hovered then clicked after the patient threshold', async ({ page, mode }) => {
@@ -445,14 +450,19 @@ test.describe('<NavigationMenu.Root /> delays and the patient click', () => {
     await expect(trigger(page, 1)).toHaveAttribute('aria-expanded', 'false');
   });
 
+  // 2026-12-05: as the title above, the quick click's half. A click after the window closed the menu and the hover on
+  // trigger 2 opened it again, so the title passed without its quick click; it now asserts the click kept the menu open.
   test('restores hover open after a quick click then trigger switch', async ({ page, mode }) => {
     const fixture = await gotoMenu(page, mode);
+    await throttleCpu(page, 20);
     await hoverTrigger(page, 1);
     await page.clock.runFor(OPEN_DELAY + 10);
     await expect(content(page, 1)).toBeVisible();
 
     await clickInPlace(page);
     await settle(fixture);
+    await expect(trigger(page, 1)).toHaveAttribute('aria-expanded', 'true');
+    expect(await valueChanges(fixture)).toEqual(['item-1:trigger-hover']);
     await hoverTrigger(page, 2);
     await expect(content(page, 2)).toBeVisible();
 

@@ -327,6 +327,11 @@ internal sealed class MenuStore<TPayload> : PopupStore<MenuStoreState<TPayload>,
         }
     }
 
+    // MenuRoot.tsx:237-262: an open completed at its handle's attach (ADR 04 Amendments 2026-12-04) settled as one the module
+    // completes; MenuRootContext clears the seed for the module's reports.
+    /// <inheritdoc />
+    protected override void OnOpenCompleting() => ClearSeededInstantType();
+
     /// <inheritdoc />
     protected override MenuStoreState<TPayload> ApplyOpenChange(MenuStoreState<TPayload> state, bool open, OpenChangeEventDetails details)
     {

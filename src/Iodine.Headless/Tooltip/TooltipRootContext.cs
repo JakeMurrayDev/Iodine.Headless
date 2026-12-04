@@ -154,6 +154,12 @@ internal abstract class TooltipStoreView : IDisposable
     /// <returns>A task that completes when the callbacks have run.</returns>
     public abstract Task CompleteTransitionAsync(bool opened);
 
+    /// <summary>Completes the opens the popup showed before its transitions handle attached, which the module never sees.</summary>
+    /// <param name="shownRevision">The <see cref="OpenRevision"/> at the render that first showed the popup.</param>
+    /// <param name="attachRevision">The <see cref="OpenRevision"/> the handle's attach carries.</param>
+    /// <returns>A task that completes when the callbacks have run.</returns>
+    public abstract Task CompleteOpensBeforeAttachAsync(int shownRevision, int attachRevision);
+
 }
 
 /// <summary>The view of a <see cref="TooltipStore{TPayload}"/> for the non-generic parts.</summary>
@@ -308,6 +314,9 @@ internal sealed class TooltipRootContext<TPayload>(TooltipStore<TPayload> store)
 
         /// <inheritdoc />
         public override Task CompleteTransitionAsync(bool opened) => store.CompleteTransitionAsync(opened);
+
+        /// <inheritdoc />
+        public override Task CompleteOpensBeforeAttachAsync(int shownRevision, int attachRevision) => store.CompleteOpensBeforeAttachAsync(shownRevision, attachRevision);
 
     }
 }

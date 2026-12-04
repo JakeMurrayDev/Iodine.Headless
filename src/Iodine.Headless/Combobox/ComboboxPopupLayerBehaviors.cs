@@ -477,6 +477,9 @@ internal sealed class ComboboxPopupBehavior : IAsyncDisposable
 
     private TransitionsOptions? sentTransitions;
 
+    // ADR 04 Amendments 2026-12-04: the store's open count at the first render that showed the element; -1 before it.
+    private int shownRevision = -1;
+
     private ComboboxTwin? twin;
 
     private IDisposable? boundaryPart;
@@ -605,6 +608,12 @@ internal sealed class ComboboxPopupBehavior : IAsyncDisposable
     /// <param name="attributes">The part's attributes.</param>
     public void AddPartAttributes(AttributeList attributes)
     {
+        // ADR 04 Amendments 2026-12-04: every open from this render to the transitions attach is one the module never sees.
+        if (shownRevision < 0)
+        {
+            shownRevision = Store.OpenRevision;
+        }
+
         // The layout and the root's id can change with no parameter set of the popup.
         Resolve();
         ComboboxStoreState state = Store.State;
@@ -759,7 +768,6 @@ internal sealed class ComboboxPopupBehavior : IAsyncDisposable
 
     private async Task SyncTransitionsAsync(ElementReference element)
     {
-        TransitionsOptions options = TransitionsOptionsNow();
         if (transitions is null)
         {
             transitions = new TransitionsTwin(services.JSRuntime);
@@ -767,8 +775,28 @@ internal sealed class ComboboxPopupBehavior : IAsyncDisposable
             transitions.TransitionCompleted += opened => ConsumerTasks.Observe(services.InvokeAsync, () => Store.CompleteTransitionAsync(opened), services.DispatchException);
             // ADR 04 Amendments 2026-12-03: a completion of an open state the popup has left is dropped.
             transitions.OpenRevision = () => Store.OpenRevision;
-            sentTransitions = options;
-            transitionsHandle = await transitions.AttachAsync(element, options);
+
+            // ADR 04 Amendments 2026-12-04 (issue 147's read, as the other popup families): the attach's options are read once
+            // the module is imported and the attach is sent in that turn, so the page shows the state they carry, or a later
+            // batch changes it; an open whose close committed during the import is completed ahead of anything the module
+            // reports. Read before the import, they carried an open the page had closed, and the module dropped its wait.
+            await transitions.PrepareAsync();
+            if (disposed)
+            {
+                return;
+            }
+
+            TransitionsOptions attachOptions = TransitionsOptionsNow();
+            sentTransitions = attachOptions;
+            if (OpenRevisions.OpenBefore(shownRevision, attachOptions.OpenRevision))
+            {
+                // Copied inside the block, so a closure is built only for a missed open (ADR 16 rule 7).
+                int shown = shownRevision;
+                int attach = attachOptions.OpenRevision;
+                ConsumerTasks.Observe(services.InvokeAsync, () => Store.CompleteOpensBeforeAttachAsync(shown, attach), services.DispatchException);
+            }
+
+            transitionsHandle = await transitions.AttachAsync(element, attachOptions);
 
             // Disposed while the attach was in flight: the handle is TwinBase's no-op (ADR 04 Amendments 2026-10-29, gap 17),
             // so nothing more is read or sent.
@@ -776,12 +804,11 @@ internal sealed class ComboboxPopupBehavior : IAsyncDisposable
             {
                 return;
             }
-
-            // 10-353a (design point 10-353a (a), chosen by the user 2026-11-25): a render during the attach found no handle and
-            // sent nothing, so the options it would have sent (a close, say) go once the handle exists.
-            options = TransitionsOptionsNow();
         }
 
+        // 10-353a (design point 10-353a (a), chosen by the user 2026-11-25): a render during the attach found no handle and
+        // sent nothing, so the options it would have sent (a close, say) go once the handle exists.
+        TransitionsOptions options = TransitionsOptionsNow();
         if (transitionsHandle is not null && options != sentTransitions)
         {
             sentTransitions = options;

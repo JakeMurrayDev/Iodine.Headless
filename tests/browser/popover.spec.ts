@@ -352,6 +352,26 @@ test.describe('<Popover.Popup /> a close ahead of the open\'s completion', () =>
     await expect(page.getByTestId('popover-popup')).toHaveCount(0);
     await expect(fixture).toHaveAttribute('data-open-change-completes', 'true false');
   });
+
+  // The title above still failed now and then after PR 502 (2 of 40 on Server beside a looping spec; once on WebAssembly in
+  // a full run): the Escape's close reached C# while the transitions module was still being imported, so the popup's first
+  // attach carried the closed state (issue 147's options, read once the module is imported), the module never saw the open,
+  // and only onOpenChangeComplete(false) came. Holding the module's script puts the close there on both render modes.
+  test('port: an Escape while js/transitions.js is held still completes the open first, once the module arrives', async ({ page, mode }) => {
+    const stalled = await stallModule(page, 'transitions');
+    const fixture = await gotoPopupFixture(page, mode, 'popover-root');
+    await page.getByTestId('trigger').click();
+    await expect(page.getByTestId('popover-popup')).toBeVisible();
+    await expect.poll(stalled.hits).toBeGreaterThan(0);
+
+    await page.keyboard.press('Escape');
+    await expect(fixture).toHaveAttribute('data-open-changes', 'true:trigger-press false:escape-key');
+    await expect(page.getByTestId('popover-popup')).toHaveAttribute('data-closed', '');
+    await stalled.release();
+
+    await expect(page.getByTestId('popover-popup')).toHaveCount(0);
+    await expect(fixture).toHaveAttribute('data-open-change-completes', 'true false');
+  });
 });
 
 test.describe('<Popover.Popup /> starting frame', () => {

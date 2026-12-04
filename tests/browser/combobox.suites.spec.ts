@@ -17,6 +17,13 @@ test.describe('Combobox', () => {
     combobox: true,
     openReason: 'input-press',
     exitAnimation: false,
+    coverage: {
+      // ADR 04 Amendments 2026-12-04: the base read the popup's transitions options before the module's import, so its attach
+      // carried the open the page had closed, which the module completes at once with animations off (and drops with them
+      // on). The popup now reads them after the import, as the other families. Planted fault: without the completion at the
+      // attach (ComboboxPopupBehavior.SyncTransitionsAsync) the title fails on both modes with "false" alone.
+      'port: an open closed before js/transitions.js arrives completes ahead of the close': '@coverage',
+    },
   });
 
   // ComboboxRoot.test.tsx's popupListConformanceTests call, with Base UI's options.

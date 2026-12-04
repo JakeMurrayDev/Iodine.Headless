@@ -131,6 +131,12 @@ internal interface IDialogRootContext
     /// <returns>A task that completes when the callbacks have run.</returns>
     Task CompleteTransitionAsync(bool opened);
 
+    /// <summary>Completes the opens the popup showed before its transitions handle attached, which the module never sees.</summary>
+    /// <param name="shownRevision">The <see cref="OpenRevision"/> at the render that first showed the popup.</param>
+    /// <param name="attachRevision">The <see cref="OpenRevision"/> the handle's attach carries.</param>
+    /// <returns>A task that completes when the callbacks have run.</returns>
+    Task CompleteOpensBeforeAttachAsync(int shownRevision, int attachRevision);
+
     /// <summary>Creates the synchronizer a title or a description publishes its id with.</summary>
     /// <param name="description"><see langword="true"/> for the description; <see langword="false"/> for the title.</param>
     /// <returns>The synchronizer; disposing it clears the id it published.</returns>

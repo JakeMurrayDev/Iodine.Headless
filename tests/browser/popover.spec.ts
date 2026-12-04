@@ -625,11 +625,11 @@ test.describe('<Popover.Trigger /> hover', () => {
   // POP-STA-11) runs on the page's clock. Left running, it ran in host time, and on a slow host the click came after it, so
   // the press toggled the popover closed. Base UI's click follows its `user.hover` at once, so the clock is held from
   // before the hover, as the describe's other patient-click titles hold it, and the click lands inside the window however
-  // long the host takes. Issue 154: a slow host, as a CI runner's WebAssembly page is, throttled once the page is ready;
-  // the recorded changes show the click met the hover's open and kept it.
+  // long the host takes. The recorded changes show the click met the hover's open and kept it.
   test('should not have the data-popup-open and data-pressed attributes when open by click when `openOnHover=true` and `delay=0`', { tag: '@coverage' }, async ({ page, mode }) => {
     const fixture = await gotoPopupFixture(page, mode, 'popover-hover', { delay: 0 });
     await pausedClock(page);
+    // Issue 154: a slow host, as a CI runner's WebAssembly page is; throttled once the page is ready, so the boot is not slowed.
     await throttleCpu(page, 6);
     const trigger = page.getByTestId('trigger-1');
 

@@ -94,7 +94,7 @@ public sealed class FieldTestContext : IDisposable
         List<Task> dispatches = [];
         foreach (TransitionsTwin twin in LiveTransitionsTwins())
         {
-            dispatches.Add(cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false}""")));
+            dispatches.Add(cut.InvokeAsync(() => twin.ReportCompletion(open: false)));
         }
 
         Task.WhenAll(dispatches).GetAwaiter().GetResult();
@@ -116,7 +116,7 @@ public sealed class FieldTestContext : IDisposable
 
     internal static FormOptions Parse(string json) => JsonSerializer.Deserialize(json, IodineJsonContext.Default.FormOptions)!;
 
-    private List<TransitionsTwin> LiveTransitionsTwins()
+    internal List<TransitionsTwin> LiveTransitionsTwins()
     {
         List<TransitionsTwin> twins = [];
         foreach (JSRuntimeInvocation invocation in TransitionsModule.Invocations["attach"])

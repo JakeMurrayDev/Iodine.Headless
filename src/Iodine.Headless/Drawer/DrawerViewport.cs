@@ -133,6 +133,9 @@ public sealed class DrawerViewport : PartBase<DrawerViewportState>
     internal DrawerViewportContext ViewportContext => viewport;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
+
+    /// <inheritdoc />
     public override Task SetParametersAsync(ParameterView parameters)
     {
         ChildContent = null;

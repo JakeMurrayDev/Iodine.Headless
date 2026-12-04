@@ -348,6 +348,8 @@ public sealed class RadioRoot<TValue> : PartBase<RadioRootState>, IRegistrationS
             group.Register(this);
             fieldBehavior.GroupRefresh = group.RefreshMembersAsync;
         }
+
+        fieldBehavior.SyncInput = SyncInput;
     }
 
     /// <inheritdoc />
@@ -743,6 +745,10 @@ public sealed class RadioRoot<TValue> : PartBase<RadioRootState>, IRegistrationS
             await DispatchExceptionAsync(exception);
         }
     }
+
+    // ADR 05 Amendments 2026-12-03: a commit that runs the value reaction before the after-render sends the input's state
+    // first, as the after-render does.
+    private void SyncInput() => ConsumerTasks.Observe(AttachInputAsync(), this);
 
     private async Task AttachInputAsync()
     {

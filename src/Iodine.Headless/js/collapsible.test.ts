@@ -146,26 +146,26 @@ describe('<Collapsible.Panel />', () => {
     it('ends a no-motion close at once and hides a kept panel ahead of the render', async () => {
       const fake = createFakeTwin();
       const panel = createPanel({ open: true });
-      attachTo(panel, fake, { open: true, mounted: true, status: 'idle', keepMounted: true });
+      attachTo(panel, fake, { open: true, mounted: true, status: 'idle', openRevision: 1, keepMounted: true });
 
       await renderOpen(panel, false);
 
       expect(panel.hasAttribute('hidden')).toBe(true);
       expect(panel.hasAttribute(ENDING_STYLE)).toBe(false);
-      expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false }]);
+      expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
     });
 
     it('holds the measured size for the close and ends a zero-size exit on the ending frame', async () => {
       const fake = createFakeTwin();
       const panel = createPanel({ open: true, style: 'transition-duration: 10s', size: 0 });
-      attachTo(panel, fake, { open: true, mounted: true, status: 'idle', style: 'transition-duration: 10s' });
+      attachTo(panel, fake, { open: true, mounted: true, status: 'idle', openRevision: 1, style: 'transition-duration: 10s' });
 
       await renderOpen(panel, false);
       expect(panel.style.getPropertyValue(PANEL_HEIGHT)).toBe('0px');
       expect(fake.reported('OnTransitionComplete')).toEqual([]);
 
       runFrame();
-      expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false }]);
+      expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
     });
 
     it('renders the cached size when a keyframe panel closes from auto', async () => {
@@ -292,9 +292,9 @@ describe('<Collapsible.Panel />', () => {
       await openCloseOpen(panel);
 
       expect(fake.reported('OnPanelStatusChange')).toEqual([{ status: 'idle' }, { status: 'ending' }, { status: 'idle' }]);
-      expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false }]);
+      expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
       expect(quiet.reported('OnPanelStatusChange')).toEqual([]);
-      expect(quiet.reported('OnTransitionComplete')).toEqual([{ open: false }]);
+      expect(quiet.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
     });
 
     it('reports the starting status of a reopen during the exit', async () => {
@@ -317,13 +317,13 @@ describe('<Collapsible.Panel />', () => {
       globalThis.BASE_UI_ANIMATIONS_DISABLED = false;
       const fake = createFakeTwin();
       const panel = createPanel({ open: true });
-      const handle = attachTo(panel, fake, { open: true, mounted: true, status: 'idle' });
+      const handle = attachTo(panel, fake, { open: true, mounted: true, status: 'idle', openRevision: 1 });
 
       panel.remove();
-      update(handle, { open: false, mounted: true, status: 'idle' });
+      update(handle, { open: false, mounted: true, status: 'idle', openRevision: 2 });
       expect(fake.reported('OnTransitionComplete')).toEqual([]);
-      update(handle, { open: false, mounted: true, status: 'ending' });
-      expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false }]);
+      update(handle, { open: false, mounted: true, status: 'ending', openRevision: 2 });
+      expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
 
       const replacement = createPanel({ open: true });
       update(handle, { open: true, mounted: true, status: 'starting' });
@@ -377,5 +377,116 @@ describe('<Collapsible.Panel />', () => {
       await renderOpen(panel, true);
       expect(panel.style.transitionDuration).toBe('123ms');
     });
+  });
+});
+
+// The pre-release audit's popup F3, extended to the panel's own module (ADR 04 Amendments 2026-12-03): on Server the end of a
+// first close can reach C# after C# committed a reopen and a second close. The exit report carries the open revision of the
+// state it finished, C#'s count as the module last heard it plus the open changes the applied batches brought since, and
+// the handle answers C#'s `resync` after a drop.
+describe('the completion revision', () => {
+  type ResyncHandle = TwinHandle & { resync(revision: number): void };
+
+  it('port: stamps the exit with the open revision it last received plus the open changes it applied since', async () => {
+    const fake = createFakeTwin();
+    const panel = createPanel({ open: true });
+    attachTo(panel, fake, { open: true, mounted: true, status: 'idle', keepMounted: true, openRevision: 5 });
+
+    await renderOpen(panel, false);
+    await renderOpen(panel, true);
+    await renderOpen(panel, false);
+
+    expect(fake.reported('OnTransitionComplete')).toEqual([
+      { open: false, revision: 6 },
+      { open: false, revision: 8 },
+    ]);
+  });
+
+  it('port: a resync reports a dropped exit again under the count C# sent, once, when nothing changed the open input since', async () => {
+    const fake = createFakeTwin();
+    const panel = createPanel({ open: true });
+    const handle = attachTo(panel, fake, { open: true, mounted: true, status: 'idle', keepMounted: true, openRevision: 1 }) as ResyncHandle;
+    await renderOpen(panel, false);
+
+    handle.resync(4);
+    await flushTasks();
+    handle.resync(4);
+    await flushTasks();
+
+    expect(fake.reported('OnTransitionComplete')).toEqual([
+      { open: false, revision: 2 },
+      { open: false, revision: 4 },
+    ]);
+  });
+
+  it('port: a resync after the open input changed since the dropped exit reports nothing, and the next exit carries its count', async () => {
+    const fake = createFakeTwin();
+    const panel = createPanel({ open: true });
+    const handle = attachTo(panel, fake, { open: true, mounted: true, status: 'idle', keepMounted: true, openRevision: 1 }) as ResyncHandle;
+    await renderOpen(panel, false);
+    await renderOpen(panel, true);
+
+    handle.resync(5);
+    await flushTasks();
+    await renderOpen(panel, false);
+
+    expect(fake.reported('OnTransitionComplete')).toEqual([
+      { open: false, revision: 2 },
+      { open: false, revision: 6 },
+    ]);
+  });
+});
+
+// The final review of 2026-12-03 (ADR 04 Amendments 2026-12-03): an attach whose count names an open state the panel does
+// not show took the panel's state as C#'s state at that count, so every later count named the opposite state and the panel
+// kept its ending status. C# answers each report it drops with `resync(count)`, as `answer` does here.
+describe('the completion revision of an attach the panel does not show', () => {
+  type ResyncHandle = TwinHandle & { resync(revision: number): void };
+
+  const answer = async (fake: FakeTwin, handle: ResyncHandle, current: number) => {
+    for (let round = 0; round < 3; round++) {
+      const last = fake.reported('OnTransitionComplete').at(-1) as { revision: number } | undefined;
+      if (last === undefined || last.revision === current) {
+        return;
+      }
+      handle.resync(current);
+      await flushTasks();
+    }
+  };
+
+  it("port: an attach whose count is ahead of the panel the page shows reports each exit under C#'s count", async () => {
+    const fake = createFakeTwin();
+    const panel = createPanel({ open: true });
+    // C# committed a close (count 2) before the panel's handle attached; its batch follows.
+    const handle = attachTo(panel, fake, { open: false, mounted: true, status: 'idle', keepMounted: true, openRevision: 2 }) as ResyncHandle;
+    await renderOpen(panel, false);
+    await answer(fake, handle, 2);
+    expect(fake.reported('OnTransitionComplete').at(-1)).toEqual({ open: false, revision: 2 });
+
+    await renderOpen(panel, true);
+    await renderOpen(panel, false);
+    await answer(fake, handle, 4);
+
+    expect(fake.reported('OnTransitionComplete').at(-1)).toEqual({ open: false, revision: 4 });
+  });
+});
+
+// The review of 2026-12-03: while no element is left (a render function withheld it), the open input is the options, and
+// the update that carries a reopen follows its render a round trip later, after a `resync` that names it.
+describe('the completion revision without an element', () => {
+  type ResyncHandle = TwinHandle & { resync(revision: number): void };
+
+  it('port: a resync that names a reopen still on its way reports nothing while no element is left', async () => {
+    const fake = createFakeTwin();
+    const panel = createPanel({ open: true });
+    const handle = attachTo(panel, fake, { open: true, mounted: true, status: 'idle', openRevision: 1 }) as ResyncHandle;
+    panel.remove();
+    update(handle, { open: false, mounted: true, status: 'ending', openRevision: 2 });
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
+
+    handle.resync(3);
+    await flushTasks();
+
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
   });
 });

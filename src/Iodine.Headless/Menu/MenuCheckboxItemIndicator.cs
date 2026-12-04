@@ -87,6 +87,9 @@ public sealed class MenuCheckboxItemIndicator : PartBase<MenuCheckboxItemIndicat
     protected override StateAttributesMapping<MenuCheckboxItemIndicatorState>? StateAttributesMapping => s_mapping;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataChecked;
+
+    /// <inheritdoc />
     protected override void OnInitialized()
     {
         behavior = new MenuItemIndicatorBehavior("Menu", JSRuntime, StateHasChanged, InvokeAsync);

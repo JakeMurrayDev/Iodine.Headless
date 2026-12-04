@@ -116,6 +116,30 @@ public sealed class TabsPanelTests : IDisposable
         Assert.Single(Panels(cut));
     }
 
+    // The pre-release audit's popup F3, every consumer of the transitions module's completion (ADR 04 Amendments
+    // 2026-12-03): on Server the first exit's end can reach C# after C# applied a second open change and a third, whose
+    // batches the page had not applied when it reported. The revisions are the part's count of open changes: the module
+    // stamps the last count it received plus the changes it applied since.
+    [Fact(DisplayName = "port: an exit completion that a reactivation and a second deactivation overtook leaves the panel until the second exit ends")]
+    [Trait("Requirement", "TAB-ANI-03")]
+    [Trait("Requirement", "TRN-ANI-18")]
+    public async Task Port_an_exit_completion_that_a_reactivation_and_a_second_deactivation_overtook_leaves_the_panel()
+    {
+        IRenderedComponent<TabsRoot<int>> cut = Context.Render<TabsRoot<int>>(p => p
+            .Add(x => x.DefaultValue, 0)
+            .AddChildContent(Fragments(List(Tab(0), Tab(1)), Panel(0), Panel(1))));
+        await test.SelectAsync(cut, Tabs(cut)[1].Id!, "right");
+        await test.SelectAsync(cut, Tabs(cut)[0].Id!, "left");
+        await test.SelectAsync(cut, Tabs(cut)[1].Id!, "right");
+
+        // The first deactivation's end: panel 0 attached at count 1, the open state it was first shown in, one change applied since.
+        await cut.InvokeAsync(() => test.TransitionsTwin(0).OnTransitionComplete("""{"open":false,"revision":2}"""));
+        Assert.Single(cut.FindAll("[data-testid=panel-0]"));
+
+        await cut.InvokeAsync(() => test.TransitionsTwin(0).OnTransitionComplete("""{"open":false,"revision":4}"""));
+        Assert.Empty(cut.FindAll("[data-testid=panel-0]"));
+    }
+
     [Fact(DisplayName = "port: a panel created open renders data-starting-style and attaches its transitions twin in the starting status")]
     [Trait("Requirement", "TAB-ANI-01")]
     [Trait("Requirement", "TAB-ANI-02")]
@@ -134,7 +158,7 @@ public sealed class TabsPanelTests : IDisposable
 
         Assert.Equal(string.Empty, cut.Find("[data-testid=panel-two]").GetAttribute(TabsPanelDataAttributes.StartingStyle));
         Assert.Equal(
-            """{"open":true,"mounted":true,"status":"starting","enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":true,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false,"openSelector":":not([inert])"}""",
+            """{"open":true,"mounted":true,"status":"starting","enableIdleState":false,"deferEndingState":false,"keepMounted":false,"hiddenUntilFound":false,"hiddenWhenUnmounted":true,"suppressEndingStyle":false,"reportOpenComplete":false,"revealOnBeforeMatch":false,"unmountRequests":0,"externalExit":false,"openSelector":":not([inert]):not([data-iodine-overridden]), [data-iodine-open]","openRevision":1}""",
             test.TransitionsAttaches[^1]);
     }
 

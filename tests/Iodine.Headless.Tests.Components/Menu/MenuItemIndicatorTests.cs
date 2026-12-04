@@ -1,3 +1,4 @@
+using Iodine.Headless.Interop;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
@@ -38,6 +39,30 @@ public sealed class MenuItemIndicatorTests : BunitContext
         Assert.Equal("Iodine: The `MenuRadioItem` context is missing. MenuRadioItem parts must be placed within `<MenuRadioItem>`.", error.Message);
     }
 
+    // The pre-release audit's popup F3, every consumer of the transitions module's completion (ADR 04 Amendments
+    // 2026-12-03): on Server the first exit's end can reach C# after C# applied a second open change and a third, whose
+    // batches the page had not applied when it reported. The revisions are the part's count of open changes: the module
+    // stamps the last count it received plus the changes it applied since.
+    [Fact(DisplayName = "port: an exit completion that a check and a second uncheck overtook keeps the indicator until the second exit ends")]
+    [Trait("Requirement", "MNU-ANI-13")]
+    [Trait("Requirement", "TRN-ANI-18")]
+    public async Task An_exit_completion_that_a_check_and_a_second_uncheck_overtook_keeps_the_indicator()
+    {
+        BunitJSModuleInterop transitions = ReportFailureProbes.RecordTransitions(JSInterop);
+        IRenderedComponent<MenuCheckableHost> cut = Render<MenuCheckableHost>(p => p.Add(x => x.Checked, true).Add(x => x.Indicator, true));
+        cut.Render(p => p.Add(x => x.Checked, false).Add(x => x.Indicator, true));
+        cut.Render(p => p.Add(x => x.Checked, true).Add(x => x.Indicator, true));
+        cut.Render(p => p.Add(x => x.Checked, false).Add(x => x.Indicator, true));
+        TransitionsTwin twin = await cut.InvokeAsync(() => TransitionsProbes.TwinWhere(transitions, json => json.Contains("\"openSelector\":\"[data-checked]:not([data-iodine-overridden]), [data-iodine-open]\"", StringComparison.Ordinal)));
+
+        // The first uncheck's end: the update of that close carried count 1.
+        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":2}"""));
+        Assert.Single(cut.FindAll("[data-testid=indicator]"));
+
+        await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false,"revision":4}"""));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid=indicator]")));
+    }
+
     // The held runtime is a test double, not interop: the analyzer reads its members as JS interop calls.
 #pragma warning disable BL0016
 
@@ -64,7 +89,7 @@ public sealed class MenuItemIndicatorTests : BunitContext
         for (int poll = 0; poll < 200 && !closed; poll++)
         {
             closed = await cut.InvokeAsync(() => handle.Invocations["update"].Any(invocation =>
-                invocation.Arguments[0] is string json && json.Contains("\"openSelector\":\"[data-checked]\"", StringComparison.Ordinal)
+                invocation.Arguments[0] is string json && json.Contains("\"openSelector\":\"[data-checked]:not([data-iodine-overridden]), [data-iodine-open]\"", StringComparison.Ordinal)
                 && json.Contains("\"open\":false", StringComparison.Ordinal)));
             if (!closed)
             {
@@ -109,7 +134,7 @@ public sealed class MenuItemIndicatorTests : BunitContext
 
             private async Task<TValue> HoldAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
             {
-                if (args is [_, string json, ..] && json.Contains("\"openSelector\":\"[data-checked]\"", StringComparison.Ordinal))
+                if (args is [_, string json, ..] && json.Contains("\"openSelector\":\"[data-checked]:not([data-iodine-overridden]), [data-iodine-open]\"", StringComparison.Ordinal))
                 {
                     runtime.indicatorHeld.TrySetResult();
                 }

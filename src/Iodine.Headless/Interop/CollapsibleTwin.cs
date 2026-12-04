@@ -32,6 +32,15 @@ internal sealed class CollapsibleTwin(IJSRuntime jsRuntime)
     /// <remarks>The unset status is never reported: <see cref="ExitCompleted"/> implies it.</remarks>
     public event Action<TransitionStatus?>? StatusChanged;
 
+    // ADR 04 Amendments 2026-12-03 (the pre-release audit's popup F3): as TransitionsTwin.OpenRevision.
+    /// <summary>Gets or sets the panel's count of the changes of its open state, against which each exit report is judged.</summary>
+    /// <value>
+    /// A function that returns the count the panel sends as <see cref="CollapsibleOptions.OpenRevision"/>, read when an exit
+    /// report arrives: one whose revision differs is dropped, and the module is asked to report it again under the current
+    /// count if nothing changed since. <see langword="null"/>, the default, judges no report.
+    /// </value>
+    public Func<int>? OpenRevision { get; set; }
+
     /// <summary>Gets or sets the C# handler chain of the reveal decision point.</summary>
     /// <value>
     /// A function that receives the <c>beforematch</c> event, requests the open, and returns
@@ -59,13 +68,16 @@ internal sealed class CollapsibleTwin(IJSRuntime jsRuntime)
     }
 
     /// <summary>Receives the end of the panel's exit.</summary>
-    /// <param name="payloadJson">The JSON of a <see cref="TransitionCompletion"/>; only the exit is reported.</param>
+    /// <param name="payloadJson">
+    /// The JSON <c>{"open": false, "revision": int}</c>, only the exit being reported: <c>revision</c> is the panel's count of
+    /// open changes that the exit belongs to. It is read in place, with no record per report.
+    /// </param>
     /// <exception cref="System.Text.Json.JsonException">The payload is not valid.</exception>
     [JSInvokable]
     public void OnTransitionComplete(string payloadJson)
     {
-        TransitionCompletion completion = Deserialize(payloadJson, IodineJsonContext.Default.TransitionCompletion);
-        if (!completion.Open)
+        int revision = ReadCompletion(payloadJson, out bool open);
+        if (!open && !DropsCompletion(OpenRevision, revision))
         {
             ExitCompleted?.Invoke();
         }

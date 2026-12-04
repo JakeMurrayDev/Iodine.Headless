@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/toast/page.mdx` |
 | Prefix | `TST` |
 | Status | implemented |
-| Revised | 2026-12-02 |
+| Revised | 2026-12-03 |
 | Builds on | none |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [transitions-and-mounting](../architecture/transitions-and-mounting.md), [button-behavior](../architecture/button-behavior.md), [popup-store-and-handles](../architecture/popup-store-and-handles.md), [floating-and-positioning](../architecture/floating-and-positioning.md), [shared-utilities](../architecture/shared-utilities.md) |
@@ -1088,7 +1088,7 @@ Vocabulary per conventions §4: **post-commit, pre-paint**, **after paint**, **n
 
 **Server relaxations** (decisions/01-hosting-model-and-timing.md, relaxation table):
 
-- TST-ANI-05 — via TRN-ANI-09 (adopted above): the removal on animations finished lands in the first render batch after the `transitions` module's completion message, about two round trips later; the optimistic convergent write keeps the element invisible meanwhile.
+- TST-ANI-05 — via TRN-ANI-09 (adopted above): the removal on animations finished lands in the first render batch after the `transitions` module's completion message, about two round trips later; the optimistic convergent write keeps the element invisible meanwhile. Note 2026-12-03 (ADR 01 Amendments 2026-12-03, the audit's test forensics F8): measured from `data-ending-style` itself with nothing to animate, the removal lands one round trip later (the completion message and the render; 305–310 ms at 150 ms one way), and six legs after the Close click (914–926 ms); the figures of 2026-11-19 ran from the close's own render, two legs before `data-ending-style`.
 - TST-ANI-06 — via TRN-ANI-09: with no finite animation the removal still lands in the first render batch after the completion message, not within the same user event.
 - TST-STA-26 — RND-STA-01 for mirrored fields: `data-swiping` and `data-swipe-direction` are JS-written at frame timing; the Root state's `swiping`/`swipeDirection` (and so `ClassValue`/`StyleValue`) update one round trip later.
 

@@ -62,7 +62,7 @@ public static class SelectPopupDataAttributes
 /// <summary>Represents the container of a select's list, Base UI's <c>Select.Popup</c>, rendered as a <c>div</c>.</summary>
 public sealed class SelectPopup : PartBase<SelectPopupState>
 {
-    private const string OpenSelector = "[data-open]";
+    private const string OpenSelector = TransitionsOpenMarker.DataOpenSelector;
     private const string StartingStyle = "transition: none";
 
     private static readonly StateAttributesMapping<SelectPopupState> s_mapping = PopupStateMapping.CreateOpen<SelectPopupState>();
@@ -185,6 +185,9 @@ public sealed class SelectPopup : PartBase<SelectPopupState>
 
     /// <summary>Gets a task that completes once the popup's list handle has attached the first time.</summary>
     internal Task ListAttached => list!.TwinAttached;
+
+    /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
 
     /// <inheritdoc />
     public override Task SetParametersAsync(ParameterView parameters)
@@ -452,6 +455,8 @@ public sealed class SelectPopup : PartBase<SelectPopupState>
             transitions.StatusChanged += change => store?.MirrorStatus(change.Status);
             // The sweep of 2026-12-02: an OnOpenChangeComplete that fails reaches the part (ADR 05 Amendments 2026-12-02).
             transitions.TransitionCompleted += opened => InvokeObserved(() => store!.CompleteTransitionAsync(opened));
+            // ADR 04 Amendments 2026-12-03: a completion of an open state the popup has left is dropped.
+            transitions.OpenRevision = () => store!.OpenRevision;
         }
 
         if (transitionsHandle is null)
@@ -477,6 +482,7 @@ public sealed class SelectPopup : PartBase<SelectPopupState>
         OpenSelector = OpenSelector,
         UnmountRequests = unmountRequests!.Value,
         RetainExit = retainExit!.Value,
+        OpenRevision = store!.OpenRevision,
         DisableTransitionWhileStarting = true,
         Style = consumerStyle ?? string.Empty,
     };
@@ -531,6 +537,7 @@ public sealed class SelectPopup : PartBase<SelectPopupState>
         bool isOpen = open!.Value;
         return new FocusManagerInputs
         {
+            OpenSelector = TransitionsOpenMarker.DataOpenSelector,
             Open = isOpen,
             Modal = false,
             Disabled = !mounted!.Value,

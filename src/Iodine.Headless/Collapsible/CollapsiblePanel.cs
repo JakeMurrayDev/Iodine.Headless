@@ -142,6 +142,9 @@ public sealed class CollapsiblePanel : PartBase<CollapsiblePanelState>
     internal Task TwinAttached => behavior!.TwinAttached;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
+
+    /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The panel is not inside a <see cref="CollapsibleRoot"/>.</exception>
     public override Task SetParametersAsync(ParameterView parameters)
     {

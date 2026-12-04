@@ -5,7 +5,8 @@
 @*
     The `checkbox-field` fixture (tests/browser/checkbox.spec.ts): CheckboxRoot.test.tsx's Field titles that need a
     browser. A box in a field that the page can disable or unmount (the focused state without a blur event), a box named
-    by a sibling Field.Label, and a box inside its Field.Label.
+    by a sibling Field.Label, a box inside its Field.Label, and a box in an onBlur field whose validator rejects the
+    checked state, with a button after it (`on-blur`).
 *@
 <FixtureContainer Name="checkbox-field" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync">
     <button type="button" data-sync-button @onclick="() => Sync++">Sync</button>
@@ -38,6 +39,14 @@
             </FieldLabel>
         </FieldRoot>
     </div>
+
+    <div data-case="on-blur">
+        <FieldRoot data-root ValidationMode="ValidationMode.OnBlur" Validate="ErrorWhenChecked">
+            <CheckboxRoot @ref="onBlurRoot" data-checkbox />
+            <FieldError data-error Match="ValidityFlag.CustomError" />
+        </FieldRoot>
+        <button type="button" data-after>After</button>
+    </div>
 </FixtureContainer>
 
 @code {
@@ -46,7 +55,11 @@
     private CheckboxRoot? focusRoot;
     private CheckboxRoot? siblingRoot;
     private CheckboxRoot? wrappingRoot;
+    private CheckboxRoot? onBlurRoot;
 
     /// <inheritdoc />
-    protected override IEnumerable<CheckboxRoot?> Boxes => [focusRoot, siblingRoot, wrappingRoot];
+    protected override IEnumerable<CheckboxRoot?> Boxes => [focusRoot, siblingRoot, wrappingRoot, onBlurRoot];
+
+    private static ValueTask<FieldValidationResult?> ErrorWhenChecked(FieldValidationArguments args) =>
+        ValueTask.FromResult<FieldValidationResult?>(args.Value is true ? "checked" : null);
 }

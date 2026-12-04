@@ -46,7 +46,7 @@ public static class CollapsibleTriggerDataAttributes
 public sealed class CollapsibleTrigger : PartBase<CollapsibleTriggerState>
 {
     private const string DefaultTag = "button";
-    private const string OpenAttributeSelector = "[data-panel-open]";
+    private const string OpenAttributeSelector = TransitionsOpenMarker.DataPanelOpenSelector;
 
     private static readonly StateDataAttribute[] s_panelOpen = [new(CollapsibleTriggerDataAttributes.PanelOpen, string.Empty)];
     private static readonly StateAttributesMapping<CollapsibleTriggerState> s_mapping = new StateAttributesMapping<CollapsibleTriggerState>()
@@ -145,6 +145,9 @@ public sealed class CollapsibleTrigger : PartBase<CollapsibleTriggerState>
     /// <summary>Gets a task that completes when the trigger's behaviors are attached to its element.</summary>
     /// <value>A task that completes after the first interactive render has attached them.</value>
     internal Task TwinAttached => Task.WhenAll(button!.TwinAttached, transitionsAttached.Task);
+
+    /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataPanelOpen;
 
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The trigger is not inside a <see cref="CollapsibleRoot"/>.</exception>

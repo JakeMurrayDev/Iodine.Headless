@@ -20,7 +20,7 @@
 import { classifyClick, dispatchClickWithModifiers, type InteractionType } from './button';
 import { decide } from './decide';
 import { activeElement, closest, contains, getTarget, isElement, isHTMLElement, isMouseWithinBounds, observeBackdropInsertions, ownerDocument, ownerWindow, platform } from './dom';
-import { eventInfo } from './event-info';
+import { eventInfo, type EventInfo } from './event-info';
 import { cancelFrame, requestFrame } from './transitions';
 import {
   attachTarget,
@@ -791,6 +791,16 @@ interface SessionRecord extends InteractionSession {
   nodeView: SessionNode | undefined;
   /** Called after the session applied a commit, or gained or lost its floating element or a trigger (`onSessionChange`). */
   changeListeners: Set<() => void>;
+  /** Called once a claimed close in flight is no longer, after its answer's state is applied (`subscribeCloseSettled`). */
+  closeSettledListeners: Set<() => void>;
+  /**
+   * The closes the session dropped while another close was in flight, in order, each with the page's time of its drop
+   * (ADR 04 Amendments 2026-12-03, the final review): the first is sent once that close settles canceled; a committed
+   * close, or any committed closed state, discards them.
+   */
+  droppedCloses: { readonly at: number; readonly replay: () => void }[];
+  /** How many times a claimed close settled: tells a replay that sent nothing from one WebAssembly answered inside it. */
+  closeSettles: number;
   treeEvents: SessionEvents;
   context: SessionFloatingContext;
 }
@@ -897,6 +907,9 @@ function createSessionRecord(token: string): SessionRecord {
     slots: new Map(),
     nodeView: undefined,
     changeListeners: new Set(),
+    closeSettledListeners: new Set(),
+    droppedCloses: [],
+    closeSettles: 0,
     treeEvents: createEventEmitter(),
     dataRef,
     events,
@@ -1058,6 +1071,7 @@ export function isTopmostOpenSession(session: InteractionSession): boolean {
 export function resetInteractionsForTest(): void {
   sessions.clear();
   delayGroups.clear();
+  managedReferences.clear();
   openCounter = 0;
   requestCounter = 0;
 }
@@ -1194,6 +1208,15 @@ function applySessionOptions(record: SessionRecord, options: InteractionsOptions
     notifyPositionListeners(record);
   }
   notifySessionChange(record);
+  if (!record.open) {
+    // A committed closed state ends any close a module dropped meanwhile, as Base UI's later close finds the popup closed.
+    if (!closeWasInFlight || record.closeInFlight !== null) {
+      record.droppedCloses.length = 0;
+    }
+  }
+  if (closeWasInFlight && record.closeInFlight === null) {
+    notifyCloseSettled(record, record.open ? 'unknown' : 'committed');
+  }
 }
 
 // PR 400's verifier nits (issue 372): an open's commit spends or settles the collapsed-reopen mark, so it never outlives the
@@ -1509,7 +1532,9 @@ function requestOpenChange(
   const release = open ? noRelease : claimSessionClose(record);
   if (release === null) {
     // Dropped: the caller does not disarm for a request it did not send. PR 400's verifier nit: nor is a dropped close a
-    // close request of the task, so an open after it is no collapsed reopen.
+    // close request of the task, so an open after it is no collapsed reopen. The final review of 2026-12-03: Base UI runs
+    // this close after the first one; if C# cancels that one, this one is sent then.
+    record.droppedCloses.push({ at: performance.now(), replay: () => void requestOpenChange(record, channel, open, reason, event, trigger, extra) });
     return false;
   }
   // ADR 04 Amendments 2026-12-01: numbered before the collapsed-reopen mark, which remembers the number, and in flight
@@ -1567,20 +1592,203 @@ function noRelease(): void {}
  * it before the report, so the session's handles send no second close while C# has not answered the first. A session
  * update whose relay revision or answered counter moved clears the claim.
  * @param session The session.
- * @returns The release to call once C# answered the request, canceled or not, or `null` while a close is in flight.
+ * @returns The release to call once C# answered the request, canceled or not (with `true` when the answer says it closed the
+ * popup), or `null` while a close is in flight.
  */
-export function claimSessionClose(session: InteractionSession): (() => void) | null {
+export function claimSessionClose(session: InteractionSession): ((committed?: boolean) => void) | null {
   const record = session as SessionRecord;
   if (record.closeInFlight !== null) {
     return null;
   }
   const mark = {};
   record.closeInFlight = mark;
-  return () => {
+  return (committed?: boolean) => {
     if (record.closeInFlight === mark) {
       record.closeInFlight = null;
+      notifyCloseSettled(record, committed === undefined ? 'unknown' : committed ? 'committed' : 'canceled');
     }
   };
+}
+
+/**
+ * How a claimed close ended: C# said it closed the popup or that it did not (the focus manager's and the trigger guards'
+ * answers), or nothing says (this module's own requests are released when their invocation settles, which is C#'s receipt,
+ * and the session's answered counter moves when a request arrives, before its store runs).
+ */
+type CloseOutcome = 'committed' | 'canceled' | 'unknown';
+
+// A close dropped while this one was in flight is sent only once this one is known canceled and the popup is still open,
+// after the listeners (a held initial focus decides against the drops made before its frame, and waits for the first),
+// one at a time: the next waits for the answer to the one sent. Otherwise the drops are discarded first, as before the
+// final review of 2026-12-03: Base UI's later close finds a committed close's popup closed, and an unknown outcome cannot
+// tell.
+function notifyCloseSettled(record: SessionRecord, outcome: CloseOutcome): void {
+  if (outcome !== 'canceled' || !record.open) {
+    record.droppedCloses.length = 0;
+  }
+  record.closeSettles += 1;
+  notifyCloseSettledListeners(record);
+  let sentNothing = false;
+  while (record.closeInFlight === null && record.droppedCloses.length > 0) {
+    const settles = record.closeSettles;
+    record.droppedCloses.shift()!.replay();
+    sentNothing = record.closeInFlight === null && record.closeSettles === settles;
+  }
+  // A last replay that sent nothing (its handle left, or its close was already requested) leaves no close in flight and
+  // no settle: the listeners that waited for the drops run again.
+  if (sentNothing) {
+    notifyCloseSettledListeners(record);
+  }
+}
+
+function notifyCloseSettledListeners(record: SessionRecord): void {
+  for (const listener of [...record.closeSettledListeners]) {
+    listener();
+  }
+}
+
+/**
+ * Records a close a module dropped because the session's close was in flight (`claimSessionClose` returned `null`), to be
+ * sent once that close settles canceled (ADR 04 Amendments 2026-12-03, the final review).
+ * @param session The session.
+ * @param replay Sends the dropped close again.
+ */
+export function noteDroppedClose(session: InteractionSession, replay: () => void): void {
+  (session as SessionRecord).droppedCloses.push({ at: performance.now(), replay });
+}
+
+/**
+ * Determines whether the session holds a dropped close made before `at` (the page's `performance.now()`), which Base UI
+ * would have run before then.
+ * @param session The session.
+ * @param at The time to compare with.
+ * @returns `true` when the first dropped close came before `at`.
+ */
+export function hasDroppedCloseBefore(session: InteractionSession, at: number): boolean {
+  const first = (session as SessionRecord).droppedCloses[0];
+  return first !== undefined && first.at < at;
+}
+
+/**
+ * Determines whether a close the session's modules asked for is in flight: claimed (`claimSessionClose`, every close
+ * request of this module's handles and the focus manager's focus-out) and not yet answered by C#.
+ * @param session The session.
+ * @returns `true` while such a close awaits C#'s answer.
+ */
+export function isSessionCloseInFlight(session: InteractionSession): boolean {
+  return (session as SessionRecord).closeInFlight !== null;
+}
+
+/**
+ * Subscribes to the end of the session's claimed close in flight: C#'s update that answered it, once its state is applied
+ * (a committed close's relay, or the answered counter of a canceled one), or the release of the module that claimed it
+ * (its own answer, such as the focus manager's or the trigger guards').
+ * @param session The session.
+ * @param listener Called each time a claimed close stops being in flight.
+ * @returns The unsubscribe function.
+ */
+export function subscribeCloseSettled(session: InteractionSession, listener: () => void): () => void {
+  const record = session as SessionRecord;
+  record.closeSettledListeners.add(listener);
+  return () => {
+    record.closeSettledListeners.delete(listener);
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The anchor's focus-out before the focus manager attaches (issue 247, generalized by the review of 2026-12-03, item 3;
+// ADR 04 Amendments 2026-12-03; FLT-FOC-11)
+// ---------------------------------------------------------------------------------------------------------------
+// Base UI's focus manager listens on the anchor from the open's commit. Here its handle attaches from the popup's
+// `OnAfterRender`, after the portal's move: on Server several legs after the open's render, so a focus-out of the anchor in
+// between met no listener, and the attach's initial focus pulled the focus back into a popup that stayed open. A focus-out
+// of an anchor no live focus-manager handle manages is noted here while its popup is open: by each trigger handle of a
+// session (below), and by a component module whose own element is the anchor (the combobox input). The next handle's first
+// open sync takes the note and replays the close if Base UI's would have closed (the focus is still outside, and the
+// focus-out had a related target). A focus-in of the anchor, or the open ending before any handle attached, drops it.
+
+/** A focus-out of an anchor no focus-manager handle observed. */
+export interface ReferenceFocusOut {
+  /** The `focusout` event's snapshot, the close's event. */
+  readonly event: EventInfo;
+  /** The focus-out's related target, which the replay judges as Base UI's listener does (FLT-ALG-22); `null` closes nothing. */
+  readonly relatedTarget: Element | null;
+}
+
+const managedReferences = new Map<Element, number>();
+const pendingFocusOuts = new WeakMap<Element, ReferenceFocusOut>();
+
+/**
+ * Counts a focus-manager handle managing an anchor (its focus-out listener is live), or one letting it go.
+ * @param reference The anchor, or `null`.
+ * @param delta `1` when a handle takes the anchor, `-1` when it lets it go.
+ */
+export function manageReferenceFocusOut(reference: Element | null, delta: 1 | -1): void {
+  if (reference === null) {
+    return;
+  }
+  const count = (managedReferences.get(reference) ?? 0) + delta;
+  if (count > 0) {
+    managedReferences.set(reference, count);
+  } else {
+    managedReferences.delete(reference);
+  }
+}
+
+/**
+ * Notes a focus-out of a popup's anchor that no live focus-manager handle observes, for the next handle to replay.
+ * @param reference The anchor focus left.
+ * @param event The `focusout` event.
+ */
+export function noteReferenceFocusOut(reference: Element, event: FocusEvent): void {
+  if (!managedReferences.has(reference)) {
+    pendingFocusOuts.set(reference, { event: eventInfo(event), relatedTarget: event.relatedTarget instanceof Element ? event.relatedTarget : null });
+  }
+}
+
+/**
+ * Drops a noted focus-out of an anchor: it took focus again, or its popup's open ended before a handle attached.
+ * @param reference The anchor.
+ */
+export function dropReferenceFocusOut(reference: Element): void {
+  pendingFocusOuts.delete(reference);
+}
+
+/**
+ * Takes the noted focus-out of an anchor, once: the first open sync of the handle that manages it.
+ * @param reference The anchor.
+ * @returns The note, or `undefined`.
+ */
+export function takeReferenceFocusOut(reference: Element): ReferenceFocusOut | undefined {
+  const note = pendingFocusOuts.get(reference);
+  pendingFocusOuts.delete(reference);
+  return note;
+}
+
+// A trigger handle notes its element's focus-out while the session's popup is open with it as the anchor: the state an
+// open in flight asks for counts (Base UI's store applies a press's open at once), and so does the open its batch rendered
+// (`aria-expanded`), which can land before the session's update. A bar menu's window before its focus manager arms is the
+// bar's (issue 367: the trigger's blur close is held there and re-judged at the arm), so it notes nothing then.
+function createAnchorFocusOutController(context: HandleContext): Controller {
+  const { record } = context;
+  const element = context.element as HTMLElement;
+  const isOpenAnchor = (): boolean =>
+    (effectiveOpen(record) && effectiveReference(record) === element) || element.getAttribute('aria-expanded') === 'true';
+  const cleanup = mergeCleanups(
+    listen(element, 'focusout', (event: FocusEvent) => {
+      if (isOpenAnchor() && !unarmedBarOpens.has(record)) {
+        noteReferenceFocusOut(element, event);
+      }
+    }),
+    listen(element, 'focusin', () => dropReferenceFocusOut(element)),
+    // The open ended (committed closed, or C# answered the press without opening) before a handle took the note.
+    onSessionChange(record, () => {
+      if (!record.open && record.inFlight === null) {
+        dropReferenceFocusOut(element);
+      }
+    }),
+  );
+  return { dispose: cleanup };
 }
 
 /** A handle's channel to its twin, with the request path whose invocation settles once C# ran the request. */
@@ -6940,6 +7148,7 @@ function attachTrigger(element: HTMLElement, token: string, initialOptions: Inte
       createClientPointController,
       createHoveredLineController,
       createMenuTriggerController,
+      createAnchorFocusOutController,
     ],
     (options) => {
       const nextId = options.trigger?.triggerId ?? element.id;

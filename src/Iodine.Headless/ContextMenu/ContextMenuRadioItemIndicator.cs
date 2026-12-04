@@ -90,6 +90,9 @@ public sealed class ContextMenuRadioItemIndicator : PartBase<ContextMenuRadioIte
     protected override StateAttributesMapping<ContextMenuRadioItemIndicatorState>? StateAttributesMapping => s_mapping;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataChecked;
+
+    /// <inheritdoc />
     protected override void OnInitialized()
     {
         behavior = new MenuItemIndicatorBehavior("ContextMenu", JSRuntime, StateHasChanged, InvokeAsync);

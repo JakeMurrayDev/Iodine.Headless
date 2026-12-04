@@ -61,8 +61,9 @@ internal sealed class TestFocusManaged : PartBase<EmptyState>
     [Parameter]
     public OpenChangeRelay? Relay { get; set; }
 
+    /// <summary>Gets or sets the part's close request; its result says whether the popup closed (a cancel answers <see langword="false"/>).</summary>
     [Parameter]
-    public Func<EventSnapshot, Task>? OnFocusOutClose { get; set; }
+    public Func<EventSnapshot, Task<bool>>? OnFocusOutClose { get; set; }
 
     public FocusManagerBehavior Behavior { get; private set; } = null!;
 
@@ -74,7 +75,7 @@ internal sealed class TestFocusManaged : PartBase<EmptyState>
 
     protected override void OnInitialized()
     {
-        Behavior = new FocusManagerBehavior(JSRuntime, InvokeAsync, snapshot => OnFocusOutClose?.Invoke(snapshot) ?? Task.CompletedTask, DispatchExceptionAsync);
+        Behavior = new FocusManagerBehavior(JSRuntime, InvokeAsync, snapshot => OnFocusOutClose?.Invoke(snapshot) ?? Task.FromResult(false), DispatchExceptionAsync);
         base.OnInitialized();
     }
 

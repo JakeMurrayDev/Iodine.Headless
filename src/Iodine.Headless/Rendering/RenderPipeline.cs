@@ -41,6 +41,9 @@ internal readonly struct RenderInputs<TState>
 
     // ADR 02 Amendments 2026-11-18 (Toast DP11, settled by the orchestrator 2026-11-18): the part renders only with content.
     public bool RequiresContent { get; init; }
+
+    // ADR 04 Amendments 2026-12-03: the part's open state for its browser-side module, read from its own attributes.
+    public Func<AttributeList, bool>? OpenMarker { get; init; }
 }
 
 // ADR 02 decision 4; RND-ALG-01/02/05/06/07/08; ADR 02 decision 1
@@ -173,6 +176,7 @@ internal static class RenderPipeline
         private string? consumerStyle;
         private string? substituteClass;
         private string? substituteStyle;
+        private bool? markedOpen;
 
         public void Run()
         {
@@ -183,6 +187,8 @@ internal static class RenderPipeline
             // RND §2.1 rows 1–2: state data attributes, then part-supplied, then consumer-supplied attributes.
             inputs.State?.ProjectStateAttributes(inputs.Mapping, new StateAttributeWriter(merged));
             MergePartAttributes();
+            // ADR 04 Amendments 2026-12-03: the part's own open state, before a consumer attribute can override it.
+            markedOpen = inputs.OpenMarker?.Invoke(merged);
             MergeConsumerAttributes();
 
             // Rows 3–4: the class and style functions of state.
@@ -504,6 +510,21 @@ internal static class RenderPipeline
 
             // ADR 02 Amendments 2026-10-21: the part's last word on its own values (the handed-over style).
             host.FinishAttributes(merged);
+            if (markedOpen is { } open)
+            {
+                // A substitute component's own parameters win over the merged attributes (EmitSubstituteComponent), so the
+                // state the element shows counts them; the list is empty on every other path.
+                List<KeyValuePair<string, object?>> own = state.ComponentParameters;
+                for (int i = 0; i < own.Count; i++)
+                {
+                    merged.Set(own[i].Key, AttributeValue.FromObject(own[i].Value));
+                }
+
+                IReadOnlyDictionary<string, object>? consumer = inputs.ConsumerAttributes;
+                bool consumerMarked = consumer is not null
+                    && (consumer.ContainsKey(TransitionsOpenMarker.Overridden) || consumer.ContainsKey(TransitionsOpenMarker.Open));
+                TransitionsOpenMarker.Write(merged, open, inputs.OpenMarker!(merged), consumerMarked);
+            }
         }
 
         private readonly void EmitDefaultElement()

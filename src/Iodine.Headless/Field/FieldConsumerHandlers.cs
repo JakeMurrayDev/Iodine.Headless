@@ -129,6 +129,37 @@ internal sealed class FieldConsumerHandlers
         return args.PartHandlerPrevented();
     }
 
+    // ADR 05 Amendments 2026-12-01 applied to a report's handler (the second review of Amendments 2026-12-03, item D): the
+    // part's work after the handler waits for its synchronous part only, and a throw there, or a task already failed when
+    // the handler returns, fails that work, as an awaited handler's did and as Base UI's merged handler stops at the throw.
+    // A rest is observed for the part.
+    /// <summary>Runs the consumer's handler for an event up to its synchronous part and reports its veto.</summary>
+    /// <param name="eventName">The event's attribute name in lowercase.</param>
+    /// <param name="args">The event arguments the handler receives.</param>
+    /// <param name="dispatchException">Routes a failure of the handler's rest to the part.</param>
+    /// <returns><see langword="true"/> when the handler called <see cref="EventArgsVetoExtensions.PreventPartHandler"/>.</returns>
+    /// <exception cref="Exception">The handler's failure, when it threw before its first await.</exception>
+    public bool RunSynchronousPart(string eventName, EventArgs args, Func<Exception, Task> dispatchException)
+    {
+        int index = IndexOf(eventName);
+        if (index < 0 || !handlers[index].IsHandler)
+        {
+            return false;
+        }
+
+        Task task = handlers[index].InvokeAsync(args);
+        if (task.IsCompleted)
+        {
+            task.GetAwaiter().GetResult();
+        }
+        else
+        {
+            _ = ObserveAsync(task, dispatchException);
+        }
+
+        return args.PartHandlerPrevented();
+    }
+
     // MouseEventArgs and PointerEventArgs as Blazor builds them, from the snapshot the module took inside the dispatch.
     /// <summary>Builds the mouse or pointer event arguments of a snapshot.</summary>
     /// <param name="snapshot">The event's snapshot.</param>

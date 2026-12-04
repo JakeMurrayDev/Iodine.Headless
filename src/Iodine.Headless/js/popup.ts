@@ -24,10 +24,10 @@
 //   triggers once the positioner's animations finish (POP-ANI-07; C# writes `trigger-change`).
 // - The Popup (POP-KEY-12, DLG-KEY-09): the composite keys' `keydown` is marked at the popup for the composite handlers
 //   around it when the option says so (2026-12-01: a mark, not a native stop; dom's stopCompositeKeyAt).
-import { cutoutPolygon, getCssDimensions, isShadowRoot, observeBackdropInsertions, ownerDocument, ownerWindow, stopCompositeKeyAt, styleWriter, type Dimensions, type StyleLayer } from './dom';
+import { cutoutPolygon, getCssDimensions, isShadowRoot, observeBackdropInsertions, ownerDocument, ownerWindow, stopCompositeKeyAt, styleWriter, type Dimensions, type StyleLayer, isPartOpen, OVERRIDDEN_MARKER } from './dom';
 import { eventInfo, type EventInfo } from './event-info';
 import { getTabbableNearElement, isOutsideEvent } from './focus-manager';
-import { acquireSession, getSession, nameRelayTrigger, releaseSession, type InteractionSession } from './interactions';
+import { acquireSession, claimSessionClose, getSession, nameRelayTrigger, releaseSession, type InteractionSession } from './interactions';
 import { platform } from './platform';
 import { readPlacement } from './positioning';
 import { acquireScrollLock } from './scroll-lock';
@@ -88,6 +88,10 @@ export interface PopupTriggerOptions {
   guards?: boolean;
   /** The popup's id; its parent is the positioner the guards' destinations skip. */
   popupId?: string | null;
+  /** How many guard closes C# has answered, canceled or not; the role releases the session close it claimed when it moves. */
+  answered?: number;
+  /** Whether the guard close C# answered last closed the popup: the claim then stays for the session's relay to clear. */
+  answeredClose?: boolean;
 }
 
 /** The options of a `popup` handle; mirrors `PopupOptions` in C#. Exactly one role is set. */
@@ -186,6 +190,10 @@ export { cutoutPolygon };
 export function touchOpenLocksScroll(viewportWidth: number, popupWidth: number): boolean {
   return viewportWidth > 0 && popupWidth > 0 && popupWidth >= viewportWidth - 20;
 }
+
+// A popup part's element: one that renders `data-open` or `data-closed`, or that C# marked because a consumer attribute
+// overrides its open state (ADR 04 Amendments 2026-12-03).
+const PART_STATE_SELECTOR = `[data-open],[data-closed],[${OVERRIDDEN_MARKER}]`;
 
 const COMPOSITE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End']);
 const PREVIOUS = 'data-previous';
@@ -322,8 +330,8 @@ function attachViewport(viewport: HTMLElement, initial: PopupOptions, initialCha
   let revealPending = false;
   let revealObserver: ResizeObserver | null = null;
   const doc = ownerDocument(viewport);
-  const popup = viewport.parentElement?.closest<HTMLElement>('[data-open],[data-closed]') ?? null;
-  const positioner = popup?.parentElement?.closest<HTMLElement>('[data-open],[data-closed]') ?? null;
+  const popup = viewport.parentElement?.closest<HTMLElement>(PART_STATE_SELECTOR) ?? null;
+  const positioner = popup?.parentElement?.closest<HTMLElement>(PART_STATE_SELECTOR) ?? null;
   const popupLayer = popup === null ? null : styleWriter(popup).layer('auto-resize');
   const positionerLayer = positioner === null ? null : styleWriter(positioner).layer('auto-resize');
   const choreography = createFrameSlot();
@@ -354,7 +362,7 @@ function attachViewport(viewport: HTMLElement, initial: PopupOptions, initialCha
   const popupWatcher: AnimationsWatcher = createAnimationsWatcher(popup, true);
 
   // Until C#'s attach adopts the role, the open state is the popup's rendered one, C# renders `data-open` in the batch.
-  const isOpen = (): boolean => (channel === null ? popup?.hasAttribute('data-open') === true : options.open === true);
+  const isOpen = (): boolean => (channel === null ? popup !== null && isPartOpen(popup) : options.open === true);
 
   // Nothing is reported before the adoption; the adopting update reports the state then.
   const report = () => {
@@ -991,6 +999,14 @@ function attachTrigger(trigger: HTMLElement, initial: PopupOptions, channel: Twi
   let options: PopupTriggerOptions = initial.trigger ?? {};
   let sessionToken = initial.sessionToken ?? null;
   let guards: (HTMLElement | null)[] = [null, null];
+  // The review of 2026-12-03 (ADR 04 Amendments 2026-12-03): Base UI's guard close commits in `flushSync`, before the popup's
+  // initial focus runs. On Server it is a report, so it claims the session's close until C# answers: the session's relay
+  // of a committed close clears the claim, and the trigger's `answered` releases it for one the consumer canceled. The
+  // focus manager holds its initial focus while the claim stands.
+  let answered = options.answered ?? 0;
+  // The guard closes sent on Server; the claim stands while one is unanswered (the final review: one claim for all).
+  let sent = answered;
+  let releaseClaim: ((committed?: boolean) => void) | null = null;
   const swapped = new WeakSet<Element>();
 
   const guardAt = (node: Element | null): HTMLElement | null => (node instanceof HTMLElement && node.hasAttribute(FOCUS_GUARD) ? node : null);
@@ -1052,6 +1068,11 @@ function attachTrigger(trigger: HTMLElement, initial: PopupOptions, channel: Twi
       }
     }
     destination?.focus();
+    if (session && answered >= sent) {
+      releaseClaim?.();
+      releaseClaim = claimSessionClose(session);
+    }
+    sent += 1;
     channel.report(GUARD_REPORT, { guard: name, event: eventInfo(event) } satisfies PopupGuardFocus);
   };
 
@@ -1095,10 +1116,21 @@ function attachTrigger(trigger: HTMLElement, initial: PopupOptions, channel: Twi
     update(next) {
       options = next.trigger ?? {};
       sessionToken = next.sessionToken ?? null;
+      if ((options.answered ?? 0) !== answered) {
+        answered = options.answered ?? 0;
+        // A committed close keeps the claim until the session's relay brings the closed state, which clears it (the answer
+        // can reach the page before the closing render); the last canceled one releases it.
+        if (options.answeredClose !== true && answered >= sent) {
+          releaseClaim?.(false);
+          releaseClaim = null;
+        }
+      }
       sync();
     },
     dispose() {
       release();
+      releaseClaim?.();
+      releaseClaim = null;
       guards = [null, null];
     },
   };
@@ -1137,7 +1169,7 @@ function attachLoadedViewport(element: AttachedElement): void {
   }
   const token = element.getAttribute(VIEWPORT_MARKER);
   const session = token === null || token === '' ? undefined : getSession(token);
-  const popup = element.parentElement?.closest('[data-open],[data-closed]') ?? null;
+  const popup = element.parentElement?.closest(PART_STATE_SELECTOR) ?? null;
   const portal = popup?.closest(`[${PORTAL_NODE}]`) ?? null;
   if (token === null || session === undefined || portal === null || !hasOpenTrigger(session)) {
     return;

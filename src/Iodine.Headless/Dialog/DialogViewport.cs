@@ -93,6 +93,9 @@ public sealed class DialogViewport : PartBase<DialogViewportState>
     internal Task TwinAttached => behavior?.TwinAttached ?? Task.CompletedTask;
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
+
+    /// <inheritdoc />
     protected override void OnInitialized()
     {
         if (Context is null)

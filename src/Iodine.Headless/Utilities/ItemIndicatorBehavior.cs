@@ -16,7 +16,7 @@ namespace Iodine.Headless.Utilities;
 internal sealed class ItemIndicatorBehavior
 {
     /// <summary>Represents the selector the transitions module reads the indicator's open state from.</summary>
-    public const string OpenSelector = "[data-selected]";
+    public const string OpenSelector = TransitionsOpenMarker.DataSelectedSelector;
 
     /// <summary>Represents the default content, a heavy check mark.</summary>
     public static readonly RenderFragment DefaultContent = builder => builder.AddContent(0, "✔️");
@@ -34,6 +34,9 @@ internal sealed class ItemIndicatorBehavior
     private TransitionStatus? status;
     private TransitionStatus? renderedStatus;
     private bool disposed;
+
+    // ADR 04 Amendments 2026-12-03: how many times the selection changed.
+    private int openRevision;
 
     /// <summary>Initializes a new instance of the <see cref="ItemIndicatorBehavior"/> class.</summary>
     /// <param name="jsRuntime">The runtime of the part's circuit or WebAssembly application.</param>
@@ -89,6 +92,7 @@ internal sealed class ItemIndicatorBehavior
     {
         Selected = selected;
         KeepMounted = keepMounted;
+        openRevision = OpenRevisions.Next(openRevision, selected);
         (mounted, status) = TransitionStatusRules.Initial(selected, enableIdleState: false, animateInitialOpen: false);
     }
 
@@ -104,6 +108,7 @@ internal sealed class ItemIndicatorBehavior
         KeepMounted = keepMounted;
         if (selectionChanged)
         {
+            openRevision = OpenRevisions.Next(openRevision, selected);
             ApplyOpenState();
         }
 
@@ -154,7 +159,7 @@ internal sealed class ItemIndicatorBehavior
             // With OpenSelector the module reads the selection from the applied batch; only KeepMounted is sent again.
             if (sent!.KeepMounted != KeepMounted)
             {
-                sent = sent with { KeepMounted = KeepMounted };
+                sent = sent with { KeepMounted = KeepMounted, OpenRevision = openRevision };
                 await handle.UpdateAsync(sent);
             }
 
@@ -166,6 +171,7 @@ internal sealed class ItemIndicatorBehavior
             twin = new TransitionsTwin(jsRuntime);
             twin.StatusChanged += onStatus;
             twin.TransitionCompleted += onCompleted;
+            twin.OpenRevision = () => openRevision;
         }
 
         // Mounted and Status are what the element was rendered with, read on attach only.
@@ -176,6 +182,7 @@ internal sealed class ItemIndicatorBehavior
             Status = renderedStatus,
             KeepMounted = KeepMounted,
             OpenSelector = OpenSelector,
+            OpenRevision = openRevision,
         };
         handle = await twin.AttachAsync(element.Value, sent);
         attached.TrySetResult();

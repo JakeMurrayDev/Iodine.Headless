@@ -129,7 +129,7 @@ public sealed class PopupLifecycleHostTests : IDisposable
         Assert.Equal([false], completions);
         Assert.Equal(1, root.Store.Lifecycle.UnmountRequests);
 
-        await cut.InvokeAsync(() => transitions.OnTransitionComplete("""{"open":false}"""));
+        await cut.InvokeAsync(() => transitions.ReportCompletion(open: false));
         Assert.Equal([false], completions);
     }
 

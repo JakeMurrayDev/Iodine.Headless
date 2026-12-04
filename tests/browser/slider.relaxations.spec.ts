@@ -1,4 +1,4 @@
-import { test, expect, delayCircuit, Fixture, fixtureUrl, type Page, type RenderMode } from './helpers';
+import { test, expect, delayCircuit, expectWithinLegs, Fixture, fixtureUrl, legsFloor, type Page, type RenderMode } from './helpers';
 import type { Locator } from '@playwright/test';
 
 // SLD §9's Server relaxations (docs/components/slider.md) against ADR 01's relaxation table, measured per render mode on
@@ -12,12 +12,10 @@ import type { Locator } from '@playwright/test';
 // synthetic ArrowRight on the thumb input once per animation frame from the click, whose step the module writes into
 // the input's value in the same dispatch. The assertions do not depend on the runner's speed (issue 114's rule): they
 // assert the order of the markers, whether a marker held inside the input's task, and on Server the floor the added
-// delay puts under the legs between them.
+// delay puts under the legs between them and, at 150 ms, the ceiling of the legs ADR 01 documents (helpers/legs.ts; ADR 01
+// Amendments 2026-12-03): two for every pair but the C# pointerdown handler's four.
 
 const SERVER_DELAYS = [0, 50, 150] as const;
-
-/** The least time `count` delayed legs take as the page sees it (the route's timers may fire a millisecond early). */
-const legsFloor = (delay: number, count: number): number => (delay === 0 ? 0 : count * delay - 2 * count);
 
 type Query = Record<string, string>;
 
@@ -27,9 +25,9 @@ function delaysFor(mode: RenderMode): readonly number[] {
 }
 
 /** One title per delay; a WebAssembly project runs the 0 ms title only. */
-function perDelay(title: string, body: (args: { page: Page; mode: RenderMode; delay: number }) => Promise<void>): void {
+function perDelay(title: string, body: (args: { page: Page; mode: RenderMode; delay: number }) => Promise<void>, tag?: string): void {
   for (const delay of SERVER_DELAYS) {
-    test(`${title} (${delay} ms added on Server)`, async ({ page, mode }) => {
+    test(`${title} (${delay} ms added on Server)`, { tag: tag ? [tag] : [] }, async ({ page, mode }) => {
       test.skip(!delaysFor(mode).includes(delay), 'WebAssembly has no circuit to delay; its title runs once.');
       if (mode === 'server' && delay > 0) {
         await delayCircuit(page, delay);
@@ -212,8 +210,8 @@ async function clickInPage(fixture: Locator, testId: string): Promise<void> {
  * the thumb input in the click's task and then once per animation frame, until the module moves the value by other than
  * +1 (the new step or the new direction). Records `behavior` and the probes' deltas.
  */
-async function clickAndProbe(fixture: Locator, testId: string): Promise<void> {
-  await fixture.getByTestId(testId).evaluate((button, inputSelector) => {
+async function clickAndProbe(fixture: Locator, testId: string, step: number): Promise<void> {
+  await fixture.getByTestId(testId).evaluate((button, { inputSelector, step }) => {
     const w = window as unknown as { __t: Record<string, number>; __inTask: Record<string, boolean>; __task: boolean; __deltas: number[]; __startInput: () => void };
     const input = document.querySelector(inputSelector) as HTMLInputElement;
     w.__deltas = [];
@@ -224,7 +222,9 @@ async function clickAndProbe(fixture: Locator, testId: string): Promise<void> {
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
       const delta = Number(input.value) - before;
       w.__deltas.push(delta);
-      if (delta !== 1) {
+      // The new behaviour is the module's new step, not any other delta: a render that changes the input's own `step` before
+      // the module's update arrives makes the browser snap the module's +1 write (a delta of 0, seen when the update came late).
+      if (delta === step) {
         w.__t.behavior = performance.now();
         w.__inTask.behavior = w.__task;
         return;
@@ -234,7 +234,7 @@ async function clickAndProbe(fixture: Locator, testId: string): Promise<void> {
       }
     };
     probe();
-  }, INPUT);
+  }, { inputSelector: INPUT, step });
 }
 
 async function times(page: Page): Promise<Record<string, number>> {
@@ -304,6 +304,9 @@ test.describe('Slider: ADR 01 relaxation rows', () => {
       expect(k.handler).toBe(false);
       expectOrder(t, ['input', 'moved', 'handler']);
       expect(t.handler! - t.input!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+      // Four legs (624–628 ms at 150 ms): the press's ten library batches go first, and the consumer's render waits for their
+      // acknowledgements under Blazor Server's default batch cap (ADR 01 Amendments 2026-11-27, issue 411).
+      expectWithinLegs(t.handler! - t.input!, delay, 4);
       await expect(fixture).toHaveAttribute('data-changes', '60:track-press:0');
       await expect(fixture.getByRole('slider')).toHaveAttribute('aria-valuenow', '60');
     }
@@ -336,6 +339,7 @@ test.describe('Slider: ADR 01 relaxation rows', () => {
       expect(k.handler).toBe(false);
       expectOrder(t, ['input', 'moved', 'handler']);
       expect(t.handler! - t.input!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+      expectWithinLegs(t.handler! - t.input!, delay, 2);
       await expect(fixture).toHaveAttribute('data-changes', '26:keyboard:0');
       await expect(fixture.getByRole('slider')).toHaveAttribute('aria-valuenow', '26');
     }
@@ -397,7 +401,9 @@ test.describe('Slider: ADR 01 relaxation rows', () => {
       expect(k.ariaValueNow).toBe(false);
       expect(k.valueText).toBe(false);
       expect(t.ariaValueNow! - t.style!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+      expectWithinLegs(t.ariaValueNow! - t.style!, delay, 2);
       expect(t.valueText! - t.style!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+      expectWithinLegs(t.valueText! - t.style!, delay, 2);
     }
   });
 
@@ -425,7 +431,9 @@ test.describe('Slider: ADR 01 relaxation rows', () => {
     } else {
       expect(k.dragging).toBe(false);
       expect(t.dragging! - t.style!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+      expectWithinLegs(t.dragging! - t.style!, delay, 2);
       expect(t.ariaValueNow! - t.style!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+      expectWithinLegs(t.ariaValueNow! - t.style!, delay, 2);
     }
     await expect(fixture).toHaveAttribute('data-commits', '60:track-press');
   });
@@ -459,6 +467,7 @@ test.describe('Slider: ADR 01 relaxation rows', () => {
       expect(k.shown).toBe(true);
       expect(k.returned).toBe(false);
       expect(t.returned! - t.shown!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+      expectWithinLegs(t.returned! - t.shown!, delay, 2);
     }
     await expect(fixture).toHaveAttribute('data-changes', '26:keyboard:0');
     await expect(fixture).toHaveAttribute('data-commits', '');
@@ -474,8 +483,11 @@ test.describe('Slider: ADR 01 relaxation rows', () => {
     focus?: boolean;
     rendered: Condition;
     module?: Condition;
-    probe?: boolean;
+    /** The step the probe's ArrowRight takes once the module has the new value (the Step's 10, the direction's -1). */
+    probe?: number;
     check?: (fixture: Locator) => Promise<void>;
+    /** The module acts in the task of the render that carries the value, read by the witness's first read of it. */
+    withRender?: boolean;
   }> = [
     {
       name: 'Min',
@@ -493,15 +505,19 @@ test.describe('Slider: ADR 01 relaxation rows', () => {
       name: 'Step',
       button: 'set-step',
       rendered: { name: 'rendered', selector: INPUT, attribute: 'step', value: '10' },
-      probe: true,
+      probe: 10,
     },
     {
-      // SLD-FOC-05: the module blurs the focused thumb input when the update disables the slider.
+      // SLD-FOC-05 (SliderRoot.tsx:256-272, a layout effect): the module blurs the focused thumb input in the task of the
+      // render that writes the root's `data-disabled` (issue 328, 2026-11-24), not from the update, and before any frame. So
+      // the focus has left by the witness's first read of that render (`withRender`), where Chromium's own focus fixup of the
+      // disabled input would come at a later frame and Firefox and Safari keep the focus (ADR 01 Amendments 2026-12-03).
       name: 'Disabled (with its blur)',
       button: 'toggle-disabled',
       focus: true,
       rendered: { name: 'rendered', selector: ROOT, attribute: 'data-disabled' },
       module: { name: 'behavior', selector: INPUT, blurred: true },
+      withRender: true,
     },
     {
       name: 'Orientation',
@@ -514,7 +530,7 @@ test.describe('Slider: ADR 01 relaxation rows', () => {
       button: 'toggle-direction',
       // Nothing a part renders changes with a horizontal slider's direction: the fixture's own wrapper marks the render.
       rendered: { name: 'rendered', selector: '[data-direction]', attribute: 'data-direction', value: 'Rtl' },
-      probe: true,
+      probe: -1,
     },
     {
       name: 'controlled Value',
@@ -535,8 +551,8 @@ test.describe('Slider: ADR 01 relaxation rows', () => {
         await fixture.getByRole('slider').focus();
       }
       await startWitness(page, update.module ? [update.rendered, update.module] : [update.rendered]);
-      if (update.probe) {
-        await clickAndProbe(fixture, update.button);
+      if (update.probe !== undefined) {
+        await clickAndProbe(fixture, update.button, update.probe);
       } else {
         await clickInPage(fixture, update.button);
       }
@@ -544,7 +560,7 @@ test.describe('Slider: ADR 01 relaxation rows', () => {
       await settle(fixture);
       const t = await times(page);
       const k = await inTask(page);
-      const deltas = update.probe ? await page.evaluate(() => (window as unknown as { __deltas: number[] }).__deltas) : undefined;
+      const deltas = update.probe !== undefined ? await page.evaluate(() => (window as unknown as { __deltas: number[] }).__deltas) : undefined;
       logFigure(`update-carried ${update.name}, ${mode} +${delay} ms`, {
         ...sinceInput(t),
         inTask: k,
@@ -559,11 +575,47 @@ test.describe('Slider: ADR 01 relaxation rows', () => {
         expect(k.rendered).toBe(false);
         expect(k.behavior).toBe(false);
         expect(t.rendered! - t.input!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+        expectWithinLegs(t.rendered! - t.input!, delay, 2);
         expect(t.behavior! - t.input!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+        expectWithinLegs(t.behavior! - t.input!, delay, 2);
+      }
+      if (update.withRender) {
+        expect(t.behavior, 'the module acted in the task of the render that carries the value').toBe(t.rendered);
       }
       await update.check?.(fixture);
     });
   }
+
+  // SLD-FOC-05 for an element the render does not disable (SliderRoot.tsx:256-272 blurs whatever element inside the root has
+  // the focus): a consumer's button inside the Root keeps its own enabled state, so no browser's focus fixup moves the focus
+  // and only the module's explicit blur does, in the render's own task. A coverage title (ADR 11 Amendments 2026-11-19): the
+  // base blurs it as well; it fails when the module's blur is removed (ADR 01 Amendments 2026-12-03).
+  perDelay('port: disabling the slider blurs a focused element inside the root that the render does not disable', async ({ page, mode, delay }) => {
+    const fixture = await open(page, mode, { inner: '1' });
+    const inner = fixture.getByTestId('inner');
+    await inner.focus();
+    await expect(inner).toBeFocused();
+    await startWitness(page, [
+      { name: 'rendered', selector: ROOT, attribute: 'data-disabled' },
+      { name: 'blurred', selector: '[data-testid="inner"]', blurred: true },
+    ]);
+    await clickInPage(fixture, 'toggle-disabled');
+    await waitForMarkers(page, ['rendered', 'blurred']);
+    const t = await times(page);
+    const k = await inTask(page);
+    logFigure(`inner element blur, ${mode} +${delay} ms`, { ...sinceInput(t), inTask: k });
+    await expect(inner).toBeEnabled();
+    await expect(inner).not.toBeFocused();
+    expect(t.blurred, 'the module blurred it in the task of the render that disabled the slider').toBe(t.rendered);
+    if (mode === 'wasm') {
+      expect(k.blurred).toBe(true);
+    } else {
+      expect(k.blurred).toBe(false);
+      // Two legs: the click and the render that disables the slider.
+      expect(t.blurred! - t.input!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+      expectWithinLegs(t.blurred! - t.input!, delay, 2);
+    }
+  }, '@coverage');
 
   // SLD-FRM-02, SLD-FRM-04, SLD-STA-21: the field registration's dirty write follows the change's commit.
   perDelay('port: data-dirty lands within the keydown on WebAssembly, and after the commit on Server', async ({ page, mode, delay }) => {
@@ -588,7 +640,9 @@ test.describe('Slider: ADR 01 relaxation rows', () => {
     } else {
       expect(k.rootDirty).toBe(false);
       expect(t.rootDirty! - t.style!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+      expectWithinLegs(t.rootDirty! - t.style!, delay, 2);
       expect(t.fieldDirty! - t.style!).toBeGreaterThanOrEqual(legsFloor(delay, 2));
+      expectWithinLegs(t.fieldDirty! - t.style!, delay, 2);
     }
   });
 });

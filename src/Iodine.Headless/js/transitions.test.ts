@@ -21,6 +21,7 @@ import {
   resetFrameScheduler,
   type TransitionStatusLiteral,
   type TransitionsOptions,
+  type TransitionsTwinHandle,
   retainExit,
 } from './transitions';
 import { styleWriter } from './dom';
@@ -502,17 +503,17 @@ describe('the synchronous path', () => {
   it('completes a close in the closing pass, so data-ending-style is present for one commit only', () => {
     const fake = createFakeTwin();
     const element = createElement();
-    const handle = attachTo(element, fake, { open: true, mounted: true, keepMounted: true, hiddenWhenUnmounted: true });
+    const handle = attachTo(element, fake, { open: true, mounted: true, keepMounted: true, hiddenWhenUnmounted: true, openRevision: 1 });
     const seen: boolean[] = [];
     new MutationObserver(() => seen.push(element.hasAttribute(ENDING_STYLE))).observe(element, { attributes: true });
 
-    update(handle, { open: false, keepMounted: true, hiddenWhenUnmounted: true });
+    update(handle, { open: false, keepMounted: true, hiddenWhenUnmounted: true, openRevision: 2 });
 
     expect(element.hasAttribute(ENDING_STYLE)).toBe(false);
     expect(element.hasAttribute('hidden')).toBe(true);
     expect(fake.reports.map((r) => r.method)).toEqual(['OnStatusChange', 'OnTransitionComplete']);
     expect(fake.reported('OnStatusChange')).toEqual([{ status: 'ending', mounted: true }]);
-    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false }]);
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
   });
 });
 
@@ -781,9 +782,9 @@ describe('attach', () => {
     const exit = createAnimation();
     const fake = createFakeTwin();
     const element = createElement(() => [exit.animation]);
-    const handle = attachTo(element, fake, { open: true, mounted: true, keepMounted: true, hiddenWhenUnmounted: true });
+    const handle = attachTo(element, fake, { open: true, mounted: true, keepMounted: true, hiddenWhenUnmounted: true, openRevision: 1 });
 
-    update(handle, { open: false, keepMounted: true, hiddenWhenUnmounted: true });
+    update(handle, { open: false, keepMounted: true, hiddenWhenUnmounted: true, openRevision: 2 });
     runFrame();
     await flushTasks();
     expect(element.hasAttribute(ENDING_STYLE)).toBe(true);
@@ -794,7 +795,7 @@ describe('attach', () => {
 
     expect(element.hasAttribute(ENDING_STYLE)).toBe(false);
     expect(element.getAttribute('hidden')).toBe('');
-    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false }]);
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
     expect(fake.reported('OnStatusChange')).toEqual([{ status: 'ending', mounted: true }]);
   });
 
@@ -824,13 +825,13 @@ describe('attach', () => {
     let animations = [firstExit.animation];
     const fake = createFakeTwin();
     const element = createElement(() => animations);
-    const handle = attachTo(element, fake, { open: true, mounted: true });
+    const handle = attachTo(element, fake, { open: true, mounted: true, openRevision: 1 });
 
-    update(handle, { open: false });
+    update(handle, { open: false, openRevision: 2 });
     runFrame();
-    update(handle, { open: true });
+    update(handle, { open: true, openRevision: 3 });
     animations = [secondExit.animation];
-    update(handle, { open: false });
+    update(handle, { open: false, openRevision: 4 });
     runFrame();
 
     firstExit.finish();
@@ -839,7 +840,7 @@ describe('attach', () => {
 
     secondExit.finish();
     await flushTasks();
-    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false }]);
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 4 }]);
   });
 
   it('removes the hidden it wrote at exit end when the element opens again', () => {
@@ -860,9 +861,9 @@ describe('attach', () => {
     const exit = createAnimation();
     const fake = createFakeTwin();
     const element = createElement(() => [exit.animation]);
-    const handle = attachTo(element, fake, { open: true, mounted: true, keepMounted: true, suppressEndingStyle: true });
+    const handle = attachTo(element, fake, { open: true, mounted: true, keepMounted: true, suppressEndingStyle: true, openRevision: 1 });
 
-    update(handle, { open: false, keepMounted: true, suppressEndingStyle: true });
+    update(handle, { open: false, keepMounted: true, suppressEndingStyle: true, openRevision: 2 });
     runFrame();
     expect(element.hasAttribute(ENDING_STYLE)).toBe(false);
 
@@ -871,7 +872,7 @@ describe('attach', () => {
 
     expect(element.hasAttribute('hidden')).toBe(false);
     expect(fake.reported('OnStatusChange')).toEqual([]);
-    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false }]);
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
   });
 
   it('never inspects the animations of an open element unless the open completion is asked for', async () => {
@@ -903,7 +904,7 @@ describe('attach', () => {
 
     enter.finish();
     await flushTasks();
-    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: true }]);
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: true, revision: 1 }]);
   });
 
   it('an unmount request from C# clears the status while closed and is dropped after a reopen', () => {
@@ -1301,6 +1302,274 @@ describe('the open input from the applied batch', () => {
     await Promise.resolve();
 
     expect(element.hasAttribute(STARTING_STYLE)).toBe(false);
+  });
+});
+
+// The pre-release audit's popup F3 (ADR 04 Amendments 2026-12-03): on Server a completion can reach C# after C# committed
+// open changes the page had not applied when it reported. Each completion carries the open revision of the state it
+// finished: the count C# last sent plus the open changes the applied batches brought since; C# drops one that is not its
+// count and answers with `resync`.
+describe('the completion revision', () => {
+  const popup: Partial<TransitionsOptions> = { openSelector: '[data-open]' };
+
+  // What C#'s render batch writes on the popup element.
+  function renderOpen(element: HTMLElement, open: boolean) {
+    element.toggleAttribute('data-open', open);
+    element.toggleAttribute('data-closed', !open);
+  }
+
+  it('port: stamps each completion with the open revision it last received plus the open changes it applied since', async () => {
+    const fake = createFakeTwin();
+    const element = createElement();
+    renderOpen(element, true);
+    const handle = attachTo(element, fake, { ...popup, open: true, mounted: true, reportOpenComplete: true, openRevision: 5 });
+
+    // Three batches C# rendered before any options followed them: a close, a reopen, a close.
+    renderOpen(element, false);
+    await Promise.resolve();
+    renderOpen(element, true);
+    await Promise.resolve();
+    update(handle, { ...popup, open: true, reportOpenComplete: true, openRevision: 7 });
+    renderOpen(element, false);
+    await Promise.resolve();
+
+    expect(fake.reported('OnTransitionComplete')).toEqual([
+      { open: true, revision: 5 },
+      { open: false, revision: 6 },
+      { open: true, revision: 7 },
+      { open: false, revision: 8 },
+    ]);
+  });
+
+  it('port: a resync reports a dropped exit completion again under the count C# sent, once, when nothing changed the open input since', async () => {
+    const fake = createFakeTwin();
+    const element = createElement();
+    renderOpen(element, true);
+    const handle = attachTo(element, fake, { ...popup, open: true, mounted: true, openRevision: 1 }) as TransitionsTwinHandle;
+    renderOpen(element, false);
+    await Promise.resolve();
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
+
+    // C# counted a change the page never showed (two in one render), so it dropped the completion and sent its count.
+    handle.resync(4);
+    await Promise.resolve();
+    handle.resync(4);
+    await Promise.resolve();
+
+    expect(fake.reported('OnTransitionComplete')).toEqual([
+      { open: false, revision: 2 },
+      { open: false, revision: 4 },
+    ]);
+  });
+
+  it('port: a resync after the open input changed since the dropped completion reports nothing, and the next completion carries its count', async () => {
+    const fake = createFakeTwin();
+    const element = createElement();
+    renderOpen(element, true);
+    const handle = attachTo(element, fake, { ...popup, open: true, mounted: true, openRevision: 1 }) as TransitionsTwinHandle;
+    renderOpen(element, false);
+    await Promise.resolve();
+    renderOpen(element, true);
+    await Promise.resolve();
+
+    handle.resync(5);
+    await Promise.resolve();
+    renderOpen(element, false);
+    await Promise.resolve();
+
+    expect(fake.reported('OnTransitionComplete')).toEqual([
+      { open: false, revision: 2 },
+      { open: false, revision: 6 },
+    ]);
+  });
+
+  it('port: a resync reports a dropped enter completion again while the part stays open', async () => {
+    const fake = createFakeTwin();
+    const element = createElement();
+    const handle = attachTo(element, fake, { ...popup, reportOpenComplete: true }) as TransitionsTwinHandle;
+    renderOpen(element, true);
+    await Promise.resolve();
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: true, revision: 1 }]);
+
+    handle.resync(3);
+    await Promise.resolve();
+
+    expect(fake.reported('OnTransitionComplete')).toEqual([
+      { open: true, revision: 1 },
+      { open: true, revision: 3 },
+    ]);
+  });
+});
+
+// The review of 2026-12-03 (ADR 04 Amendments 2026-12-03). A part whose open input is the options (Avatar's preload image,
+// Field.Error, the Toast root) learns of a reopen from the update that follows the reopen's render a round trip later, while
+// C#'s `resync` for a dropped exit leaves at the drop: it can arrive first. The count is a count of flips, so its parity from
+// the last count the module applied names C#'s open state; a dropped report stands only when the page shows that state.
+describe('the completion revision of an options input', () => {
+  it('port: a resync that names a reopen still on its way reports nothing, and the reopen then opens', async () => {
+    const fake = createFakeTwin();
+    const element = createElement();
+    const handle = attachTo(element, fake, { open: true, mounted: true, openRevision: 1 }) as TransitionsTwinHandle;
+    update(handle, { open: false, openRevision: 2 });
+    await flushTasks();
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
+
+    // C# committed the reopen (count 3) before the exit report arrived: it dropped the report and sent resync(3) at once;
+    // the update that carries the reopen is still on its way.
+    handle.resync(3);
+    await flushTasks();
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
+
+    update(handle, { open: true, openRevision: 3 });
+    await flushTasks();
+    expect(element.hasAttribute('hidden')).toBe(false);
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
+  });
+
+  it('port: a resync that names the state the options show reports the dropped exit again at once', async () => {
+    const fake = createFakeTwin();
+    const element = createElement();
+    const handle = attachTo(element, fake, { open: true, mounted: true, openRevision: 1 }) as TransitionsTwinHandle;
+    update(handle, { open: false, openRevision: 2 });
+    await flushTasks();
+
+    // C# counted a reopen and a close the options never carried (count 4, closed): no update follows.
+    handle.resync(4);
+    await flushTasks();
+
+    expect(fake.reported('OnTransitionComplete')).toEqual([
+      { open: false, revision: 2 },
+      { open: false, revision: 4 },
+    ]);
+  });
+});
+
+// Found by the L4 run of the review's fix (popup.spec.ts PSH-STA-23 on WebAssembly): a close another part commits in its
+// after-render reaches the store's count before the popup renders it, so the popup's own after-render can send that count in
+// an update ahead of the batch that closes its element. A count the page does not show yet is not taken.
+describe('the completion revision of an update ahead of its batch', () => {
+  it('port: an update whose count is ahead of the batch that applies it keeps the count the page shows', async () => {
+    const fake = createFakeTwin();
+    const element = createElement();
+    element.toggleAttribute('data-open', true);
+    const options: Partial<TransitionsOptions> = { openSelector: '[data-open]' };
+    const handle = attachTo(element, fake, { ...options, open: true, mounted: true, openRevision: 1 });
+
+    // C# closed (count 2); the popup's update carries the count before the batch that closes its element.
+    update(handle, { ...options, open: false, openRevision: 2 });
+    element.toggleAttribute('data-open', false);
+    await flushTasks();
+
+    expect(fake.reported('OnTransitionComplete')).toEqual([{ open: false, revision: 2 }]);
+  });
+});
+
+// The review of 2026-12-03. On WebAssembly C# runs inside the exit report: a consumer that reopens from
+// OnOpenChangeComplete(false) commits, renders and sends the reopen's update before the report returns, while the machine is
+// still in the pass that reported. That open belongs to the update's count, and the enter completes once, as Base UI's does.
+describe('a reopen inside the exit report', () => {
+  it('port: a reopen C# commits inside the exit report counts within its update and completes the enter once', async () => {
+    const fake = createFakeTwin();
+    const element = createElement();
+    element.toggleAttribute('data-open', true);
+    const options: Partial<TransitionsOptions> = { openSelector: '[data-open]', reportOpenComplete: true };
+    let handle: TwinHandle | null = null;
+    const original = fake.twin.invokeMethodAsync.bind(fake.twin);
+    let reopened = false;
+    fake.twin.invokeMethodAsync = <T,>(method: string, ...args: unknown[]): Promise<T> => {
+      const result = original<T>(method, ...args);
+      const payload = JSON.parse(args[0] as string) as { open?: boolean };
+      if (method === 'OnTransitionComplete' && payload.open === false && !reopened) {
+        // C# accepts the exit (count 2), the consumer reopens (count 3), and the render and its update run inside the report.
+        reopened = true;
+        element.toggleAttribute('data-open', true);
+        update(handle!, { ...options, open: true, mounted: false, openRevision: 3 });
+      }
+      return result;
+    };
+    handle = attachTo(element, fake, { ...options, open: true, mounted: true, openRevision: 1 });
+    await flushTasks();
+    element.toggleAttribute('data-open', false);
+    await flushTasks();
+    await flushTasks();
+
+    expect(fake.reported('OnTransitionComplete')).toEqual([
+      { open: true, revision: 1 },
+      { open: false, revision: 2 },
+      { open: true, revision: 3 },
+    ]);
+
+    (handle as TransitionsTwinHandle).resync(3);
+    await flushTasks();
+    expect(fake.reported('OnTransitionComplete')).toHaveLength(3);
+  });
+});
+
+// The final review of 2026-12-03 (ADR 04 Amendments 2026-12-03): an attach whose count names an open state the page does
+// not show took the page's state as C#'s state at that count, so every later count named the opposite state; each update
+// and each resync was refused and each completion stamped one away from C#'s count, for the handle's life. C# answers each
+// report it drops with `resync(count)`, as `answer` does here, so a stamp the attach got wrong is repaired by one resync.
+describe('the completion revision of an attach the page does not show', () => {
+  /** C#'s side at `current`: the last report, when its revision is not `current`, is dropped and answered with a resync. */
+  const answer = async (fake: ReturnType<typeof createFakeTwin>, handle: TransitionsTwinHandle, current: number) => {
+    for (let round = 0; round < 3; round++) {
+      const last = fake.reported('OnTransitionComplete').at(-1) as { revision: number } | undefined;
+      if (last === undefined || last.revision === current) {
+        return;
+      }
+      handle.resync(current);
+      await flushTasks();
+    }
+  };
+
+  it("port: an attach whose count is ahead of the batch the page shows reports the exit under C#'s count", async () => {
+    const fake = createFakeTwin();
+    const element = createElement();
+    element.toggleAttribute('data-open', true);
+    // C# committed a close (count 2) in an after-render of the pass that attaches the part (WebAssembly); its batch follows.
+    const handle = attachTo(element, fake, { openSelector: '[data-open]', open: true, mounted: true, openRevision: 2 }) as TransitionsTwinHandle;
+    element.toggleAttribute('data-open', false);
+    await flushTasks();
+    await answer(fake, handle, 2);
+
+    expect(fake.reported('OnTransitionComplete').at(-1)).toEqual({ open: false, revision: 2 });
+  });
+
+  it("port: an attach whose count is behind the batch the page applied reports each exit under C#'s count", async () => {
+    const fake = createFakeTwin();
+    const element = createElement();
+    // C# built the options while the part was checked (count 1), before its module's import; the uncheck (count 2) reached
+    // the page during the import (Server).
+    const handle = attachTo(element, fake, { openSelector: '[data-checked]', open: true, mounted: true, openRevision: 1 }) as TransitionsTwinHandle;
+    await flushTasks();
+    await answer(fake, handle, 2);
+    expect(fake.reported('OnTransitionComplete').at(-1)).toEqual({ open: false, revision: 2 });
+
+    element.toggleAttribute('data-checked', true);
+    await flushTasks();
+    element.toggleAttribute('data-checked', false);
+    await flushTasks();
+    await answer(fake, handle, 4);
+
+    expect(fake.reported('OnTransitionComplete').at(-1)).toEqual({ open: false, revision: 4 });
+  });
+
+  it('port: an update after a wrong attach is taken once the page shows the state its count names', async () => {
+    const fake = createFakeTwin();
+    const element = createElement();
+    element.toggleAttribute('data-open', true);
+    const handle = attachTo(element, fake, { openSelector: '[data-open]', open: true, mounted: true, openRevision: 2 }) as TransitionsTwinHandle;
+    element.toggleAttribute('data-open', false);
+    await flushTasks();
+    // The close's after-render sends the count again; a reopen (3) and a close (4) follow, with their updates.
+    update(handle, { openSelector: '[data-open]', open: false, mounted: true, openRevision: 2 });
+    element.toggleAttribute('data-open', true);
+    update(handle, { openSelector: '[data-open]', open: true, mounted: false, openRevision: 3 });
+    element.toggleAttribute('data-open', false);
+    update(handle, { openSelector: '[data-open]', open: false, mounted: true, openRevision: 4 });
+    await flushTasks();
+
+    expect(fake.reported('OnTransitionComplete').at(-1)).toEqual({ open: false, revision: 4 });
   });
 });
 

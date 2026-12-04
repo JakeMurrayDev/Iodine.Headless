@@ -346,6 +346,11 @@ test.describe('<Combobox.Root />', () => {
   test('does not navigate the list with arrow keys from portalled controls inside the popup', async ({ page, mode }) => {
     const fixture = await gotoRoot(page, mode, { case: 'portalled', defaultOpen: true, portalled: 'control' });
     await expect(page.getByRole('listbox')).toBeVisible();
+    // Base UI focuses the control and fires the keydown on it in one synchronous step, before the popup's initial focus,
+    // which runs a frame later and moves focus from a control portalled out of the popup to the input (its `shouldFocus`
+    // counts only focus inside the popup's element). Here the key goes where focus is when it is pressed, so the title
+    // lets that initial focus land first; the port does the same as Base UI in either order (docs/_qa-notes.md, 2026-12-03).
+    await expect(input(page)).toBeFocused();
 
     const portalledControl = page.getByRole('button', { name: 'Portalled control' });
     await portalledControl.focus();

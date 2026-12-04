@@ -830,6 +830,122 @@ export function observeOpenInput(element: HTMLElement, selector: string, onChang
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// The completion revision (ADR 04 Amendments 2026-12-03)
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * The open revision a module stamps on its completions, and its side of C#'s `resync`. The pre-release audit's popup F3:
+ * on Server a completion can reach C# after C# committed open changes the page had not applied when it reported. A
+ * completion carries the last count of C#'s the module took (attach, `update`, `resync`) plus the changes of the open input
+ * it applied since; C# drops one whose revision is not its count and sends the count back (`resync`).
+ *
+ * The count is a count of flips of the value the part renders that starts at the part's first open state: it is odd while
+ * C# shows the part open and even while closed (the final review of 2026-12-03), so every count names C#'s open state on
+ * its own and no state the page showed is ever taken for C#'s. A count travels in a message that can run ahead of the
+ * render batch of its last change (an update the part sends from an after-render while another part's commit is still to
+ * render, or a `resync` sent at the drop), or behind it (an input the options carry learns of a change from the update a
+ * round trip after its render, or options built before the module's import, which the page's later batches overtook), so
+ * the module takes a count only when its input shows the state the count names: until then the batches or the options
+ * still to come move the input, and their changes count from the count already taken. The attach's count is taken as it
+ * comes when the page shows its state and as the next count when it does not; a stamp that guess makes wrong is dropped,
+ * and the `resync` that answers the drop is taken once the page shows C#'s state, so no wrong count lasts.
+ */
+export interface CompletionRevision {
+  /** Counts a change of the open input since the last count taken. */
+  openChanged(): void;
+  /**
+   * Runs `apply`, which applies the open input of the render the element was attached in, and takes the attach's count:
+   * as it comes when the input shows the state the count names, and as the next count when it does not.
+   */
+  applyAt(revision: number, apply: () => void): void;
+  /**
+   * Runs `apply`, which reads the open input again (the applied batches, or the options), and takes C#'s count when the
+   * input shows the open state the count names.
+   * @param revision C#'s count, from an update or a resync.
+   * @param apply Reads the open input again.
+   * @returns Whether the count was taken; after a resync a dropped report may then be reported again ({@link restamp}).
+   */
+  takeAt(revision: number, apply: () => void): boolean;
+  /** Records a completion of one side and returns the revision it carries. */
+  stamp(open: boolean): number;
+  /**
+   * After a resync's {@link takeAt}: whether the last completion of the side, which C# dropped, stands under `revision`
+   * because no open change was applied since; records the new revision when it does. The caller checks that the side
+   * still holds and reports it again.
+   */
+  restamp(open: boolean, revision: number): boolean;
+}
+
+/**
+ * Whether C# shows the part open at a count: an odd count is open (the final review of 2026-12-03).
+ * @param revision C#'s count.
+ * @returns Whether the count names the open state.
+ */
+export const namesOpen = (revision: number): boolean => (revision & 1) === 1;
+
+/**
+ * Creates the completion revision of one handle.
+ * @param initial The count C# sent with the attach.
+ * @param isOpen The open input the handle last applied.
+ * @returns The revision.
+ */
+export function createCompletionRevision(initial: number, isOpen: () => boolean): CompletionRevision {
+  let seen = initial;
+  let since = 0;
+  let changes = 0;
+  // The revision of the last exit and enter completion reported, and the open changes counted then.
+  let exitRevision: number | null = null;
+  let exitChanges = 0;
+  let enterRevision: number | null = null;
+  let enterChanges = 0;
+  return {
+    openChanged() {
+      changes += 1;
+      since += 1;
+    },
+    applyAt(revision, apply) {
+      apply();
+      // A page that shows the other state is one change from the count: past it (options built before a change the page
+      // already shows), or short of it (a commit whose batch follows), which the resync of the first drop corrects.
+      seen = isOpen() === namesOpen(revision) ? revision : revision + 1;
+      since = 0;
+    },
+    takeAt(revision, apply) {
+      apply();
+      if (isOpen() !== namesOpen(revision)) {
+        return false;
+      }
+      seen = revision;
+      since = 0;
+      return true;
+    },
+    stamp(open) {
+      const revision = seen + since;
+      if (open) {
+        enterRevision = revision;
+        enterChanges = changes;
+      } else {
+        exitRevision = revision;
+        exitChanges = changes;
+      }
+      return revision;
+    },
+    restamp(open, revision) {
+      const reported = open ? enterRevision : exitRevision;
+      if (reported === null || reported === revision || (open ? enterChanges : exitChanges) !== changes) {
+        return false;
+      }
+      if (open) {
+        enterRevision = revision;
+      } else {
+        exitRevision = revision;
+      }
+      return true;
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // The twin-facing entry
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -859,6 +975,11 @@ export interface TransitionsOptions extends TwinOptions {
   revealOnBeforeMatch: boolean;
   /** How many times C# has asked the module to unmount the element; each increase while closed unmounts it. */
   unmountRequests: number;
+  /**
+   * C#'s count of the part's open changes when it sent these options (0 when absent). Each completion carries it plus the
+   * open changes the module applied since, and C# drops one whose count is not its own (ADR 04 Amendments 2026-12-03).
+   */
+  openRevision?: number;
   /** Writes `transition: none` while the status is `'starting'`, under the consumer's style (TRN-DOM-05). */
   disableTransitionWhileStarting?: boolean;
   /**
@@ -878,6 +999,17 @@ export interface TransitionsOptions extends TwinOptions {
   openSelector?: string | null;
 }
 
+/** The handle `attach` returns: the twin handle and the answer to a completion C# dropped. */
+export interface TransitionsTwinHandle extends TwinHandle {
+  /**
+   * Takes C#'s count of the part's open changes after C# dropped a completion whose count was not its own. When nothing
+   * changed the open input since that completion and its side still stands, it is reported again under the count C# sent.
+   * Queued to a microtask: on WebAssembly C# answers inside the report it drops.
+   * @param revision C#'s current count of the part's open changes.
+   */
+  resync(revision: number): void;
+}
+
 // A symbol on the element, not a module registry: a repeated attach of the same element returns the live handle.
 const attachedHandle = Symbol('iodine.transitions.handle');
 const announcedRetain = Symbol('iodine.transitions.retain');
@@ -885,7 +1017,7 @@ const retainChanged = Symbol('iodine.transitions.retainChanged');
 const endingForcer = Symbol('iodine.transitions.endingForcer');
 
 interface AttachedElement extends HTMLElement {
-  [attachedHandle]?: TwinHandle;
+  [attachedHandle]?: TransitionsTwinHandle;
   /** The retained close a popup part announced through `retainExit`, until the next open or the unmount. */
   [announcedRetain]?: boolean;
   /** The attached handle's re-arm of its exit watcher, which an announcement calls. */
@@ -940,7 +1072,8 @@ export function forceEnding(element: Element, forced = true): void {
  * @param twinReference The twin's object reference.
  * @param _references The references, which this module names none of.
  * @param captures The capture ids C# sends beside the element and the references, which find them inside a shadow root.
- * @returns The handle with `update(optionsJson)` and `dispose()`; the live handle when the element is already attached.
+ * @returns The handle with `update(optionsJson)`, `resync(revision)` and `dispose()`; the live handle when the element is
+ * already attached.
  */
 export function attach(
   elementOrId: Element | string | null,
@@ -948,7 +1081,7 @@ export function attach(
   twinReference: DotNetTwin,
   _references?: TwinReferences,
   captures?: TwinCaptures,
-): TwinHandle {
+): TransitionsTwinHandle {
   const element = resolveElement(elementOrId, captures?.[0]) as AttachedElement;
   const existing = element[attachedHandle];
   if (existing) {
@@ -964,6 +1097,13 @@ export function attach(
   let forcedIdle = false;
   let closeCompleted = false;
   let reported: { status: TransitionStatus; mounted: boolean } = { status: statusFromLiteral(options.status), mounted: options.mounted };
+  // The open input last given to the machine. ADR 04 Amendments 2026-12-03 (the pre-release audit's popup F3, and the review
+  // of the same day): the revision each completion carries counts the changes of this input where it is set, so an open
+  // C# applies inside a report the machine is still committing (WebAssembly) belongs to the count of its options.
+  let inputOpen = options.open;
+  const revision = createCompletionRevision(options.openRevision ?? 0, () => inputOpen);
+  // The depth of the passes under way: an update C# sends inside a pass's report leaves the watchers to the passes that follow.
+  let passing = 0;
   const attributes = createTransitionAttributes(element);
   const hiddenController = createHiddenController(element);
 
@@ -1039,7 +1179,7 @@ export function attach(
     if (closeCompleted && !state.mounted) {
       // The completion message stands for this change: C# clears the mounted flag and the status from it.
       closeCompleted = false;
-      twin.report('OnTransitionComplete', { open: false });
+      twin.report('OnTransitionComplete', { open: false, revision: revision.stamp(false) });
       return;
     }
     twin.report('OnStatusChange', { status: statusToLiteral(status), mounted: state.mounted });
@@ -1054,7 +1194,7 @@ export function attach(
 
   const completeOpen = () => {
     if (machine.open) {
-      twin.report('OnTransitionComplete', { open: true });
+      twin.report('OnTransitionComplete', { open: true, revision: revision.stamp(true) });
     }
   };
 
@@ -1101,10 +1241,15 @@ export function attach(
   // `hidden` first: an element shown again in this pass is displayed when the attribute writer computes its style with
   // the starting style, so a transition runs from it (found by track 6 at PR 137's re-merge, 2026-10-29).
   const pass = (state: TransitionState) => {
-    writeHidden(state);
-    writeAttributes(state);
-    report(state);
-    armWatchers(state);
+    passing += 1;
+    try {
+      writeHidden(state);
+      writeAttributes(state);
+      report(state);
+      armWatchers(state);
+    } finally {
+      passing -= 1;
+    }
   };
 
   const onCommit = (state: TransitionState, previous: TransitionState) => {
@@ -1141,7 +1286,12 @@ export function attach(
   const openInput = () => (options.openSelector ? element.matches(options.openSelector) : options.open);
 
   const applyOpen = () => {
-    machine.setOpen(openInput());
+    const next = openInput();
+    if (next !== inputOpen) {
+      inputOpen = next;
+      revision.openChanged();
+    }
+    machine.setOpen(next);
     writeHidden(machine);
   };
 
@@ -1191,7 +1341,7 @@ export function attach(
   );
 
   element[retainChanged] = () => {
-    if (!disposed) {
+    if (!disposed && passing === 0) {
       armWatchers(machine);
     }
   };
@@ -1201,9 +1351,9 @@ export function attach(
   ready = true;
   pass(machine);
   applyOpenSelector();
-  applyOpen();
+  revision.applyAt(options.openRevision ?? 0, applyOpen);
 
-  const handle: TwinHandle = {
+  const handle: TransitionsTwinHandle = {
     update(nextOptionsJson: string) {
       if (disposed) {
         return;
@@ -1219,9 +1369,30 @@ export function attach(
           machine.setMounted(false);
         }
       }
-      applyOpen();
-      // A retained close announced, or released, while the exit is under way re-arms the exit watcher (issue 147).
-      armWatchers(machine);
+      revision.takeAt(options.openRevision ?? 0, applyOpen);
+      // A retained close announced, or released, while the exit is under way re-arms the exit watcher (issue 147). Inside a
+      // pass (C# answering its report on WebAssembly) the pass and the commits it leaves arm them, once.
+      if (passing === 0) {
+        armWatchers(machine);
+      }
+    },
+    resync(count: number) {
+      queueMicrotask(() => {
+        if (disposed) {
+          return;
+        }
+        if (!revision.takeAt(count, applyOpen)) {
+          return;
+        }
+        // A completion C# dropped stands when no open change was applied since and its side still holds: C# counted a change
+        // the page never showed (two in one render, or two batches the page applied in one task).
+        if (!machine.open && !machine.mounted && revision.restamp(false, count)) {
+          twin.report('OnTransitionComplete', { open: false, revision: count });
+        }
+        if (machine.open && options.reportOpenComplete && revision.restamp(true, count)) {
+          twin.report('OnTransitionComplete', { open: true, revision: count });
+        }
+      });
     },
     dispose() {
       if (disposed) {

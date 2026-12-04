@@ -193,6 +193,20 @@ public abstract class SelectTestBase : BunitContext
         await cut.InvokeAsync(() => twin.OnListHighlight(json));
     }
 
+    /// <summary>
+    /// Reports several keyboard moves in one message, as the <c>composite</c> module does for the moves made while its registry
+    /// was stale (ADR 04 Amendments 2026-12-03): their array, in order.
+    /// </summary>
+    public async Task HighlightMovesAsync(IRenderedComponent<SelectHost> cut, params int[] indices)
+    {
+        IReadOnlyList<string> ids = [.. cut.FindAll("[role=\"option\"]").Select(option => option.Id!)];
+        CompositeTwin twin = PopupCompositeTwin()!;
+        IEnumerable<string> moves = indices.Select((index, at) =>
+            $$"""{"index":{{index.ToString(CultureInfo.InvariantCulture)}},"itemId":"{{ids[index]}}","event":{{Key("ArrowDown")}},"revision":1000,"act":{{(at + 1).ToString(CultureInfo.InvariantCulture)}}}""");
+        string json = "[" + string.Join(",", moves) + "]";
+        await cut.InvokeAsync(() => twin.OnListHighlight(json));
+    }
+
     /// <summary>Reports the positioner's placement, as the <c>positioning</c> module does after a pass.</summary>
     public async Task PlaceAsync(IRenderedComponent<SelectHost> cut, string side = "bottom", string align = "center")
     {

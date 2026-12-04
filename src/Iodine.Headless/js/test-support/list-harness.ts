@@ -25,7 +25,13 @@ import { createPopupHarness, type HarnessOptions, type PopupHarness } from './in
 /** One report a list handle sent, as C# received it. */
 export interface ListReport {
   method: string;
-  payload: Record<string, unknown>;
+  /** The report's payload; a list's highlight report of several moves is their array, in order. */
+  payload: Record<string, unknown> | Array<Record<string, unknown>>;
+}
+
+/** The moves a highlight report carries: its one payload, or each of a report of several moves. */
+function movesOf(payload: ListReport['payload']): CompositeListHighlightReport[] {
+  return (Array.isArray(payload) ? payload : [payload]) as unknown as CompositeListHighlightReport[];
 }
 
 export interface ListHarnessOptions {
@@ -46,8 +52,8 @@ export interface ListHarnessOptions {
    * the items stay the host's children and reach their row only through their assigned slot.
    */
   slottedRows?: boolean;
-  /** The registration fields C# sends for an item beyond its id. */
-  itemRegistration?: (index: number, label: string) => Partial<CompositeItemRegistration>;
+  /** The registration fields C# sends for an item beyond its id; `element` is the rendered item, at `index` in the DOM. */
+  itemRegistration?: (index: number, label: string, element: HTMLElement) => Partial<CompositeItemRegistration>;
   /** The reference element: a button (the default) or an input. */
   reference?: 'button' | 'input';
   /** The floating element's role; `menu` by default. */
@@ -169,7 +175,7 @@ export function createListHarness(options: ListHarnessOptions = {}): ListHarness
       : Array.from(floating.querySelectorAll<HTMLElement>('[data-list-item]'), (element, index) => ({
           id: element.id,
           tabIndex: null,
-          ...options.itemRegistration?.(index, labels[index]!),
+          ...options.itemRegistration?.(index, labels[index]!, element),
         }));
 
   // C# sends the registrations with the attach and then only when they changed; an update that changes none sends the
@@ -194,10 +200,10 @@ export function createListHarness(options: ListHarnessOptions = {}): ListHarness
 
   const referenceOptions = (): string => JSON.stringify({ ...commonOptions(), reference: {}, ...options.referenceExtra });
 
-  const record = (method: string, payload: Record<string, unknown>): void => {
+  const record = (method: string, payload: ListReport['payload']): void => {
     reports.push({ method, payload });
     if (method === LIST_HIGHLIGHT_REPORT) {
-      activeIndex = (payload as unknown as CompositeListHighlightReport).index;
+      activeIndex = movesOf(payload).at(-1)?.index ?? null;
     } else if (method === LIST_OPEN_REQUEST_REPORT) {
       const request = payload as unknown as CompositeListOpenRequestReport;
       popup.setOpen(request.open, request.reason, request.triggerId);
@@ -326,7 +332,7 @@ export function createListHarness(options: ListHarnessOptions = {}): ListHarness
       return activeIndex;
     },
     get highlights() {
-      return reports.filter((report) => report.method === LIST_HIGHLIGHT_REPORT).map((report) => report.payload as unknown as CompositeListHighlightReport);
+      return reports.filter((report) => report.method === LIST_HIGHLIGHT_REPORT).flatMap((report) => movesOf(report.payload));
     },
     get openRequests() {
       return reports.filter((report) => report.method === LIST_OPEN_REQUEST_REPORT).map((report) => report.payload as unknown as CompositeListOpenRequestReport);

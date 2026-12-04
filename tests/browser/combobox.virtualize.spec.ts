@@ -32,8 +32,16 @@ test('Combobox virtualized with Blazor Virtualize: keyboard across the window, t
   const lag = Date.now() - started;
   await expect(field).toHaveAttribute('aria-activedescendant', (await revealed.getAttribute('id'))!);
   expect(await list.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  // OnItemHighlighted runs for every key, in key order, as Base UI calls onItemHighlighted on every keyboard move (the
+  // reveals' starts: 0 to the target, each once). A key that reaches an item the list has not registered yet (the
+  // virtualized window catching up, issue 261) is reported with the others once the registry has caught up (ADR 04
+  // Amendments 2026-12-03), a round trip or so after the barrier on Server, so the sequence is awaited. The consumer's
+  // reveal awaits Virtualize's ScrollToItemAsync, which completes once the scroll has converged; it is awaited as the
+  // consumer's work, not taken as done at the barrier (under load the read at the barrier found the reveal of 28, and that
+  // of 29 a moment later).
   await settle(fixture);
-  expect((await recorded(fixture, 'data-reveals')).at(-1)).toBe(String(target));
+  await expect.poll(async () => recorded(fixture, 'data-reveal-starts')).toEqual(Array.from({ length: target + 1 }, (_, index) => String(index)));
+  await expect.poll(async () => (await recorded(fixture, 'data-reveals')).at(-1)).toBe(String(target));
   // Server's reveal lag: each reveal is a round trip after its key, recorded rather than bounded.
   testInfo.annotations.push({ type: 'reveal-lag-ms', description: `${mode}: ${lag} ms for ${target + 1} keys` });
 

@@ -61,6 +61,18 @@ internal sealed class FieldValidationInput
     /// <param name="message">The message, or <see langword="null"/> to withdraw it.</param>
     public void SetOwnMessage(string? message) => OwnMessage = message;
 
+    // The second review of ADR 05 Amendments 2026-12-03, item 1b: a commit that runs after its element moved on reads the
+    // native state its event reported; nothing about the field's own message changes, so none of Report's bookkeeping runs.
+    /// <summary>Replaces the native state without a report, for a commit that reads the state its event reported.</summary>
+    /// <param name="state">The state to read.</param>
+    /// <returns>The state it replaced.</returns>
+    public NativeValidity Swap(NativeValidity state)
+    {
+        NativeValidity previous = State;
+        State = state;
+        return previous;
+    }
+
     /// <summary>Sends the field's own message when it changed since the last flush.</summary>
     public void Flush()
     {

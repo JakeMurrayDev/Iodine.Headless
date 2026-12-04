@@ -50,7 +50,7 @@ public static class CollapsibleRootDataAttributes
 public sealed class CollapsibleRoot : PartBase<CollapsibleRootState>
 {
     private const string DefaultTag = "div";
-    private const string OpenAttributeSelector = "[data-open]";
+    private const string OpenAttributeSelector = TransitionsOpenMarker.DataOpenSelector;
 
     private static readonly StateDataAttribute[] s_open = [new(CollapsibleRootDataAttributes.Open, string.Empty)];
     private static readonly StateDataAttribute[] s_closed = [new(CollapsibleRootDataAttributes.Closed, string.Empty)];
@@ -158,6 +158,9 @@ public sealed class CollapsibleRoot : PartBase<CollapsibleRootState>
     /// <summary>Gets the shared state the root cascades to its trigger and panel.</summary>
     /// <value>The context; available from the first render.</value>
     internal CollapsibleRootContext Context => context!;
+
+    /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
 
     /// <inheritdoc />
     public override Task SetParametersAsync(ParameterView parameters)

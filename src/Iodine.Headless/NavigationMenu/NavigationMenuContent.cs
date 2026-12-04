@@ -66,7 +66,7 @@ public static class NavigationMenuContentDataAttributes
 /// </summary>
 public sealed class NavigationMenuContent : PartBase<NavigationMenuContentState>
 {
-    private const string OpenSelector = "[data-open]";
+    private const string OpenSelector = TransitionsOpenMarker.DataOpenSelector;
     private const string ExitingStyle = "position: absolute; top: 0; left: 0";
 
     private static readonly StateDataAttribute[] s_left = [new(PopupViewportDataAttributes.ActivationDirection, "left")];
@@ -96,6 +96,10 @@ public sealed class NavigationMenuContent : PartBase<NavigationMenuContentState>
     private TransitionStatus? status;
     private bool mounted;
     private bool latched;
+
+    // ADR 04 Amendments 2026-12-03: the open state each render showed, and how many times it changed.
+    private bool renderedOpen;
+    private int openRevision;
     private bool inPortal;
     private bool disposed;
 
@@ -164,6 +168,9 @@ public sealed class NavigationMenuContent : PartBase<NavigationMenuContentState>
     internal Task TwinsAttached => Task.WhenAll(composite!.TwinAttached, transitions!.Attached, module!.Attached);
 
     /// <inheritdoc />
+    private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
+
+    /// <inheritdoc />
     public override Task SetParametersAsync(ParameterView parameters)
     {
         // The part replaces ChildContent with its own cascade, so a parameter set without content must not keep it.
@@ -186,6 +193,7 @@ public sealed class NavigationMenuContent : PartBase<NavigationMenuContentState>
         transitions = new NavigationMenuTransitions(JSRuntime);
         transitions.Twin.StatusChanged += change => NavigationMenuReports.Observe(InvokeAsync(() => MirrorStatus(change.Status)), DispatchExceptionAsync);
         transitions.Twin.TransitionCompleted += opened => NavigationMenuReports.Observe(InvokeAsync(() => CompleteTransition(opened)), DispatchExceptionAsync);
+        transitions.Twin.OpenRevision = () => openRevision;
         module = new NavigationMenuModule(JSRuntime);
         node = new FloatingNodeContext(root.SessionToken);
         scope = new NavigationMenuContentScope(root);
@@ -193,6 +201,8 @@ public sealed class NavigationMenuContent : PartBase<NavigationMenuContentState>
         root.AddTargetListener(targetChanged);
         base.OnInitialized();
         mounted = IsOpen;
+        renderedOpen = mounted;
+        openRevision = OpenRevisions.Next(openRevision, renderedOpen);
         status = mounted ? TransitionStatus.Starting : null;
     }
 
@@ -215,8 +225,15 @@ public sealed class NavigationMenuContent : PartBase<NavigationMenuContentState>
             status = null;
         }
 
+        bool open = IsOpen;
+        if (open != renderedOpen)
+        {
+            renderedOpen = open;
+            openRevision = OpenRevisions.Next(openRevision, open);
+        }
+
         // NAV-STA-12: an open Content mounts and starts, whichever of the Item and the popup changed last.
-        if (IsOpen && !mounted)
+        if (open && !mounted)
         {
             mounted = true;
             status = TransitionStatus.Starting;
@@ -346,6 +363,7 @@ public sealed class NavigationMenuContent : PartBase<NavigationMenuContentState>
         Status = status,
         KeepMounted = KeepMounted,
         OpenSelector = OpenSelector,
+        OpenRevision = openRevision,
     };
 
     // The cascades the Content renders to its subtree: the family-agnostic node, the content marker, the consumer's content.

@@ -234,7 +234,7 @@ public sealed class RadioTestContext : IDisposable
         where TComponent : IComponent
     {
         TransitionsTwin twin = TransitionsTwin();
-        return cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false}"""));
+        return cut.InvokeAsync(() => twin.ReportCompletion(open: false));
     }
 
     /// <summary>Reports that the exit of every element a transitions twin attached to finished, as the module does (a field error's).</summary>
@@ -244,7 +244,7 @@ public sealed class RadioTestContext : IDisposable
         foreach (JSRuntimeInvocation attach in TransitionsModule.Invocations["attach"].ToArray())
         {
             TransitionsTwin twin = ((DotNetObjectReference<TransitionsTwin>)attach.Arguments[2]!).Value;
-            await cut.InvokeAsync(() => twin.OnTransitionComplete("""{"open":false}"""));
+            await cut.InvokeAsync(() => twin.ReportCompletion(open: false));
         }
     }
 

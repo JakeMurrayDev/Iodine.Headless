@@ -41,6 +41,10 @@ internal sealed class DialogTransitions : IAsyncDisposable
     private TransitionStatus? renderedStatus;
     private ElementReference? element;
     private bool announcedRetain;
+
+    // ADR 04 Amendments 2026-12-04: the root's open count at the first render that showed the element since the handle last
+    // detached; -1 before it.
+    private int shownRevision = -1;
     private bool disposed;
 
     /// <summary>Initializes a new instance of the <see cref="DialogTransitions"/> class.</summary>
@@ -87,10 +91,19 @@ internal sealed class DialogTransitions : IAsyncDisposable
     /// <summary>Adds the status attributes the part renders: its own until the handle attaches, then the frozen ones.</summary>
     /// <param name="attributes">The part's attributes.</param>
     /// <param name="status">The derived transition status of this render.</param>
-    public void AddStatusAttributes(AttributeList attributes, TransitionStatus? status)
+    /// <param name="openRevision">
+    /// The root's <see cref="IDialogRootContext.OpenRevision"/> at this render, which a part that reports its completions
+    /// passes: the opens from the first render before the attach to the attach are completed there; -1 for none.
+    /// </param>
+    public void AddStatusAttributes(AttributeList attributes, TransitionStatus? status, int openRevision = -1)
     {
         if (!frozen)
         {
+            if (shownRevision < 0)
+            {
+                shownRevision = openRevision;
+            }
+
             renderedStarting = status == TransitionStatus.Starting;
             renderedEnding = status == TransitionStatus.Ending;
             renderedStatus = status;
@@ -221,10 +234,20 @@ internal sealed class DialogTransitions : IAsyncDisposable
         // The handover: the element was rendered with these values; the module owns them from this attach on.
         frozen = true;
         sentUnmountRequests = context.UnmountRequests;
+        TransitionsOptions options = Options(context, keepMounted);
+
+        // ADR 04 Amendments 2026-12-04: an open whose close committed during the move or the import is completed ahead of
+        // anything the module reports.
+        if (completed is not null && OpenRevisions.OpenBefore(shownRevision, options.OpenRevision))
+        {
+            int shown = shownRevision;
+            ConsumerTasks.Observe(invokeAsync, () => context.CompleteOpensBeforeAttachAsync(shown, options.OpenRevision), dispatchException!);
+        }
+
         TwinHandle<TransitionsOptions> attached;
         try
         {
-            attached = await twin.AttachAsync(element, Options(context, keepMounted));
+            attached = await twin.AttachAsync(element, options);
         }
         catch (JSException)
         {
@@ -251,6 +274,7 @@ internal sealed class DialogTransitions : IAsyncDisposable
         generation++;
         attaching = null;
         frozen = false;
+        shownRevision = -1;
         if (handle is { } released)
         {
             handle = null;

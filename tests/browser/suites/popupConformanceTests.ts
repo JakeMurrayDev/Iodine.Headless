@@ -1,5 +1,5 @@
 import { type Locator, type Page } from '@playwright/test';
-import { exitCompletion, expect, holdReports, test, type RenderMode } from '../helpers';
+import { exitCompletion, expect, holdReports, stallModule, test, type RenderMode } from '../helpers';
 import { animationStarts, gotoPopupFixture, openChangeCompletes, openChanges, recordAnimationStarts, setRootOpen, settle, type PopupFixtureOptions } from './popupFixture';
 
 // Base UI's popupConformanceTests (packages/react/test/popupConformanceTests.tsx at v1.9.0), titles verbatim, as a
@@ -25,6 +25,11 @@ export interface PopupConformanceConfig {
   openReason?: string;
   /** Titles listed open, each with its row and the track or milestone that proves it. */
   open?: Readonly<Record<string, string>>;
+  /**
+   * Titles the family's base branch already passes, each with the tag that makes it a coverage title for the red check
+   * (`@coverage`, `@coverage-wasm`; ADR 11 Amendments 2026-11-19); the family's spec says why and names the planted fault.
+   */
+  coverage?: Readonly<Record<string, string>>;
 }
 
 export function popupConformanceTests(config: PopupConformanceConfig): void {
@@ -38,6 +43,7 @@ export function popupConformanceTests(config: PopupConformanceConfig): void {
     exitAnimation = true,
     openReason = triggerMouseAction === 'click' ? 'trigger-press' : 'trigger-hover',
     open: listedOpen = {},
+    coverage: listedCoverage = {},
   } = config;
 
   const getTrigger = (page: Page) => page.locator('[data-testid="trigger"]');
@@ -64,8 +70,9 @@ export function popupConformanceTests(config: PopupConformanceConfig): void {
     }
   }
 
-  /** Declares a title, with its tag when given; one listed open is skipped with its reason. */
-  function it(title: string, body: (args: { page: Page; mode: RenderMode }) => Promise<void>, tag?: string): void {
+  /** Declares a title, with its tag when given (the family's coverage tag first); one listed open is skipped with its reason. */
+  function it(title: string, body: (args: { page: Page; mode: RenderMode }) => Promise<void>, ownTag?: string): void {
+    const tag = listedCoverage[title] ?? ownTag;
     test(title, tag ? { tag } : {}, async ({ page, mode }) => {
       test.skip(title in listedOpen, listedOpen[title]);
       await body({ page, mode });
@@ -205,6 +212,26 @@ export function popupConformanceTests(config: PopupConformanceConfig): void {
         await expect(fixture).toHaveAttribute('data-open-change-completes', 'true');
 
         await setRootOpen(fixture, false);
+        await expectPopupClosed(page);
+        await expect(fixture).toHaveAttribute('data-open-change-completes', 'true false');
+      });
+
+      // The last loss of onOpenChangeComplete(true) (2026-12-04, after PR 502): a popup part reads its transitions handle's
+      // first options once the module is imported (issue 147), so a close that commits before then left the module an
+      // element it never saw open, and only onOpenChangeComplete(false) came. Base UI completes the open in its commit when
+      // nothing animates, before any close. Holding the module's script puts the close there on both render modes.
+      it('port: an open closed before js/transitions.js arrives completes ahead of the close', async ({ page, mode }) => {
+        const stalled = await stallModule(page, 'transitions');
+        const fixture = await render(page, mode, { open: false });
+        // Each barrier puts the page past the render it follows: the open shows, then the close commits, while the
+        // module's script is held.
+        await setRootOpen(fixture, true);
+        await settle(fixture);
+        await expect.poll(stalled.hits).toBeGreaterThan(0);
+        await setRootOpen(fixture, false);
+        await settle(fixture);
+        await stalled.release();
+
         await expectPopupClosed(page);
         await expect(fixture).toHaveAttribute('data-open-change-completes', 'true false');
       });

@@ -84,6 +84,12 @@ internal abstract class PopoverRootContext
     /// <returns>A task that completes when the callbacks have run.</returns>
     public abstract Task CompleteTransitionAsync(bool opened);
 
+    /// <summary>Completes the opens the popup showed before its transitions handle attached, which the module never sees.</summary>
+    /// <param name="shownRevision">The <see cref="OpenRevision"/> at the render that first showed the popup.</param>
+    /// <param name="attachRevision">The <see cref="OpenRevision"/> the handle's attach carries.</param>
+    /// <returns>A task that completes when the callbacks have run.</returns>
+    public abstract Task CompleteOpensBeforeAttachAsync(int shownRevision, int attachRevision);
+
     /// <summary>Writes whether focus is trapped in the popup.</summary>
     /// <param name="focusManagerModal">Whether focus is trapped.</param>
     public abstract void SetFocusManagerModal(bool focusManagerModal);
@@ -196,6 +202,9 @@ internal sealed class PopoverRootContext<TPayload>(PopoverStore<TPayload> store)
 
     /// <inheritdoc />
     public override Task CompleteTransitionAsync(bool opened) => store.CompleteTransitionAsync(opened);
+
+    /// <inheritdoc />
+    public override Task CompleteOpensBeforeAttachAsync(int shownRevision, int attachRevision) => store.CompleteOpensBeforeAttachAsync(shownRevision, attachRevision);
 
     /// <inheritdoc />
     public override void SetFocusManagerModal(bool focusManagerModal) => store.SetFocusManagerModal(focusManagerModal);

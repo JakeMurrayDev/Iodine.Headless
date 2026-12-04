@@ -292,6 +292,65 @@ public sealed class PopupLifecycleTests
         Assert.Equal(1, store.Order.Count(step => step == "onUnmount"));
     }
 
+    // The last loss of onOpenChangeComplete(true) (2026-12-04, after PR 502): a popup part reads its transitions handle's
+    // first options once the module is imported, so an open whose close commits before then is one the module never sees.
+    // Base UI completes each open in its commit when nothing animates, before any close, and a reopen during the exit aborts
+    // that exit's completion (useOpenChangeComplete): the attach completes every such open, in order, once each.
+    [Fact(DisplayName = "port: the opens a popup showed before its transitions handle attached complete at the attach, in order, once each")]
+    [Trait("Requirement", "TRN-EVT-01")]
+    [Trait("Requirement", "TRN-EVT-05")]
+    public async Task The_opens_shown_before_the_attach_complete_at_the_attach_in_order_once_each()
+    {
+        TestLifecycleStore store = new();
+        store.ApplyOpenParameters(openProp: null, defaultOpen: false);
+        List<bool> completions = [];
+        store.OnOpenChangeComplete = new EventCallback<bool>(null, (Action<bool>)completions.Add);
+        await store.RequestOpenAsync(true, new OpenChangeEventDetails(EventReason.TriggerPress));
+        int shown = store.OpenRevision;
+        await store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.EscapeKey));
+        await store.RequestOpenAsync(true, new OpenChangeEventDetails(EventReason.TriggerPress));
+        await store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.EscapeKey));
+        Assert.Empty(completions);
+
+        await store.CompleteOpensBeforeAttachAsync(shown, store.OpenRevision);
+        Assert.Equal([true, true], completions);
+
+        // Once each: a second attach, and an enter completion of the last open, complete nothing more.
+        await store.CompleteOpensBeforeAttachAsync(shown, store.OpenRevision);
+        await store.CompleteTransitionAsync(true);
+        Assert.Equal([true, true], completions);
+
+        await store.CompleteTransitionAsync(false);
+        Assert.Equal([true, true, false], completions);
+    }
+
+    // The module completes an open its handle attached for: the attach's own open, and any open after it, are the module's
+    // to complete, after their animations, and so is no open from before the element was shown.
+    [Fact(DisplayName = "port: an attach completes no open it carries itself, nor one from before the popup showed its element")]
+    [Trait("Requirement", "TRN-EVT-01")]
+    [Trait("Requirement", "TRN-EVT-03")]
+    public async Task An_attach_completes_no_open_it_carries_itself_nor_one_from_before_the_element_was_shown()
+    {
+        TestLifecycleStore store = new();
+        store.ApplyOpenParameters(openProp: null, defaultOpen: false);
+        List<bool> completions = [];
+        store.OnOpenChangeComplete = new EventCallback<bool>(null, (Action<bool>)completions.Add);
+        await store.RequestOpenAsync(true, new OpenChangeEventDetails(EventReason.TriggerPress));
+        await store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.EscapeKey));
+        await store.RequestOpenAsync(true, new OpenChangeEventDetails(EventReason.TriggerPress));
+
+        // An element first shown with the third change: its attach carries that open.
+        await store.CompleteOpensBeforeAttachAsync(store.OpenRevision, store.OpenRevision);
+        Assert.Empty(completions);
+
+        // An element shown from the first open and attached at the third: only the first open is the attach's to complete.
+        await store.CompleteOpensBeforeAttachAsync(1, store.OpenRevision);
+        Assert.Equal([true], completions);
+
+        await store.CompleteTransitionAsync(true);
+        Assert.Equal([true, true], completions);
+    }
+
     // ADR 16 rule 7 (UTL-STA-11): a lifecycle write that changes nothing is a no-op and allocates nothing, and so is a
     // mirrored status that did not change.
     [Fact(DisplayName = "port: an unchanged lifecycle write allocates nothing")]

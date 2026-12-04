@@ -16,6 +16,13 @@ popupConformanceTests({
   fixture: 'popup-conformance',
   triggerMouseAction: 'click',
   expectedPopupRole: 'dialog',
+  coverage: {
+    // ADR 04 Amendments 2026-12-04: the test-only host reads its transitions options before the module's import, so its
+    // attach carries the open and the module completes it at once (animations off); the families read them after the
+    // import and complete the missed open at the attach. Planted fault: without the twin's pass of an enter completion
+    // one change behind (TransitionsTwin.OnTransitionComplete, PR 502) the title fails on both modes with "false" alone.
+    'port: an open closed before js/transitions.js arrives completes ahead of the close': '@coverage',
+  },
 });
 
 detachedTriggersConformanceTests({

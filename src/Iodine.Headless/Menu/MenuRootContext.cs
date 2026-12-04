@@ -161,6 +161,12 @@ internal abstract class MenuRootContext
     /// <returns>A task that completes when the callbacks have run.</returns>
     public abstract Task CompleteTransitionAsync(bool opened);
 
+    /// <summary>Completes the opens the popup showed before its transitions handle attached, which the module never sees.</summary>
+    /// <param name="shownRevision">The <see cref="OpenRevision"/> at the render that first showed the popup.</param>
+    /// <param name="attachRevision">The <see cref="OpenRevision"/> the handle's attach carries.</param>
+    /// <returns>A task that completes when the callbacks have run.</returns>
+    public abstract Task CompleteOpensBeforeAttachAsync(int shownRevision, int attachRevision);
+
     /// <summary>Writes the id of a mounted list.</summary>
     /// <param name="id">The list's id, or <see langword="null"/> when it went away.</param>
     public abstract void SetListElementId(string? id);
@@ -443,6 +449,9 @@ internal sealed class MenuRootContext<TPayload> : MenuRootContext
 
         return store.CompleteTransitionAsync(opened);
     }
+
+    /// <inheritdoc />
+    public override Task CompleteOpensBeforeAttachAsync(int shownRevision, int attachRevision) => store.CompleteOpensBeforeAttachAsync(shownRevision, attachRevision);
 
     /// <inheritdoc />
     public override void SetListElementId(string? id) => store.SetListElementId(id);

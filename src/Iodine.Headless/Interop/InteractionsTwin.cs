@@ -81,12 +81,14 @@ internal sealed class InteractionsTwin(IJSRuntime jsRuntime)
         }
 
         ValueTask<bool> answer = handler(request);
-        if (answer.IsCompletedSuccessfully)
+        if (answer.IsCompleted)
         {
+            // A handler that failed inside the call (a route that threw before its store ran) fails the invocation, as
+            // before the answer existed; a failure of the store's run is answered by the handler.
             return answer.Result;
         }
 
-        // The handler dispatches the request's exceptions to the part; a request still running is consumed here.
+        // A request still running is consumed here; its handler dispatches its exceptions to the part.
         _ = answer.AsTask();
         return null;
     }

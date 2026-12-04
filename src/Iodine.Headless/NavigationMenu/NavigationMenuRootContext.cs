@@ -1,5 +1,6 @@
 using Iodine.Headless.Interop;
 using Iodine.Headless.Store;
+using Iodine.Headless.Utilities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 
@@ -21,7 +22,8 @@ internal abstract class NavigationMenuRootContext
     public const int DefaultCloseDelay = 50;
 
     private readonly List<NavigationMenuItemContext> items = [];
-    private readonly List<Action> targetListeners = [];
+    // ADR 16 (the listener lists' follow-up, 2026-12-04): one listener per Item's Content, removed in O(1) amortized.
+    private readonly ListenerList<Action> targetListeners = new();
     private readonly Func<ElementReference?> rootElement;
 
     /// <summary>Initializes a new instance of the <see cref="NavigationMenuRootContext"/> class.</summary>
@@ -72,6 +74,13 @@ internal abstract class NavigationMenuRootContext
     // the count the Positioner writes while it renders (G4b).
     /// <summary>Gets a value indicating whether the interactions may change the value: closed, or a Positioner is mounted.</summary>
     protected bool InteractionsEnabled => !Store.State.Open || Store.State.MountedPositioners > 0;
+
+    // A deterministic measure of the target listeners' bookkeeping, one listener per Item's Content, which
+    // NavigationMenuTargetListenerTests reads instead of a wall time (the StoreScalingTests precedent, ADR 05 Amendments
+    // 2026-12-01).
+    /// <summary>Gets the number of list slots the target listeners' bookkeeping has touched since the context was created.</summary>
+    /// <value>One per listener added, looked up or removed, plus every slot a scan for a listener, a compaction or a re-indexing passes over.</value>
+    internal long TargetListenerSlots => targetListeners.TouchedSlots;
 
     /// <summary>Throws the error of a navigation menu part rendered outside a root.</summary>
     /// <param name="context">The cascaded context, or <see langword="null"/>.</param>
@@ -129,12 +138,12 @@ internal abstract class NavigationMenuRootContext
 
         ViewportTarget = target;
         Store.SetViewportTarget(target is not null);
-        for (int i = targetListeners.Count - 1; i >= 0; i--)
+
+        // A listener may remove itself or another, or add one: the pass runs, last added first, the listeners added before it
+        // began, and skips one removed before its turn (ListenerList, ADR 16).
+        foreach (Action listener in targetListeners.InReverse())
         {
-            if (i < targetListeners.Count)
-            {
-                targetListeners[i]();
-            }
+            listener();
         }
     }
 

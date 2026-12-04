@@ -1,5 +1,5 @@
 import { type Locator } from '@playwright/test';
-import { delayCircuit, expect, Fixture, fixtureUrl, isScrollLocked, test, waitForPositioned, type Page, type RenderMode } from './helpers';
+import { delayCircuit, expect, Fixture, fixtureUrl, isScrollLocked, stallModule, test, waitForPositioned, type Page, type RenderMode } from './helpers';
 import { center, holdClock, moveTo, parkPointer, positionerOf, withClock } from './menu.helpers';
 import { gotoPopupFixture, openChanges, pressControl, settle, type PopupFixtureOptions } from './suites/popupFixture';
 
@@ -199,6 +199,36 @@ test.describe('<ContextMenu.Root />', () => {
     await expect(menu).toBeFocused();
 
     await page.keyboard.press('Shift+Tab');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await expect(surface).toBeFocused();
+    expect((await openChanges(fixture)).at(-1)).toBe('false:focus-out');
+  });
+
+  // CTX-KEY-05, CTX-FOC-01 (ADR 04 Amendments 2026-12-05): Base UI's list navigation handles the popup's keys from the open's
+  // commit, before the initial focus's frame, so a Shift+Tab once the menu holds the focus closes it. The list's floating
+  // handle and the focus manager attach from the popup's OnAfterRender in no fixed order; on WebAssembly the focus manager's
+  // came first in about half the opens, the menu took the focus with no list listening, and the modal Tab trap swallowed
+  // the Shift+Tab (the title above, 2 of 240 under load). With js/composite.js held the list attaches late on both modes, and
+  // the menu takes the focus only once its list handles its keys.
+  test('port: the menu takes the focus only once its list handles its keys, so a Shift+Tab then closes it, with the list module held', async ({ page, mode }) => {
+    const stalled = await stallModule(page, 'composite');
+    const fixture = await render(page, mode, { button: true }, 'mac');
+    // By its text: the open modal menu hides the outside from role queries.
+    const surface = page.locator('button', { hasText: 'Right click me' });
+    await surface.focus();
+    await dispatchContextMenu(surface);
+    const menu = page.getByRole('menu');
+    await expect(menu).toBeVisible();
+    await expect.poll(stalled.hits).toBeGreaterThan(0);
+    // The focus manager has attached (the modal manager hides the outside), and its initial focus's frame has passed.
+    await expect(page.locator('main')).toHaveAttribute('aria-hidden', 'true');
+    await menu.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(surface).toBeFocused();
+
+    await stalled.release();
+    await expect(menu).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+
     await expect(page.getByRole('menu')).toHaveCount(0);
     await expect(surface).toBeFocused();
     expect((await openChanges(fixture)).at(-1)).toBe('false:focus-out');

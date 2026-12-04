@@ -491,6 +491,26 @@ public sealed class ContextMenuTests : BunitContext
         Assert.False(cut.Find("[role=\"menubar\"]").HasAttribute("data-has-submenu-open"));
     }
 
+    // ADR 04 Amendments 2026-12-05 (CTX-KEY-05): Base UI's list handles the popup's keys from the open's commit, before the
+    // initial focus's frame, so a Shift+Tab once the menu holds the focus closes it. The list's floating handle and the focus
+    // manager attach here in no fixed order (on WebAssembly the focus manager's often came first), so the popup asks its
+    // focus manager to hold the initial focus until the list's floating handle is attached.
+    [Fact(DisplayName = "port: the popup's focus manager holds the initial focus until the list's floating handle attaches")]
+    [Trait("Requirement", "CTX-KEY-05")]
+    [Trait("Requirement", "CTX-FOC-01")]
+    public void The_popups_focus_manager_holds_the_initial_focus_for_the_list()
+    {
+        IRenderedComponent<ContextMenuHost> cut = Render<ContextMenuHost>(p => p.Add(x => x.DefaultOpen, true));
+        string? token = cut.FindComponent<ContextMenuRoot>().Instance.Store.SessionToken;
+
+        cut.WaitForAssertion(() => Assert.Contains("\"initialFocusAwaitsList\":true", FocusManagerOptions(token), StringComparison.Ordinal), TimeSpan.FromSeconds(2));
+    }
+
+    private string FocusManagerOptions(string? token) =>
+        JSInterop.Invocations
+            .SelectMany(invocation => invocation.Arguments.OfType<string>())
+            .LastOrDefault(argument => argument.Contains("\"restoreFocus\"", StringComparison.Ordinal) && argument.Contains($"\"sessionToken\":\"{token}\"", StringComparison.Ordinal)) ?? string.Empty;
+
     private string PositioningOptions(string? token) =>
         JSInterop.Invocations
             .SelectMany(invocation => invocation.Arguments.OfType<string>())

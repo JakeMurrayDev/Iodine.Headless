@@ -71,6 +71,33 @@
         Assert.Contains("\"popup\":{\"stopCompositeKeys\":true}", options, StringComparison.Ordinal);
     }
 
+    // ADR 04 Amendments 2026-12-05 (CMP-KEY-24): Base UI's list handles the popup's keys from the open's commit, before the
+    // initial focus's frame. The list's floating handle and the focus manager attach in no fixed order, so the popup asks its
+    // focus manager to hold the initial focus until the list's floating handle is attached.
+    [Fact(DisplayName = "port: the popup's focus manager holds the initial focus until the list's floating handle attaches")]
+    [Trait("Requirement", "SEL-FOC-02")]
+    public async Task The_popups_focus_manager_holds_the_initial_focus_for_the_list()
+    {
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="string" DefaultValue="@("a")">
+            <SelectTrigger data-testid="trigger" />
+            <SelectPortal>
+                <SelectPositioner>
+                    <SelectPopup>
+                        <SelectItem Value="@("a")">a</SelectItem>
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+
+        await OpenAsync(cut);
+
+        cut.WaitForAssertion(() => Assert.Contains("\"initialFocusAwaitsList\":true", FocusManagerOptions(), StringComparison.Ordinal), TimeSpan.FromSeconds(2));
+    }
+
+    private string FocusManagerOptions() => OnRenderer(() => JSInterop.Invocations
+        .SelectMany(invocation => invocation.Arguments.OfType<string>())
+        .LastOrDefault(argument => argument.Contains("\"restoreFocus\"", StringComparison.Ordinal)) ?? string.Empty);
+
     [Fact(DisplayName = "has aria attributes when no Select.List is present")]
     [Trait("Requirement", "SEL-ARIA-02")]
     [Trait("Requirement", "SEL-ARIA-04")]

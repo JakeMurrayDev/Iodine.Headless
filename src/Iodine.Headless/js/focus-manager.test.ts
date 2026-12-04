@@ -24,7 +24,7 @@ import {
   type InteractionTypeChange,
   type OpenChangeRelay,
 } from './focus-manager';
-import { attach as attachComposite, type CompositeOptions } from './composite';
+import { attach as attachComposite, LIST_OPEN_REQUEST_REPORT, type CompositeOptions } from './composite';
 import { attach as attachPortal, getPortalState } from './portal';
 import { claimSessionClose, getSession, resetInteractionsForTest } from './interactions';
 import { createPopupHarness, type PopupHarness } from './test-support/interactions-harness';
@@ -3475,6 +3475,116 @@ describe('FloatingFocusManager', () => {
 
       expect(manager.fake.reported(FOCUS_OUT_CLOSE_REPORT)).toHaveLength(0);
       expect(document.activeElement).toBe(app.one);
+    });
+
+    // ADR 04 Amendments 2026-12-05 (CTX-KEY-05, MNU-KEY-11, CMP-KEY-24): Base UI's list navigation handles the popup's keys
+    // through its React props from the open's commit, so the focus its initial focus's frame moves in always meets the list,
+    // and a Shift+Tab then closes the menu with `focus-out`. Here the list's floating handle and the focus manager attach in
+    // no fixed order; on WebAssembly the focus manager's often came first, and a modal manager's Tab trap swallowed the
+    // Shift+Tab of a context menu that held the focus (`context-menu.spec.ts`, 2 of 240 under load). A manager whose popup's
+    // list attaches a floating handle holds its initial focus until one of the session's is attached.
+    function listPopup() {
+      const surface = element('button', 'surface', { id: 'reference' });
+      document.body.append(surface);
+      const popup = sessionPopup({ open: true });
+      popup.attachSession();
+      const floating = element('div', 'menu', { role: 'menu', tabindex: '-1', 'data-open': '' });
+      const items = ['one', 'two'].map((id) => element('div', id, { id: `item-${id}`, role: 'menuitem', tabindex: '-1' }));
+      floating.append(...items);
+      document.body.append(floating);
+      const attachList = (): { fake: FakeTwin; handle: TwinHandle } => {
+        const fake = createFakeTwin();
+        const options = {
+          orientation: 'vertical',
+          loopFocus: false,
+          enableHomeAndEndKeys: false,
+          stopEventPropagation: true,
+          highlightItemOnHover: false,
+          modifierKeys: [],
+          direction: 'ltr',
+          selectOnNavigation: false,
+          reportFocusLeave: false,
+          reportHighlight: false,
+          sessionToken: popup.token,
+          list: {},
+          floating: {},
+          items: items.map((item) => ({ id: item.id, tabIndex: null })),
+        } as CompositeOptions;
+        const handle = attachComposite(floating, JSON.stringify(options), fake.twin);
+        handles.push(handle);
+        return { fake, handle };
+      };
+      return { surface, popup, floating, items, attachList };
+    }
+
+    it('port: an initial focus that awaits the popup\'s list keeps the focus out until the list\'s floating handle attaches, and a Shift+Tab then closes the popup', async () => {
+      const app = listPopup();
+      app.surface.focus();
+      attachManager(app.floating, { modal: true, initialFocusAwaitsList: true, sessionToken: app.popup.token });
+      await settle();
+      expect(document.activeElement).toBe(app.surface);
+
+      const list = app.attachList().fake;
+      await settle();
+      expect(document.activeElement).toBe(app.floating);
+
+      const event = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true, composed: true });
+      app.floating.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+      expect(list.reported(LIST_OPEN_REQUEST_REPORT)).toMatchObject([{ open: false, reason: 'focus-out' }]);
+    });
+
+    it('port: an initial focus that awaits the popup\'s list runs at once when the list\'s floating handle is already attached', { tags: ['coverage'] }, async () => {
+      const app = listPopup();
+      app.surface.focus();
+      app.attachList();
+      attachManager(app.floating, { modal: true, initialFocusAwaitsList: true, sessionToken: app.popup.token });
+      await settle();
+
+      expect(document.activeElement).toBe(app.floating);
+    });
+
+    it('port: an initial focus that awaits the popup\'s list leaves a focus the user moved meanwhile', { tags: ['coverage'] }, async () => {
+      const app = listPopup();
+      const other = element('input', 'other');
+      document.body.append(other);
+      app.surface.focus();
+      attachManager(app.floating, { modal: false, initialFocusAwaitsList: true, sessionToken: app.popup.token });
+      await settle();
+      other.focus();
+
+      app.attachList();
+      await settle();
+      expect(document.activeElement).toBe(other);
+    });
+
+    it('port: a list floating handle that detached no longer counts: the next open\'s initial focus waits for the list again', async () => {
+      const app = listPopup();
+      app.surface.focus();
+      app.attachList().handle.dispose();
+      attachManager(app.floating, { modal: true, initialFocusAwaitsList: true, sessionToken: app.popup.token });
+      await settle();
+      expect(document.activeElement).toBe(app.surface);
+
+      app.attachList();
+      await settle();
+      expect(document.activeElement).toBe(app.floating);
+    });
+
+    it('port: an initial focus whose list never attaches runs once the wait\'s bound passes', async () => {
+      vi.useFakeTimers();
+      try {
+        const app = listPopup();
+        app.surface.focus();
+        attachManager(app.floating, { modal: true, initialFocusAwaitsList: true, sessionToken: app.popup.token });
+        await vi.advanceTimersByTimeAsync(100);
+        expect(document.activeElement).toBe(app.surface);
+
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(document.activeElement).toBe(app.floating);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     // Issue 372 (design point 10l-1 (a), chosen by the user 2026-11-26): the `interactions` module marks an open requested

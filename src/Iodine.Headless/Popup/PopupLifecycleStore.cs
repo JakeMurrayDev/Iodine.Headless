@@ -29,6 +29,9 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>, IConsumerTa
     private readonly Action announceUnmountPrevention;
     private int openChangeRevision;
     private int openRevision;
+
+    // The open count whose enter completion was raised last (PR 502's CI, 2026-12-04); 0 before the first.
+    private int completedOpen;
     private int boundaryRevision;
     private bool lastChangeClosed;
     private bool unmountPending;
@@ -280,7 +283,16 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>, IConsumerTa
         PopupLifecycleState lifecycle = State.Lifecycle;
         if (opened)
         {
-            return lifecycle.EffectiveOpen ? OnOpenChangeComplete.InvokeAsync(true) : Task.CompletedTask;
+            // PR 502's CI (2026-12-04): the open's completion comes while the popup is open, or, on Server, after the close
+            // that overtook it (the transitions twin lets only that one through), once per open.
+            int open = lifecycle.EffectiveOpen ? openRevision : openRevision - 1;
+            if ((open & 1) == 0 || open == completedOpen)
+            {
+                return Task.CompletedTask;
+            }
+
+            completedOpen = open;
+            return OnOpenChangeComplete.InvokeAsync(true);
         }
 
         return lifecycle.EffectiveOpen || lifecycle.PreventUnmountingOnClose ? Task.CompletedTask : RunUnmountAsync();

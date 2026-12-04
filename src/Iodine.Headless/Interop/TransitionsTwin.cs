@@ -80,13 +80,25 @@ internal sealed class TransitionsTwin(IJSRuntime jsRuntime)
     /// <remarks>
     /// A completion whose revision is not the part's current <see cref="OpenRevision"/> answers an open state the part has
     /// left: it is dropped, and each of the twin's handles is sent the current count (<c>resync</c>), which costs a message only
-    /// then.
+    /// then. The one exception is an enter completion exactly one change behind the count: the module finished the open
+    /// before it applied the close that followed it, and the completion is raised with nothing sent.
     /// </remarks>
     /// <exception cref="System.Text.Json.JsonException">The payload is not valid.</exception>
     [JSInvokable]
     public void OnTransitionComplete(string payloadJson)
     {
         int revision = ReadCompletion(payloadJson, out bool open);
+
+        // PR 502's CI (2026-12-04; ADR 04 Amendments 2026-12-03, the completion revision): on Server a close can reach C#
+        // before the completion of the open it ends. Base UI completes the open in its commit when nothing animates, or once
+        // its animations finish before the close commits, so the open's completion comes first. Only the open side: an exit
+        // a reopen overtook would end a popup C# shows open. Every consumer but a popup ignores an enter completion.
+        if (open && OpenRevision is { } live && revision == live() - 1)
+        {
+            TransitionCompleted?.Invoke(true);
+            return;
+        }
+
         if (!DropsCompletion(OpenRevision, revision))
         {
             TransitionCompleted?.Invoke(open);

@@ -218,8 +218,8 @@ export function popupConformanceTests(config: PopupConformanceConfig): void {
 
       // The last loss of onOpenChangeComplete(true) (2026-12-04, after PR 502): a popup part reads its transitions handle's
       // first options once the module is imported (issue 147), so a close that commits before then left the module an
-      // element it never saw open, and only onOpenChangeComplete(false) came. Base UI completes the open in its commit when
-      // nothing animates, before any close. Holding the module's script puts the close there on both render modes.
+      // element it never saw open, and only onOpenChangeComplete(false) came. Base UI completes the open in its commit with
+      // animations off, as this host runs, before any close. Holding the module's script puts the close there on both render modes.
       it('port: an open closed before js/transitions.js arrives completes ahead of the close', async ({ page, mode }) => {
         const stalled = await stallModule(page, 'transitions');
         const fixture = await render(page, mode, { open: false });

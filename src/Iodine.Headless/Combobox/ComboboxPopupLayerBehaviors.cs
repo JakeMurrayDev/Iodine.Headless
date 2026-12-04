@@ -786,14 +786,17 @@ internal sealed class ComboboxPopupBehavior : IAsyncDisposable
                 return;
             }
 
-            TransitionsOptions attach = TransitionsOptionsNow();
-            sentTransitions = attach;
-            if (OpenRevisions.OpenBefore(shownRevision, attach.OpenRevision))
+            TransitionsOptions attachOptions = TransitionsOptionsNow();
+            sentTransitions = attachOptions;
+            if (OpenRevisions.OpenBefore(shownRevision, attachOptions.OpenRevision))
             {
-                ConsumerTasks.Observe(services.InvokeAsync, () => Store.CompleteOpensBeforeAttachAsync(shownRevision, attach.OpenRevision), services.DispatchException);
+                // Copied inside the block, so a closure is built only for a missed open (ADR 16 rule 7).
+                int shown = shownRevision;
+                int attach = attachOptions.OpenRevision;
+                ConsumerTasks.Observe(services.InvokeAsync, () => Store.CompleteOpensBeforeAttachAsync(shown, attach), services.DispatchException);
             }
 
-            transitionsHandle = await transitions.AttachAsync(element, attach);
+            transitionsHandle = await transitions.AttachAsync(element, attachOptions);
 
             // Disposed while the attach was in flight: the handle is TwinBase's no-op (ADR 04 Amendments 2026-10-29, gap 17),
             // so nothing more is read or sent.

@@ -613,7 +613,10 @@ internal sealed class MenuPopupBehavior : IAsyncDisposable
         // anything the module reports.
         if (OpenRevisions.OpenBefore(shownRevision, options.OpenRevision))
         {
-            ConsumerTasks.Observe(invokeAsync, () => root!.CompleteOpensBeforeAttachAsync(shownRevision, options.OpenRevision), dispatchException);
+            // Copied inside the block, so a closure is built only for a missed open (ADR 16 rule 7).
+            int shown = shownRevision;
+            int attach = options.OpenRevision;
+            ConsumerTasks.Observe(invokeAsync, () => root!.CompleteOpensBeforeAttachAsync(shown, attach), dispatchException);
         }
 
         transitionAttributes.HandOver();

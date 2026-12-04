@@ -240,8 +240,11 @@ internal sealed class DialogTransitions : IAsyncDisposable
         // anything the module reports.
         if (completed is not null && OpenRevisions.OpenBefore(shownRevision, options.OpenRevision))
         {
+            // Copied inside the block, so a closure is built only for a missed open (ADR 16 rule 7).
+            IDialogRootContext root = context;
             int shown = shownRevision;
-            ConsumerTasks.Observe(invokeAsync, () => context.CompleteOpensBeforeAttachAsync(shown, options.OpenRevision), dispatchException!);
+            int attach = options.OpenRevision;
+            ConsumerTasks.Observe(invokeAsync, () => root.CompleteOpensBeforeAttachAsync(shown, attach), dispatchException!);
         }
 
         TwinHandle<TransitionsOptions> attached;

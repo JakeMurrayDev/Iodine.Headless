@@ -399,7 +399,7 @@ public sealed class PopoverModuleWiringTests : IDisposable
     // The last loss of onOpenChangeComplete(true) (2026-12-04, after PR 502; ADR 04 Amendments 2026-12-03, the completion
     // revision): the popup reads its first attach's options once the transitions module is imported (issue 147), so a close
     // that commits while the import is in flight is in them, and the module never sees the open the close ends. Base UI
-    // completes that open in its commit when nothing animates, before any close; the port completes it at the attach, ahead
+    // completes that open in its commit with animations off, before any close; the port completes it at the attach, ahead
     // of the exit the module then reports.
     [Fact(DisplayName = "port: an open closed while the transitions module is imported completes at the popup's first attach, ahead of the close's completion")]
     [Trait("Requirement", "TRN-EVT-01")]

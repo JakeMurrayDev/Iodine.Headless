@@ -538,7 +538,10 @@ public sealed class PopoverPopup : PartBase<PopoverPopupState>
         // anything the module reports.
         if (OpenRevisions.OpenBefore(shownRevision, options.OpenRevision))
         {
-            InvokeObserved(() => RootContext!.CompleteOpensBeforeAttachAsync(shownRevision, options.OpenRevision));
+            // Copied inside the block, so a closure is built only for a missed open (ADR 16 rule 7).
+            int shown = shownRevision;
+            int attach = options.OpenRevision;
+            InvokeObserved(() => RootContext!.CompleteOpensBeforeAttachAsync(shown, attach));
         }
 
         transitionAttributes.HandOver();

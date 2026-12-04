@@ -301,8 +301,10 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>, IConsumerTa
     // its transitions handle's first options once the module is imported (issue 147) and sends the attach in that turn, so
     // the open of the attach's count, and every later one, reaches the module, and every open before it, from the render that
     // first showed the element, is one no handle saw: C# showed it at its starting style under `transition: none`, and its
-    // close committed before the module arrived. Base UI completes an open in its commit when nothing animates, before any
-    // close, and a reopen during the exit aborts that exit's completion (useOpenChangeComplete, TRN-EVT-05).
+    // close committed before the module arrived. Base UI completes an open once its animations finish (at once with
+    // animations off), before the close's completion, and a reopen during the exit aborts that exit's completion
+    // (useOpenChangeComplete, TRN-EVT-05); with animations on it drops an open closed within its first frame, which the
+    // port cannot tell from one closed later (ADR 04 Amendments 2026-12-04, where the port differs).
     /// <summary>Completes the opens the popup element showed before its <c>transitions</c> handle attached, which the module never sees.</summary>
     /// <param name="shownRevision">
     /// The store's <see cref="OpenRevision"/> at the render that first showed the element while no handle was attached; a

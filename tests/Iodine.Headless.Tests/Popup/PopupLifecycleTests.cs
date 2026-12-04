@@ -294,7 +294,7 @@ public sealed class PopupLifecycleTests
 
     // The last loss of onOpenChangeComplete(true) (2026-12-04, after PR 502): a popup part reads its transitions handle's
     // first options once the module is imported, so an open whose close commits before then is one the module never sees.
-    // Base UI completes each open in its commit when nothing animates, before any close, and a reopen during the exit aborts
+    // Base UI completes each open in its commit with animations off, before any close, and a reopen during the exit aborts
     // that exit's completion (useOpenChangeComplete): the attach completes every such open, in order, once each.
     [Fact(DisplayName = "port: the opens a popup showed before its transitions handle attached complete at the attach, in order, once each")]
     [Trait("Requirement", "TRN-EVT-01")]
@@ -322,6 +322,32 @@ public sealed class PopupLifecycleTests
 
         await store.CompleteTransitionAsync(false);
         Assert.Equal([true, true, false], completions);
+    }
+
+    // An element first shown closed (kept mounted: the count is even) and one first shown open by defaultOpen (the store's
+    // count starts at 1, OpenRevisions.Next): each open from the render that showed the element is completed once.
+    [Theory(DisplayName = "port: an open closed before the attach completes there whether the element was first shown closed or open")]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Requirement", "TRN-EVT-01")]
+    [Trait("Requirement", "TRN-EVT-04")]
+    public async Task An_open_closed_before_the_attach_completes_there_whether_the_element_was_first_shown_closed_or_open(bool defaultOpen)
+    {
+        TestLifecycleStore store = new();
+        store.ApplyOpenParameters(openProp: null, defaultOpen: defaultOpen);
+        List<bool> completions = [];
+        store.OnOpenChangeComplete = new EventCallback<bool>(null, (Action<bool>)completions.Add);
+        int shown = store.OpenRevision;
+        if (!defaultOpen)
+        {
+            await store.RequestOpenAsync(true, new OpenChangeEventDetails(EventReason.TriggerPress));
+        }
+
+        await store.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.EscapeKey));
+
+        await store.CompleteOpensBeforeAttachAsync(shown, store.OpenRevision);
+        Assert.Equal([true], completions);
+        Assert.Equal(defaultOpen ? 1 : 0, shown);
     }
 
     // The module completes an open its handle attached for: the attach's own open, and any open after it, are the module's

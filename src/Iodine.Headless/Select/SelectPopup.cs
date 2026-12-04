@@ -522,7 +522,10 @@ public sealed class SelectPopup : PartBase<SelectPopupState>
         // anything the module reports.
         if (OpenRevisions.OpenBefore(shownRevision, options.OpenRevision))
         {
-            InvokeObserved(() => store!.CompleteOpensBeforeAttachAsync(shownRevision, options.OpenRevision));
+            // Copied inside the block, so a closure is built only for a missed open (ADR 16 rule 7).
+            int shown = shownRevision;
+            int attach = options.OpenRevision;
+            InvokeObserved(() => store!.CompleteOpensBeforeAttachAsync(shown, attach));
         }
 
         transitionsHandle = await twin.AttachAsync(element, options);

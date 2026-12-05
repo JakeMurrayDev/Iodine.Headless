@@ -70,14 +70,37 @@ jobs:
           python3 docs/_tools/check_docs.py > docs-lint.actual.txt || true
           mask() { sed -E '1s/^[0-9]+ docs, [0-9]+ requirements, [0-9]+ prefixes;/N docs, N requirements, N prefixes;/' "$1"; }
           diff -u <(mask .github/workflows/docs-lint.baseline.txt) <(mask docs-lint.actual.txt)
+      # ADR 11 Amendments 2026-12-05 (DP 2 (A) and DP 3 (C), chosen by the user 2026-12-01): each step after the document
+      # lint runs after a failure of the step before it, so one run reports every finding (.github/scripts/ci-workflow.test.mjs).
       - name: Resolve the titles the Test rows cite
         # ADR 11 Amendments 2026-12-02 (the untested citations triage). Every title a Test: row quotes names a port test, a
         # shared suite or a dated note, or is a known gap listed in docs/_tools/test_rows.allow (docs/_qa-notes.md, "Untested
         # citations triage"); a new unresolved title, or an allowlist line that no longer matches one, fails the step. The
         # tool's own tests run first. build-and-test runs the check too, since a cited test can be renamed outside docs/.
+        if: success() || failure()
         run: |
           python3 docs/_tools/test_rows_tests.py
           python3 docs/_tools/test_rows.py
+      - uses: actions/setup-node@v7
+        if: success() || failure()
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Check that every Source citation resolves at the Base UI pin
+        # reference/base-ui is not in the repository, so the step clones Base UI at the tag of docs/conventions.md section 1's
+        # Commit row with no file contents (--depth 1 --filter=blob:none --no-checkout), then runs migrate-citations.mjs with
+        # --from and --to both at the pin: exit 1 is a citation naming a path the pinned tree lacks (docs/conventions.md
+        # section 3.1), exit 2 that the check did not run (no pin, no clone, the tool failed), each with its own error.
+        if: success() || failure()
+        run: node docs/_tools/base-ui-pin.mjs --check-citations "$RUNNER_TEMP/base-ui"
+      - name: Install Node packages
+        if: success() || failure()
+        run: npm ci
+      - name: Test the documentation tools (vitest, docs/_tools)
+        # The Python tool tests run in the step above (test_rows_tests.py). A change confined to docs/ runs this job alone,
+        # so without this step the tools' vitest files would run only in build-and-test, which skips such a change.
+        if: success() || failure()
+        run: npx vitest run docs/_tools
 
   # Build (the sample application too), L1, L2, L3 and the lints that are tests: the ownership lint (L1, Lints namespace), the module-graph lint
   # (L3, *.lint.test.ts), and the unit tests of the scripts in .github/scripts. The src/ lint is a step.

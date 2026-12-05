@@ -645,3 +645,87 @@ describe('coverage titles that cannot run against the base', () => {
     expect(markdown).not.toContain('drop the marker');
   });
 });
+
+// ADR 11 Amendments 2026-12-05 (DP 1 (D) and E of 2026-12-01, chosen by the user): the summary names each L4 title whose
+// render modes disagree against the base, with the mode where it fails and the one where it passes. PR 444's Server-only
+// title failed the check through its WebAssembly run and took two more pushes to settle. An added title's run that passes
+// unmarked fails the check (Amendments 2026-12-01, audit F7): the title skips that mode or tags it `@coverage-<project>`.
+// A coverage title must pass on every mode that runs it, so one red on one mode fails, named with both modes.
+describe('render modes that disagree', () => {
+  const run = (projectName, status) => ({ projectName, results: status === undefined ? [] : [{ status }] });
+  const json = JSON.stringify({
+    suites: [
+      {
+        file: 'dialog.spec.ts',
+        specs: [
+          { title: 'server only', tests: [run('server', 'failed'), run('wasm', 'passed')] },
+          { title: 'wasm only', tests: [run('server', 'passed'), run('wasm', 'timedOut')] },
+          { title: 'both red', tests: [run('server', 'failed'), run('wasm', 'failed')] },
+          { title: 'both green', tests: [run('server', 'passed'), run('wasm', 'passed')] },
+          { title: 'one mode', tests: [run('server', 'failed'), run('wasm', 'skipped')] },
+          { title: 'never started', tests: [run('server', 'passed'), run('wasm', undefined)] },
+        ],
+        suites: [],
+      },
+    ],
+  });
+  const key = (title) => `tests/browser/dialog.spec.ts::${title}`;
+  const results = redCheck.playwrightProjectOutcomes(json);
+  const serverOnly = { name: key('server only'), failing: ['server'], passing: ['wasm'] };
+
+  // The layer as the driver builds it: one entry per run (splitByProject), judged, and the titles whose modes disagree.
+  const layer = ({ added = [], coverage = [], projectCoverage = new Map() }) => {
+    const input = { added, coverage, projectCoverage, results };
+    const split = redCheck.splitByProject(input);
+    return {
+      layer: 'l4',
+      added: split.added,
+      coverage: split.coverage,
+      exempt: [],
+      verdict: split.added.length > 0 ? judge(split.added, split.outcomes) : undefined,
+      coverageVerdict: split.coverage.length > 0 ? judgeCoverage(split.coverage, split.outcomes) : undefined,
+      disagreeing: redCheck.disagreeingModes(input),
+    };
+  };
+
+  it('are the titles that fail in one project and pass in another; a skipped project, or one whose run never started, disagrees with nothing', () => {
+    const added = ['server only', 'wasm only', 'both red', 'both green', 'one mode', 'never started'].map(key);
+    expect(redCheck.disagreeingModes({ added, coverage: [], projectCoverage: new Map(), results })).toEqual([
+      { ...serverOnly, unmarked: ['wasm'], redCoverage: [] },
+      { name: key('wasm only'), failing: ['wasm'], passing: ['server'], unmarked: ['server'], redCoverage: [] },
+    ]);
+  });
+
+  it('say which runs fail the check: one that passes unmarked, and a coverage run that is red; a tag on the mode where the title passes settles it', () => {
+    const added = [key('server only')];
+    const tagged = (project) => new Map([[key('server only'), new Set([project])]]);
+    expect(redCheck.disagreeingModes({ added, coverage: [], projectCoverage: tagged('wasm'), results })).toEqual([{ ...serverOnly, unmarked: [], redCoverage: [] }]);
+    expect(redCheck.disagreeingModes({ added, coverage: [], projectCoverage: tagged('server'), results })).toEqual([{ ...serverOnly, unmarked: ['wasm'], redCoverage: ['server'] }]);
+    expect(redCheck.disagreeingModes({ added: [], coverage: added, projectCoverage: new Map(), results })).toEqual([{ ...serverOnly, unmarked: [], redCoverage: ['server'] }]);
+  });
+
+  it('name an added title red on one mode in the summary, with both modes, the skip and the tag that settle it, and fail', () => {
+    const { ok, markdown } = summarize([layer({ added: [key('server only')] })]);
+    expect(ok).toBe(false);
+    expect(markdown).toContain(`- \`${key('server only')}\`: fails on server, passes on wasm (skip wasm, or tag \`@coverage-wasm\`)`);
+    expect(markdown).toContain('`test.skip`');
+  });
+
+  it('name a coverage title red on one mode in the summary, with both modes, and fail: it must pass on every render mode that runs it', () => {
+    const { ok, markdown } = summarize([layer({ coverage: [key('server only')] })]);
+    expect(ok).toBe(false);
+    expect(markdown).toContain(`- \`${key('server only')}\`: fails on server, passes on wasm (tag \`@coverage-wasm\` only)`);
+    expect(markdown).toContain('every render mode that runs it');
+  });
+
+  it('name a title settled by its tag in the summary, with both modes, and pass', () => {
+    const { ok, markdown } = summarize([layer({ added: [key('server only')], projectCoverage: new Map([[key('server only'), new Set(['wasm'])]]) })]);
+    expect(ok).toBe(true);
+    expect(markdown).toContain(`- \`${key('server only')}\`: fails on server, passes on wasm, tagged \`@coverage-wasm\``);
+  });
+
+  it('name no title when the modes agree', () => {
+    const { markdown } = summarize([layer({ added: [key('both red'), key('one mode')] })]);
+    expect(markdown).not.toContain('fails on');
+  });
+});

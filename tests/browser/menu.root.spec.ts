@@ -950,6 +950,10 @@ test.describe('<Menu.Root />', () => {
       });
 
       test.describe('prop: closeDelay', () => {
+        // 2026-12-06 (the submenu hover-open titles below, main's CI run 47485317307): the 100 ms close delay runs on the
+        // page's clock, held from before the leave that arms it, as Base UI ticks its fake clock from the `mouseLeave`
+        // (MenuRoot.test.tsx:2459-2463). Left running, the leave's and the clock call's round trips added page time, and on a
+        // slow host the menu had closed before the check at 50 ms.
         test('should close after delay', async ({ page, mode }) => {
           await render(page, mode, { ...base, openOnHover: true, delay: 0, closeDelay: 100 });
           await moveTo(page, trigger(page));
@@ -958,6 +962,7 @@ test.describe('<Menu.Root />', () => {
           await throttleCpu(page, 20);
 
           await withClock(page, async () => {
+            await holdClock(page);
             await parkPointer(page);
             await page.clock.runFor(50);
             await expect(page.getByTestId('item-1')).toBeVisible();

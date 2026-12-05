@@ -967,7 +967,11 @@ test.describe('<Menu.Root />', () => {
             await page.clock.runFor(50);
             await expect(page.getByTestId('item-1')).toBeVisible();
 
-            await page.clock.runFor(60);
+            // Base UI's menu is gone at 100 ms. The close's commit takes real time here, so the held clock steps on from
+            // 100 ms only until the trigger shows it, at most to 140 ms: a longer delay leaves the menu open.
+            await page.clock.runFor(50);
+            await runClockUntil(page, async () => (await trigger(page).getAttribute('data-popup-open')) === null, 40);
+            await expect(trigger(page)).not.toHaveAttribute('data-popup-open', /.*/);
             await page.clock.resume();
             await expect(page.getByTestId('item-1')).toHaveCount(0);
           });
@@ -1048,7 +1052,8 @@ test.describe('<Menu.Root />', () => {
       test.describe('submenu hover open', () => {
         test('opens a submenu after a plain delay without waiting for the pointer to rest', async ({ page, mode }) => {
           const fixture = await renderOpen(page, mode, { ...base, subDelay: 100 });
-          const point = await center(page.getByTestId('submenu-trigger'));
+          const submenuTrigger = page.getByTestId('submenu-trigger');
+          const point = await center(submenuTrigger);
 
           await withClock(page, async () => {
             await holdClock(page);
@@ -1059,7 +1064,11 @@ test.describe('<Menu.Root />', () => {
             await page.mouse.move(point.x + 4, point.y);
             // The pointer kept moving inside the delay: nothing opened before the last move.
             expect(await recorded(fixture, 'data-submenu-open-changes')).toEqual([]);
-            await page.clock.runFor(40);
+
+            // Base UI's submenu shows at 120 ms. The rest, restarted by the last move at 80 ms, would open it at 180 ms, so
+            // the held clock steps on only until the trigger shows the open, at most to 170 ms: the open came from the delay.
+            await runClockUntil(page, async () => (await submenuTrigger.getAttribute('aria-expanded')) === 'true', 90);
+            await expect(submenuTrigger).toHaveAttribute('aria-expanded', 'true');
             await page.clock.resume();
 
             await expect(submenu(page)).toBeAttached();

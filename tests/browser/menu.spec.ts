@@ -4,7 +4,7 @@ import { detachedTriggersConformanceTests } from './suites/detachedTriggersConfo
 import { popupConformanceTests } from './suites/popupConformanceTests';
 import { popupFocusPropsTests } from './suites/popupFocusPropsTests';
 import { gotoPopupFixture, openChanges, settle } from './suites/popupFixture';
-import { center, holdClock, moveTo } from './menu.helpers';
+import { center, holdClock, moveTo, runClockUntil } from './menu.helpers';
 import { popupListConformanceTests } from './suites/popupListConformanceTests';
 import { positionerConformanceTests } from './suites/positioner-conformance';
 import { viewportConformanceTests } from './suites/viewportConformanceTests';
@@ -57,9 +57,10 @@ popupListConformanceTests({
 // Menu's own titles on `menu-nested` (MenuRoot.test.tsx, MenuItem.test.tsx, MenuCheckboxItem.test.tsx,
 // MenuRadioItem.test.tsx, MenuSubmenuTrigger.test.tsx), with real pointer presses, moves and releases. The sibling
 // close titles (MNU-PTR-11) are not here yet: in a browser the parent item's hover moves focus, and the submenu closes with
-// `focus-out` before its close delay. Timed titles use page.clock: time flows after `install` until a
-// `runFor`, which leaves it held, so a title resumes it once its timers have run (C#'s renders reach the page through
-// timers too) and again in `finally`, because the clock belongs to the worker's context.
+// `focus-out` before its close delay. Timed titles use page.clock: time flows after `install`, and a `runFor` on a flowing
+// clock lets it flow again afterwards (menu.helpers.ts's `withClock`); a clock held by `holdClock` stays held, so a title
+// resumes it once its timers have run (C#'s renders reach the page through timers too) and again in `finally`, because
+// the clock belongs to the worker's context.
 
 // The shared geometry helpers wait for the popup's first positioning pass before reading a box inside it (issue 191).
 
@@ -240,18 +241,22 @@ test.describe('<Menu.SubmenuTrigger />', () => {
       const fixture = await gotoPopupFixture(page, mode, 'menu-nested');
       await page.getByTestId('trigger').click();
       await expect(page.getByTestId('popup')).toBeVisible();
-      const point = await center(page.getByTestId('submenu-trigger'));
+      const submenuTrigger = page.getByTestId('submenu-trigger');
+      const point = await center(submenuTrigger);
       // Issue 154: a slow host, as a CI runner's WebAssembly page is; throttled once the page is ready.
       await throttleCpu(page, 20);
 
       await holdClock(page);
       await page.mouse.move(point.x, point.y, { steps: 4 });
       await page.clock.runFor(40);
-      await expect(page.getByTestId('submenu-trigger')).toHaveAttribute('aria-expanded', 'false');
-      await page.clock.runFor(100);
+      await expect(submenuTrigger).toHaveAttribute('aria-expanded', 'false');
+      // The open's commit takes real time here, so the held clock steps on from 100 ms only until the trigger shows it, at
+      // most to 140 ms: a longer default delay leaves it closed.
+      await page.clock.runFor(60);
+      await runClockUntil(page, async () => (await submenuTrigger.getAttribute('aria-expanded')) === 'true', 40);
+      await expect(submenuTrigger).toHaveAttribute('aria-expanded', 'true');
       await page.clock.resume();
 
-      await expect(page.getByTestId('submenu-trigger')).toHaveAttribute('aria-expanded', 'true');
       expect(await submenuChanges(fixture)).toEqual(['true:trigger-hover']);
     } finally {
       await page.clock.resume();

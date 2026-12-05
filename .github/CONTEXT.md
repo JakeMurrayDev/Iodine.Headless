@@ -15,7 +15,7 @@ The continuous integration of the repository: workflows, the composite actions t
 | Workflow | Trigger | Jobs |
 |---|---|---|
 | `ci.yml` | every pull request (also on `labeled` and `unlabeled`): a newer push cancels the older run; push to `main`: every push gets a complete run of its own, its concurrency group being the commit (ADR 11 Amendments 2026-12-01) | `changes`, `docs-lint`, `build-and-test`, `browser-server`, `browser-wasm`, `browser-report`, `red-check`, `pack` (push only), `gate` |
-| `nightly.yml` | 02:17 UTC daily on `main`; manual | `browser-server` (4 shards), `browser-wasm` (8 shards; ADR 11 Amendments 2026-11-18) (full L4, `--repeat-each 3`, each shard's disk report), `report` (merged report and the summary) |
+| `nightly.yml` | 02:17 UTC daily on `main`; manual | `browser-server` (4 shards), `browser-wasm` (12 shards; ADR 11 Amendments 2026-11-18 and 2026-12-05) (full L4, `--repeat-each 3`, each shard's disk report), `report` (merged report and the summary) |
 | `skip-js-build.yml` | manual (run before every tagged release) | `build-without-node` |
 
 | Job | What it does |

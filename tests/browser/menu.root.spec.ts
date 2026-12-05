@@ -954,6 +954,8 @@ test.describe('<Menu.Root />', () => {
           await render(page, mode, { ...base, openOnHover: true, delay: 0, closeDelay: 100 });
           await moveTo(page, trigger(page));
           await expect(page.getByTestId('item-1')).toBeVisible();
+          // Issue 154: a slow host, as a CI runner's WebAssembly page is; throttled once the page is ready.
+          await throttleCpu(page, 20);
 
           await withClock(page, async () => {
             await parkPointer(page);

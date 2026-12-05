@@ -1,5 +1,5 @@
 import { type Locator } from '@playwright/test';
-import { delayCircuit, expect, focusWhenExpanded, holdCircuit, isScrollLocked, pressWhenShown, stallModule, test, waitForPositioned, type Page, type RenderMode } from './helpers';
+import { delayCircuit, expect, focusWhenExpanded, holdCircuit, isScrollLocked, pressWhenShown, stallModule, test, throttleCpu, waitForPositioned, type Page, type RenderMode } from './helpers';
 import { center, clickThrough, fire, holdClock, moveTo, positionerOf, parkPointer, pressCharacter, recorded, runClockUntil, touchTest, withClock } from './menu.helpers';
 import { gotoPopupFixture, openChanges, settle, type PopupFixtureOptions } from './suites/popupFixture';
 
@@ -1056,11 +1056,15 @@ test.describe('<Menu.Root />', () => {
           const fixture = await renderOpen(page, mode, { ...base, subDelay: 100 });
           const submenuTrigger = page.getByTestId('submenu-trigger');
           const otherItem = await page.getByTestId('item-1').elementHandle();
+          // Issue 154: a slow host, as a CI runner's WebAssembly page is; throttled once the page is ready.
+          await throttleCpu(page, 20);
 
           await withClock(page, async () => {
             // A real sweep delivers `mouseleave` too; the title is the `mouseout` alone that Chrome can leave behind, so it is
             // fired, as Base UI does (MenuRoot.test.tsx:2597), after a real move arms the delayed open.
             await moveTo(page, submenuTrigger);
+            // The leave meets the open still pending: none was requested before it.
+            expect(await recorded(fixture, 'data-submenu-open-changes')).toEqual([]);
             await submenuTrigger.evaluate((element, relatedTarget) => {
               element.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget }));
             }, otherItem);
@@ -1069,7 +1073,9 @@ test.describe('<Menu.Root />', () => {
             await page.clock.resume();
             await settle(fixture);
 
+            // The leave cancelled it: no open was requested once the delay had run.
             await expect(submenu(page)).toHaveCount(0);
+            expect(await recorded(fixture, 'data-submenu-open-changes')).toEqual([]);
           });
         });
 

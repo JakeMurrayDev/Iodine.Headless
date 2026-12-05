@@ -568,6 +568,10 @@ public sealed class SelectPopup : PartBase<SelectPopupState>
             DomReferenceId = triggerId!.Value,
             Relay = last,
             SessionToken = store!.SessionToken,
+
+            // ADR 04 Amendments 2026-12-05 (CMP-KEY-24): Base UI's list handles the popup's keys from the open's commit, before
+            // the initial focus's frame; the popup's own list handle is the session's floating one.
+            InitialFocusAwaitsList = true,
         };
     }
 

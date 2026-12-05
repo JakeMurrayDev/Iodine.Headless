@@ -799,6 +799,10 @@ interface SessionRecord extends InteractionSession {
   changeListeners: Set<() => void>;
   /** Called once a claimed close in flight is no longer, after its answer's state is applied (`subscribeCloseSettled`). */
   closeSettledListeners: Set<() => void>;
+  /** The elements the session's attached list floating handles listen on (`noteListFloating`). */
+  listFloatings: Set<Element>;
+  /** Called when the session's first list floating handle attaches (`subscribeListFloating`). */
+  listFloatingListeners: Set<() => void>;
   /**
    * The closes the session dropped while another close was in flight, in order, each with the page's time of its drop
    * (ADR 04 Amendments 2026-12-03, the final review): the first is sent once that close settles canceled; a committed
@@ -915,6 +919,8 @@ function createSessionRecord(token: string): SessionRecord {
     nodeView: undefined,
     changeListeners: new Set(),
     closeSettledListeners: new Set(),
+    listFloatings: new Set(),
+    listFloatingListeners: new Set(),
     droppedCloses: [],
     closeSettles: 0,
     treeEvents: createEventEmitter(),
@@ -1768,6 +1774,63 @@ export function subscribeCloseSettled(session: InteractionSession, listener: () 
   record.closeSettledListeners.add(listener);
   return () => {
     record.closeSettledListeners.delete(listener);
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The list's floating handle before the initial focus (CTX-KEY-05, MNU-KEY-11, CMP-KEY-24; ADR 04 Amendments 2026-12-05)
+// ---------------------------------------------------------------------------------------------------------------
+// Base UI's list navigation handles the floating element's keys through its React props, live from the open's commit, so
+// the focus the initial focus's frame moves into the popup always meets them: a Shift+Tab then closes the popup with
+// `focus-out` (useListNavigation.ts:769-797). Here the list's floating handle (the `composite` module) and the focus
+// manager each attach from the popup's OnAfterRender after an import of their own, in no fixed order: on WebAssembly the
+// focus manager's came first in about half the opens, by up to 50 ms under load, so the focus landed in a popup whose keys
+// nothing handled, and a modal manager's Tab trap swallowed the Shift+Tab (a context menu stayed open). The `composite`
+// module notes here the elements of the session's attached list floating handles; a focus manager whose popup's list
+// attaches one (`initialFocusAwaitsList`) holds its initial focus until one is noted.
+
+/**
+ * Notes that one of the session's list floating handles attached to an element, or detached from it; the first attached
+ * handle calls the `subscribeListFloating` listeners.
+ * @param session The session.
+ * @param element The element the floating handle listens on.
+ * @param attached `true` at the handle's attach, `false` at its dispose.
+ */
+export function noteListFloating(session: InteractionSession, element: Element, attached: boolean): void {
+  const record = session as SessionRecord;
+  const had = record.listFloatings.size > 0;
+  if (attached) {
+    record.listFloatings.add(element);
+  } else {
+    record.listFloatings.delete(element);
+  }
+  if (!had && record.listFloatings.size > 0) {
+    for (const listener of [...record.listFloatingListeners]) {
+      listener();
+    }
+  }
+}
+
+/**
+ * Whether one of the session's list floating handles is attached, so the popup's keys meet its list.
+ * @param session The session.
+ * @returns `true` while a list floating handle of the session is attached.
+ */
+export function hasListFloating(session: InteractionSession): boolean {
+  return (session as SessionRecord).listFloatings.size > 0;
+}
+
+/**
+ * Subscribes to the attach of the session's first list floating handle.
+ * @param session The session.
+ * @param listener Called each time the session goes from no attached list floating handle to one.
+ * @returns The unsubscribe function.
+ */
+export function subscribeListFloating(session: InteractionSession, listener: () => void): () => void {
+  const record = session as SessionRecord;
+  record.listFloatingListeners.add(listener);
+  return () => {
+    record.listFloatingListeners.delete(listener);
   };
 }
 

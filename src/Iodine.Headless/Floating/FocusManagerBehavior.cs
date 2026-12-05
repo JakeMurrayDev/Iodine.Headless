@@ -490,6 +490,7 @@ internal sealed class FocusManagerBehavior : IAsyncDisposable
             SessionToken = inputs.SessionToken,
             Answered = Answered,
             AnsweredClose = answeredClose,
+            InitialFocusAwaitsList = inputs.InitialFocusAwaitsList,
         };
         if (elements is null)
         {

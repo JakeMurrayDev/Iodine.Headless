@@ -155,6 +155,16 @@ internal sealed record FocusManagerOptions : TwinOptions
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool AnsweredClose { get; init; }
 
+    // ADR 04 Amendments 2026-12-05 (CTX-KEY-05, MNU-KEY-11, CMP-KEY-24).
+    /// <summary>Gets a value indicating whether the initial focus waits for the popup's list floating handle to attach.</summary>
+    /// <value>
+    /// <see langword="true"/> for a popup whose list attaches a floating handle in the session (Menu, Select): the module
+    /// moves no focus into the popup until one of the session's list floating handles is attached, so the popup's keys meet
+    /// the list once the popup holds the focus; otherwise, <see langword="false"/>, the default, and then not sent.
+    /// </value>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool InitialFocusAwaitsList { get; init; }
+
     /// <inheritdoc />
     /// <remarks>The lists are compared by their items, so an unchanged render compares equal and sends no <c>update</c>.</remarks>
     public bool Equals(FocusManagerOptions? other)
@@ -185,7 +195,8 @@ internal sealed record FocusManagerOptions : TwinOptions
             && Equals(Relay, other.Relay)
             && string.Equals(SessionToken, other.SessionToken, StringComparison.Ordinal)
             && Answered == other.Answered
-            && AnsweredClose == other.AnsweredClose;
+            && AnsweredClose == other.AnsweredClose
+            && InitialFocusAwaitsList == other.InitialFocusAwaitsList;
     }
 
     /// <inheritdoc />
@@ -216,6 +227,7 @@ internal sealed record FocusManagerOptions : TwinOptions
         hash.Add(SessionToken, StringComparer.Ordinal);
         hash.Add(Answered);
         hash.Add(AnsweredClose);
+        hash.Add(InitialFocusAwaitsList);
         hash.Add(InsideElements?.Count ?? -1);
         hash.Add(InsideElementIds?.Count ?? -1);
         return hash.ToHashCode();

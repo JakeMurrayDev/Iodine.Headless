@@ -1,5 +1,5 @@
 import { type Locator } from '@playwright/test';
-import { expect, test, type Page } from './helpers';
+import { expect, test, throttleCpu, type Page } from './helpers';
 import { detachedTriggersConformanceTests } from './suites/detachedTriggersConformanceTests';
 import { popupConformanceTests } from './suites/popupConformanceTests';
 import { popupFocusPropsTests } from './suites/popupFocusPropsTests';
@@ -237,6 +237,8 @@ test.describe('<Menu.SubmenuTrigger />', () => {
       const fixture = await gotoPopupFixture(page, mode, 'menu-nested');
       await page.getByTestId('trigger').click();
       await expect(page.getByTestId('popup')).toBeVisible();
+      // Issue 154: a slow host, as a CI runner's WebAssembly page is; throttled once the page is ready.
+      await throttleCpu(page, 20);
 
       await moveTo(page, page.getByTestId('submenu-trigger'));
       await page.clock.runFor(40);

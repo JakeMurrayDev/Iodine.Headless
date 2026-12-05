@@ -1036,7 +1036,7 @@ test.describe('<Menu.Root />', () => {
 
       test.describe('submenu hover open', () => {
         test('opens a submenu after a plain delay without waiting for the pointer to rest', async ({ page, mode }) => {
-          await renderOpen(page, mode, { ...base, subDelay: 100 });
+          const fixture = await renderOpen(page, mode, { ...base, subDelay: 100 });
           const point = await center(page.getByTestId('submenu-trigger'));
 
           await withClock(page, async () => {
@@ -1045,6 +1045,8 @@ test.describe('<Menu.Root />', () => {
             await page.mouse.move(point.x + 2, point.y);
             await page.clock.runFor(40);
             await page.mouse.move(point.x + 4, point.y);
+            // The pointer kept moving inside the delay: nothing opened before the last move.
+            expect(await recorded(fixture, 'data-submenu-open-changes')).toEqual([]);
             await page.clock.runFor(40);
             await page.clock.resume();
 
@@ -1089,12 +1091,18 @@ test.describe('<Menu.Root />', () => {
         test('keeps a pending submenu hover-open when mouseout stays within the trigger', async ({ page, mode }) => {
           await renderOpen(page, mode, { ...base, subDelay: 100 });
           const submenuTrigger = page.getByTestId('submenu-trigger');
+          // Issue 154: a slow host, as a CI runner's WebAssembly page is; throttled once the page is ready.
+          await throttleCpu(page, 20);
 
           await withClock(page, async () => {
             await moveTo(page, submenuTrigger);
-            await submenuTrigger.evaluate((element) => {
+            // Read in the `mouseout`'s own task, so the title shows the open was still pending when it came.
+            const openAtMouseout = await submenuTrigger.evaluate((element) => {
+              const open = element.getAttribute('aria-expanded') === 'true' || element.ownerDocument.querySelector('[data-testid="submenu"]') !== null;
               element.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: element }));
+              return open;
             });
+            expect(openAtMouseout).toBe(false);
 
             await page.clock.runFor(200);
             await page.clock.resume();

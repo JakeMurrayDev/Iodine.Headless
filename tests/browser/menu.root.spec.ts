@@ -1052,17 +1052,24 @@ test.describe('<Menu.Root />', () => {
           });
         });
 
+        // 2026-12-06 (main's CI run 47485317307 at d0b42084, on WebAssembly): the 100 ms open delay runs on the page's clock.
+        // Left running, it ran in the test's time between the move that arms it and the dispatched `mouseout`, and on a slow
+        // host it ended first, so the submenu opened before the leave. Base UI fires the move, the enter and the `mouseout`
+        // with no tick between (MenuRoot.test.tsx:2595-2597), so the clock is held from before the move until the delay is
+        // run. The centre is read before the hold: the positioning pass may wait for a frame.
         test('cancels a pending submenu hover-open when the pointer leaves via mouseout', async ({ page, mode }) => {
           const fixture = await renderOpen(page, mode, { ...base, subDelay: 100 });
           const submenuTrigger = page.getByTestId('submenu-trigger');
           const otherItem = await page.getByTestId('item-1').elementHandle();
+          const point = await center(submenuTrigger);
           // Issue 154: a slow host, as a CI runner's WebAssembly page is; throttled once the page is ready.
           await throttleCpu(page, 20);
 
           await withClock(page, async () => {
             // A real sweep delivers `mouseleave` too; the title is the `mouseout` alone that Chrome can leave behind, so it is
             // fired, as Base UI does (MenuRoot.test.tsx:2597), after a real move arms the delayed open.
-            await moveTo(page, submenuTrigger);
+            await holdClock(page);
+            await page.mouse.move(point.x, point.y, { steps: 4 });
             // The leave meets the open still pending: none was requested before it.
             expect(await recorded(fixture, 'data-submenu-open-changes')).toEqual([]);
             await submenuTrigger.evaluate((element, relatedTarget) => {

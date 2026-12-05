@@ -75,9 +75,10 @@ export async function recorded(fixture: Locator, attribute: string, separator: '
 }
 
 /**
- * Runs a timed title with `page.clock`: time flows after `install` until a `runFor`, which leaves it held, so a title
- * resumes it once its timers have run, and again here because the clock belongs to the worker's context
- * (tests/browser/CONTEXT.md). On WebAssembly a held clock also holds .NET's continuations (they run on `setTimeout`), so a
+ * Runs a timed title with `page.clock`: time flows after `install`, and a `runFor` on a flowing clock runs the page's
+ * timers to its target and then lets time flow again (Playwright 1.64.1 pauses the real-time sync for the run only); a
+ * clock held by `holdClock` stays held through a `runFor`. A title resumes a held clock once its timers have run, and it is
+ * resumed again here because the clock belongs to the worker's context (tests/browser/CONTEXT.md). On WebAssembly a held clock also holds .NET's continuations (they run on `setTimeout`), so a
  * title that waits for C# while the clock is held steps it with `runClockUntil`.
  */
 export async function withClock(page: Page, body: () => Promise<void>): Promise<void> {

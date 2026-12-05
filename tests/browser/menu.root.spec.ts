@@ -1034,12 +1034,17 @@ test.describe('<Menu.Root />', () => {
         });
       });
 
+      // 2026-12-06 (main's CI run 47485317307): the 100 ms open delay runs on the page's clock, which each title of this
+      // describe holds from before the move that arms it, as Base UI's fake clock is held between its events. Left running,
+      // the round trips of the moves and the checks added page time: the plain-delay title passed with the delay ended before
+      // its last move on any host, and on a slow WebAssembly page the two `mouseout` titles' leave came after the open.
       test.describe('submenu hover open', () => {
         test('opens a submenu after a plain delay without waiting for the pointer to rest', async ({ page, mode }) => {
           const fixture = await renderOpen(page, mode, { ...base, subDelay: 100 });
           const point = await center(page.getByTestId('submenu-trigger'));
 
           await withClock(page, async () => {
+            await holdClock(page);
             await page.mouse.move(point.x, point.y, { steps: 2 });
             await page.clock.runFor(40);
             await page.mouse.move(point.x + 2, point.y);
@@ -1054,11 +1059,10 @@ test.describe('<Menu.Root />', () => {
           });
         });
 
-        // 2026-12-06 (main's CI run 47485317307 at d0b42084, on WebAssembly): the 100 ms open delay runs on the page's clock.
-        // Left running, it ran in the test's time between the move that arms it and the dispatched `mouseout`, and on a slow
-        // host it ended first, so the submenu opened before the leave. Base UI fires the move, the enter and the `mouseout`
-        // with no tick between (MenuRoot.test.tsx:2595-2597), so the clock is held from before the move until the delay is
-        // run. The centre is read before the hold: the positioning pass may wait for a frame.
+        // The CI failure (main at d0b42084, WebAssembly): the delay ended in the test's time between the move that arms it and
+        // the dispatched `mouseout`, so the submenu opened before the leave. Base UI fires the move, the enter and the
+        // `mouseout` with no tick between (MenuRoot.test.tsx:2595-2597). The centre is read before the hold: the positioning
+        // pass may wait for a frame.
         test('cancels a pending submenu hover-open when the pointer leaves via mouseout', async ({ page, mode }) => {
           const fixture = await renderOpen(page, mode, { ...base, subDelay: 100 });
           const submenuTrigger = page.getByTestId('submenu-trigger');
@@ -1091,11 +1095,13 @@ test.describe('<Menu.Root />', () => {
         test('keeps a pending submenu hover-open when mouseout stays within the trigger', async ({ page, mode }) => {
           await renderOpen(page, mode, { ...base, subDelay: 100 });
           const submenuTrigger = page.getByTestId('submenu-trigger');
+          const point = await center(submenuTrigger);
           // Issue 154: a slow host, as a CI runner's WebAssembly page is; throttled once the page is ready.
           await throttleCpu(page, 20);
 
           await withClock(page, async () => {
-            await moveTo(page, submenuTrigger);
+            await holdClock(page);
+            await page.mouse.move(point.x, point.y, { steps: 4 });
             // Read in the `mouseout`'s own task, so the title shows the open was still pending when it came.
             const openAtMouseout = await submenuTrigger.evaluate((element) => {
               const open = element.getAttribute('aria-expanded') === 'true' || element.ownerDocument.querySelector('[data-testid="submenu"]') !== null;

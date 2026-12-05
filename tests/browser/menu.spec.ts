@@ -4,7 +4,7 @@ import { detachedTriggersConformanceTests } from './suites/detachedTriggersConfo
 import { popupConformanceTests } from './suites/popupConformanceTests';
 import { popupFocusPropsTests } from './suites/popupFocusPropsTests';
 import { gotoPopupFixture, openChanges, settle } from './suites/popupFixture';
-import { center, moveTo } from './menu.helpers';
+import { center, holdClock, moveTo } from './menu.helpers';
 import { popupListConformanceTests } from './suites/popupListConformanceTests';
 import { positionerConformanceTests } from './suites/positioner-conformance';
 import { viewportConformanceTests } from './suites/viewportConformanceTests';
@@ -231,16 +231,21 @@ test.describe('<Menu.SubmenuTrigger />', () => {
     await openSubmenuByHover(page, fixture);
   });
 
+  // 2026-12-06 (menu.root.spec.ts's submenu hover-open titles, main's CI run 47485317307): the delay runs on the page's
+  // clock, held from before the move that arms it, so the check at 40 ms is made at 40 ms of the page's time however long
+  // the host takes. The centre is read before the hold: the positioning pass may wait for a frame.
   test('port: the submenu opens on hover after its default 100 ms delay', async ({ page, mode }) => {
     await page.clock.install();
     try {
       const fixture = await gotoPopupFixture(page, mode, 'menu-nested');
       await page.getByTestId('trigger').click();
       await expect(page.getByTestId('popup')).toBeVisible();
+      const point = await center(page.getByTestId('submenu-trigger'));
       // Issue 154: a slow host, as a CI runner's WebAssembly page is; throttled once the page is ready.
       await throttleCpu(page, 20);
 
-      await moveTo(page, page.getByTestId('submenu-trigger'));
+      await holdClock(page);
+      await page.mouse.move(point.x, point.y, { steps: 4 });
       await page.clock.runFor(40);
       await expect(page.getByTestId('submenu-trigger')).toHaveAttribute('aria-expanded', 'false');
       await page.clock.runFor(100);

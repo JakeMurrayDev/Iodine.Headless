@@ -178,3 +178,9 @@ The gate runs with `retries: 0`; `--fail-on-flaky-tests` is set so that enabling
 - *No pin in CI.* The describe blocks the rows quote are recorded in `docs/_tools/test_rows.describes.json` from `reference/base-ui` by `--write-describes`, so CI needs no `reference/`; an upstream sync (ADR 15) re-records it.
 - *Limits, accepted.* A title resolves against a port test of that title in any family and at any layer, and a note resolves its title for every row of its document; the step proves a test exists, not that it proves the row. It takes about ten seconds.
 - `.github/CONTEXT.md` (the `docs-lint` and `build-and-test` rows) and AGENTS.md state it.
+
+**2026-12-05, the nightly's WebAssembly L4 in twelve shards (decided by the orchestrating session under the owner's delegation of 2026-12-01, the precedent of Amendments 2026-11-18; reversible by the owner).** The nightly's `browser-wasm` job runs twelve shards instead of eight; its 60-minute timeout, the four Server shards and the pull-request jobs are unchanged.
+- *Why.* The pre-release audit (PRs 473–505) added L4 titles, and the eight shards grew with them: 37–55 min on 2026-12-03 (9ee310af), 35–56 min on 2026-12-04 (2c2309c4), and in the manual run of 2026-12-04 on 058b4292 (run 47379405956) seven shards took 36–52 min while shard 4 was cancelled at 60 min, still passing tests (28,273 runs in the finished shards: 0 failed, 0 flaky). A cancelled shard is a nightly that proves nothing for its tests.
+- *The setting.* Twelve shards bring each to about two thirds of its former size, about 25–37 min of tests plus setup, restoring the margin Amendments 2026-11-18 set. A raised timeout was not chosen, for the reason given there: it lengthens the nightly and moves its end toward the no-push window.
+- *The cost.* About four more shard setups (some 2 min each) per night; the test minutes are the same.
+- `nightly.yml` and `.github/CONTEXT.md` state it.

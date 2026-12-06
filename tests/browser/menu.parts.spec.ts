@@ -223,9 +223,16 @@ test.describe('<Menu.Trigger />', () => {
       });
     });
 
+    // 2026-12-06 (menu.root.spec.ts's submenu hover-open titles, main's CI run 47485317307): the 300 ms delay runs on the
+    // page's clock. Left running, the move's and the clock call's round trips added page time, and on a slow host the delay
+    // ended before the press, so a hover open came first (and, past the patient window, the press closed it). Base UI enters,
+    // ticks 100 ms and clicks (MenuTrigger.test.tsx:351-357), so the clock is held from before the hover until the press.
     test('sticks when clicked before the hover delay completes', async ({ page, mode }) => {
       const fixture = await render(page, mode, { openOnHover: true, delay: 300, content: 'items', items: 'Content' });
+      // Issue 154: a slow host, as a CI runner's WebAssembly page is; throttled once the page is ready.
+      await throttleCpu(page, 20);
       await withClock(page, async () => {
+        await holdClock(page);
         await moveTo(page, trigger(page));
         await page.clock.runFor(100);
 
@@ -238,6 +245,8 @@ test.describe('<Menu.Trigger />', () => {
         await settle(fixture);
 
         await expect(trigger(page)).toHaveAttribute('data-popup-open', '');
+        // The press opened it, inside the hover's delay.
+        expect(await openChanges(fixture)).toEqual(['true:trigger-press']);
       });
     });
 

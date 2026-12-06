@@ -1,5 +1,5 @@
 import { type Locator } from '@playwright/test';
-import { delayCircuit, expect, focusWhenExpanded, holdCircuit, isScrollLocked, pressWhenShown, stallModule, test, waitForPositioned, type Page, type RenderMode } from './helpers';
+import { delayCircuit, expect, focusWhenExpanded, holdCircuit, isScrollLocked, pressWhenShown, stallModule, test, throttleCpu, waitForPositioned, type Page, type RenderMode } from './helpers';
 import { center, clickThrough, fire, holdClock, moveTo, positionerOf, parkPointer, pressCharacter, recorded, runClockUntil, touchTest, withClock } from './menu.helpers';
 import { gotoPopupFixture, openChanges, settle, type PopupFixtureOptions } from './suites/popupFixture';
 
@@ -950,17 +950,28 @@ test.describe('<Menu.Root />', () => {
       });
 
       test.describe('prop: closeDelay', () => {
+        // 2026-12-06 (the submenu hover-open titles below, main's CI run 47485317307): the 100 ms close delay runs on the
+        // page's clock, held from before the leave that arms it, as Base UI ticks its fake clock from the `mouseLeave`
+        // (MenuRoot.test.tsx:2459-2463). Left running, the leave's and the clock call's round trips added page time, and on a
+        // slow host the menu had closed before the check at 50 ms.
         test('should close after delay', async ({ page, mode }) => {
           await render(page, mode, { ...base, openOnHover: true, delay: 0, closeDelay: 100 });
           await moveTo(page, trigger(page));
           await expect(page.getByTestId('item-1')).toBeVisible();
+          // Issue 154: a slow host, as a CI runner's WebAssembly page is; throttled once the page is ready.
+          await throttleCpu(page, 20);
 
           await withClock(page, async () => {
+            await holdClock(page);
             await parkPointer(page);
             await page.clock.runFor(50);
             await expect(page.getByTestId('item-1')).toBeVisible();
 
-            await page.clock.runFor(60);
+            // Base UI's menu is gone at 100 ms. The close's commit takes real time here, so the held clock steps on from
+            // 100 ms only until the trigger shows it, at most to 140 ms: a longer delay leaves the menu open.
+            await page.clock.runFor(50);
+            await runClockUntil(page, async () => (await trigger(page).getAttribute('data-popup-open')) === null, 40);
+            await expect(trigger(page)).not.toHaveAttribute('data-popup-open', /.*/);
             await page.clock.resume();
             await expect(page.getByTestId('item-1')).toHaveCount(0);
           });
@@ -1034,33 +1045,55 @@ test.describe('<Menu.Root />', () => {
         });
       });
 
+      // 2026-12-06 (main's CI run 47485317307): the 100 ms open delay runs on the page's clock, which each title of this
+      // describe holds from before the move that arms it, as Base UI's fake clock is held between its events. Left running,
+      // the round trips of the moves and the checks added page time: the plain-delay title passed with the delay ended before
+      // its last move on any host, and on a slow WebAssembly page the two `mouseout` titles' leave came after the open.
       test.describe('submenu hover open', () => {
         test('opens a submenu after a plain delay without waiting for the pointer to rest', async ({ page, mode }) => {
-          await renderOpen(page, mode, { ...base, subDelay: 100 });
-          const point = await center(page.getByTestId('submenu-trigger'));
+          const fixture = await renderOpen(page, mode, { ...base, subDelay: 100 });
+          const submenuTrigger = page.getByTestId('submenu-trigger');
+          const point = await center(submenuTrigger);
 
           await withClock(page, async () => {
+            await holdClock(page);
             await page.mouse.move(point.x, point.y, { steps: 2 });
             await page.clock.runFor(40);
             await page.mouse.move(point.x + 2, point.y);
             await page.clock.runFor(40);
             await page.mouse.move(point.x + 4, point.y);
-            await page.clock.runFor(40);
+            // The pointer kept moving inside the delay: nothing opened before the last move.
+            expect(await recorded(fixture, 'data-submenu-open-changes')).toEqual([]);
+
+            // Base UI's submenu shows at 120 ms. The rest, restarted by the last move at 80 ms, would open it at 180 ms, so
+            // the held clock steps on only until the trigger shows the open, at most to 170 ms: the open came from the delay.
+            await runClockUntil(page, async () => (await submenuTrigger.getAttribute('aria-expanded')) === 'true', 90);
+            await expect(submenuTrigger).toHaveAttribute('aria-expanded', 'true');
             await page.clock.resume();
 
             await expect(submenu(page)).toBeAttached();
           });
         });
 
+        // The CI failure (main at d0b42084, WebAssembly): the delay ended in the test's time between the move that arms it and
+        // the dispatched `mouseout`, so the submenu opened before the leave. Base UI fires the move, the enter and the
+        // `mouseout` with no tick between (MenuRoot.test.tsx:2595-2597). The centre is read before the hold: the positioning
+        // pass may wait for a frame.
         test('cancels a pending submenu hover-open when the pointer leaves via mouseout', async ({ page, mode }) => {
           const fixture = await renderOpen(page, mode, { ...base, subDelay: 100 });
           const submenuTrigger = page.getByTestId('submenu-trigger');
           const otherItem = await page.getByTestId('item-1').elementHandle();
+          const point = await center(submenuTrigger);
+          // Issue 154: a slow host, as a CI runner's WebAssembly page is; throttled once the page is ready.
+          await throttleCpu(page, 20);
 
           await withClock(page, async () => {
             // A real sweep delivers `mouseleave` too; the title is the `mouseout` alone that Chrome can leave behind, so it is
             // fired, as Base UI does (MenuRoot.test.tsx:2597), after a real move arms the delayed open.
-            await moveTo(page, submenuTrigger);
+            await holdClock(page);
+            await page.mouse.move(point.x, point.y, { steps: 4 });
+            // The leave meets the open still pending: none was requested before it.
+            expect(await recorded(fixture, 'data-submenu-open-changes')).toEqual([]);
             await submenuTrigger.evaluate((element, relatedTarget) => {
               element.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget }));
             }, otherItem);
@@ -1069,19 +1102,29 @@ test.describe('<Menu.Root />', () => {
             await page.clock.resume();
             await settle(fixture);
 
+            // The leave cancelled it: no open was requested once the delay had run.
             await expect(submenu(page)).toHaveCount(0);
+            expect(await recorded(fixture, 'data-submenu-open-changes')).toEqual([]);
           });
         });
 
         test('keeps a pending submenu hover-open when mouseout stays within the trigger', async ({ page, mode }) => {
           await renderOpen(page, mode, { ...base, subDelay: 100 });
           const submenuTrigger = page.getByTestId('submenu-trigger');
+          const point = await center(submenuTrigger);
+          // Issue 154: a slow host, as a CI runner's WebAssembly page is; throttled once the page is ready.
+          await throttleCpu(page, 20);
 
           await withClock(page, async () => {
-            await moveTo(page, submenuTrigger);
-            await submenuTrigger.evaluate((element) => {
+            await holdClock(page);
+            await page.mouse.move(point.x, point.y, { steps: 4 });
+            // Read in the `mouseout`'s own task, so the title shows the open was still pending when it came.
+            const openAtMouseout = await submenuTrigger.evaluate((element) => {
+              const open = element.getAttribute('aria-expanded') === 'true' || element.ownerDocument.querySelector('[data-testid="submenu"]') !== null;
               element.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: element }));
+              return open;
             });
+            expect(openAtMouseout).toBe(false);
 
             await page.clock.runFor(200);
             await page.clock.resume();

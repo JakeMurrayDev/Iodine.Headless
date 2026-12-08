@@ -52,7 +52,7 @@ jobs:
       - uses: actions/download-artifact@v7
         with:
           name: js-outputs
-          path: src/Iodine.Headless/wwwroot
+          path: src/Iodine.Headless.Blazor/wwwroot
           run-id: ${{ steps.run.outputs.id }}
           github-token: ${{ github.token }}
       - name: Take node off PATH
@@ -67,15 +67,15 @@ jobs:
           PATH: ${{ steps.path.outputs.restricted }}
         run: |
           ! command -v node
-          dotnet pack src/Iodine.Headless -c Release -o artifacts/packages -p:IodineSkipJsBuild=true
+          dotnet pack src/Iodine.Headless.Blazor -c Release -o artifacts/packages -p:IodineSkipJsBuild=true
       - name: Assert the package content
         run: node .github/scripts/assert-package.mjs artifacts/packages/*.nupkg
       - name: A missing output still fails with the clear message
         env:
           PATH: ${{ steps.path.outputs.restricted }}
         run: |
-          mv src/Iodine.Headless/wwwroot "$RUNNER_TEMP/wwwroot.prebuilt"
-          if dotnet build src/Iodine.Headless -c Release -p:IodineSkipJsBuild=true > build.log 2>&1; then
+          mv src/Iodine.Headless.Blazor/wwwroot "$RUNNER_TEMP/wwwroot.prebuilt"
+          if dotnet build src/Iodine.Headless.Blazor -c Release -p:IodineSkipJsBuild=true > build.log 2>&1; then
             echo "the build succeeded without the JavaScript outputs"; exit 1
           fi
           grep -q "The JavaScript build output" build.log || { cat build.log; echo "the build failed, but not with the missing-output message"; exit 1; }

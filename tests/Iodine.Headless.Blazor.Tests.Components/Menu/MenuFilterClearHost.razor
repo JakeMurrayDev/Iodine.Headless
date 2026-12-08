@@ -1,0 +1,45 @@
+@namespace Iodine.Headless.Blazor.Tests.Components
+@* MenuFilterRoot.test.tsx's renderReasonMenu and "disables filter controls when the root is disabled" (MNU-API-60, DOM-22,
+   PTR-21): an open filterable menu with an input, a clear button and a list. `DefaultQuery` seeds the provider,
+   `OnValueChange` receives its requests, `Disabled` disables the root and `ClearDisabled` the clear button; `ClearNative`
+   false renders the clear button as a `div` (FilterDropdownClear.test.tsx "ignores a click on a disabled non-native
+   button"). *@
+<MenuFilterProvider DefaultValue="@DefaultQuery" OnValueChange="OnValueChange">
+    <MenuRoot TPayload="NoPayload" DefaultOpen="true" Disabled="Disabled">
+        <MenuTrigger TPayload="NoPayload">Actions</MenuTrigger>
+        <MenuPortal>
+            <MenuPositioner>
+                <MenuPopup>
+                    <MenuInput aria-label="Filter actions" />
+                    <MenuClear aria-label="Clear filter" Disabled="ClearDisabled" NativeButton="ClearNative" Render="@(ClearNative ? null : Div)" />
+                    <MenuList>
+                        <MenuItem>Rename</MenuItem>
+                    </MenuList>
+                </MenuPopup>
+            </MenuPositioner>
+        </MenuPortal>
+    </MenuRoot>
+</MenuFilterProvider>
+
+@code {
+    [Parameter]
+    public string DefaultQuery { get; set; } = "";
+
+    [Parameter]
+    public EventCallback<ValueChangeEventArgs<string>> OnValueChange { get; set; }
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    [Parameter]
+    public bool ClearDisabled { get; set; }
+
+    [Parameter]
+    public bool ClearNative { get; set; } = true;
+
+    private static readonly RenderFragment Div = builder =>
+    {
+        builder.OpenElement(0, "div");
+        builder.CloseElement();
+    };
+}

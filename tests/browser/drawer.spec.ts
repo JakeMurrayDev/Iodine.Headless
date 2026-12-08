@@ -812,7 +812,7 @@ test.describe('<Drawer.Viewport /> touch swipe over selections and range inputs'
   // positive half: the same touch on the thumb element is claimed. The real-touch behaviour is kept as Base UI's and filed
   // as issue 331 (track 10), chosen by the user 2026-11-20.
   testWithTouch('does not block touchmove on slider thumb range inputs', {
-    annotation: { type: 'issue', description: 'https://github.com/JakeMurrayDev/Iodine.Headless/issues/331' },
+    annotation: { type: 'issue', description: 'https://github.com/JakeMurrayDev/Iodine.Headless.Blazor/issues/331' },
   }, async ({ touchPage: page, mode }) => {
     const fixture = await controlsCase(page, mode);
     const backdrop = page.getByTestId('backdrop');
@@ -2859,7 +2859,7 @@ test.describe('<Drawer.SwipeArea /> outside presses and gesture ends', () => {
   // under a 150 ms one-way circuit delay, M6 lane B), is judged at the attach (FLT-DIS-01's note of 2026-12-01), so the
   // title no longer waits for it (69436fd1 withdrawn).
   test('allows a later click-only activation to dismiss after a swipe', {
-    annotation: { type: 'issue', description: 'https://github.com/JakeMurrayDev/Iodine.Headless/issues/332' },
+    annotation: { type: 'issue', description: 'https://github.com/JakeMurrayDev/Iodine.Headless.Blazor/issues/332' },
   }, async ({ page, mode }) => {
     await areaCase(page, mode, { parts: true, modal: false, initialFocus: false });
     const outside = page.getByTestId('outside-button');
@@ -3045,7 +3045,7 @@ test.describe('<Drawer.SwipeArea /> interruptions, thresholds and quick flicks',
 
   // DRW-PTR-25, DIS-02 (DrawerSwipeArea.test.tsx:1466-1513): the only move arrives with no button held.
   test('opens on a quick flick whose only move is already released (buttons: 0)', {
-    annotation: { type: 'issue', description: 'https://github.com/JakeMurrayDev/Iodine.Headless/issues/332' },
+    annotation: { type: 'issue', description: 'https://github.com/JakeMurrayDev/Iodine.Headless.Blazor/issues/332' },
   }, async ({ page, mode }) => {
     await areaCase(page, mode, { parts: true });
     await areaPointer(page, 'pointerdown', 10, 120, 1, 1);

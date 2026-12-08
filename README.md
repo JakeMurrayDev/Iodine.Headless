@@ -1,4 +1,4 @@
-# Iodine.Headless
+# Iodine.Headless.Blazor
 
 An unofficial Blazor (C#) port of [MUI Base UI](https://base-ui.com/), the headless, accessible component library. Both interactive render modes (Server and WebAssembly) are first-class targets.
 
@@ -8,7 +8,7 @@ An unofficial Blazor (C#) port of [MUI Base UI](https://base-ui.com/), the headl
 |---|---|
 | Base UI pin | v1.9.0 (`ad7ecda`), see `docs/conventions.md` §1 |
 | Target | .NET 11 / C# 15 (`net11.0`) |
-| Package | `Iodine.Headless` on NuGet after .NET 11 GA (decision record 10) |
+| Package | `Iodine.Headless.Blazor` on NuGet after .NET 11 GA (decision record 10) |
 | Decisions | [docs/decisions/](docs/decisions/) — 16 accepted records |
 | Glossary | [CONTEXT.md](CONTEXT.md) |
 | Plan | [docs/decisions/12-implementation-order-and-milestones.md](docs/decisions/12-implementation-order-and-milestones.md) |
@@ -19,11 +19,11 @@ You need the .NET 11 SDK (`11.0.100`, the GA release, pinned in [global.json](gl
 
 ```bash
 dotnet build -c Release                                  # whole solution; warnings are errors
-dotnet test --solution Iodine.Headless.slnx -c Release # L1, L2 and the generator tests (Microsoft.Testing.Platform, see global.json)
+dotnet test --solution Iodine.Headless.Blazor.slnx -c Release # L1, L2 and the generator tests (Microsoft.Testing.Platform, see global.json)
 npm ci && npm run test:js                                # the Node toolchain, L3 and the scripts' unit tests
 ```
 
-L4 (`npm run test:browser`) has no specs until M0 track 3. `dotnet test` runs on Microsoft.Testing.Platform (`test.runner` in `global.json`), so a single project is selected with `dotnet test --project tests/Iodine.Headless.Tests`, not as a positional argument. CI builds and tests the three test projects without the fixture host (see [.github/workflows/ci.yml](.github/workflows/ci.yml)).
+L4 (`npm run test:browser`) has no specs until M0 track 3. `dotnet test` runs on Microsoft.Testing.Platform (`test.runner` in `global.json`), so a single project is selected with `dotnet test --project tests/Iodine.Headless.Blazor.Tests`, not as a positional argument. CI builds and tests the three test projects without the fixture host (see [.github/workflows/ci.yml](.github/workflows/ci.yml)).
 
 ## Working in this repository
 

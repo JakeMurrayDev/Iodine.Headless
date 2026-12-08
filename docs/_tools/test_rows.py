@@ -77,7 +77,7 @@ PLACEHOLDER = re.compile(r'\$\{(?:[^{}]|\{[^{}]*\})*\}|\$\w+|%[sdifjop]')
 ELLIPSIS = re.compile(r'…|\.\.\.')
 PATH = ' › '
 # Base UI suites the port runs as shared suites: the quoted describe name, and a file whose presence proves the port's suite.
-SUITES = {'Base UI component API': 'tests/Iodine.Headless.Tests.Components/Rendering/Conformance/PartConformanceTests.cs'}
+SUITES = {'Base UI component API': 'tests/Iodine.Headless.Blazor.Tests.Components/Rendering/Conformance/PartConformanceTests.cs'}
 # The Base UI test file a row names before a title: `MenuItem.test.tsx`, `popupConformanceTests.tsx`.
 SOURCE = re.compile(r'`(?:[\w./-]*/)?([\w.-]+\.(?:test|spec)\.tsx?|\w+ConformanceTests\.tsx?)`')
 # An xUnit DisplayName that flattens Base UI's `describe.each('<$name />')` into a prefix: "<Toast.Title /> renders the title"
@@ -325,7 +325,7 @@ def port_titles():
         for method in BARE.findall(text):
             found.add(norm(method.replace('_', ' ')))
     scripts = glob.glob(os.path.join(ROOT, 'tests', 'browser', '**', '*.ts'), recursive=True)
-    scripts += glob.glob(os.path.join(ROOT, 'src', 'Iodine.Headless', 'js', '**', '*.test.ts'), recursive=True)
+    scripts += glob.glob(os.path.join(ROOT, 'src', 'Iodine.Headless.Blazor', 'js', '**', '*.test.ts'), recursive=True)
     names = aliases(scripts)
     for path in scripts:
         found |= ts_tests(path, names)

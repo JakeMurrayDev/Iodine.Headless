@@ -15,10 +15,10 @@ obj/
 artifacts/
 node_modules/
 # esbuild output (ADR 04 §4): the library's whole wwwroot and the fixture client's js/ are generated
-src/Iodine.Headless/wwwroot/
-tests/Iodine.Headless.Fixtures.Client/wwwroot/js/
+src/Iodine.Headless.Blazor/wwwroot/
+tests/Iodine.Headless.Blazor.Fixtures.Client/wwwroot/js/
 # Tailwind output of the sample application (built by its client project)
-samples/Iodine.Headless.Demo.Client/wwwroot/tailwind.css
+samples/Iodine.Headless.Blazor.Demo.Client/wwwroot/tailwind.css
 
 # test output
 test-results/

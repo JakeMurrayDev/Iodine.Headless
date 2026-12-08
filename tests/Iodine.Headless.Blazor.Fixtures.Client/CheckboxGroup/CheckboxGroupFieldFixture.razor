@@ -1,0 +1,193 @@
+@namespace Iodine.Headless.Blazor.Fixtures.Client.CheckboxGroupFixtures
+@using Iodine.Headless.Blazor
+@using Iodine.Headless.Blazor.Fixtures.Client.CheckboxFixtures
+@inherits CheckboxFixtureBase
+
+@*
+    The `checkbox-group-field` fixture (tests/browser/checkbox-group.spec.ts): CheckboxGroup.test.tsx's Field titles that
+    need a browser and render no Form. Required members validated on change and on blur (the native valueMissing of the
+    representative input), a group in onBlur mode whose validator rejects `http`, with a button after it (`on-blur-change`),
+    a group outside any field whose box sits in an onBlur field of its own that rejects a ticked value (`box-field-in-group`),
+    the custom message on a member's input, members named by their native labels, and the
+    per-mode rows of checkbox-group §9 (CKG-STA-11, CKG-ARIA-06). The FormData titles run on native forms: the Form that
+    Base UI renders around them takes no part in what they assert.
+*@
+<FixtureContainer Name="checkbox-group-field" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync">
+    <button type="button" data-sync-button @onclick="() => Sync++">Sync</button>
+    @* An unstyled box has no content and no size; the specs click it with a real pointer. *@
+    <style>[data-checkbox] { display: inline-block; width: 1rem; height: 1rem; border: 1px solid; }</style>
+
+    <div data-case="required-change">
+        <FieldRoot Name="protocols" ValidationMode="ValidationMode.OnChange">
+            <CheckboxGroup DefaultValue="s_empty">
+                <FieldItem>
+                    <CheckboxRoot @ref="changeHttp" data-checkbox data-testid="cb-http" Value="http" Required="true" />
+                </FieldItem>
+                <FieldItem>
+                    <CheckboxRoot @ref="changeHttps" data-checkbox data-testid="cb-https" Value="https" Required="true" />
+                </FieldItem>
+            </CheckboxGroup>
+            <FieldError Match="ValidityFlag.ValueMissing" data-testid="error">required</FieldError>
+        </FieldRoot>
+    </div>
+
+    <div data-case="required-blur">
+        <FieldRoot Name="protocols" ValidationMode="ValidationMode.OnBlur">
+            <CheckboxGroup DefaultValue="s_empty">
+                <FieldItem>
+                    <CheckboxRoot @ref="blurHttp" data-checkbox data-testid="cb-http" Value="http" Required="true" />
+                </FieldItem>
+                <FieldItem>
+                    <CheckboxRoot @ref="blurHttps" data-checkbox data-testid="cb-https" Value="https" Required="true" />
+                </FieldItem>
+            </CheckboxGroup>
+            <FieldError Match="ValidityFlag.ValueMissing" data-testid="error">required</FieldError>
+        </FieldRoot>
+    </div>
+
+    <div data-case="on-blur-change">
+        <FieldRoot Name="protocols" ValidationMode="ValidationMode.OnBlur" Validate="RejectHttp">
+            <CheckboxGroup DefaultValue="s_empty">
+                <FieldItem>
+                    <CheckboxRoot @ref="onBlurHttp" data-checkbox data-testid="cb-http" Value="http" />
+                </FieldItem>
+                <FieldItem>
+                    <CheckboxRoot @ref="onBlurHttps" data-checkbox data-testid="cb-https" Value="https" />
+                </FieldItem>
+            </CheckboxGroup>
+            <FieldError Match="ValidityFlag.CustomError" data-testid="error" />
+        </FieldRoot>
+        <button type="button" data-after>After</button>
+    </div>
+
+    <div data-case="box-field-in-group">
+        <CheckboxGroup DefaultValue="s_empty">
+            <FieldRoot ValidationMode="ValidationMode.OnBlur" Validate="RejectTicked">
+                <CheckboxRoot @ref="boxFieldA" data-checkbox data-testid="cb-a" Value="a" />
+                <FieldError Match="ValidityFlag.CustomError" data-testid="error" />
+            </FieldRoot>
+        </CheckboxGroup>
+        <button type="button" data-after>After</button>
+    </div>
+
+    <div data-case="custom-validity">
+        <FieldRoot Name="protocols" ValidationMode="ValidationMode.OnChange" Validate="PickTwo">
+            <CheckboxGroup @bind-Value="customValue">
+                <FieldItem>
+                    <CheckboxRoot @ref="customHttp" data-checkbox data-testid="cb-http" Value="http" Disabled="customDisabled" />
+                </FieldItem>
+                <FieldItem>
+                    <CheckboxRoot @ref="customHttps" data-checkbox data-testid="cb-https" Value="https" />
+                </FieldItem>
+            </CheckboxGroup>
+            <button type="button" data-disable @onclick="() => customDisabled = true">disable</button>
+        </FieldRoot>
+    </div>
+
+    <div data-case="names">
+        <FieldRoot Name="apples">
+            <CheckboxGroup AllValues="s_apples">
+                <label><CheckboxRoot @ref="namesParent" data-checkbox data-testid="parent" Parent="true" />All</label>
+                <label><CheckboxRoot @ref="namesFuji" data-checkbox data-testid="fuji" Value="fuji" />Fuji</label>
+                <label><CheckboxRoot @ref="namesGala" data-checkbox data-testid="gala" Value="gala" />Gala</label>
+            </CheckboxGroup>
+        </FieldRoot>
+    </div>
+
+    <div data-case="filled">
+        <FieldRoot Name="fruits">
+            <CheckboxGroup data-group DefaultValue="s_cherry">
+                <CheckboxRoot @ref="filledApple" data-checkbox data-testid="apple" Value="apple" />
+            </CheckboxGroup>
+        </FieldRoot>
+    </div>
+
+    <div data-case="controls">
+        <FieldRoot Name="apples">
+            <CheckboxGroup AllValues="s_apples">
+                <CheckboxRoot @ref="controlsParent" data-checkbox data-testid="parent" Parent="true" />
+                <CheckboxRoot @ref="controlsFuji" data-checkbox data-testid="fuji" Value="fuji" />
+                @if (galaMounted)
+                {
+                    <CheckboxRoot data-checkbox data-testid="gala" Value="gala" />
+                }
+            </CheckboxGroup>
+        </FieldRoot>
+        <button type="button" data-unmount @onclick="() => galaMounted = false">Unmount</button>
+    </div>
+    <div data-case="submit">
+        <form>
+            <FieldRoot Name="apple">
+                <CheckboxGroup DefaultValue="s_fujiGala">
+                    <FieldItem><CheckboxRoot @ref="submitFuji" data-checkbox data-testid="button-1" Value="fuji-apple" /></FieldItem>
+                    <FieldItem><CheckboxRoot @ref="submitGala" data-checkbox data-testid="button-2" Value="gala-apple" /></FieldItem>
+                    <FieldItem><CheckboxRoot @ref="submitGranny" data-checkbox data-testid="button-3" Value="granny-smith-apple" /></FieldItem>
+                </CheckboxGroup>
+            </FieldRoot>
+            <button type="submit" data-submit>Submit</button>
+        </form>
+    </div>
+
+    <div data-case="submit-parent">
+        <form>
+            <FieldRoot Name="apple">
+                <CheckboxGroup @bind-Value="parentValue" AllValues="s_allApples">
+                    <FieldItem><CheckboxRoot @ref="parentParent" data-checkbox data-testid="parent" Parent="true" /></FieldItem>
+                    <FieldItem><CheckboxRoot @ref="parentFuji" data-checkbox data-testid="button-1" Value="fuji-apple" /></FieldItem>
+                    <FieldItem><CheckboxRoot @ref="parentGala" data-checkbox data-testid="button-2" Value="gala-apple" /></FieldItem>
+                    <FieldItem><CheckboxRoot @ref="parentGranny" data-checkbox data-testid="button-3" Value="granny-smith-apple" /></FieldItem>
+                </CheckboxGroup>
+            </FieldRoot>
+            <button type="submit" data-submit>Submit</button>
+        </form>
+    </div>
+</FixtureContainer>
+
+@code {
+    private static readonly IReadOnlyList<string> s_empty = [];
+    private static readonly IReadOnlyList<string> s_apples = ["fuji", "gala"];
+    private static readonly IReadOnlyList<string> s_cherry = ["cherry"];
+    private static readonly IReadOnlyList<string> s_fujiGala = ["fuji-apple", "gala-apple"];
+    private static readonly IReadOnlyList<string> s_allApples = ["fuji-apple", "gala-apple", "granny-smith-apple"];
+    private CheckboxRoot? changeHttp;
+    private CheckboxRoot? changeHttps;
+    private CheckboxRoot? blurHttp;
+    private CheckboxRoot? blurHttps;
+    private CheckboxRoot? onBlurHttp;
+    private CheckboxRoot? onBlurHttps;
+    private CheckboxRoot? boxFieldA;
+    private CheckboxRoot? customHttp;
+    private CheckboxRoot? customHttps;
+    private CheckboxRoot? namesParent;
+    private CheckboxRoot? namesFuji;
+    private CheckboxRoot? namesGala;
+    private CheckboxRoot? filledApple;
+    private CheckboxRoot? controlsParent;
+    private CheckboxRoot? controlsFuji;
+    private CheckboxRoot? submitFuji;
+    private CheckboxRoot? submitGala;
+    private CheckboxRoot? submitGranny;
+    private CheckboxRoot? parentParent;
+    private CheckboxRoot? parentFuji;
+    private CheckboxRoot? parentGala;
+    private CheckboxRoot? parentGranny;
+    private IReadOnlyList<string> parentValue = ["fuji-apple", "gala-apple"];
+    private IReadOnlyList<string> customValue = [];
+    private bool customDisabled;
+    private bool galaMounted = true;
+
+    /// <inheritdoc />
+    protected override IEnumerable<CheckboxRoot?> Boxes =>
+        [changeHttp, changeHttps, blurHttp, blurHttps, onBlurHttp, onBlurHttps, boxFieldA, customHttp, customHttps, namesParent, namesFuji, namesGala, filledApple, controlsParent, controlsFuji,
+         submitFuji, submitGala, submitGranny, parentParent, parentFuji, parentGala, parentGranny];
+
+    private static ValueTask<FieldValidationResult?> PickTwo(FieldValidationArguments arguments) =>
+        ValueTask.FromResult<FieldValidationResult?>(((IReadOnlyList<string>)arguments.Value!).Count < 2 ? "pick two" : null);
+
+    // A box in a field of its own inside a group commits the group's value (CheckboxRoot's blur value).
+    private static ValueTask<FieldValidationResult?> RejectTicked(FieldValidationArguments arguments) =>
+        ValueTask.FromResult<FieldValidationResult?>(arguments.Value is IReadOnlyList<string> { Count: > 0 } ? "ticked" : null);
+
+    private static ValueTask<FieldValidationResult?> RejectHttp(FieldValidationArguments arguments) =>
+        ValueTask.FromResult<FieldValidationResult?>(((IReadOnlyList<string>)arguments.Value!).Contains("http") ? "no http" : null);
+}

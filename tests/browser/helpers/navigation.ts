@@ -46,7 +46,7 @@ export async function stallModule(page: Page, module: string): Promise<ModuleSta
   const held: Route[] = [];
   let hits = 0;
   let released = false;
-  await page.route(new RegExp(`/_content/Iodine\\.Headless/js/${module}(\\.[0-9a-z]+)?\\.js$`), (route) => {
+  await page.route(new RegExp(`/_content/Iodine\\.Headless\\.Blazor/js/${module}(\\.[0-9a-z]+)?\\.js$`), (route) => {
     hits += 1;
     if (released) {
       return route.continue();

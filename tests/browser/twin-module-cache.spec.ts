@@ -11,7 +11,7 @@ import { gotoPopupFixture, settle } from './suites/popupFixture';
 
 const ONE_WAY = 250;
 const OPEN_DELAY = 50;
-const MODULE = /_content\/Iodine\.Headless\/js\/([a-z-]+)(?:\.[0-9a-z]+)?\.js/g;
+const MODULE = /_content\/Iodine\.Headless\.Blazor\/js\/([a-z-]+)(?:\.[0-9a-z]+)?\.js/g;
 
 /** Delays the circuit by `ONE_WAY` each way and records every module the server asks the page to import, in order. */
 async function recordImports(page: Page): Promise<string[]> {

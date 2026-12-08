@@ -121,7 +121,7 @@ test.describe('item indicator', () => {
 
 test.describe('collation', () => {
   // UTL-I18N-09..11 and ADR 01 decision 2's notes of 2026-11-04 and 2026-12-01: the L1 collation table
-  // (tests/Iodine.Headless.Tests/ListValues/Data/collation-table.json) run by the collator filter in the page's runtime, as
+  // (tests/Iodine.Headless.Blazor.Tests/ListValues/Data/collation-table.json) run by the collator filter in the page's runtime, as
   // `contains,startsWith,endsWith`. The expected answers are the table's, Intl.Collator's.
   //
   // Restated 2026-11-19 (M6 track 6, issue 277; design point 5 (a), granted by the orchestrator 2026-11-18; the M6 plan's
@@ -138,7 +138,7 @@ test.describe('collation', () => {
   // the second title's, and the first asserts every other row. The fixture's `data-search-collation` pins that profile per
   // mode, so a runtime that ships the search collations turns the titles red.
   interface CollationRow { locale: string; text: string; query: string; contains: boolean; startsWith: boolean; endsWith: boolean; search: boolean }
-  const table = JSON.parse(readFileSync(new URL('../Iodine.Headless.Tests/ListValues/Data/collation-table.json', import.meta.url), 'utf8')) as { rows: CollationRow[] };
+  const table = JSON.parse(readFileSync(new URL('../Iodine.Headless.Blazor.Tests/ListValues/Data/collation-table.json', import.meta.url), 'utf8')) as { rows: CollationRow[] };
   const key = (row: CollationRow): string => `${row.locale}|${row.text}|${row.query}`;
   const intl = (row: CollationRow): string => `${row.contains},${row.startsWith},${row.endsWith}`;
 
@@ -229,7 +229,7 @@ test.describe('browser culture', () => {
 
 test.describe('allocation', () => {
   // ADR 16 rule 7, ADR 05 Amendments 2026-10-20 (the M5 re-measure of Is<T> on the WebAssembly interpreter): the WebAssembly
-  // half of the item equality's and the collator filter's allocation probe (tests/Iodine.Headless.Tests/ListValues/ holds
+  // half of the item equality's and the collator filter's allocation probe (tests/Iodine.Headless.Blazor.Tests/ListValues/ holds
   // the CoreCLR half, 0 bytes for every type). A scenario is one operation over 300 items, `<type>/<operation>`; the filter's
   // round is its three predicates over 1,000 item texts.
   const operations = ['compare', 'find-single', 'find-multiple', 'includes', 'dirty'];

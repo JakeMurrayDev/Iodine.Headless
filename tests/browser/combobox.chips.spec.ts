@@ -5,7 +5,7 @@ import { fire, gotoCombobox, moveTo, recorded, type FixtureOptions } from './com
 
 // Base UI's ComboboxChip.test.tsx, ComboboxChipRemove.test.tsx, ComboboxChips.test.tsx and parts.test.ts (M5 track 10, issue 174)
 // on the `combobox-chips` fixture, titles verbatim, every title on both render modes. The fixture renders the page of each test
-// from its query (tests/Iodine.Headless.Fixtures.Client/Combobox/L4/ComboboxChipsL4Fixture.razor). `settle` is the barrier a
+// from its query (tests/Iodine.Headless.Blazor.Fixtures.Client/Combobox/L4/ComboboxChipsL4Fixture.razor). `settle` is the barrier a
 // negative assertion waits behind: every event dispatched before it has reached C#.
 
 /** Opens the fixture and waits behind the barrier, so the chips' own handles (they report no marker of theirs) are attached. */

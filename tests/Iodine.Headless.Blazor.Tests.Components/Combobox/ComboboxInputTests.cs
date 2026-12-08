@@ -1,0 +1,311 @@
+using AngleSharp.Dom;
+using Iodine.Headless.Blazor.Interop;
+using Bunit;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.JSInterop;
+
+// Family tests use the project's root namespace.
+namespace Iodine.Headless.Blazor.Tests.Components;
+
+// CMB §3.7 at L2: the input's own handlers. The `composite` list handle declines the consumer's onkeydown and runs it from the
+// part's own handler, once per event (a decision on WebAssembly runs it inside the dispatch instead).
+/// <summary>Combobox's Input at L2.</summary>
+public sealed class ComboboxInputTests : IDisposable
+{
+    private readonly ComboboxTestContext test = new();
+
+    /// <inheritdoc />
+    public void Dispose() => test.Dispose();
+
+    [Fact(DisplayName = "port: the consumer's onkeydown on the input runs once per keydown")]
+    [Trait("Requirement", "RND-API-04")]
+    public async Task The_consumers_onkeydown_runs_once_per_keydown()
+    {
+        List<string> keys = [];
+        void Extra(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<ComboboxInput>(0);
+            builder.AddComponentParameter(1, "data-testid", "input");
+            builder.AddComponentParameter(2, "onkeydown", EventCallback.Factory.Create<KeyboardEventArgs>(this, e => keys.Add(e.Key)));
+            builder.CloseComponent();
+        }
+
+        IRenderedComponent<ComboboxHarness> cut = test.Context.Render<ComboboxHarness>(p => p
+            .Add(x => x.WithInput, false)
+            .Add(x => x.Extra, (RenderFragment)Extra));
+
+        await cut.InvokeAsync(() => cut.Find("[data-testid=input]").KeyDown(new KeyboardEventArgs { Key = "a" }));
+
+        Assert.Equal(["a"], keys);
+    }
+
+    // ADR 04 Amendments 2026-11-10 (design point 6, chosen by the user): one keydown reaches the `combobox` input handle's
+    // `navigate` and the `composite` reference handle's; C# runs the consumer's onkeydown once for that event and answers
+    // both, and Blazor's later dispatch of the key skips it. On Server a key the module stopped arrives as OnKeyHandled.
+    [Fact(DisplayName = "port: the input's onkeydown runs once for both handles' navigate, and its PreventPartHandler() vetoes both")]
+    [Trait("Requirement", "CMB-KEY-04")]
+    [Trait("Requirement", "CMB-KEY-06")]
+    public async Task The_inputs_onkeydown_runs_once_for_both_navigate_points()
+    {
+        List<string> keys = [];
+        void Extra(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<ComboboxInput>(0);
+            builder.AddComponentParameter(1, "data-testid", "input");
+            builder.AddComponentParameter(2, "onkeydown", EventCallback.Factory.Create<KeyboardEventArgs>(this, e =>
+            {
+                keys.Add(e.Key);
+                if (e.Key == "Home")
+                {
+                    e.PreventPartHandler();
+                }
+            }));
+            builder.CloseComponent();
+        }
+
+        IRenderedComponent<ComboboxHarness> cut = test.Context.Render<ComboboxHarness>(p => p
+            .Add(x => x.WithInput, false)
+            .Add(x => x.Extra, (RenderFragment)Extra));
+        Assert.Contains("\"decidesKeyDown\":true", test.LastOptions(ComboboxTwin.InputPart), StringComparison.Ordinal);
+        ComboboxTwin input = test.TwinOf(ComboboxTwin.InputPart);
+        JSRuntimeInvocation attach = test.Snap(test.Composite, "attach").Last(invocation => invocation.Arguments[1] is string json && json.Contains("\"reference\":{}", StringComparison.Ordinal));
+        CompositeTwin reference = ((DotNetObjectReference<CompositeTwin>)attach.Arguments[2]!).Value;
+        string home = ComboboxTestContext.Event(ComboboxTestContext.Key("Home"), "keydown", 2);
+        string end = ComboboxTestContext.Event(ComboboxTestContext.Key("End"), "keydown", 3);
+
+        Assert.Equal("stop", await cut.InvokeAsync(() => input.Decide(ComboboxTwin.NavigatePoint, home)));
+        Assert.Equal("stop", await cut.InvokeAsync(() => reference.Decide(CompositeTwin.NavigatePoint, home)));
+        await cut.InvokeAsync(() => cut.Find("[data-testid=input]").KeyDown(new KeyboardEventArgs { Key = "Home", Code = "Home" }));
+        Assert.Equal(["Home"], keys);
+
+        await cut.InvokeAsync(() => input.OnKeyHandled(end));
+        await cut.InvokeAsync(() => input.OnKeyHandled(end));
+        await cut.InvokeAsync(() => cut.Find("[data-testid=input]").KeyDown(new KeyboardEventArgs { Key = "a" }));
+
+        Assert.Equal(["Home", "End", "a"], keys);
+    }
+
+    [Fact(DisplayName = "should not open popup when disabled")]
+    [Trait("Requirement", "CMB-API-38")]
+    public async Task Should_not_open_popup_when_disabled()
+    {
+        void Extra(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<ComboboxInput>(0);
+            builder.AddComponentParameter(1, "data-testid", "input");
+            builder.AddComponentParameter(2, nameof(ComboboxInput.Disabled), true);
+            builder.CloseComponent();
+        }
+
+        IRenderedComponent<ComboboxHarness> cut = test.Context.Render<ComboboxHarness>(p => p
+            .Add(x => x.WithInput, false)
+            .Add(x => x.StaticItems, ["a", "b"])
+            .Add(x => x.Extra, (RenderFragment)Extra));
+
+        // Issue 87: a disabled input adds no click handler, so a press reaches no C#.
+        Assert.False(cut.Find("[data-testid=input]").HasAttribute("blazor:onclick"));
+        await cut.InvokeAsync(static () => { });
+
+        Assert.False(cut.Instance.Root!.Store.IsOpen);
+        Assert.Empty(cut.FindAll("[role=listbox]"));
+    }
+
+    [Fact(DisplayName = "should render aria-readonly and readonly attributes when readOnly")]
+    [Trait("Requirement", "CMB-DOM-02")]
+    [Trait("Requirement", "CMB-ARIA-17")]
+    public void Should_render_aria_readonly_and_readonly_when_readOnly()
+    {
+        IRenderedComponent<ComboboxHarness> cut = test.Context.Render<ComboboxHarness>(p => p.Add(x => x.RootParameters, new Dictionary<string, object?> { ["ReadOnly"] = true }));
+
+        IElement input = cut.Find("[data-testid=input]");
+        Assert.Equal("true", input.GetAttribute("aria-readonly"));
+        Assert.True(input.HasAttribute("readonly"));
+    }
+
+    [Fact(DisplayName = "toggles data-list-empty when the filtered list is empty")]
+    [Trait("Requirement", "CMB-STA-12")]
+    [Trait("Requirement", "CMB-DOM-02")]
+    public async Task Toggles_data_list_empty_when_the_filtered_list_is_empty()
+    {
+        IRenderedComponent<ComboboxHarness> cut = test.Context.Render<ComboboxHarness>(p => p.Add(x => x.RootParameters, new Dictionary<string, object?>
+        {
+            ["Items"] = (IReadOnlyList<string>)["apple", "banana"],
+            ["DefaultOpen"] = true,
+        }));
+        Assert.False(cut.Find("[data-testid=input]").HasAttribute("data-list-empty"));
+
+        await test.TypeAsync(cut, "zzz");
+        Assert.True(cut.Find("[data-testid=input]").HasAttribute("data-list-empty"));
+        await test.TypeAsync(cut, string.Empty);
+
+        Assert.False(cut.Find("[data-testid=input]").HasAttribute("data-list-empty"));
+    }
+
+    [Fact(DisplayName = "port: the consumer's onclick and onmousedown on the input run once per event")]
+    [Trait("Requirement", "RND-API-04")]
+    public async Task The_consumers_onclick_and_onmousedown_run_once()
+    {
+        List<string> events = [];
+        void Extra(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<ComboboxInput>(0);
+            builder.AddComponentParameter(1, "data-testid", "input");
+            builder.AddComponentParameter(2, "onclick", EventCallback.Factory.Create<MouseEventArgs>(this, _ => events.Add("click")));
+            builder.AddComponentParameter(3, "onmousedown", EventCallback.Factory.Create<MouseEventArgs>(this, _ => events.Add("mousedown")));
+            builder.CloseComponent();
+        }
+
+        IRenderedComponent<ComboboxHarness> cut = test.Context.Render<ComboboxHarness>(p => p
+            .Add(x => x.WithInput, false)
+            .Add(x => x.Extra, (RenderFragment)Extra));
+
+        await cut.InvokeAsync(() => cut.Find("[data-testid=input]").MouseDown());
+        await cut.InvokeAsync(() => cut.Find("[data-testid=input]").Click());
+
+        Assert.Equal(["mousedown", "click"], events);
+    }
+
+    [Fact(DisplayName = "port: an input inside another family's positioner stays outside the combobox's own popup")]
+    [Trait("Requirement", "CMB-STR-03")]
+    public void An_input_inside_another_familys_positioner_stays_outside()
+    {
+        PositionerBehavior foreign = new(test.Context.JSInterop.JSRuntime, () => { }, action => { action(); return Task.CompletedTask; });
+        RenderFragment harness = builder =>
+        {
+            builder.OpenComponent<ComboboxHarness>(0);
+            builder.AddComponentParameter(1, nameof(ComboboxHarness.RootParameters), new Dictionary<string, object?> { ["Id"] = "fruit" });
+            builder.CloseComponent();
+        };
+
+        IRenderedComponent<IComponent> cut = test.Context.Render(foreign.Context.Cascade(harness));
+        IElement input = cut.Find("[data-testid=input]");
+
+        Assert.Equal("combobox", input.GetAttribute("role"));
+        Assert.Equal("fruit", input.Id);
+        Assert.False(cut.FindComponent<ComboboxHarness>().Instance.Root!.Store.State.InputInsidePopup);
+    }
+
+    [Fact(DisplayName = "port: a combobox popup inside another family's positioner but outside its own throws the missing positioner error")]
+    [Trait("Requirement", "CMB-STR-02")]
+    public void A_popup_outside_its_own_positioner_throws()
+    {
+        PositionerBehavior foreign = new(test.Context.JSInterop.JSRuntime, () => { }, action => { action(); return Task.CompletedTask; });
+        RenderFragment harness = builder =>
+        {
+            builder.OpenComponent<ComboboxHarness>(0);
+            builder.AddComponentParameter(1, nameof(ComboboxHarness.Extra), (RenderFragment)(extra =>
+            {
+                extra.OpenComponent<ComboboxPopup>(0);
+                extra.CloseComponent();
+            }));
+            builder.CloseComponent();
+        };
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => test.Context.Render(foreign.Context.Cascade(harness)));
+
+        Assert.Equal("Iodine: `<ComboboxPopup>` and `<ComboboxArrow>` must be used within the `<ComboboxPositioner>` component.", error.Message);
+    }
+
+    // The Combobox audit's F7 (2026-12-01; CMB-KEY-14): Base UI's composition end only writes the text
+    // (ComboboxInput.tsx:230-238, `setInputValue` with input-change); on Chromium the composition's last `input` arrives while
+    // still composing, so a composition cancelled to empty never runs onChange's clear of the single selection.
+    [Fact(DisplayName = "port: a composition that ends empty writes the text and keeps the single selection")]
+    [Trait("Requirement", "CMB-KEY-14")]
+    public async Task A_composition_that_ends_empty_writes_the_text_and_keeps_the_single_selection()
+    {
+        IRenderedComponent<ComboboxHarness> cut = test.Context.Render<ComboboxHarness>(p => p
+            .Add(x => x.RootParameters, new Dictionary<string, object?> { ["Items"] = (IReadOnlyList<string>)["Apple", "Banana"], ["DefaultValue"] = "Apple" }));
+        ComboboxTwin twin = test.TwinOf(ComboboxTwin.InputPart);
+        string composing = $$"""{"text":"","typed":true,"composing":true,"seq":0,"event":{{ComboboxTestContext.InputEvent}}}""";
+        string end = $$"""{"text":"","typed":true,"composing":false,"compositionEnd":true,"seq":1,"event":{{ComboboxTestContext.InputEvent}}}""";
+
+        await cut.InvokeAsync(() => twin.OnInputChange(composing));
+        await cut.InvokeAsync(() => twin.OnInputChange(end));
+
+        Assert.Empty(cut.Instance.ValueChanges);
+        Assert.Equal("Apple", cut.Instance.Root!.Store.SelectedValue);
+        Assert.Equal(string.Empty, cut.Instance.Root!.Store.State.InputValue);
+    }
+
+    // The independent review of the audit's F4 (2026-12-01): a typed report whose consumer callback is still awaiting when a
+    // newer report arrives is superseded; it commits nothing after the await, so neither C#'s text nor the module's writer goes
+    // back to the older text (Base UI handles each change synchronously, so the older one can never land after the newer).
+    [Fact(DisplayName = "port: a typed report whose consumer callback a newer report overtakes commits nothing")]
+    [Trait("Requirement", "CMB-API-09")]
+    public async Task A_typed_report_a_newer_report_overtakes_commits_nothing()
+    {
+        TaskCompletionSource gate = new();
+        IRenderedComponent<ComboboxHarness> cut = test.Context.Render<ComboboxHarness>(p => p.Add(x => x.RootParameters, new Dictionary<string, object?>
+        {
+            ["Items"] = (IReadOnlyList<string>)["apple", "banana"],
+            ["OnInputValueChange"] = EventCallback.Factory.Create<ValueChangeEventArgs<string>>(this, async (ValueChangeEventArgs<string> args) =>
+            {
+                if (args.Value == "a")
+                {
+                    await gate.Task;
+                }
+            }),
+        }));
+        ComboboxTwin twin = test.TwinOf(ComboboxTwin.InputPart);
+        static string Report(string text, int seq) => $$"""{"text":"{{text}}","typed":true,"composing":false,"seq":{{seq}},"event":{{ComboboxTestContext.InputEvent}}}""";
+
+        await cut.InvokeAsync(() => twin.OnInputChange(Report("a", 1)));
+        await cut.InvokeAsync(() => twin.OnInputChange(Report("ab", 2)));
+        Assert.Equal("ab", cut.Instance.Root!.Store.State.InputValue);
+        int updates = test.Snap(test.ComboboxHandle, "update").Length;
+
+        await cut.InvokeAsync(gate.SetResult);
+
+        Assert.Equal("ab", cut.Instance.Root!.Store.State.InputValue);
+        Assert.DoesNotContain(test.Snap(test.ComboboxHandle, "update").Skip(updates), update => update.Arguments[0] is string json && json.Contains("\"value\":\"a\"", StringComparison.Ordinal));
+    }
+
+    // The independent review of the Autocomplete audit's F3 (2026-12-01): the Escape a module reports while a typed open is in
+    // flight is decided after that typed change's handler, so a consumer callback awaiting inside it cannot let the Escape clear
+    // the text before the open lands.
+    [Fact(DisplayName = "port: an Escape reported during a typed open is decided after the typed change, so it closes and keeps the text")]
+    [Trait("Requirement", "CMB-DIS-02")]
+    public async Task An_escape_reported_during_a_typed_open_is_decided_after_the_typed_change()
+    {
+        TaskCompletionSource gate = new();
+        IRenderedComponent<ComboboxHarness> cut = test.Context.Render<ComboboxHarness>(p => p.Add(x => x.RootParameters, new Dictionary<string, object?>
+        {
+            ["Items"] = (IReadOnlyList<string>)["apple", "banana"],
+            ["OnInputValueChange"] = EventCallback.Factory.Create<ValueChangeEventArgs<string>>(this, async (ValueChangeEventArgs<string> args) =>
+            {
+                if (args.Value == "ap")
+                {
+                    await gate.Task;
+                }
+            }),
+        }));
+        ComboboxTwin twin = test.TwinOf(ComboboxTwin.InputPart);
+
+        await cut.InvokeAsync(() => twin.OnInputChange($$"""{"text":"ap","typed":true,"composing":false,"seq":1,"event":{{ComboboxTestContext.InputEvent}}}"""));
+        await cut.InvokeAsync(() => twin.OnClear($$"""{"index":-1,"pendingOpen":true,"event":{{ComboboxTestContext.Key("Escape")}}}"""));
+        await cut.InvokeAsync(gate.SetResult);
+
+        ComboboxStore store = cut.Instance.Root!.Store;
+        cut.WaitForAssertion(() => Assert.False(store.IsOpen));
+        Assert.Equal("ap", store.State.InputValue);
+        Assert.Equal([(true, EventReason.InputChange), (false, EventReason.EscapeKey)], cut.Instance.OpenChanges);
+    }
+
+    [Fact(DisplayName = "port: an inline input keeps its field's state")]
+    [Trait("Requirement", "CMB-STA-05")]
+    public void An_inline_input_keeps_its_fields_state()
+    {
+        RenderFragment content = builder =>
+        {
+            builder.OpenComponent<ComboboxHarness>(0);
+            builder.AddComponentParameter(1, nameof(ComboboxHarness.RootParameters), new Dictionary<string, object?> { ["Inline"] = true });
+            builder.CloseComponent();
+        };
+
+        IRenderedComponent<FieldRoot> cut = test.Context.Render<FieldRoot>(p => p.Add(x => x.Touched, true).AddChildContent(content));
+
+        Assert.True(cut.Find("[data-testid=input]").HasAttribute("data-touched"));
+    }
+}

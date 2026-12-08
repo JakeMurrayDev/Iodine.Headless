@@ -748,11 +748,13 @@ describe('a pull request that renames paths', () => {
   ];
   const onBase = new Set(['src', 'tests', 'tests/browser', 'src/Acme.Widgets', 'src/Acme.Widgets/js', 'tests/Acme.Widgets.Tests']);
   const existsAtBase = (path) => onBase.has(path);
-  const namespaces = new Map([
+  const names = new Map([
     ['Acme.Widgets', 'Acme.Widgets.Blazor'],
     ['Acme.Widgets.Tabs', 'Acme.Widgets.Blazor.Tabs'],
     ['Acme.Widgets.Tests.Tabs', 'Acme.Widgets.Blazor.Tests.Tabs'],
     ['Acme.Widgets.Tests.Lints', 'Acme.Widgets.Blazor.Tests.Lints'],
+    ['AddAcmeWidgets', 'AddAcmeWidgetsBlazor'],
+    ['AddAcmeWidgets_registers_one_manager', 'AddAcmeWidgetsBlazor_registers_one_manager'],
   ]);
 
   it('reads the renames git reports between the base and the head, NUL-separated', () => {
@@ -772,25 +774,43 @@ describe('a pull request that renames paths', () => {
     expect(redCheck.basePathOf('tests/Acme.Widgets.Tests.New', renames, existsAtBase)).toBe('tests/Acme.Widgets.Tests.New');
   });
 
-  it("reads the namespaces a file declares: C#'s namespace lines, Razor's @namespace, a project's RootNamespace or else its file name", () => {
-    expect(redCheck.declaredNamespaces('a/TabsRoot.cs', 'using System;\nnamespace Acme.Widgets.Tabs;\n\n// namespace Not.This\npublic class TabsRoot {}\n')).toEqual(['Acme.Widgets.Tabs']);
-    expect(redCheck.declaredNamespaces('a/Polyfill.cs', 'namespace Acme.Widgets\n{\n    namespace Inner\n    {\n    }\n}\n')).toEqual(['Acme.Widgets', 'Inner']);
-    expect(redCheck.declaredNamespaces('a/Host.razor', '@namespace Acme.Widgets.Tests.Tabs\n<div />\n')).toEqual(['Acme.Widgets.Tests.Tabs']);
-    expect(redCheck.declaredNamespaces('src/Acme.Widgets/Acme.Widgets.csproj', '<Project><PropertyGroup><RootNamespace>Acme.Widgets</RootNamespace></PropertyGroup></Project>')).toEqual(['Acme.Widgets']);
-    expect(redCheck.declaredNamespaces('tests/Acme.Widgets.Tests/Acme.Widgets.Tests.csproj', '<Project Sdk="Microsoft.NET.Sdk"></Project>')).toEqual(['Acme.Widgets.Tests']);
+  it("reads the names a file declares, in order: C#'s namespaces, types and members, Razor's @namespace, a project's RootNamespace or else its file name", () => {
+    expect(redCheck.declaredNames('a/TabsRoot.cs', 'using System;\nnamespace Acme.Widgets.Tabs;\n\n// namespace Not.This\npublic class TabsRoot {}\n')).toEqual(['Acme.Widgets.Tabs', 'TabsRoot']);
+    expect(redCheck.declaredNames('a/Polyfill.cs', 'namespace Acme.Widgets\n{\n    namespace Inner\n    {\n    }\n}\n')).toEqual(['Acme.Widgets', 'Inner']);
+    const extensions = [
+      'namespace Acme.Widgets;',
+      '',
+      'public static class AcmeWidgetsServiceCollectionExtensions',
+      '{',
+      '    public const string Name = "x";',
+      '    public static IServiceCollection AddAcmeWidgets(this IServiceCollection services) => services;',
+      '    internal static Task<IReadOnlyList<string>> ReadAsync<T>(T value) { return null; }',
+      '    public int Count => 0;',
+      '    public string Label { get; init; }',
+      '    private record struct Entry(int Id);',
+      '}',
+    ].join('\n');
+    expect(redCheck.declaredNames('a/Extensions.cs', extensions)).toEqual(['Acme.Widgets', 'AcmeWidgetsServiceCollectionExtensions', 'AddAcmeWidgets', 'ReadAsync', 'Count', 'Label', 'Entry']);
+    expect(redCheck.declaredNames('a/Host.razor', '@namespace Acme.Widgets.Tests.Tabs\n<div />\n')).toEqual(['Acme.Widgets.Tests.Tabs']);
+    expect(redCheck.declaredNames('src/Acme.Widgets/Acme.Widgets.csproj', '<Project><PropertyGroup><RootNamespace>Acme.Widgets</RootNamespace></PropertyGroup></Project>')).toEqual(['Acme.Widgets']);
+    expect(redCheck.declaredNames('tests/Acme.Widgets.Tests/Acme.Widgets.Tests.csproj', '<Project Sdk="Microsoft.NET.Sdk"></Project>')).toEqual(['Acme.Widgets.Tests']);
   });
 
-  it('pairs the namespaces of each renamed file in order and keeps the ones that changed; one renamed two ways, or a file whose count changed, pairs none', () => {
+  it('pairs the names each renamed file declares in order and keeps the ones that changed; one renamed two ways, or a file whose count changed, pairs none', () => {
     const file = (from, to, before, after) => ({ from, to, before, after });
-    const found = redCheck.namespaceRenames([
+    const found = redCheck.declaredRenames([
       file('a/A.cs', 'b/A.cs', 'namespace Acme.Widgets.Tabs;', 'namespace Acme.Widgets.Blazor.Tabs;'),
       file('a/B.cs', 'b/B.cs', 'namespace Acme.Widgets.Tabs;', 'namespace Acme.Widgets.Blazor.Tabs;'),
       file('a/Same.cs', 'b/Same.cs', 'namespace Acme.Widgets.Same;', 'namespace Acme.Widgets.Same;'),
       file('a/C.cs', 'b/C.cs', 'namespace Acme.Split;', 'namespace Acme.Left;'),
       file('a/D.cs', 'b/D.cs', 'namespace Acme.Split;', 'namespace Acme.Right;'),
       file('a/E.cs', 'b/E.cs', 'namespace Acme.Merged;', 'namespace Acme.One;\nnamespace Acme.Two;'),
+      file('a/F.cs', 'b/F.cs', 'public static class X\n{\n    public static void AddAcmeWidgets() { }\n}', 'public static class X\n{\n    public static void AddAcmeWidgetsBlazor() { }\n}'),
     ]);
-    expect([...found]).toEqual([['Acme.Widgets.Tabs', 'Acme.Widgets.Blazor.Tabs']]);
+    expect([...found]).toEqual([
+      ['Acme.Widgets.Tabs', 'Acme.Widgets.Blazor.Tabs'],
+      ['AddAcmeWidgets', 'AddAcmeWidgetsBlazor'],
+    ]);
   });
 
   it('reads the blobs `git cat-file --batch` prints, in order, a missing one as empty', () => {
@@ -799,13 +819,16 @@ describe('a pull request that renames paths', () => {
     expect(redCheck.parseBlobBatch(output)).toEqual(['namespace Acme.Widgets;\n', '', 'é\n']);
   });
 
-  it("names the base's titles as the head names them: a file::title by its file's head path, a .NET name by its namespaces, the longest first", () => {
-    const map = { renames, namespaces };
+  it("names the base's titles as the head names them: a file::title by its file's head path, and every title by the head's declared names, the longest first", () => {
+    const map = { renames, names };
     expect(redCheck.toHeadNames('vitest', ['src/Acme.Widgets/js/tabs.test.ts::moves > on arrow', 'src/Acme.Widgets/js/kept.test.ts::stays'], map)).toEqual([
       'src/Acme.Widgets.Blazor/js/tabs.test.ts::moves > on arrow',
       'src/Acme.Widgets/js/kept.test.ts::stays',
     ]);
-    expect(redCheck.toHeadNames('playwright', ['tests/browser/old-tabs.spec.ts::Tabs > moves :: twice'], map)).toEqual(['tests/browser/tabs-keyboard.spec.ts::Tabs > moves :: twice']);
+    expect(redCheck.toHeadNames('playwright', ['tests/browser/old-tabs.spec.ts::Tabs > moves :: twice', 'tests/browser/setup.spec.ts::AddAcmeWidgets serves the page'], map)).toEqual([
+      'tests/browser/tabs-keyboard.spec.ts::Tabs > moves :: twice',
+      'tests/browser/setup.spec.ts::AddAcmeWidgetsBlazor serves the page',
+    ]);
     expect(
       redCheck.toHeadNames(
         'dotnet',
@@ -814,6 +837,9 @@ describe('a pull request that renames paths', () => {
           'Acme.Widgets.Tests.Lints.OwnershipLintTests.Flags_a_row',
           'Acme.Widgets.TestsExtra.Other.Kept',
           'Acme.WidgetsX.Kept',
+          'AddAcmeWidgets registers the generator per scope',
+          'Acme.Widgets.Tests.Setup.SetupTests.AddAcmeWidgets_registers_one_manager',
+          'AddAcmeWidgetsExtra and Acme.Widgets2 are other names',
         ],
         map,
       ),
@@ -822,20 +848,28 @@ describe('a pull request that renames paths', () => {
       'Acme.Widgets.Blazor.Tests.Lints.OwnershipLintTests.Flags_a_row',
       'Acme.Widgets.Blazor.TestsExtra.Other.Kept',
       'Acme.WidgetsX.Kept',
+      'AddAcmeWidgetsBlazor registers the generator per scope',
+      'Acme.Widgets.Blazor.Tests.Setup.SetupTests.AddAcmeWidgetsBlazor_registers_one_manager',
+      'AddAcmeWidgetsExtra and Acme.Widgets2 are other names',
     ]);
-    expect(redCheck.toHeadNames('dotnet', ['Acme.Widgets.Tests.Tabs.T.M'], { renames, namespaces: new Map() })).toEqual(['Acme.Widgets.Tests.Tabs.T.M']);
+    expect(redCheck.toHeadNames('dotnet', ['Acme.Widgets.Tests.Tabs.T.M'], { renames, names: new Map() })).toEqual(['Acme.Widgets.Tests.Tabs.T.M']);
   });
 
   it('adds no title for a rename alone, and still finds a title the renaming pull request adds', () => {
-    const map = { renames, namespaces };
-    const base = ['Acme.Widgets.Tests.Tabs.TabsRootTests.Activates', 'Acme.Widgets.Tests.Tabs.TabsRootTests.Moves'];
-    const head = ['Acme.Widgets.Blazor.Tests.Tabs.TabsRootTests.Activates', 'Acme.Widgets.Blazor.Tests.Tabs.TabsRootTests.Moves'];
+    const map = { renames, names };
+    // PR 511's three AddIodineHeadless titles changed with the method they name, and are the same tests.
+    const base = ['Acme.Widgets.Tests.Tabs.TabsRootTests.Activates', 'Acme.Widgets.Tests.Tabs.TabsRootTests.Moves', 'AddAcmeWidgets registers one manager per scope'];
+    const head = ['Acme.Widgets.Blazor.Tests.Tabs.TabsRootTests.Activates', 'Acme.Widgets.Blazor.Tests.Tabs.TabsRootTests.Moves', 'AddAcmeWidgetsBlazor registers one manager per scope'];
     expect(addedNames(redCheck.toHeadNames('dotnet', base, map), head)).toEqual([]);
     expect(addedNames(redCheck.toHeadNames('dotnet', base, map), [...head, 'Acme.Widgets.Blazor.Tests.Tabs.TabsRootTests.Wraps'])).toEqual([
       'Acme.Widgets.Blazor.Tests.Tabs.TabsRootTests.Wraps',
     ]);
     // Before the change the base's names were compared as they were: every renamed title counted as added.
-    expect(addedNames(base, head)).toHaveLength(2);
+    expect(addedNames(base, head)).toHaveLength(3);
+    // A title that changes otherwise is added, however close.
+    expect(addedNames(redCheck.toHeadNames('dotnet', base, map), [...head.slice(0, 2), 'AddAcmeWidgetsBlazor registers two managers per scope'])).toEqual([
+      'AddAcmeWidgetsBlazor registers two managers per scope',
+    ]);
   });
 
   it('finds the source projects the head moved to a directory the base does not have', () => {
@@ -862,19 +896,23 @@ describe('a pull request that renames paths', () => {
     expect(markdown).toContain('ADR 11 Amendments 2026-12-08');
   });
 
-  it("says in the summary which layers' base titles were renamed to match, from where, and the namespaces' outermost renames", () => {
-    expect([...redCheck.outermostRenames(namespaces)]).toEqual([['Acme.Widgets', 'Acme.Widgets.Blazor']]);
+  it("says in the summary which layers' base titles were renamed to match, from where, and the outermost renames of the declared names", () => {
+    expect([...redCheck.outermostRenames(names)]).toEqual([
+      ['Acme.Widgets', 'Acme.Widgets.Blazor'],
+      ['AddAcmeWidgets', 'AddAcmeWidgetsBlazor'],
+      ['AddAcmeWidgets_registers_one_manager', 'AddAcmeWidgetsBlazor_registers_one_manager'],
+    ]);
     const { ok, markdown } = summarize(
       [
         { layer: 'l1', added: [], coverage: [], exempt: [], renamed: 1204, basePath: 'tests/Acme.Widgets.Tests' },
         { layer: 'l4', added: [], coverage: [], exempt: [], renamed: 0 },
       ],
-      { namespaces },
+      { names },
     );
     expect(ok).toBe(true);
     expect(markdown).toContain('l1: 1204 (listed on the base at `tests/Acme.Widgets.Tests`)');
     expect(markdown).not.toContain('l4: 0');
-    expect(markdown).toContain('`Acme.Widgets` → `Acme.Widgets.Blazor`');
+    expect(markdown).toContain('`Acme.Widgets` → `Acme.Widgets.Blazor`, `AddAcmeWidgets` → `AddAcmeWidgetsBlazor`');
     expect(markdown).toContain('No test was added');
     // Nothing renamed, nothing said.
     expect(summarize([{ layer: 'l1', added: [], coverage: [], exempt: [] }]).markdown).not.toContain('renamed');

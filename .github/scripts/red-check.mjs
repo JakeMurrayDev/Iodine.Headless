@@ -18,9 +18,9 @@
 //
 // A pull request that renames paths (ADR 11 Amendments 2026-12-08) has its base listed where the base has each layer
 // (the directory the layer's renamed files came from), and the base's titles named as the head names them (a renamed
-// test file's path, a renamed namespace) before the two are compared, so a rename alone adds no title. One that moves a
-// source project to a directory the base lacks and also adds tests fails: the base's src/ cannot stand in under the new
-// project, so the move lands on its own.
+// test file's path, a namespace, type or member the renamed files declare under a new name) before the two are compared,
+// so a rename alone adds no title. One that moves a source project to a directory the base lacks and also adds tests
+// fails: the base's src/ cannot stand in under the new project, so the move lands on its own.
 //
 // The first half of the file is pure and unit-tested (red-check.test.mjs); the second half drives the tools.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -336,32 +336,43 @@ export function basePathOf(dir, renames, existsAtBase) {
   return found;
 }
 
+// A C# declaration: a namespace; a type; a member (a method, constructor or property) on a line led by its modifiers.
+// A field, and a member without a modifier, are not read; a match in a comment or a string is read on both sides alike.
+const csharpDeclaration = new RegExp(
+  [
+    String.raw`^[ \t]*namespace[ \t]+([\w.]+)`,
+    String.raw`\b(?:class|struct|interface|enum|record)[ \t]+(?:(?:struct|class)[ \t]+)?([A-Za-z_]\w*)`,
+    String.raw`^[ \t]*(?:(?:public|private|protected|internal|static|async|override|virtual|abstract|sealed|extern|unsafe|new|partial|readonly|required)[ \t]+)+[^=;{(\n]*?\b([A-Za-z_]\w*)[ \t]*(?:<[^>\n]*>)?[ \t]*(?:\(|\{|=>)`,
+  ].join('|'),
+  'gm',
+);
+
 /**
- * The namespaces a file declares, in order: a C# file's `namespace` lines, a Razor file's `@namespace`, a project file's
- * `<RootNamespace>`, or without one its file name (MSBuild's default).
+ * The names a file declares, in order: a C# file's namespaces, types and members; a Razor file's `@namespace`; a
+ * project file's `<RootNamespace>`, or without one its file name (MSBuild's default).
  * @param {string} path @param {string} text
  */
-export function declaredNamespaces(path, text) {
+export function declaredNames(path, text) {
   if (path.endsWith('.csproj')) {
     const root = /<RootNamespace>\s*([\w.]+)\s*<\/RootNamespace>/.exec(text)?.[1];
     return [root ?? (path.split('/').at(-1) ?? '').replace(/\.csproj$/, '')];
   }
-  const pattern = path.endsWith('.razor') ? /^[ \t]*@namespace[ \t]+([\w.]+)/gm : /^[ \t]*namespace[ \t]+([\w.]+)/gm;
-  return [...text.matchAll(pattern)].map((match) => match[1]);
+  if (path.endsWith('.razor')) return [...text.matchAll(/^[ \t]*@namespace[ \t]+([\w.]+)/gm)].map((match) => match[1]);
+  return [...text.matchAll(csharpDeclaration)].map((match) => match[1] ?? match[2] ?? match[3]);
 }
 
 /**
- * The namespaces the head renamed: each renamed file's declarations before and after, paired in order, where they
- * differ. A file whose count of declarations changed pairs none, and a namespace renamed two ways is left out, so the
- * titles in it are listed as added and judged.
+ * The names the head renamed: each renamed file's declarations before and after, paired in order, where they differ. A
+ * file whose count of declarations changed pairs none, and a name renamed two ways is left out, so the titles that carry
+ * it are listed as added and judged.
  * @param {{ from: string, to: string, before: string, after: string }[]} files
  * @returns {Map<string, string>}
  */
-export function namespaceRenames(files) {
+export function declaredRenames(files) {
   const targets = new Map();
   for (const { from, to, before, after } of files) {
-    const old = declaredNamespaces(from, before);
-    const now = declaredNamespaces(to, after);
+    const old = declaredNames(from, before);
+    const now = declaredNames(to, after);
     if (old.length !== now.length) continue;
     old.forEach((name, i) => {
       if (name === now[i]) return;
@@ -374,12 +385,12 @@ export function namespaceRenames(files) {
 
 /**
  * The renames no shorter one implies: `A.B` to `A2.B` is implied by `A` to `A2`. For the summary.
- * @param {Map<string, string>} namespaces
+ * @param {Map<string, string>} names
  */
-export function outermostRenames(namespaces) {
+export function outermostRenames(names) {
   const implied = (from, to) =>
-    [...namespaces].some(([outer, outerTo]) => outer.length < from.length && from.startsWith(`${outer}.`) && to === `${outerTo}${from.slice(outer.length)}`);
-  return new Map([...namespaces].filter(([from, to]) => !implied(from, to)));
+    [...names].some(([outer, outerTo]) => outer.length < from.length && from.startsWith(`${outer}.`) && to === `${outerTo}${from.slice(outer.length)}`);
+  return new Map([...names].filter(([from, to]) => !implied(from, to)));
 }
 
 /**
@@ -409,24 +420,30 @@ export function parseBlobBatch(output) {
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * The base's titles of a layer, named as the head names them: a `file::title` name (L3, L4) takes its file's head path;
- * a .NET display name (L1, L2, generators) takes the head's name of each namespace in it, matched as a whole dotted name,
- * the longest first. A title the rename leaves alone is unchanged.
- * @param {'dotnet'|'vitest'|'playwright'} kind @param {string[]} names
- * @param {{ renames: { from: string, to: string }[], namespaces: Map<string, string> }} map
+ * The base's titles of a layer, named as the head names them. A `file::title` name (L3, L4) takes its file's head path.
+ * Every title (a .NET display name whole, the title after `::`) takes the head's name of each declared name in it,
+ * matched whole, the longest first, in one pass: a dotted name (a namespace) not after a word character or a dot, a plain
+ * name not after a word character, and either not before one. A title the rename leaves alone is unchanged.
+ * @param {'dotnet'|'vitest'|'playwright'} kind @param {string[]} titles
+ * @param {{ renames: { from: string, to: string }[], names: Map<string, string> }} map
  */
-export function toHeadNames(kind, names, { renames, namespaces }) {
-  if (kind === 'dotnet') {
-    if (namespaces.size === 0) return names;
-    const longestFirst = [...namespaces.keys()].sort((a, b) => b.length - a.length).map(escapeRegExp);
-    const pattern = new RegExp(`(?<![\\w.])(?:${longestFirst.join('|')})(?!\\w)`, 'g');
-    return names.map((name) => name.replace(pattern, (from) => namespaces.get(from) ?? from));
-  }
+export function toHeadNames(kind, titles, { renames, names }) {
+  const longestFirst = (keys) => keys.sort((a, b) => b.length - a.length).map(escapeRegExp).join('|');
+  const dotted = [...names.keys()].filter((name) => name.includes('.'));
+  const plain = [...names.keys()].filter((name) => !name.includes('.'));
+  const alternatives = [
+    ...(dotted.length > 0 ? [`(?<![\\w.])(?:${longestFirst(dotted)})(?!\\w)`] : []),
+    ...(plain.length > 0 ? [`(?<!\\w)(?:${longestFirst(plain)})(?!\\w)`] : []),
+  ];
+  const pattern = alternatives.length > 0 ? new RegExp(alternatives.join('|'), 'g') : undefined;
+  const rename = (title) => (pattern ? title.replace(pattern, (from) => names.get(from) ?? from) : title);
+  if (kind === 'dotnet') return titles.map(rename);
   const files = new Map(renames.map(({ from, to }) => [from, to]));
-  return names.map((name) => {
+  return titles.map((name) => {
     const at = name.indexOf('::');
-    const to = at < 0 ? undefined : files.get(name.slice(0, at));
-    return to === undefined ? name : `${to}${name.slice(at)}`;
+    if (at < 0) return name;
+    const file = name.slice(0, at);
+    return `${files.get(file) ?? file}::${rename(name.slice(at + 2))}`;
   });
 }
 
@@ -525,17 +542,17 @@ const tags = (projects) => projects.map((project) => `\`${COVERAGE_TAG}-${projec
  *   coverageVerdict?: ReturnType<typeof judgeCoverage>, disagreeing?: ReturnType<typeof disagreeingModes>,
  *   renamed?: number, basePath?: string }[]} layers `renamed` counts the base's titles named as the head names them,
  *   and `basePath` is where the base has a layer the head renamed (ADR 11 Amendments 2026-12-08)
- * @param {{ namespaces?: Map<string, string> }} [options] the namespaces the head renamed
+ * @param {{ names?: Map<string, string> }} [options] the declared names the head renamed
  */
-export function summarize(layers, { namespaces = new Map() } = {}) {
+export function summarize(layers, { names: renamedNames = new Map() } = {}) {
   const lines = ['### Red check', ''];
   const renamed = layers.filter((layer) => (layer.renamed ?? 0) > 0);
   if (renamed.length > 0) {
-    const outer = [...outermostRenames(namespaces)].map(([from, to]) => `\`${from}\` → \`${to}\``);
+    const outer = [...outermostRenames(renamedNames)].map(([from, to]) => `\`${from}\` → \`${to}\``);
     lines.push(
       `The pull request renames paths, so the base's titles are named as the head names them before the two are compared (ADR 11 Amendments 2026-12-08). Titles so named: ${renamed
         .map(({ layer, renamed: count, basePath }) => `${layer}: ${count}${basePath ? ` (listed on the base at \`${basePath}\`)` : ''}`)
-        .join('; ')}.${outer.length > 0 ? ` Namespaces: ${outer.join(', ')}.` : ''}`,
+        .join('; ')}.${outer.length > 0 ? ` Renamed names: ${outer.join(', ')}.` : ''}`,
       '',
     );
   }
@@ -749,7 +766,7 @@ function readRenamed(baseSha, renames) {
   return renames.map((rename, i) => ({ ...rename, before: blobs[2 * i] ?? '', after: blobs[2 * i + 1] ?? '' }));
 }
 
-function report(markdown) {
+function writeSummary(markdown) {
   if (process.env['GITHUB_STEP_SUMMARY']) appendFileSync(process.env['GITHUB_STEP_SUMMARY'], markdown);
   process.stdout.write(markdown);
 }
@@ -762,10 +779,10 @@ function main() {
   if (!baseSha || !baseDir) throw new Error('usage: red-check.mjs --base-sha <sha> --base-dir <dir> [--layers l1,l2,...]');
   const selected = (options['layers'] ?? Object.keys(layers).join(',')).split(',');
   const changed = execFileSync('git', ['diff', '--name-only', baseSha, 'HEAD'], { encoding: 'utf8' }).split('\n').filter(Boolean);
-  // ADR 11 Amendments 2026-12-08: the renames, with no limit on the inexact search (`-l0`), and the namespaces they carry.
+  // ADR 11 Amendments 2026-12-08: the renames, with no limit on the inexact search (`-l0`), and the names they carry.
   const renames = parseRenames(execFileSync('git', ['diff', '-M', '-l0', '-z', '--name-status', '--diff-filter=R', baseSha, 'HEAD'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }));
   const existsAtBase = (path) => existsSync(join(baseDir, path));
-  const namespaces = namespaceRenames(readRenamed(baseSha, renames.filter(({ to }) => /\.(cs|razor|csproj)$/.test(to))));
+  const names = declaredRenames(readRenamed(baseSha, renames.filter(({ to }) => /\.(cs|razor|csproj)$/.test(to))));
 
   const results = [];
   for (const layer of selected) {
@@ -779,7 +796,7 @@ function main() {
     const headPath = layerPath(config);
     const basePath = headPath === undefined ? undefined : basePathOf(headPath, renames, existsAtBase);
     const listed = listLayer(layer, baseDir, basePath);
-    const baseNames = toHeadNames(config.kind, listed, { renames, namespaces });
+    const baseNames = toHeadNames(config.kind, listed, { renames, names });
     const all = addedNames(baseNames, listLayer(layer, process.cwd()));
     const marked = new Set(listCoverage(layer, process.cwd()));
     results.push({
@@ -798,7 +815,7 @@ function main() {
     // (Amendments 2026-12-08): the added tests cannot be judged, so the move lands on its own.
     const moved = movedSourceProjects(renames, existsAtBase);
     if (moved.length > 0) {
-      report(summarizeMovedSource(moved, results).markdown);
+      writeSummary(summarizeMovedSource(moved, results).markdown);
       process.exit(1);
     }
     // The base branch's src/, the pull request's tests/ and fixtures. The L3 tests and their harnesses sit beside the
@@ -830,8 +847,8 @@ function main() {
     }
   }
 
-  const { markdown, ok } = summarize(results, { namespaces });
-  report(markdown);
+  const { markdown, ok } = summarize(results, { names });
+  writeSummary(markdown);
   process.exit(ok ? 0 : 1);
 }
 

@@ -16,6 +16,12 @@
 // that project's run a coverage run that must pass. A project the title skips is left out. The summary names each title
 // whose render modes disagree, with the mode where it fails and the one where it passes (Amendments 2026-12-05).
 //
+// A pull request that renames paths (ADR 11 Amendments 2026-12-08) has its base listed where the base has each layer
+// (the directory the layer's renamed files came from), and the base's titles named as the head names them (a renamed
+// test file's path, a renamed namespace) before the two are compared, so a rename alone adds no title. One that moves a
+// source project to a directory the base lacks and also adds tests fails: the base's src/ cannot stand in under the new
+// project, so the move lands on its own.
+//
 // The first half of the file is pure and unit-tested (red-check.test.mjs); the second half drives the tools.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
@@ -283,6 +289,183 @@ export function headPathspecsOnBase() {
   return [':(glob)src/Iodine.Headless/js/**/*.test.ts', ':(glob)src/Iodine.Headless/js/test-support/**'];
 }
 
+// ---- renames -----------------------------------------------------------------------------------------------------
+// ADR 11 Amendments 2026-12-08: a pull request that renames paths. Its layers' paths are the head's, so the base's tests
+// are listed where the base has them, and their titles are named as the head names them before the two are compared: a
+// rename alone adds no title.
+
+/**
+ * The renames between the base and the head, from `git diff -M -l0 -z --name-status --diff-filter=R <base> HEAD`: a
+ * status (`R<score>`, or `C<score>` for a copy), the base path and the head path, each ended by NUL.
+ * @param {string} text @returns {{ from: string, to: string }[]}
+ */
+export function parseRenames(text) {
+  const fields = text.split('\0');
+  const renames = [];
+  for (let i = 0; i < fields.length && fields[i] !== ''; ) {
+    const status = fields[i];
+    if (status.startsWith('R')) renames.push({ from: fields[i + 1], to: fields[i + 2] });
+    i += status.startsWith('R') || status.startsWith('C') ? 3 : 2;
+  }
+  return renames;
+}
+
+/**
+ * Where a directory of the head was on the base: itself when the base has it; otherwise the directory most of the files
+ * renamed into it came from, keeping their place under it. A directory the base lacks and no file was renamed into is
+ * new, and stays itself.
+ * @param {string} dir relative to the repository root, without a trailing slash
+ * @param {{ from: string, to: string }[]} renames @param {(path: string) => boolean} existsAtBase
+ */
+export function basePathOf(dir, renames, existsAtBase) {
+  if (existsAtBase(dir)) return dir;
+  const origins = new Map();
+  for (const { from, to } of renames) {
+    if (!to.startsWith(`${dir}/`)) continue;
+    const rest = to.slice(dir.length);
+    if (from.length > rest.length && from.endsWith(rest)) {
+      const origin = from.slice(0, from.length - rest.length);
+      origins.set(origin, (origins.get(origin) ?? 0) + 1);
+    }
+  }
+  let found = dir;
+  let most = 0;
+  for (const [origin, count] of origins) {
+    if (count > most) [found, most] = [origin, count];
+  }
+  return found;
+}
+
+/**
+ * The namespaces a file declares, in order: a C# file's `namespace` lines, a Razor file's `@namespace`, a project file's
+ * `<RootNamespace>`, or without one its file name (MSBuild's default).
+ * @param {string} path @param {string} text
+ */
+export function declaredNamespaces(path, text) {
+  if (path.endsWith('.csproj')) {
+    const root = /<RootNamespace>\s*([\w.]+)\s*<\/RootNamespace>/.exec(text)?.[1];
+    return [root ?? (path.split('/').at(-1) ?? '').replace(/\.csproj$/, '')];
+  }
+  const pattern = path.endsWith('.razor') ? /^[ \t]*@namespace[ \t]+([\w.]+)/gm : /^[ \t]*namespace[ \t]+([\w.]+)/gm;
+  return [...text.matchAll(pattern)].map((match) => match[1]);
+}
+
+/**
+ * The namespaces the head renamed: each renamed file's declarations before and after, paired in order, where they
+ * differ. A file whose count of declarations changed pairs none, and a namespace renamed two ways is left out, so the
+ * titles in it are listed as added and judged.
+ * @param {{ from: string, to: string, before: string, after: string }[]} files
+ * @returns {Map<string, string>}
+ */
+export function namespaceRenames(files) {
+  const targets = new Map();
+  for (const { from, to, before, after } of files) {
+    const old = declaredNamespaces(from, before);
+    const now = declaredNamespaces(to, after);
+    if (old.length !== now.length) continue;
+    old.forEach((name, i) => {
+      if (name === now[i]) return;
+      if (!targets.has(name)) targets.set(name, new Set());
+      targets.get(name).add(now[i]);
+    });
+  }
+  return new Map([...targets].filter(([, to]) => to.size === 1).map(([name, to]) => [name, [...to][0]]));
+}
+
+/**
+ * The renames no shorter one implies: `A.B` to `A2.B` is implied by `A` to `A2`. For the summary.
+ * @param {Map<string, string>} namespaces
+ */
+export function outermostRenames(namespaces) {
+  const implied = (from, to) =>
+    [...namespaces].some(([outer, outerTo]) => outer.length < from.length && from.startsWith(`${outer}.`) && to === `${outerTo}${from.slice(outer.length)}`);
+  return new Map([...namespaces].filter(([from, to]) => !implied(from, to)));
+}
+
+/**
+ * The blobs `git cat-file --batch` prints, in the order they were asked for: `<oid> <type> <size>`, the content and a
+ * newline for each object found, a `<name> missing` line for each not found (read as empty).
+ * @param {Buffer} output @returns {string[]}
+ */
+export function parseBlobBatch(output) {
+  const blobs = [];
+  let at = 0;
+  while (at < output.length) {
+    const end = output.indexOf(10, at);
+    if (end < 0) break;
+    const header = /^\S+ (\S+) (\d+)$/.exec(output.toString('utf8', at, end));
+    at = end + 1;
+    if (!header) {
+      blobs.push('');
+      continue;
+    }
+    const size = Number(header[2]);
+    blobs.push(header[1] === 'blob' ? output.toString('utf8', at, at + size) : '');
+    at += size + 1;
+  }
+  return blobs;
+}
+
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * The base's titles of a layer, named as the head names them: a `file::title` name (L3, L4) takes its file's head path;
+ * a .NET display name (L1, L2, generators) takes the head's name of each namespace in it, matched as a whole dotted name,
+ * the longest first. A title the rename leaves alone is unchanged.
+ * @param {'dotnet'|'vitest'|'playwright'} kind @param {string[]} names
+ * @param {{ renames: { from: string, to: string }[], namespaces: Map<string, string> }} map
+ */
+export function toHeadNames(kind, names, { renames, namespaces }) {
+  if (kind === 'dotnet') {
+    if (namespaces.size === 0) return names;
+    const longestFirst = [...namespaces.keys()].sort((a, b) => b.length - a.length).map(escapeRegExp);
+    const pattern = new RegExp(`(?<![\\w.])(?:${longestFirst.join('|')})(?!\\w)`, 'g');
+    return names.map((name) => name.replace(pattern, (from) => namespaces.get(from) ?? from));
+  }
+  const files = new Map(renames.map(({ from, to }) => [from, to]));
+  return names.map((name) => {
+    const at = name.indexOf('::');
+    const to = at < 0 ? undefined : files.get(name.slice(0, at));
+    return to === undefined ? name : `${to}${name.slice(at)}`;
+  });
+}
+
+/**
+ * The source projects the head moved to a directory the base does not have, `src/<project>`, with where each was. The
+ * base's src/ cannot stand in for the head's there: the head's tests and fixture host name the new project path and its
+ * namespaces, so against the base they fail to build or load for the move alone.
+ * @param {{ from: string, to: string }[]} renames @param {(path: string) => boolean} existsAtBase
+ * @returns {{ from: string, to: string }[]}
+ */
+export function movedSourceProjects(renames, existsAtBase) {
+  const projects = new Set(renames.filter(({ to }) => to.startsWith('src/') && to.split('/').length > 2).map(({ to }) => to.split('/').slice(0, 2).join('/')));
+  return [...projects]
+    .filter((project) => !existsAtBase(project))
+    .map((to) => ({ from: basePathOf(to, renames, existsAtBase), to }))
+    .filter(({ from, to }) => from !== to);
+}
+
+/**
+ * The verdict on a pull request that moves a source project and adds tests: they cannot be judged against the base, so
+ * the check fails and asks for the move to land on its own.
+ * @param {{ from: string, to: string }[]} moved
+ * @param {{ layer: string, added: string[], coverage?: string[] }[]} layers
+ */
+export function summarizeMovedSource(moved, layers) {
+  const lines = [
+    '### Red check',
+    '',
+    `**This pull request moves ${moved.map(({ from, to }) => `\`${from}\` to \`${to}\``).join(', ')} and adds tests. The base branch has no such project, so against its src/ the added tests fail to build or load for the move alone, which proves nothing about them. Land the move in a pull request of its own (a rename adds no test, so the check passes it), then add the tests (ADR 11 Amendments 2026-12-08):**`,
+    '',
+    '| layer | added | coverage |',
+    '|---|---|---|',
+  ];
+  for (const { layer, added, coverage = [] } of layers) {
+    if (added.length + coverage.length > 0) lines.push(`| ${layer} | ${added.length} | ${coverage.length} |`);
+  }
+  return { markdown: lines.join('\n') + '\n', ok: false };
+}
+
 // ---- verdict -----------------------------------------------------------------------------------------------------
 
 /**
@@ -339,10 +522,23 @@ const tags = (projects) => projects.map((project) => `\`${COVERAGE_TAG}-${projec
 
 /**
  * @param {{ layer: string, added: string[], exempt: string[], coverage?: string[], verdict?: ReturnType<typeof judge>,
- *   coverageVerdict?: ReturnType<typeof judgeCoverage>, disagreeing?: ReturnType<typeof disagreeingModes> }[]} layers
+ *   coverageVerdict?: ReturnType<typeof judgeCoverage>, disagreeing?: ReturnType<typeof disagreeingModes>,
+ *   renamed?: number, basePath?: string }[]} layers `renamed` counts the base's titles named as the head names them,
+ *   and `basePath` is where the base has a layer the head renamed (ADR 11 Amendments 2026-12-08)
+ * @param {{ namespaces?: Map<string, string> }} [options] the namespaces the head renamed
  */
-export function summarize(layers) {
+export function summarize(layers, { namespaces = new Map() } = {}) {
   const lines = ['### Red check', ''];
+  const renamed = layers.filter((layer) => (layer.renamed ?? 0) > 0);
+  if (renamed.length > 0) {
+    const outer = [...outermostRenames(namespaces)].map(([from, to]) => `\`${from}\` → \`${to}\``);
+    lines.push(
+      `The pull request renames paths, so the base's titles are named as the head names them before the two are compared (ADR 11 Amendments 2026-12-08). Titles so named: ${renamed
+        .map(({ layer, renamed: count, basePath }) => `${layer}: ${count}${basePath ? ` (listed on the base at \`${basePath}\`)` : ''}`)
+        .join('; ')}.${outer.length > 0 ? ` Namespaces: ${outer.join(', ')}.` : ''}`,
+      '',
+    );
+  }
   if (layers.every((layer) => layer.added.length === 0 && (layer.coverage ?? []).length === 0)) {
     const exempt = layers.reduce((total, layer) => total + layer.exempt.length, 0);
     lines.push(`No test was added, so there is nothing to run against the base branch.${exempt > 0 ? ` (${exempt} lint test(s) are exempt.)` : ''}`);
@@ -439,7 +635,7 @@ const layers = {
   l1: { kind: 'dotnet', project: 'tests/Iodine.Headless.Tests', changedUnder: ['tests/Iodine.Headless.Tests/'] },
   l2: { kind: 'dotnet', project: 'tests/Iodine.Headless.Tests.Components', changedUnder: ['tests/Iodine.Headless.Tests.Components/'] },
   generators: { kind: 'dotnet', project: 'tests/Iodine.Headless.Tests.Generators', changedUnder: ['tests/Iodine.Headless.Tests.Generators/'] },
-  l3: { kind: 'vitest', changedUnder: ['src/Iodine.Headless/js/'], changedSuffix: '.test.ts' },
+  l3: { kind: 'vitest', dir: 'src/Iodine.Headless/js', changedUnder: ['src/Iodine.Headless/js/'], changedSuffix: '.test.ts' },
   l4: { kind: 'playwright', changedUnder: ['tests/browser/'] },
 };
 
@@ -463,15 +659,19 @@ function dotnetBuild(project, cwd) {
   return result.status === 0;
 }
 
-function listLayer(layer, cwd) {
+/** The layer's .NET project or vitest directory, as the head names it. */
+const layerPath = (config) => config.project ?? config.dir;
+
+/** @param {string} [path] the layer's project or directory at `cwd`: the head's, or where the base has it */
+function listLayer(layer, cwd, path = layerPath(layers[layer])) {
   const config = layers[layer];
   if (config.kind === 'dotnet') {
-    if (!dotnetBuild(config.project, cwd)) throw new Error(`${config.project} does not build at ${cwd}`);
-    return parseDotnetList(run('dotnet', ['test', '--project', config.project, '-c', 'Release', '--no-build', '--list-tests', 'json'], { cwd }).stdout);
+    if (!dotnetBuild(path, cwd)) throw new Error(`${path} does not build at ${cwd}`);
+    return parseDotnetList(run('dotnet', ['test', '--project', path, '-c', 'Release', '--no-build', '--list-tests', 'json'], { cwd }).stdout);
   }
   if (config.kind === 'vitest') {
     const report = join(cwd, 'red-check-list.json');
-    run('npx', ['vitest', 'run', 'src/Iodine.Headless/js', '--reporter=json', `--outputFile=${report}`], { cwd, allowFailure: true });
+    run('npx', ['vitest', 'run', path, '--reporter=json', `--outputFile=${report}`], { cwd, allowFailure: true });
     const names = existsSync(report) ? parseVitestList(readFileSync(report, 'utf8'), cwd) : [];
     rmSync(report, { force: true });
     return names;
@@ -489,7 +689,7 @@ function listCoverage(layer, cwd) {
   }
   if (config.kind === 'vitest') {
     const report = join(cwd, 'red-check-coverage.json');
-    run('npx', ['vitest', 'run', 'src/Iodine.Headless/js', '--reporter=json', `--outputFile=${report}`], { cwd, allowFailure: true });
+    run('npx', ['vitest', 'run', config.dir, '--reporter=json', `--outputFile=${report}`], { cwd, allowFailure: true });
     const keys = existsSync(report) ? vitestCoverage(readFileSync(report, 'utf8'), cwd) : [];
     rmSync(report, { force: true });
     return keys;
@@ -520,7 +720,7 @@ function runLayer(layer, added, resultsDir) {
   }
   if (config.kind === 'vitest') {
     const report = join(resultsDir, `${layer}.json`);
-    run('npx', ['vitest', 'run', 'src/Iodine.Headless/js', '--reporter=json', `--outputFile=${report}`], { allowFailure: true });
+    run('npx', ['vitest', 'run', config.dir, '--reporter=json', `--outputFile=${report}`], { allowFailure: true });
     if (!existsSync(report)) return { buildFailed: false, outcomes: new Map(), failedFiles: [] };
     const text = readFileSync(report, 'utf8');
     return { buildFailed: false, outcomes: vitestOutcomes(text, cwd), failedFiles: vitestFailedFiles(text, cwd) };
@@ -539,6 +739,21 @@ function runLayer(layer, added, resultsDir) {
   return { buildFailed: false, outcomes: new Map(), projectResults: existsSync(report) ? playwrightProjectOutcomes(readFileSync(report, 'utf8')) : new Map() };
 }
 
+/** Each renamed file's text on the base and on the head, read in one `git cat-file --batch`. */
+function readRenamed(baseSha, renames) {
+  if (renames.length === 0) return [];
+  const input = `${renames.flatMap(({ from, to }) => [`${baseSha}:${from}`, `HEAD:${to}`]).join('\n')}\n`;
+  const result = spawnSync('git', ['cat-file', '--batch'], { input, maxBuffer: 1024 * 1024 * 1024 });
+  if (result.status !== 0) throw new Error(`git cat-file --batch failed (${result.status}): ${result.stderr}`);
+  const blobs = parseBlobBatch(result.stdout);
+  return renames.map((rename, i) => ({ ...rename, before: blobs[2 * i] ?? '', after: blobs[2 * i + 1] ?? '' }));
+}
+
+function report(markdown) {
+  if (process.env['GITHUB_STEP_SUMMARY']) appendFileSync(process.env['GITHUB_STEP_SUMMARY'], markdown);
+  process.stdout.write(markdown);
+}
+
 function main() {
   const options = {};
   for (let i = 2; i < process.argv.length; i += 2) options[process.argv[i].replace(/^--/, '')] = process.argv[i + 1];
@@ -547,6 +762,10 @@ function main() {
   if (!baseSha || !baseDir) throw new Error('usage: red-check.mjs --base-sha <sha> --base-dir <dir> [--layers l1,l2,...]');
   const selected = (options['layers'] ?? Object.keys(layers).join(',')).split(',');
   const changed = execFileSync('git', ['diff', '--name-only', baseSha, 'HEAD'], { encoding: 'utf8' }).split('\n').filter(Boolean);
+  // ADR 11 Amendments 2026-12-08: the renames, with no limit on the inexact search (`-l0`), and the namespaces they carry.
+  const renames = parseRenames(execFileSync('git', ['diff', '-M', '-l0', '-z', '--name-status', '--diff-filter=R', baseSha, 'HEAD'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }));
+  const existsAtBase = (path) => existsSync(join(baseDir, path));
+  const namespaces = namespaceRenames(readRenamed(baseSha, renames.filter(({ to }) => /\.(cs|razor|csproj)$/.test(to))));
 
   const results = [];
   for (const layer of selected) {
@@ -556,10 +775,17 @@ function main() {
       results.push({ layer, added: [], coverage: [], exempt: [] });
       continue;
     }
-    const all = addedNames(listLayer(layer, baseDir), listLayer(layer, process.cwd()));
+    // The base's tests are listed where the base has them and named as the head names them (Amendments 2026-12-08).
+    const headPath = layerPath(config);
+    const basePath = headPath === undefined ? undefined : basePathOf(headPath, renames, existsAtBase);
+    const listed = listLayer(layer, baseDir, basePath);
+    const baseNames = toHeadNames(config.kind, listed, { renames, namespaces });
+    const all = addedNames(baseNames, listLayer(layer, process.cwd()));
     const marked = new Set(listCoverage(layer, process.cwd()));
     results.push({
       layer,
+      renamed: baseNames.filter((name, i) => name !== listed[i]).length,
+      ...(basePath !== headPath ? { basePath } : {}),
       added: all.filter((name) => !isExempt(layer, name) && !marked.has(name)),
       coverage: all.filter((name) => !isExempt(layer, name) && marked.has(name)),
       exempt: all.filter((name) => isExempt(layer, name)),
@@ -568,6 +794,13 @@ function main() {
   }
 
   if (results.some((result) => result.added.length > 0 || result.coverage.length > 0)) {
+    // A source project the head moved has no counterpart on the base for the head's tests to build against
+    // (Amendments 2026-12-08): the added tests cannot be judged, so the move lands on its own.
+    const moved = movedSourceProjects(renames, existsAtBase);
+    if (moved.length > 0) {
+      report(summarizeMovedSource(moved, results).markdown);
+      process.exit(1);
+    }
     // The base branch's src/, the pull request's tests/ and fixtures. The L3 tests and their harnesses sit beside the
     // modules under src/, so the pull request's *.test.ts files and js/test-support/ are put back after the swap.
     rmSync('src', { recursive: true, force: true });
@@ -597,9 +830,8 @@ function main() {
     }
   }
 
-  const { markdown, ok } = summarize(results);
-  if (process.env['GITHUB_STEP_SUMMARY']) appendFileSync(process.env['GITHUB_STEP_SUMMARY'], markdown);
-  process.stdout.write(markdown);
+  const { markdown, ok } = summarize(results, { namespaces });
+  report(markdown);
   process.exit(ok ? 0 : 1);
 }
 

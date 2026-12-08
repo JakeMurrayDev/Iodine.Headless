@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/avatar/page.mdx` |
 | Prefix | `AVA` |
 | Status | implemented |
-| Revised | 2026-12-03 |
+| Revised | 2026-12-08 |
 | Builds on | none |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [transitions-and-mounting](../architecture/transitions-and-mounting.md), [shared-utilities](../architecture/shared-utilities.md) |
@@ -310,7 +310,7 @@ derive():
   Source: `avatar/image/AvatarImage.tsx:102-108`. Test: [L2] `AvatarImage.test.tsx` "marks the not-loaded states with data attributes", "keeps the image hidden from assistive technology after an error", "resets the status when the source changes to an unloaded one", "does not apply the not-loaded state attributes without keepMounted".
 - **AVA-DOM-06** — MUST. `sizes`, `srcset` and `src` MUST be applied to the `<img>` after every other attribute, in the order `sizes`, `srcset`, `src` (so attributes that configure the request, such as `loading`, `crossorigin`, `referrerpolicy`, `sizes`, `srcset`, are in place before the browser starts fetching on `src`). When one of the three is not given, it MUST be absent from the attribute set entirely (not present with an empty/undefined value), so a substitute callback's own value is not overwritten.
   Source: `avatar/image/AvatarImage.tsx:38-43,155-165,170`. Test: [L2] `AvatarImage.test.tsx` "applies the source props after the ones configuring the request", "does not override source props in a render callback".
-  Port note (2026-10-21, M1 track 7, issue 64): the pipeline places part attributes before the consumer's (`src/Iodine.Headless/Rendering/CONTEXT.md`), so `AvatarImage` hands the pipeline the consumer's attributes with `sizes`, `srcset` and `src` appended, each only when its parameter is not `null`.
+  Port note (2026-10-21, M1 track 7, issue 64): the pipeline places part attributes before the consumer's (`src/Iodine.Headless.Blazor/Rendering/CONTEXT.md`), so `AvatarImage` hands the pipeline the consumer's attributes with `sizes`, `srcset` and `src` appended, each only when its parameter is not `null`.
 - **AVA-DOM-07** — MUST. When rendering the default `<img>` element and the consumer supplies no `alt`, the element MUST carry `alt=""` (RND-STR-06).
   Source: `internals/useRenderElement.tsx:229-231`. Test: none.
 
@@ -595,3 +595,5 @@ Non-normative.
 10. **Resolution of items 1–7 (2026-10-21, M1 track 7).** Items 1, 2, 3 and 7 are implemented as stated and tested: the Image never reports `'idle'` (L2 "fires for cached image errors without emitting idle", "resets the status when the src prop changes"); a preload `src` change plays the exit and the Fallback returns (L2 "does not apply the not-loaded state attributes without keepMounted", L4 "applies data-ending-style before unmount"); a preload image, cached or not, enters through `'starting'` (L4 "triggers enter animation via data-starting-style when mounting"). Item 4 is replicated as Base UI has it. Item 5: AVA-EDGE-04 and AVA-EDGE-05 have port tests (L2 "takes the latest report of several images and resets the root when one is removed", "shows a fallback with a negative delay right after its first render"; L1 `AvatarFallbackDelayTests`), as do AVA-STR-03, AVA-DOM-05, AVA-DOM-07, AVA-EDGE-01 and AVA-EDGE-07 (L2, the port's titles), whose `Test:` lines stay `none` because Base UI has no test to cite. Item 6 is informational: the port exports `ImageLoadingStatus` (ADR 08 §3 note of 2026-10-21) and `AvatarImageDataAttributes`.
 
 **Identity rename (2026-11-23, [ADR 17](../decisions/17-product-name-and-package-identity.md)).** Every `Blazix.Primitives` in this document now reads `Iodine.Headless`, the `Blazix: ` message prefix reads `Iodine: `, every other `Blazix`, `blazix` or `BLZX` name reads its `Iodine`, `iodine` or `IOD` form, and links point to `JakeMurrayDev/Iodine.Headless`. No requirement's meaning, level or test changed.
+
+**Identity rename (2026-12-08, [ADR 17](../decisions/17-product-name-and-package-identity.md) Amendments 2026-12-06).** Every `Iodine.Headless` in this document now reads `Iodine.Headless.Blazor`, every `IodineHeadless` name (`AddIodineHeadless`) reads its `IodineHeadlessBlazor` form, and links point to `JakeMurrayDev/Iodine.Headless.Blazor`; the 2026-11-23 note above keeps its text. No requirement's meaning, level or test changed.

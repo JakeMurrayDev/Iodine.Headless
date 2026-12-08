@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/progress/page.mdx` |
 | Prefix | `PRG` |
 | Status | implemented |
-| Revised | 2026-12-02 |
+| Revised | 2026-12-08 |
 | Builds on | none |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [field-and-form-infrastructure](../architecture/field-and-form-infrastructure.md) (label-id publication only), [shared-utilities](../architecture/shared-utilities.md) |
@@ -538,6 +538,8 @@ Non-normative.
     - **Label and `Enabled` (PRG-STA-05).** A `ProgressLabel` with `Enabled="false"` renders no element and publishes no id; a root whose consumer supplies its own `aria-labelledby` ignores the published id (PRG-ARIA-06).
     - **Sharing (PRG-STA-04; ADR 16 rule 9).** All five parts read one computation in an internal fixed-cascade context; a change reaches them through the context's listeners (status for the label and the track, status or style for the indicator, status or text for the value), never through the cascade.
     - **Indicator style (PRG-DOM-04, §14).** The indicator adds a `style` only while determinate; on the transition to indeterminate the attribute's built-in declarations disappear with the part's attribute and the consumer's remain.
-    - **Helpers and tests.** Percentage, clamp, number serialization, the `visuallyHidden` declarations, the formatting and the label-id slot are Meter's, in `src/Iodine.Headless/Utilities/`; PRG-ALG-01 and PRG-ALG-02 are tested at L1 on the context's derivation over them, the rest at L2 (bUnit) with the browser clauses of PRG-DOM-03 and PRG-DOM-04 at L4 on both render modes; the steady-state render of the root is an allocation budget (ADR 16 rule 7).
+    - **Helpers and tests.** Percentage, clamp, number serialization, the `visuallyHidden` declarations, the formatting and the label-id slot are Meter's, in `src/Iodine.Headless.Blazor/Utilities/`; PRG-ALG-01 and PRG-ALG-02 are tested at L1 on the context's derivation over them, the rest at L2 (bUnit) with the browser clauses of PRG-DOM-03 and PRG-DOM-04 at L4 on both render modes; the steady-state render of the root is an allocation budget (ADR 16 rule 7).
 
 **Identity rename (2026-11-23, [ADR 17](../decisions/17-product-name-and-package-identity.md)).** Every `Blazix.Primitives` in this document now reads `Iodine.Headless`, the `Blazix: ` message prefix reads `Iodine: `, every other `Blazix`, `blazix` or `BLZX` name reads its `Iodine`, `iodine` or `IOD` form, and links point to `JakeMurrayDev/Iodine.Headless`. No requirement's meaning, level or test changed.
+
+**Identity rename (2026-12-08, [ADR 17](../decisions/17-product-name-and-package-identity.md) Amendments 2026-12-06).** Every `Iodine.Headless` in this document now reads `Iodine.Headless.Blazor`, every `IodineHeadless` name (`AddIodineHeadless`) reads its `IodineHeadlessBlazor` form, and links point to `JakeMurrayDev/Iodine.Headless.Blazor`; the 2026-11-23 note above keeps its text. No requirement's meaning, level or test changed.

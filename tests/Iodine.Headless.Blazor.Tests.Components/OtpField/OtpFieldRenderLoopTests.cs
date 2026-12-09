@@ -8,7 +8,9 @@ namespace Iodine.Headless.Blazor.Tests.Components;
 // static export. Each render of the root ran the slots' fragment again, which made a new delegate, so each slot's parameters
 // changed; a slot that had a decided handler refreshed the root from OnParametersSet whether or not its decision points
 // changed, and the root rendered the slots again, without end. The fragment here switches to one cached delegate per slot
-// after a bound, so a regression fails the count instead of hanging the suite; the render also runs under a timeout.
+// after a bound, so a regression fails the count instead of hanging the suite; the render also runs under a timeout. The
+// cases are the four handlers that run at a decision point. A class computed per render, oninput, onpaste and onclick never
+// looped, so they prove nothing about the fix and are left out (ADR 11 §3, the red check).
 /// <summary>A one-time code field whose slots get a new consumer delegate on every render renders a finite number of times.</summary>
 public sealed class OtpFieldRenderLoopTests : IDisposable
 {
@@ -25,11 +27,7 @@ public sealed class OtpFieldRenderLoopTests : IDisposable
     [InlineData("onblur")]
     [InlineData("onkeydown")]
     [InlineData("onmousedown")]
-    [InlineData("oninput")]
-    [InlineData("onpaste")]
-    [InlineData("onclick")]
-    [InlineData(null)]
-    public async Task Slots_with_a_new_handler_each_render_render_a_finite_number_of_times(string? eventName)
+    public async Task Slots_with_a_new_handler_each_render_render_a_finite_number_of_times(string eventName)
     {
         int runs = 0;
         int focused = -1;
@@ -43,10 +41,7 @@ public sealed class OtpFieldRenderLoopTests : IDisposable
                 builder.OpenComponent<OtpFieldInput>(0);
                 builder.SetKey(index);
                 builder.AddAttribute(1, "class", $"slot slot-{index} {(focused == index ? "focused" : "idle")}");
-                if (eventName is not null)
-                {
-                    builder.AddAttribute(2, eventName, EventCallback.Factory.Create(this, runs < Bound ? () => focused = index : cached[index]));
-                }
+                builder.AddAttribute(2, eventName, EventCallback.Factory.Create(this, runs < Bound ? () => focused = index : cached[index]));
 
                 builder.CloseComponent();
             }

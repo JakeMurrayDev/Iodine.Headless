@@ -1,4 +1,4 @@
-/* A gradient-edged trigger that lifts on hover, and a frosted popup that springs out of it and blurs away. */
+/* A trigger edged in graphite and violet that lifts on hover, and a frosted popup that springs out of it and blurs away. */
 
 .Popover-Button {
   box-sizing: border-box;
@@ -14,14 +14,14 @@
   corner-shape: squircle;
   background:
     linear-gradient(#fff, #fff) padding-box,
-    linear-gradient(120deg, #57338a, #8b5cc9 55%, #d67fd6) border-box;
+    linear-gradient(120deg, #282231, #4d4363 60%, #7d6f98) border-box;
   font-family: inherit;
   font-size: 0.875rem;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
   color: #1c1623;
-  box-shadow: 0 2px 6px -2px rgb(87 51 138 / 25%);
+  box-shadow: 0 2px 6px -2px rgb(24 20 29 / 18%);
   cursor: pointer;
   -webkit-user-select: none;
   user-select: none;
@@ -32,7 +32,7 @@
   [data-theme='dark'] & {
     background:
       linear-gradient(#201a29, #201a29) padding-box,
-      linear-gradient(120deg, #6b3fa6, #a77bdc 55%, #e39be3) border-box;
+      linear-gradient(120deg, #4d4363, #7d6f98 60%, #9b8fb3) border-box;
     color: #e6e3ea;
     box-shadow: 0 2px 8px -2px rgb(0 0 0 / 50%);
   }
@@ -40,7 +40,7 @@
   @media (hover: hover) {
     &:hover:not([data-disabled], :disabled) {
       transform: translateY(-1px);
-      box-shadow: 0 8px 20px -8px rgb(139 92 201 / 65%);
+      box-shadow: 0 8px 20px -8px rgb(24 20 29 / 30%);
     }
   }
 
@@ -50,8 +50,8 @@
 
   &[data-popup-open] {
     box-shadow:
-      0 0 0 4px rgb(139 92 201 / 18%),
-      0 8px 20px -8px rgb(139 92 201 / 65%);
+      0 0 0 4px rgb(77 67 99 / 14%),
+      0 8px 20px -8px rgb(24 20 29 / 30%);
   }
 
   &[data-disabled],
@@ -61,7 +61,7 @@
   }
 
   &:focus-visible {
-    outline: 2px solid #a77bdc;
+    outline: 2px solid #7d6f98;
     outline-offset: 3px;
   }
 }
@@ -74,16 +74,16 @@
   gap: 0.25rem;
   padding: 1rem 1.125rem;
   outline: none;
-  border: 1px solid rgb(139 92 201 / 28%);
+  border: 1px solid rgb(77 67 99 / 22%);
   border-radius: 1rem;
   corner-shape: squircle;
   background:
-    radial-gradient(120% 80% at 0% 0%, rgb(167 123 220 / 14%), transparent 60%),
+    radial-gradient(120% 80% at 0% 0%, rgb(125 111 152 / 7%), transparent 60%),
     rgb(255 255 255 / 88%);
   backdrop-filter: blur(14px) saturate(1.5);
   color: #1c1623;
   box-shadow:
-    0 16px 36px -14px rgb(63 37 102 / 45%),
+    0 16px 36px -14px rgb(24 20 29 / 35%),
     inset 0 1px 0 rgb(255 255 255 / 70%);
   transform-origin: var(--transform-origin);
   transition:
@@ -95,9 +95,9 @@
   max-width: 500px;
 
   [data-theme='dark'] & {
-    border-color: rgb(167 123 220 / 30%);
+    border-color: rgb(155 143 179 / 22%);
     background:
-      radial-gradient(120% 80% at 0% 0%, rgb(167 123 220 / 16%), transparent 60%),
+      radial-gradient(120% 80% at 0% 0%, rgb(155 143 179 / 7%), transparent 60%),
       rgb(32 26 41 / 88%);
     color: #e6e3ea;
     box-shadow:
@@ -157,31 +157,27 @@
     width: calc(7px * sqrt(2));
     height: calc(7px * sqrt(2));
     border-radius: 2px;
-    background-color: #f8f5fc;
-    border: 1px solid rgb(139 92 201 / 28%);
+    background-color: #f9f8fb;
+    border: 1px solid rgb(77 67 99 / 22%);
     transform: translate(-50%, 50%) rotate(45deg);
   }
 
   /* Nesting cannot reach into ::before (& never stands for a pseudo-element), so the dark rule sits on the arrow. */
   [data-theme='dark'] &::before {
-    background-color: #262030;
-    border-color: rgb(167 123 220 / 30%);
+    background-color: #241e2c;
+    border-color: rgb(155 143 179 / 22%);
   }
 }
 
 .Popover-Title {
-  width: fit-content;
   margin: 0;
-  background: linear-gradient(120deg, #57338a, #c05ac2);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
   font-size: 0.9375rem;
   line-height: 1.25rem;
-  font-weight: 650;
+  font-weight: 600;
+  color: #1c1623;
 
   [data-theme='dark'] & {
-    background-image: linear-gradient(120deg, #c9a3f2, #e9a8e9);
+    color: #f2f0f5;
   }
 }
 

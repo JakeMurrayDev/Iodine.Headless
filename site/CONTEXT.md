@@ -35,8 +35,8 @@ The documentation website: a Blazor Web App whose pages are static HTML and whos
 
 ## Human check
 
-- No page can pass for base-ui.com: Iodine's palette, vapour gradient, squircle logo and fonts, and the credit to Base UI in the footer. A demo shows what Base UI's shows in Iodine's look (the `iodine`, `orchid` and `ink` scales, squircle corners, spring easing), never Base UI's black-and-white styling.
-- Motion stays calm and stops entirely with reduced motion turned on in the system settings.
+- No page can pass for base-ui.com: Iodine's palette, crystal gradient, squircle logo and fonts, and the credit to Base UI in the footer. A demo shows what Base UI's shows in Iodine's look (the muted `iodine` and `ink` scales, squircle corners, spring easing), never Base UI's black-and-white styling.
+- Colour stays muted: no saturated violet or pink, no gradient-filled text, no coloured glows; a gradient belongs on a small surface. Motion stays calm and stops entirely with reduced motion turned on in the system settings.
 - A translated page says what the port does, not what React does: parameter names, `@bind-`, `RenderFragment` slots, and the Server relaxations where they apply.
 - Every demo works in both flavours and both themes, and its popups are styled (a stylesheet that does not reach a portaled popup is the usual fault).
 - Nothing under `src/` references this folder, and `samples/` is not used by it.

@@ -1,7 +1,7 @@
 /*
  * The Tailwind input of the documentation site's demos (ADR 18, Amendments 2026-12-09). The demos follow Base UI's in
- * what they show, in Iodine's own look: the iodine scale (purplish-black to violet), orchid for the far end of the vapour
- * gradient, ink for the tinted greys, and a spring easing, on top of Tailwind's defaults with the preflight on. `dark:`
+ * what they show, in Iodine's own look: the iodine scale (the graphite and muted violet of iodine crystal), ink for the tinted
+ * greys, and a spring easing, on top of Tailwind's defaults with the preflight on. `dark:`
  * follows the site's theme attribute, so the theme toggle switches the demos too. Only the Tailwind demos are scanned.
  */
 
@@ -32,21 +32,17 @@
   --color-neutral-900: oklch(20.5% 0 0deg);
   --color-neutral-950: oklch(14.5% 0 0deg);
 
-  --color-iodine-50: #f6f2fb;
-  --color-iodine-100: #ece3f7;
-  --color-iodine-200: #d9c7ef;
-  --color-iodine-300: #c9a3f2;
-  --color-iodine-400: #a77bdc;
-  --color-iodine-500: #8b5cc9;
-  --color-iodine-600: #7043ad;
-  --color-iodine-700: #57338a;
-  --color-iodine-800: #3f2566;
-  --color-iodine-900: #2a1a44;
-  --color-iodine-950: #16121c;
-
-  --color-orchid-300: #e9a8e9;
-  --color-orchid-400: #d67fd6;
-  --color-orchid-500: #c05ac2;
+  --color-iodine-50: #f5f3f8;
+  --color-iodine-100: #ebe7f1;
+  --color-iodine-200: #d6cfe1;
+  --color-iodine-300: #b9afca;
+  --color-iodine-400: #9b8fb3;
+  --color-iodine-500: #7d6f98;
+  --color-iodine-600: #63577d;
+  --color-iodine-700: #4d4363;
+  --color-iodine-800: #3a3249;
+  --color-iodine-900: #282231;
+  --color-iodine-950: #18141d;
 
   --color-ink-50: #faf9fb;
   --color-ink-100: #f2f0f5;

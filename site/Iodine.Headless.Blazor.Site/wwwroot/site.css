@@ -47,23 +47,22 @@
   --iod-border: #dcd7e2;
   --iod-text: #1c1623;
   --iod-muted: #6b6377;
-  --iod-accent: #4b2a6e;
+  --iod-accent: #4d4363;
   --iod-accent-contrast: #faf9fb;
   --iod-code-bg: #f2f0f5;
   --iod-tok-comment: #7d7589;
   --iod-tok-string: #2f6b3a;
-  --iod-tok-keyword: #6a2fa0;
-  --iod-tok-tag: #4b2a6e;
+  --iod-tok-keyword: #5a4a78;
+  --iod-tok-tag: #4d4363;
   --iod-tok-attr: #8a4b12;
   --iod-tok-type: #1f5f8b;
   --iod-tok-number: #a2361f;
-  --iod-vapour-1: #4b2a6e;
-  --iod-vapour-2: #8b5cc9;
-  --iod-vapour-3: #c05ac2;
-  --iod-gradient: linear-gradient(120deg, var(--iod-vapour-1), var(--iod-vapour-2) 55%, var(--iod-vapour-3));
-  --iod-gradient-text: linear-gradient(100deg, var(--iod-text) 35%, var(--iod-vapour-2) 75%, var(--iod-vapour-3));
-  --iod-glow: color-mix(in oklab, var(--iod-vapour-2) 32%, transparent);
-  --iod-haze: color-mix(in oklab, var(--iod-vapour-2) 9%, transparent);
+  --iod-vapour-1: #282231;
+  --iod-vapour-2: #4d4363;
+  --iod-vapour-3: #7d6f98;
+  --iod-gradient: linear-gradient(120deg, var(--iod-vapour-1), var(--iod-vapour-2) 60%, var(--iod-vapour-3));
+  --iod-glow: rgb(24 20 29 / 22%);
+  --iod-haze: color-mix(in oklab, var(--iod-vapour-2) 6%, transparent);
   --iod-radius-s: 0.5rem;
   --iod-radius-m: 0.875rem;
   --iod-radius-l: 1.25rem;
@@ -81,21 +80,21 @@
   --iod-border: #362d42;
   --iod-text: #e6e3ea;
   --iod-muted: #9a93a5;
-  --iod-accent: #a77bdc;
+  --iod-accent: #ada3c2;
   --iod-accent-contrast: #16121c;
   --iod-code-bg: #1c1724;
   --iod-tok-comment: #857d91;
   --iod-tok-string: #9ccf9f;
-  --iod-tok-keyword: #c9a3f2;
-  --iod-tok-tag: #b58ee6;
+  --iod-tok-keyword: #b3a8c9;
+  --iod-tok-tag: #a59ab9;
   --iod-tok-attr: #e6b98a;
   --iod-tok-type: #8ec3ea;
   --iod-tok-number: #f0a08a;
-  --iod-vapour-1: #6b3fa6;
-  --iod-vapour-2: #a77bdc;
-  --iod-vapour-3: #e39be3;
-  --iod-glow: color-mix(in oklab, var(--iod-vapour-2) 28%, transparent);
-  --iod-haze: color-mix(in oklab, var(--iod-vapour-2) 12%, transparent);
+  --iod-vapour-1: #3a3249;
+  --iod-vapour-2: #63577d;
+  --iod-vapour-3: #9b8fb3;
+  --iod-glow: rgb(0 0 0 / 45%);
+  --iod-haze: color-mix(in oklab, var(--iod-vapour-3) 8%, transparent);
   color-scheme: dark;
 }
 
@@ -115,8 +114,8 @@ body::before {
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(40% 60% at 20% 30%, color-mix(in oklab, var(--iod-vapour-2) 22%, transparent), transparent 70%),
-    radial-gradient(35% 50% at 80% 20%, color-mix(in oklab, var(--iod-vapour-3) 16%, transparent), transparent 70%);
+    radial-gradient(40% 60% at 20% 30%, color-mix(in oklab, var(--iod-vapour-2) 10%, transparent), transparent 70%),
+    radial-gradient(35% 50% at 80% 20%, color-mix(in oklab, var(--iod-vapour-3) 7%, transparent), transparent 70%);
   filter: blur(40px);
   animation: iod-drift 24s ease-in-out infinite alternate;
 }
@@ -534,13 +533,7 @@ a:hover {
 }
 
 .doc h1 {
-  width: fit-content;
   margin: 0 0 0.5rem;
-  padding-bottom: 0.05em;
-  background: var(--iod-gradient-text);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
   font-size: 2.5rem;
   font-weight: 680;
   letter-spacing: -0.03em;
@@ -557,7 +550,7 @@ a:hover {
   margin: 3rem 0 0.75rem;
   padding-top: 1.5rem;
   border-top: 1px solid;
-  border-image: linear-gradient(90deg, var(--iod-vapour-2), var(--iod-border) 40%, transparent) 1;
+  border-image: linear-gradient(90deg, var(--iod-vapour-3), var(--iod-border) 30%, transparent) 1;
   font-size: 1.5rem;
   font-weight: 600;
   letter-spacing: -0.015em;
@@ -798,7 +791,7 @@ a:hover {
   border-radius: var(--iod-radius-m);
   background:
     radial-gradient(60% 80% at 15% 0%, var(--iod-haze), transparent 70%),
-    radial-gradient(50% 70% at 100% 100%, color-mix(in oklab, var(--iod-vapour-3) 8%, transparent), transparent 70%),
+    radial-gradient(50% 70% at 100% 100%, color-mix(in oklab, var(--iod-vapour-3) 5%, transparent), transparent 70%),
     radial-gradient(circle at 1px 1px, color-mix(in oklab, var(--iod-muted) 28%, transparent) 1px, transparent 0) 0 0 / 1.25rem 1.25rem,
     var(--iod-surface);
   color: var(--iod-text);

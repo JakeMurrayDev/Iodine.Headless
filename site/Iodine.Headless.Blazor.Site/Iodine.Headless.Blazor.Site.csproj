@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!--
+    The documentation site's host (ADR 18): static server-rendered pages from site/content, the demos of the Client
+    project as WebAssembly islands, and the static export that GitHub Pages serves (the export option). Never packed.
+  -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Iodine.Headless.Blazor.Site.Client\Iodine.Headless.Blazor.Site.Client.csproj" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" />
+    <PackageReference Include="Markdig" />
+  </ItemGroup>
+
+  <!--
+    Everything the pages are made of travels inside the assembly, so a published host exports the same site from any
+    folder: the Markdown and navigation (site/content), the translation guide the package also ships, the demos'
+    sources shown under each demo, and the library's XML documentation for the API tables.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\content\**\*.md;..\content\navigation.json" LogicalName="content/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\docs\guides\base-ui-to-iodine.md" LogicalName="guides/base-ui-to-iodine.md" />
+    <EmbeddedResource Include="..\Iodine.Headless.Blazor.Site.Client\Demos\**\*.razor;..\Iodine.Headless.Blazor.Site.Client\Demos\**\*.css" LogicalName="demos/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <Target Name="SiteEmbedLibraryDocs" BeforeTargets="PrepareForBuild">
+    <ItemGroup>
+      <EmbeddedResource Include="..\..\src\Iodine.Headless.Blazor\bin\$(Configuration)\net11.0\Iodine.Headless.Blazor.xml" LogicalName="api/Iodine.Headless.Blazor.xml" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The fonts: Geist and Geist Mono (SIL OFL 1.1, @fontsource-variable 5.3.1 in the root package.json), self-hosted. -->
+  <PropertyGroup>
+    <SiteFontRoot>$(MSBuildProjectDirectory)/../../node_modules/@fontsource-variable</SiteFontRoot>
+  </PropertyGroup>
+  <Target Name="SiteCopyFonts" BeforeTargets="ResolveProjectStaticWebAssets" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Condition="!Exists('$(SiteFontRoot)/geist')" Text="The Geist fonts are missing at '$(SiteFontRoot)'. Run `npm ci` at the repository root." />
+    <ItemGroup>
+      <_SiteFont Include="$(SiteFontRoot)/geist/files/geist-latin-wght-normal.woff2;$(SiteFontRoot)/geist/files/geist-latin-ext-wght-normal.woff2;$(SiteFontRoot)/geist-mono/files/geist-mono-latin-wght-normal.woff2;$(SiteFontRoot)/geist-mono/files/geist-mono-latin-ext-wght-normal.woff2" />
+      <_SiteFont Include="$(SiteFontRoot)/geist/LICENSE" TargetName="OFL.txt" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_SiteFont)" DestinationFiles="@(_SiteFont->'wwwroot/fonts/%(TargetName)')" Condition="'%(_SiteFont.TargetName)' != ''" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_SiteFont)" DestinationFolder="wwwroot/fonts" Condition="'%(_SiteFont.TargetName)' == ''" SkipUnchangedFiles="true" />
+    <ItemGroup>
+      <Content Include="wwwroot/fonts/*" Exclude="@(Content)" />
+    </ItemGroup>
+  </Target>
+
+</Project>

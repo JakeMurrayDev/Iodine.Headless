@@ -1,0 +1,57 @@
+name: pages
+
+# ADR 18 decision 7: the documentation site goes to GitHub Pages when a release is tagged, so it documents the released
+# package; a manual run republishes the current main (a fix to the site's own text between releases). The build is the
+# ci.yml site job's: publish the host, export every page, smoke-test the export.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+# One deployment at a time; a newer one waits instead of cancelling a deployment in progress.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # MinVer
+      - uses: ./.github/actions/setup
+        with:
+          playwright: "true"
+      - name: Publish the site host
+        run: dotnet publish site/Iodine.Headless.Blazor.Site -c Release -o artifacts/site-host
+      - name: Export the site
+        working-directory: artifacts/site-host
+        run: dotnet Iodine.Headless.Blazor.Site.dll --export "$GITHUB_WORKSPACE/artifacts/site" --base-path /Iodine.Headless.Blazor/
+      - name: Smoke test
+        run: npm run test:site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: artifacts/site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

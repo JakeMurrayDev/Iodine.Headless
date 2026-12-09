@@ -1,0 +1,74 @@
+/*
+ * The Tailwind input of the documentation site's demos (ADR 18, Amendments 2026-12-09). The demos follow Base UI's in
+ * what they show, in Iodine's own look: the iodine scale (the graphite and muted violet of iodine crystal), ink for the tinted
+ * greys, and a spring easing, on top of Tailwind's defaults with the preflight on. `dark:`
+ * follows the site's theme attribute, so the theme toggle switches the demos too. Only the Tailwind demos are scanned.
+ */
+
+@layer theme, base, components, utilities;
+
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/preflight.css' layer(base);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+
+@source '../Demos/**/Tailwind/*.razor';
+
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+@theme {
+  --color-*: initial;
+  --color-white: white;
+  --color-black: black;
+
+  --color-neutral-50: oklch(98.5% 0 0deg);
+  --color-neutral-100: oklch(97% 0 0deg);
+  --color-neutral-200: oklch(92.2% 0 0deg);
+  --color-neutral-300: oklch(87% 0 0deg);
+  --color-neutral-400: oklch(70.8% 0 0deg);
+  --color-neutral-500: oklch(55.6% 0 0deg);
+  --color-neutral-600: oklch(43.9% 0 0deg);
+  --color-neutral-700: oklch(37.1% 0 0deg);
+  --color-neutral-800: oklch(26.9% 0 0deg);
+  --color-neutral-900: oklch(20.5% 0 0deg);
+  --color-neutral-950: oklch(14.5% 0 0deg);
+
+  --color-iodine-50: #f5f3f8;
+  --color-iodine-100: #ebe7f1;
+  --color-iodine-200: #d6cfe1;
+  --color-iodine-300: #b9afca;
+  --color-iodine-400: #9b8fb3;
+  --color-iodine-500: #7d6f98;
+  --color-iodine-600: #63577d;
+  --color-iodine-700: #4d4363;
+  --color-iodine-800: #3a3249;
+  --color-iodine-900: #282231;
+  --color-iodine-950: #18141d;
+
+  --color-ink-50: #faf9fb;
+  --color-ink-100: #f2f0f5;
+  --color-ink-200: #e9e4ef;
+  --color-ink-300: #d3cbdd;
+  --color-ink-400: #a39cae;
+  --color-ink-500: #6b6377;
+  --color-ink-700: #3d3349;
+  --color-ink-800: #2a2333;
+  --color-ink-850: #201a29;
+  --color-ink-900: #1c1623;
+
+  --ease-spring: cubic-bezier(0.3, 1.15, 0.5, 1);
+  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --color-blue-500: oklch(62.3% 0.214 259.815deg);
+  --color-blue-700: oklch(48.8% 0.243 264.376deg);
+  --color-blue-800: oklch(42.4% 0.199 265.638deg);
+
+  --color-red-400: oklch(70.4% 0.191 22.216deg);
+  --color-red-700: oklch(50.5% 0.213 27.518deg);
+
+  --color-green-400: oklch(79.2% 0.209 151.711deg);
+  --color-green-700: oklch(52.7% 0.154 150.069deg);
+
+  --font-mono: 'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-sans: 'Geist Variable', system-ui, sans-serif;
+  --font-serif: Georgia, 'Times New Roman', Times, 'Noto Serif', 'DejaVu Serif', serif;
+}

@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Overview",
+      "items": [
+        { "title": "Quick start", "slug": "overview/quick-start" },
+        { "title": "Coming from Base UI", "slug": "overview/coming-from-base-ui" }
+      ]
+    },
+    {
+      "title": "Handbook",
+      "items": [
+        { "title": "Styling", "slug": "handbook/styling" }
+      ]
+    },
+    {
+      "title": "Components",
+      "items": [
+        { "title": "Popover", "slug": "components/popover" },
+        { "title": "Switch", "slug": "components/switch" }
+      ]
+    }
+  ]
+}

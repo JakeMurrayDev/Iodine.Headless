@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+
+  <!-- The documentation site's demos (ADR 18): WebAssembly islands on otherwise static pages. Never packed. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <NoDefaultLaunchSettingsFile>true</NoDefaultLaunchSettingsFile>
+    <StaticWebAssetProjectMode>Default</StaticWebAssetProjectMode>
+    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+    <BlazorWebAssemblyLoadAllGlobalizationData>true</BlazorWebAssemblyLoadAllGlobalizationData>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" />
+    <ProjectReference Include="..\..\src\Iodine.Headless.Blazor\Iodine.Headless.Blazor.csproj" />
+  </ItemGroup>
+
+  <!-- DemoRegistry finds the demos by reflection over this assembly, so the trimmer keeps all of it. -->
+  <ItemGroup>
+    <TrimmerRootAssembly Include="Iodine.Headless.Blazor.Site.Client" />
+  </ItemGroup>
+
+  <!--
+    Styles, both build output ignored by git (as the samples' Tailwind step):
+    - wwwroot/tailwind.css: the Tailwind CLI over Styles/tailwind.css, scanning the Tailwind demos.
+    - wwwroot/demos.css: every CSS-flavour stylesheet (Demos/**/*.css), concatenated. Global, not isolated:
+      Blazor's CSS isolation does not reach a popup a Portal moves to the body (ADR 18 Amendments 2026-12-09).
+  -->
+  <PropertyGroup>
+    <SiteTailwindCli>$(MSBuildProjectDirectory)/../../node_modules/@tailwindcss/cli/dist/index.mjs</SiteTailwindCli>
+    <SiteTailwindMinify Condition="'$(Configuration)' == 'Release'">--minify</SiteTailwindMinify>
+  </PropertyGroup>
+
+  <Target Name="SiteBuildStyles" BeforeTargets="ResolveProjectStaticWebAssets" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Condition="!Exists('$(SiteTailwindCli)')" Text="The Tailwind CLI is missing at '$(SiteTailwindCli)'. Run `npm ci` at the repository root." />
+    <Exec Command="node &quot;$(SiteTailwindCli)&quot; --input Styles/tailwind.css --output wwwroot/tailwind.css $(SiteTailwindMinify)" WorkingDirectory="$(MSBuildProjectDirectory)" />
+    <ItemGroup>
+      <_SiteDemoCss Include="Demos/**/*.css" />
+    </ItemGroup>
+    <ReadLinesFromFile File="%(_SiteDemoCss.FullPath)">
+      <Output TaskParameter="Lines" ItemName="_SiteDemoCssLine" />
+    </ReadLinesFromFile>
+    <WriteLinesToFile File="wwwroot/demos.css" Lines="@(_SiteDemoCssLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Content Include="wwwroot/tailwind.css;wwwroot/demos.css" Exclude="@(Content)" />
+    </ItemGroup>
+  </Target>
+
+</Project>

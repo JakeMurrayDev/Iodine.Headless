@@ -32,6 +32,7 @@ Blazor port of MUI Base UI v1.9.0, built documentation-first. This file routes; 
 | `src/Iodine.Headless.Blazor/js/` | TypeScript modules (one per decision-record-04 module) with their vitest tests beside them |
 | `src/Iodine.Headless.Blazor.Generators/`, `src/Iodine.Headless.Blazor.Analyzers/` | shipped generator; internal convention analyzers |
 | `tests/Iodine.Headless.Blazor.Tests*`, `tests/Iodine.Headless.Blazor.Fixtures*`, `tests/browser/` | L1, L2, generator tests; the fixture host; L4 specs |
+| `site/` | the documentation website (Blazor Web App exported to static HTML, WebAssembly demo islands, Markdown content), deployed to GitHub Pages on release tags; contract = `site/CONTEXT.md`, decision record 18 |
 | `samples/Iodine.Headless.Blazor.Demo*` | the sample application: one page per ported family, `/server/<family>` and `/wasm/<family>`, for trying a milestone by hand; never packed; contract = `samples/CONTEXT.md`, decision record 09 (amended 2026-10-22) |
 | `.github/` | CI: workflows, composite actions, the scripts they run (with their tests); contract = `.github/CONTEXT.md`, decision record 11 |
 | `spikes/` | throwaway verification probes, excluded from the solution |

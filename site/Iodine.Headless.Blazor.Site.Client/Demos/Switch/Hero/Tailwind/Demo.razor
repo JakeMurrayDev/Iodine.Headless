@@ -1,0 +1,13 @@
+<label class="flex items-center gap-2.5 text-sm font-medium text-ink-900 dark:text-ink-100">
+    <SwitchRoot DefaultChecked="true" class="@RootClass">
+        <SwitchThumb class="@ThumbClass" />
+    </SwitchRoot>
+    Notifications
+</label>
+
+@code {
+    // The track fills with the graphite-to-violet gradient through its ::before, which fades in: a gradient cannot be transitioned.
+    private const string RootClass = "group relative isolate flex h-6 w-11 shrink-0 items-center cursor-pointer rounded-full border border-ink-300 bg-ink-200 p-0.5 shadow-[inset_0_1px_2px_rgb(28_22_35/0.12)] transition-[border-color,box-shadow] duration-250 ease-out before:absolute before:-inset-px before:-z-10 before:rounded-[inherit] before:bg-linear-120 before:from-iodine-900 before:via-iodine-700 before:to-iodine-500 dark:before:from-iodine-700 dark:before:via-iodine-500 dark:before:to-iodine-500 before:opacity-0 before:transition-opacity before:duration-250 data-checked:border-transparent data-checked:shadow-[0_6px_16px_-6px_rgb(24_20_29/0.3)] data-checked:before:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-iodine-500 dark:border-ink-700 dark:bg-ink-800 dark:shadow-[inset_0_1px_2px_rgb(0_0_0/0.4)]";
+
+    private const string ThumbClass = "size-4.5 shrink-0 rounded-full bg-white shadow-[0_1px_2px_rgb(28_22_35/0.2),0_2px_6px_rgb(28_22_35/0.12)] transition-[translate,width] duration-250 ease-spring data-checked:translate-x-5 group-active:w-5 group-active:data-checked:translate-x-4.5 dark:bg-ink-100";
+}

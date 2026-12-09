@@ -272,7 +272,7 @@ describe('full L4', () => {
   it('a push to main runs everything, whatever changed', () => {
     const result = run(['docs/README.md'], { event: 'push' });
     expect(result.l4).toBe('full');
-    expect(result).toMatchObject({ docs: true, code: true });
+    expect(result).toMatchObject({ docs: true, code: true, site: true });
   });
 
   it('a push to main runs every job even when the diff is unavailable (a new branch has no earlier commit)', () => {
@@ -315,6 +315,20 @@ describe('no L4', () => {
 
   it('an empty change set has nothing to run', () => {
     expect(run([])).toMatchObject({ docs: false, code: false, l4: 'none', runL4: false });
+  });
+
+  it('a change confined to site/ runs build-and-test and the site job, and needs no browser run', () => {
+    const result = run(['site/content/components/switch.md', 'site/Iodine.Headless.Blazor.Site/Program.cs']);
+    expect(result).toMatchObject({ docs: false, code: true, site: true, l4: 'none', runL4: false });
+  });
+
+  it('the site job runs for what the site is built from, and for nothing else', () => {
+    expect(run(['docs/guides/base-ui-to-iodine.md'])).toMatchObject({ docs: true, code: false, site: true });
+    expect(run(['Directory.Packages.props']).site).toBe(true);
+    expect(run(['src/Iodine.Headless.Blazor/Tabs/TabsRoot.cs']).site).toBe(true);
+    expect(run(['docs/components/tabs.md']).site).toBe(false);
+    expect(run(['samples/README.md']).site).toBe(false);
+    expect(run(['tests/browser/tabs.spec.ts']).site).toBe(false);
   });
 
   it('documents and a family change together run docs-lint and the family\'s specs', () => {
@@ -517,6 +531,7 @@ describe('workflow outputs', () => {
       [
         'docs=false',
         'code=true',
+        'site=true',
         'l4=scoped',
         'run-l4=true',
         'families=tabs',

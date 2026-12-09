@@ -1,0 +1,71 @@
+@inject ApiReference Api
+
+@if (Api.Find(Part) is { } api)
+{
+    <div class="api">
+        @if (api.Summary.Length > 0)
+        {
+            <p>@((MarkupString)api.Summary)</p>
+        }
+        @if (api.Parameters.Count > 0)
+        {
+            <div class="table-wrap">
+                <table class="api-table">
+                    <caption>@api.DisplayName parameters</caption>
+                    <thead><tr><th scope="col">Parameter</th><th scope="col">Type</th><th scope="col">Default</th><th scope="col">Description</th></tr></thead>
+                    <tbody>
+                        @foreach (var parameter in api.Parameters)
+                        {
+                            <tr>
+                                <th scope="row"><code>@parameter.Name</code></th>
+                                <td><code>@parameter.Type</code></td>
+                                <td>@if (parameter.Default is { } value) { <code>@value</code> } else { <span class="none">—</span> }</td>
+                                <td>@((MarkupString)parameter.Description)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        @if (api.DataAttributes.Count > 0)
+        {
+            <div class="table-wrap">
+                <table class="api-table">
+                    <caption>@api.DisplayName data attributes</caption>
+                    <thead><tr><th scope="col">Attribute</th><th scope="col">Description</th></tr></thead>
+                    <tbody>
+                        @foreach (var item in api.DataAttributes)
+                        {
+                            <tr><th scope="row"><code>@item.Name</code></th><td>@((MarkupString)item.Description)</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        @if (api.CssVariables.Count > 0)
+        {
+            <div class="table-wrap">
+                <table class="api-table">
+                    <caption>@api.DisplayName CSS variables</caption>
+                    <thead><tr><th scope="col">Variable</th><th scope="col">Description</th></tr></thead>
+                    <tbody>
+                        @foreach (var variable in api.CssVariables)
+                        {
+                            <tr><th scope="row"><code>@variable.Name</code></th><td>@((MarkupString)variable.Description)</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+}
+else
+{
+    <p class="error">No public part named <code>@Part</code>.</p>
+}
+
+@code {
+    /// <summary>Gets or sets the part's type name, for example <c>SwitchRoot</c>.</summary>
+    [Parameter, EditorRequired]
+    public string Part { get; set; } = "";
+}

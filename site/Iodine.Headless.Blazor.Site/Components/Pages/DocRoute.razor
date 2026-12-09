@@ -1,0 +1,72 @@
+@page "/"
+@page "/{*Slug}"
+@inject ContentStore Content
+@inject SiteOptions Options
+
+@if (doc is null)
+{
+    <PageTitle>Not found · Iodine Headless Blazor</PageTitle>
+    <article class="doc">
+        <h1>Page not found</h1>
+        <p class="subtitle">There is no page at this address. Try the <a href="./">home page</a> or the navigation.</p>
+    </article>
+}
+else
+{
+    <PageTitle>@(doc.Slug.Length == 0 ? "Iodine Headless Blazor" : $"{doc.Title} · Iodine Headless Blazor")</PageTitle>
+    <HeadContent>
+        @if (doc.Description is { } description)
+        {
+            <meta name="description" content="@description" />
+        }
+        <link rel="canonical" href="@(Options.SiteUrl + doc.Slug)" />
+    </HeadContent>
+    <div class="doc-grid">
+        <article class="doc">
+            <h1>@doc.Title</h1>
+            @if (doc.Subtitle is { } subtitle)
+            {
+                <p class="subtitle">@subtitle</p>
+            }
+            @foreach (var segment in doc.Segments)
+            {
+                switch (segment)
+                {
+                    case HtmlSegment html:
+                        @((MarkupString)html.Html)
+                        break;
+                    case DemoSegment demo:
+                        <DemoBox Name="@demo.Name" />
+                        break;
+                    case ApiSegment api:
+                        <ApiTables Part="@api.Part" />
+                        break;
+                }
+            }
+            <p class="edit-link"><a href="@($"{ContentStore.RepositoryUrl}/blob/main/{doc.SourcePath}")">Edit this page on GitHub</a></p>
+        </article>
+        @if (doc.Headings.Count > 0)
+        {
+            <nav class="toc" aria-label="On this page">
+                <h2>On this page</h2>
+                <ul>
+                    @foreach (var heading in doc.Headings)
+                    {
+                        <li class="toc-level-@heading.Level"><a href="@($"{doc.Slug}#{heading.Id}")">@heading.Text</a></li>
+                    }
+                </ul>
+            </nav>
+        }
+    </div>
+}
+
+@code {
+    private DocPage? doc;
+
+    /// <summary>Gets or sets the route.</summary>
+    [Parameter]
+    public string? Slug { get; set; }
+
+    /// <inheritdoc />
+    protected override void OnParametersSet() => doc = Content.Find(Slug);
+}

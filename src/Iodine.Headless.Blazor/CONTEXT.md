@@ -15,7 +15,7 @@ Implements the parts as C# classes in the namespace `Iodine.Headless.Blazor` (fl
 
 ## Outputs
 
-- `Iodine.Headless.Blazor.dll` and the `Iodine.Headless.Blazor` NuGet package (library, generator as an analyzer asset, built JavaScript as static web assets, `LICENSE`, `THIRD-PARTY-NOTICES.md`), with `BaseUIVersion` metadata set to the pinned Base UI tag.
+- `Iodine.Headless.Blazor.dll` and the `Iodine.Headless.Blazor` NuGet package (library, generator as an analyzer asset, built JavaScript as static web assets, `LICENSE`, `THIRD-PARTY-NOTICES.md`, this folder's consumer `README.md` as the package README, and `docs/base-ui-to-iodine.md` from `docs/guides/`), with `BaseUIVersion` metadata set to the pinned Base UI tag.
 - `wwwroot/` is esbuild output (the initializer and `js/<module>.js`): ignored by git, rebuilt by the `IodineBuildJs` target on every build (or `npm run build:js`), never edited; `js/CONTEXT.md` has the toolchain rules.
 - Consumed by every project under `tests/`.
 

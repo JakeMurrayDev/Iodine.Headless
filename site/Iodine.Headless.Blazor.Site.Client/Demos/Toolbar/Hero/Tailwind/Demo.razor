@@ -1,0 +1,70 @@
+<ToolbarRoot class="flex w-150 items-center gap-0.5 rounded-xl [corner-shape:squircle] border border-ink-300 bg-white p-1 shadow-[0_1px_2px_rgb(24_20_29/0.06)] dark:border-ink-700 dark:bg-ink-850 dark:shadow-[0_1px_2px_rgb(0_0_0/0.3)]">
+    @* The toggles are the toolbar's buttons: each ToolbarButton renders a Toggle, and its value reaches the toggle. *@
+    <ToggleGroup class="flex gap-0.5" aria-label="Alignment">
+        <ToolbarButton Render="s_toggle" aria-label="Align left" value="align-left" class="@ToggleClass">
+            Align Left
+        </ToolbarButton>
+        <ToolbarButton Render="s_toggle" aria-label="Align right" value="align-right" class="@ToggleClass">
+            Align Right
+        </ToolbarButton>
+    </ToggleGroup>
+    <ToolbarSeparator class="@SeparatorClass" />
+    <ToolbarGroup class="flex gap-0.5" aria-label="Numerical format">
+        <ToolbarButton class="@ButtonClass" aria-label="Format as currency">$</ToolbarButton>
+        <ToolbarButton class="@ButtonClass" aria-label="Format as percent">%</ToolbarButton>
+    </ToolbarGroup>
+    <ToolbarSeparator class="@SeparatorClass" />
+    <SelectRoot TValue="string" DefaultValue="@("Helvetica")">
+        @* The select's trigger is a toolbar button too; the button's content becomes the trigger's. *@
+        <ToolbarButton Render="s_selectTrigger" class="@SelectTriggerClass">
+            <SelectValue TValue="string" />
+            <SelectIcon class="flex text-ink-500 dark:text-ink-400">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block"><path d="M11 10H5l3 3.5zm0-4H5l3-3.5z" /></svg>
+            </SelectIcon>
+        </ToolbarButton>
+        <SelectPortal>
+            <SelectPositioner class="z-10 outline-none select-none" SideOffset="6" AlignItemWithTrigger="false">
+                <SelectPopup class="@PopupClass">
+                    <SelectItem Value="@("Helvetica")" class="@ItemClass">
+                        <SelectItemIndicator class="col-start-1 flex text-iodine-600 dark:text-iodine-300">
+                            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" style="display: block"><path d="m2.5 8.5 4 4 7-9" /></svg>
+                        </SelectItemIndicator>
+                        <SelectItemText class="col-start-2">Helvetica</SelectItemText>
+                    </SelectItem>
+                    <SelectItem Value="@("Arial")" class="@ItemClass">
+                        <SelectItemIndicator class="col-start-1 flex text-iodine-600 dark:text-iodine-300">
+                            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" style="display: block"><path d="m2.5 8.5 4 4 7-9" /></svg>
+                        </SelectItemIndicator>
+                        <SelectItemText class="col-start-2">Arial</SelectItemText>
+                    </SelectItem>
+                </SelectPopup>
+            </SelectPositioner>
+        </SelectPortal>
+    </SelectRoot>
+    <ToolbarSeparator class="@SeparatorClass" />
+    <ToolbarLink class="@LinkClass" href="#">Edited 51m ago</ToolbarLink>
+</ToolbarRoot>
+
+@code {
+    private const string ButtonClass = "flex h-8 min-w-8 items-center justify-center gap-2 rounded-lg [corner-shape:squircle] border-0 bg-transparent font-[inherit] text-sm leading-none font-medium whitespace-nowrap text-ink-900 select-none cursor-pointer transition-[background-color,scale] duration-150 ease-out hover:not-data-disabled:bg-ink-100 active:not-data-disabled:scale-96 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-iodine-500 dark:text-ink-100 dark:hover:not-data-disabled:bg-ink-800";
+
+    // A pressed toggle fills with the graphite-to-violet gradient.
+    private const string ToggleClass = ButtonClass + " px-3 data-pressed:bg-linear-120 data-pressed:from-iodine-900 data-pressed:via-iodine-700 data-pressed:to-iodine-500 data-pressed:text-white dark:data-pressed:from-iodine-700 dark:data-pressed:via-iodine-500 dark:data-pressed:to-iodine-500";
+
+    // The select's trigger stays light while its list is open.
+    private const string SelectTriggerClass = ButtonClass + " min-w-32 justify-between pr-2 pl-3 cursor-default data-popup-open:bg-ink-100 dark:data-popup-open:bg-ink-800";
+
+    private const string SeparatorClass = "mx-1 h-4 w-px bg-ink-300 dark:bg-ink-700";
+
+    private const string LinkClass = "mr-3.5 ml-auto flex-none self-center rounded-sm font-[inherit] text-sm leading-5 text-ink-500 no-underline transition-colors duration-150 ease-out hover:text-iodine-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-iodine-500 dark:text-ink-400 dark:hover:text-iodine-300";
+
+    // Grows out of the trigger, and leaves faster than it came.
+    private const string PopupClass = "max-h-(--available-height) min-w-(--anchor-width) origin-(--transform-origin) overflow-y-auto rounded-xl [corner-shape:squircle] border border-iodine-700/22 bg-white/92 bg-clip-padding py-1 text-ink-900 outline-none backdrop-blur-md backdrop-saturate-150 shadow-[0_16px_36px_-14px_rgb(24_20_29/0.35),inset_0_1px_0_rgb(255_255_255/0.7)] transition-[opacity,scale] duration-200 ease-spring data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-in dark:border-iodine-400/22 dark:bg-ink-850/92 dark:text-ink-100 dark:shadow-[0_16px_40px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.06)]";
+
+    private const string ItemClass = "mx-1 grid cursor-default grid-cols-[1rem_1fr] items-center gap-2 rounded-lg [corner-shape:squircle] py-1.5 pr-4 pl-2 text-sm leading-5 outline-none select-none data-highlighted:bg-iodine-100 pointer-coarse:py-2.5 dark:data-highlighted:bg-iodine-500/22";
+
+    // Base UI's render={<Toggle />} and render={<Select.Trigger />}: the part the toolbar button renders in its place.
+    private static readonly RenderFragment s_toggle = @<Toggle />;
+
+    private static readonly RenderFragment s_selectTrigger = @<SelectTrigger TValue="string" />;
+}

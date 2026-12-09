@@ -1,0 +1,51 @@
+<ToastProvider TData="NoPayload" Manager="@toasts">
+    <button type="button" class="Toast-Button" @onclick="PerformAction">Perform action</button>
+    <ToastPortal>
+        <ToastViewport class="Toast-Viewport">
+            <ToastsContent Context="list">
+                @foreach (ToastObject<NoPayload> toast in list)
+                {
+                    <ToastRoot @key="toast.Id" Toast="toast" class="Toast-Root">
+                        <ToastContent class="Toast-Content">
+                            <div class="Toast-Body">
+                                <div class="Toast-Text">
+                                    <ToastTitle class="Toast-Title" />
+                                    <ToastDescription class="Toast-Description" />
+                                </div>
+                                <ToastAction class="Toast-Action" />
+                            </div>
+                        </ToastContent>
+                    </ToastRoot>
+                }
+            </ToastsContent>
+        </ToastViewport>
+    </ToastPortal>
+</ToastProvider>
+
+@code {
+    private static readonly RenderFragment UndoLabel = builder => builder.AddContent(0, "Undo");
+
+    private readonly ToastManager toasts = new();
+
+    // The toast carries its action: ActionContent is the button's content, ActionAttributes its attributes and handlers.
+    private void PerformAction()
+    {
+        string id = string.Empty;
+        id = toasts.Add(new ToastObject
+        {
+            Title = "Action performed",
+            Description = "You can undo this action.",
+            Type = "success",
+            Timeout = 10000,
+            ActionContent = UndoLabel,
+            ActionAttributes = new Dictionary<string, object>
+            {
+                ["onclick"] = EventCallback.Factory.Create<MouseEventArgs>(this, () =>
+                {
+                    toasts.Close(id);
+                    toasts.Add(new ToastObject { Title = "Action undone" });
+                }),
+            },
+        });
+    }
+}

@@ -1,0 +1,45 @@
+@implements IDisposable
+
+<ProgressRoot Value="value" class="grid w-60 max-w-full grid-cols-2 gap-y-2">
+    <ProgressLabel class="text-sm font-medium text-ink-900 dark:text-ink-100">Export data</ProgressLabel>
+    <ProgressValue class="text-right text-sm text-ink-500 tabular-nums dark:text-ink-400" />
+    <ProgressTrack class="@TrackClass">
+        <ProgressIndicator class="@IndicatorClass" />
+    </ProgressTrack>
+</ProgressRoot>
+
+@code {
+    private const string TrackClass = "col-span-2 h-1.5 overflow-hidden rounded-full bg-ink-200 shadow-[inset_0_1px_2px_rgb(28_22_35/0.12)] dark:bg-ink-800 dark:shadow-[inset_0_1px_2px_rgb(0_0_0/0.4)]";
+
+    // The progress bar writes the fill's width and height inline; it keeps the track's rounded ends.
+    private const string IndicatorClass = "rounded-[inherit] bg-linear-120 from-iodine-900 via-iodine-700 via-60% to-iodine-500 transition-[width] duration-250 ease-out dark:from-iodine-700 dark:via-iodine-500 dark:to-iodine-500";
+
+    private readonly CancellationTokenSource stop = new();
+    private double value = 20;
+
+    // Simulate changes: once a second, until the export completes. The islands run in the browser, so the timer starts
+    // after the first interactive render.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            while (value < 100 && await timer.WaitForNextTickAsync(stop.Token))
+            {
+                value = Math.Min(100, Math.Round(value + (Random.Shared.NextDouble() * 25)));
+                StateHasChanged();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The demo left the page.
+        }
+    }
+
+    public void Dispose() => stop.Cancel();
+}

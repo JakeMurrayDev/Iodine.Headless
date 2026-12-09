@@ -1,0 +1,401 @@
+/* A quiet bar of triggers, and one frosted panel that follows the active trigger, resizes to its content and slides it in. */
+
+.NavigationMenu-Root {
+  box-sizing: border-box;
+  min-width: max-content;
+  color: #1c1623;
+
+  [data-theme='dark'] & {
+    color: #e6e3ea;
+  }
+}
+
+.NavigationMenu-List {
+  box-sizing: border-box;
+  display: flex;
+  position: relative;
+  gap: 0.125rem;
+  padding: 0.25rem;
+  margin: 0;
+  list-style: none;
+  border: 1px solid #e9e4ef;
+  /* Concentric with the triggers: their 0.5rem, plus the padding and the border. */
+  border-radius: 0.8125rem;
+  corner-shape: squircle;
+  background-color: #fff;
+
+  [data-theme='dark'] & {
+    border-color: #3d3349;
+    background-color: #201a29;
+  }
+}
+
+/* The triggers, and the plain links that sit beside them in the bar. */
+.NavigationMenu-Trigger {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  height: 2rem;
+  padding: 0 0.75rem;
+  margin: 0;
+  outline: 0;
+  border: 0;
+  border-radius: 0.5rem;
+  corner-shape: squircle;
+  background-color: transparent;
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: background-color 150ms ease-out;
+
+  /* A caret after the label: the icon's own side bearing stands in for some of the padding. */
+  &:has(> .NavigationMenu-Icon:last-child) {
+    padding-right: 0.5rem;
+  }
+
+  @media (max-width: 500px) {
+    padding: 0 0.5rem;
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      background-color: #f2f0f5;
+
+      [data-theme='dark'] & {
+        background-color: #2a2333;
+      }
+    }
+  }
+
+  &[data-pressed] {
+    background-color: #ebe7f1;
+
+    [data-theme='dark'] & {
+      background-color: rgb(155 143 179 / 16%);
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid #7d6f98;
+    outline-offset: -1px;
+  }
+}
+
+.NavigationMenu-Icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #6b6377;
+  transition: transform 200ms ease-out;
+
+  [data-theme='dark'] & {
+    color: #a39cae;
+  }
+
+  &[data-popup-open] {
+    transform: rotate(180deg);
+  }
+}
+
+.NavigationMenu-Positioner {
+  --easing: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration: 250ms;
+  box-sizing: border-box;
+  transition-property: top, left, right, bottom;
+  transition-duration: var(--duration);
+  transition-timing-function: var(--easing);
+  width: var(--positioner-width);
+  height: var(--positioner-height);
+  max-width: var(--available-width);
+
+  /* A bridge across the side offset, so the pointer can travel from the trigger to the panel. */
+  &::before {
+    content: '';
+    position: absolute;
+  }
+
+  &[data-side='top']::before {
+    left: 0;
+    right: 0;
+    bottom: -10px;
+    height: 10px;
+  }
+
+  &[data-side='bottom']::before {
+    left: 0;
+    right: 0;
+    top: -10px;
+    height: 10px;
+  }
+
+  &[data-side='left']::before {
+    top: 0;
+    bottom: 0;
+    right: -10px;
+    width: 10px;
+  }
+
+  &[data-side='right']::before {
+    top: 0;
+    bottom: 0;
+    left: -10px;
+    width: 10px;
+  }
+
+  &[data-instant] {
+    transition: none;
+  }
+}
+
+.NavigationMenu-Popup {
+  box-sizing: border-box;
+  position: relative;
+  overflow: visible;
+  outline: 0;
+  border: 1px solid rgb(77 67 99 / 22%);
+  border-radius: 1rem;
+  corner-shape: squircle;
+  background:
+    radial-gradient(120% 80% at 0% 0%, rgb(125 111 152 / 7%), transparent 60%),
+    rgb(255 255 255 / 88%);
+  backdrop-filter: blur(14px) saturate(1.5);
+  color: #1c1623;
+  box-shadow:
+    0 16px 36px -14px rgb(24 20 29 / 35%),
+    inset 0 1px 0 rgb(255 255 255 / 70%);
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity 150ms ease-out,
+    transform 200ms cubic-bezier(0.3, 1.15, 0.5, 1),
+    width var(--duration) var(--easing),
+    height var(--duration) var(--easing);
+  width: var(--popup-width);
+  height: var(--popup-height);
+
+  [data-theme='dark'] & {
+    border-color: rgb(155 143 179 / 22%);
+    background:
+      radial-gradient(120% 80% at 0% 0%, rgb(155 143 179 / 7%), transparent 60%),
+      rgb(32 26 41 / 88%);
+    color: #e6e3ea;
+    box-shadow:
+      0 16px 40px -12px rgb(0 0 0 / 70%),
+      inset 0 1px 0 rgb(255 255 255 / 6%);
+  }
+
+  &[data-starting-style] {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+
+  &[data-ending-style] {
+    opacity: 0;
+    transform: scale(0.98);
+    transition-property: opacity, transform;
+    transition-duration: 120ms;
+    transition-timing-function: ease-in;
+  }
+}
+
+/* Clips the outgoing and incoming content while they slide; its corners follow the popup's, inside the 1px border. */
+.NavigationMenu-Viewport {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+  border-radius: calc(1rem - 1px);
+  corner-shape: squircle;
+}
+
+.NavigationMenu-Content {
+  box-sizing: border-box;
+  padding: 0.375rem;
+  width: calc(100vw - 40px);
+  height: 100%;
+  transition:
+    opacity calc(var(--duration) * 0.6) ease-out,
+    transform var(--duration) var(--easing);
+
+  @media (min-width: 500px) {
+    width: max-content;
+    max-width: 400px;
+  }
+
+  &[data-starting-style],
+  &[data-ending-style] {
+    opacity: 0;
+  }
+
+  &[data-starting-style] {
+    &[data-activation-direction='left'] {
+      transform: translateX(-2rem);
+    }
+
+    &[data-activation-direction='right'] {
+      transform: translateX(2rem);
+    }
+  }
+
+  &[data-ending-style] {
+    &[data-activation-direction='left'] {
+      transform: translateX(2rem);
+    }
+
+    &[data-activation-direction='right'] {
+      transform: translateX(-2rem);
+    }
+  }
+}
+
+.NavigationMenu-GridLinkList {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+
+  @media (max-width: 500px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.NavigationMenu-FlexLinkList {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  max-width: 400px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+/* A link with a title and a line of description; also the look of a nested trigger, so it resets the button. */
+.NavigationMenu-LinkCard {
+  box-sizing: border-box;
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0.625rem 0.75rem;
+  margin: 0;
+  border: 0;
+  outline: 0;
+  border-radius: 0.625rem;
+  corner-shape: squircle;
+  background-color: transparent;
+  font-family: inherit;
+  text-align: left;
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 150ms ease-out;
+
+  @media (hover: hover) {
+    &:hover {
+      background-color: #ebe7f1;
+
+      [data-theme='dark'] & {
+        background-color: rgb(155 143 179 / 12%);
+      }
+    }
+  }
+
+  &[data-pressed] {
+    background-color: #ebe7f1;
+
+    [data-theme='dark'] & {
+      background-color: rgb(155 143 179 / 16%);
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid #7d6f98;
+    outline-offset: -1px;
+  }
+}
+
+.NavigationMenu-LinkTitle {
+  display: block;
+  margin: 0 0 0.25rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1rem;
+}
+
+.NavigationMenu-LinkDescription {
+  display: block;
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: #6b6377;
+
+  [data-theme='dark'] & {
+    color: #a39cae;
+  }
+}
+
+.NavigationMenu-Arrow {
+  display: block;
+  position: relative;
+  width: 14px;
+  height: 7px;
+  overflow: clip;
+  transition:
+    left var(--duration) var(--easing),
+    right var(--duration) var(--easing);
+
+  &[data-side='top'] {
+    bottom: -7px;
+    rotate: 180deg;
+  }
+
+  &[data-side='bottom'] {
+    top: -7px;
+    rotate: 0deg;
+  }
+
+  &[data-side='left'] {
+    right: -10.5px;
+    rotate: 90deg;
+  }
+
+  &[data-side='right'] {
+    left: -10.5px;
+    rotate: -90deg;
+  }
+
+  &::before {
+    content: '';
+    display: block;
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    box-sizing: border-box;
+    width: calc(7px * sqrt(2));
+    height: calc(7px * sqrt(2));
+    border-radius: 2px;
+    background-color: #f9f8fb;
+    border: 1px solid rgb(77 67 99 / 22%);
+    transform: translate(-50%, 50%) rotate(45deg);
+  }
+
+  /* Nesting cannot reach into ::before (& never stands for a pseudo-element), so the dark rule sits on the arrow. */
+  [data-theme='dark'] &::before {
+    background-color: #241e2c;
+    border-color: rgb(155 143 179 / 22%);
+  }
+}
+
+.NavigationMenu-CaretIcon {
+  display: block;
+}

@@ -1,0 +1,33 @@
+<ScrollAreaRoot class="@RootClass">
+    <ScrollAreaViewport class="@ViewportClass">
+        <ScrollAreaContent class="pt-3 pr-6 pb-6 pl-3">
+            <ul class="m-0 grid list-none grid-cols-[repeat(10,6.25rem)] grid-rows-[repeat(10,6.25rem)] gap-3 p-0">
+                @foreach (int number in Enumerable.Range(1, 100))
+                {
+                    <li class="flex items-center justify-center rounded-lg bg-ink-100 text-sm font-semibold text-ink-500 [corner-shape:squircle] dark:bg-ink-800 dark:text-ink-400">@number</li>
+                }
+            </ul>
+        </ScrollAreaContent>
+    </ScrollAreaViewport>
+    <ScrollAreaScrollbar class="@ScrollbarClass">
+        <ScrollAreaThumb class="@ThumbClass" />
+    </ScrollAreaScrollbar>
+    <ScrollAreaScrollbar Orientation="Orientation.Horizontal" class="@ScrollbarClass">
+        <ScrollAreaThumb class="@ThumbClass" />
+    </ScrollAreaScrollbar>
+    @* The corner fills the square where the two scrollbars would meet, so they stop short of each other. *@
+    <ScrollAreaCorner />
+</ScrollAreaRoot>
+
+@code {
+    private const string RootClass = "size-80 max-w-[calc(100vw-8rem)] overflow-hidden rounded-xl border border-ink-300 bg-white [corner-shape:squircle] dark:border-ink-700 dark:bg-ink-850";
+
+    // The frame's radius, less its 1px border, so the focus outline follows the corners.
+    private const string ViewportClass = "h-full rounded-[calc(0.75rem-1px)] [corner-shape:squircle] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-iodine-500";
+
+    // One class for both scrollbars: the orientation attribute picks the thickness.
+    private const string ScrollbarClass = "m-1 flex rounded-full bg-ink-900/6 opacity-0 pointer-events-none transition-opacity duration-150 ease-out data-[orientation=horizontal]:h-2 data-[orientation=vertical]:w-2 data-hovering:pointer-events-auto data-hovering:opacity-100 data-scrolling:pointer-events-auto data-scrolling:opacity-100 data-scrolling:duration-0 dark:bg-white/8";
+
+    // The scroll area writes the thumb's length inline; it fills the scrollbar's thickness.
+    private const string ThumbClass = "rounded-[inherit] bg-ink-400 transition-colors duration-150 ease-out hover:bg-ink-500 data-[orientation=vertical]:w-full dark:bg-ink-500 dark:hover:bg-ink-400";
+}

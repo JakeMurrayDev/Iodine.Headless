@@ -1,0 +1,280 @@
+/* A button edged in graphite and violet, and a stack of white squircle cards in the bottom-right corner that fans out on
+   hover or focus. */
+
+.Toast-Button {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  height: 2.25rem;
+  padding: 0 1rem;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: 0.75rem;
+  corner-shape: squircle;
+  background:
+    linear-gradient(#fff, #fff) padding-box,
+    linear-gradient(120deg, #282231, #4d4363 60%, #7d6f98) border-box;
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  color: #1c1623;
+  box-shadow: 0 2px 6px -2px rgb(24 20 29 / 18%);
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  transition:
+    transform 150ms ease-out,
+    box-shadow 200ms ease-out;
+
+  [data-theme='dark'] & {
+    background:
+      linear-gradient(#201a29, #201a29) padding-box,
+      linear-gradient(120deg, #4d4363, #7d6f98 60%, #9b8fb3) border-box;
+    color: #e6e3ea;
+    box-shadow: 0 2px 8px -2px rgb(0 0 0 / 50%);
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      box-shadow: 0 8px 20px -8px rgb(24 20 29 / 30%);
+    }
+  }
+
+  &:active {
+    transform: scale(0.98);
+  }
+
+  &:focus-visible {
+    outline: 2px solid #7d6f98;
+    outline-offset: 3px;
+  }
+}
+
+/* The viewport is the stack's corner; the toasts are positioned absolutely inside it. */
+.Toast-Viewport {
+  position: fixed;
+  z-index: 1;
+  top: auto;
+  right: 1rem;
+  bottom: 1rem;
+  left: auto;
+  width: calc(100vw - 2rem);
+  margin: 0 auto;
+
+  @media (min-width: 500px) {
+    right: 2rem;
+    bottom: 2rem;
+    width: 22.5rem;
+  }
+}
+
+/* Collapsed, each toast behind the frontmost one peeks 0.75rem above it, slightly smaller, clamped to the frontmost
+   toast's height. Expanded, they stand apart by --toast-offset-y plus a 0.75rem gap each. */
+.Toast-Root {
+  --gap: 0.75rem;
+  --peek: 0.75rem;
+  --scale: calc(max(0, 1 - (var(--toast-index) * 0.05)));
+  --shrink: calc(1 - var(--scale));
+  --height: var(--toast-frontmost-height, var(--toast-height));
+  --offset-y: calc(
+    var(--toast-offset-y) * -1 + (var(--toast-index) * var(--gap) * -1) + var(--toast-swipe-movement-y)
+  );
+  position: absolute;
+  z-index: calc(1000 - var(--toast-index));
+  right: 0;
+  bottom: 0;
+  left: auto;
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--height);
+  margin: 0 0 0 auto;
+  border: 1px solid #e9e4ef;
+  border-radius: 0.75rem;
+  corner-shape: squircle;
+  background-color: #fff;
+  color: #1c1623;
+  box-shadow:
+    0 12px 28px -12px rgb(24 20 29 / 28%),
+    0 1px 2px rgb(24 20 29 / 6%);
+  transform-origin: bottom center;
+  transform: translateX(var(--toast-swipe-movement-x))
+    translateY(
+      calc(var(--toast-swipe-movement-y) - (var(--toast-index) * var(--peek)) - (var(--shrink) * var(--height)))
+    )
+    scale(var(--scale));
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+  transition:
+    transform 250ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 250ms ease-out,
+    height 150ms ease-out;
+
+  [data-theme='dark'] & {
+    border-color: #3d3349;
+    background-color: #201a29;
+    color: #e6e3ea;
+    box-shadow:
+      0 12px 32px -12px rgb(0 0 0 / 70%),
+      inset 0 1px 0 rgb(255 255 255 / 4%);
+  }
+
+  &[data-expanded] {
+    height: var(--toast-height);
+    transform: translateX(var(--toast-swipe-movement-x)) translateY(var(--offset-y));
+  }
+
+  /* In from below, and out the same way unless a swipe chose a direction. */
+  &[data-starting-style],
+  &[data-ending-style] {
+    transform: translateY(150%);
+  }
+
+  &[data-limited] {
+    opacity: 0;
+  }
+
+  &[data-ending-style] {
+    opacity: 0;
+
+    &[data-swipe-direction='up'] {
+      transform: translateY(calc(var(--toast-swipe-movement-y) - 150%));
+    }
+
+    &[data-swipe-direction='down'] {
+      transform: translateY(calc(var(--toast-swipe-movement-y) + 150%));
+    }
+
+    &[data-swipe-direction='left'] {
+      transform: translateX(calc(var(--toast-swipe-movement-x) - 150%)) translateY(var(--offset-y));
+    }
+
+    &[data-swipe-direction='right'] {
+      transform: translateX(calc(var(--toast-swipe-movement-x) + 150%)) translateY(var(--offset-y));
+    }
+  }
+
+  /* Bridges the gap to the next toast, so the stack stays expanded while the pointer crosses it. */
+  &::after {
+    content: '';
+    position: absolute;
+    top: 100%;
+    left: 0;
+    width: 100%;
+    height: calc(var(--gap) + 1px);
+  }
+
+  &:focus-visible {
+    outline: 2px solid #7d6f98;
+    outline-offset: 2px;
+  }
+}
+
+/* The toasts behind the frontmost one hide their content until the stack expands. */
+.Toast-Content {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem 0.75rem 0.75rem 1rem;
+  overflow: hidden;
+  transition: opacity 250ms cubic-bezier(0.22, 1, 0.36, 1);
+
+  &[data-behind] {
+    opacity: 0;
+  }
+
+  &[data-expanded] {
+    opacity: 1;
+  }
+}
+
+.Toast-Text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.Toast-Title {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  color: #1c1623;
+
+  [data-theme='dark'] & {
+    color: #f2f0f5;
+  }
+}
+
+.Toast-Description {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: #6b6377;
+
+  [data-theme='dark'] & {
+    color: #a39cae;
+  }
+}
+
+.Toast-Close {
+  box-sizing: border-box;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  height: 2rem;
+  padding: 0 0.75rem;
+  margin: 0;
+  border: 1px solid #d3cbdd;
+  border-radius: 0.5rem;
+  corner-shape: squircle;
+  background-color: #fff;
+  font-family: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  color: #3d3349;
+  cursor: pointer;
+  transition:
+    background-color 150ms ease-out,
+    transform 150ms ease-out;
+
+  [data-theme='dark'] & {
+    border-color: #3d3349;
+    background-color: #2a2333;
+    color: #e6e3ea;
+  }
+
+  @media (hover: hover) {
+    &:hover:not([data-disabled]) {
+      background-color: #f2f0f5;
+
+      [data-theme='dark'] & {
+        background-color: #3d3349;
+      }
+    }
+  }
+
+  &:active:not([data-disabled]) {
+    transform: scale(0.97);
+  }
+
+  &[data-disabled] {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  &:focus-visible {
+    outline: 2px solid #7d6f98;
+    outline-offset: 2px;
+  }
+}

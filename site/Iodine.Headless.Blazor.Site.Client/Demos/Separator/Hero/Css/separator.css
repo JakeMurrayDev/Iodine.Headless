@@ -1,0 +1,45 @@
+/* A row of links split in two by a hairline, which stretches to the row's height. */
+
+.Separator-Container {
+  display: flex;
+  gap: 1rem;
+  text-wrap: nowrap;
+}
+
+.Separator-Line {
+  width: 1px;
+  background-color: #d3cbdd;
+
+  [data-theme='dark'] & {
+    background-color: #3d3349;
+  }
+}
+
+.Separator-Link {
+  border-radius: 0.25rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  color: #1c1623;
+  text-decoration-line: none;
+  text-decoration-color: #b9afca;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+
+  [data-theme='dark'] & {
+    color: #e6e3ea;
+    text-decoration-color: #63577d;
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      text-decoration-line: underline;
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid #7d6f98;
+    outline-offset: 2px;
+    text-decoration-line: none;
+  }
+}

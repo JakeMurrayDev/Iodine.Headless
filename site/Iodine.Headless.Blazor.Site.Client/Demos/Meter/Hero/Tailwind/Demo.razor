@@ -1,0 +1,14 @@
+<MeterRoot Value="24" class="grid w-60 max-w-full grid-cols-2 gap-y-2">
+    <MeterLabel class="text-sm font-medium text-ink-900 dark:text-ink-100">Storage Used</MeterLabel>
+    <MeterValue class="text-right text-sm text-ink-500 tabular-nums dark:text-ink-400" />
+    <MeterTrack class="@TrackClass">
+        <MeterIndicator class="@IndicatorClass" />
+    </MeterTrack>
+</MeterRoot>
+
+@code {
+    private const string TrackClass = "col-span-2 h-3 overflow-hidden rounded-full bg-ink-200 shadow-[inset_0_1px_2px_rgb(28_22_35/0.12)] dark:bg-ink-800 dark:shadow-[inset_0_1px_2px_rgb(0_0_0/0.4)]";
+
+    // The meter writes the fill's width and height inline; it keeps the track's rounded ends.
+    private const string IndicatorClass = "rounded-[inherit] bg-linear-120 from-iodine-900 via-iodine-700 via-60% to-iodine-500 transition-[width] duration-250 ease-out dark:from-iodine-700 dark:via-iodine-500 dark:to-iodine-500";
+}

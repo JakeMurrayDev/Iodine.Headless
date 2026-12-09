@@ -1,0 +1,162 @@
+/* A segmented tab list whose raised indicator glides to the active tab, over a quiet panel card. */
+
+.Tabs-Root {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 20rem;
+}
+
+.Tabs-List {
+  box-sizing: border-box;
+  position: relative;
+  /* The indicator sits at z-index -1: isolation keeps it above the list's own fill. */
+  isolation: isolate;
+  display: flex;
+  padding: 0.25rem;
+  border: 1px solid #e9e4ef;
+  /* Concentric with the tabs: their 0.5rem, plus the padding and the border. */
+  border-radius: 0.8125rem;
+  corner-shape: squircle;
+  background-color: #f2f0f5;
+
+  [data-theme='dark'] & {
+    border-color: #3d3349;
+    background-color: #201a29;
+  }
+}
+
+.Tabs-Tab {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  height: 2rem;
+  padding: 0 0.75rem;
+  margin: 0;
+  border: 0;
+  border-radius: 0.5rem;
+  corner-shape: squircle;
+  outline: 0;
+  background: none;
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+  white-space: nowrap;
+  color: #6b6377;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: color 150ms ease-out;
+
+  [data-theme='dark'] & {
+    color: #a39cae;
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      color: #1c1623;
+
+      [data-theme='dark'] & {
+        color: #e6e3ea;
+      }
+    }
+  }
+
+  &[data-active] {
+    color: #1c1623;
+
+    [data-theme='dark'] & {
+      color: #e6e3ea;
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid #7d6f98;
+    outline-offset: -1px;
+  }
+}
+
+/* The indicator takes the active tab's box from the variables, so it lines up with the tab exactly. */
+.Tabs-Indicator {
+  box-sizing: border-box;
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: 0;
+  translate: var(--active-tab-left) var(--active-tab-top);
+  width: var(--active-tab-width);
+  height: var(--active-tab-height);
+  border-radius: 0.5rem;
+  corner-shape: squircle;
+  background-color: #fff;
+  box-shadow:
+    0 1px 2px rgb(24 20 29 / 18%),
+    0 2px 8px -2px rgb(24 20 29 / 18%);
+  transition:
+    translate 250ms cubic-bezier(0.3, 1.15, 0.5, 1),
+    width 250ms cubic-bezier(0.3, 1.15, 0.5, 1);
+
+  [data-theme='dark'] & {
+    background-color: #3d3349;
+    box-shadow:
+      0 1px 2px rgb(0 0 0 / 40%),
+      inset 0 1px 0 rgb(255 255 255 / 6%);
+  }
+}
+
+.Tabs-PanelViewport {
+  box-sizing: border-box;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  min-height: 8rem;
+  margin-top: 0.5rem;
+  overflow: hidden;
+  border: 1px solid #e9e4ef;
+  border-radius: 0.75rem;
+  corner-shape: squircle;
+  background-color: #fff;
+
+  [data-theme='dark'] & {
+    border-color: #3d3349;
+    background-color: #201a29;
+  }
+}
+
+.Tabs-Panel {
+  box-sizing: border-box;
+  grid-area: 1 / 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 1rem;
+  border-radius: calc(0.75rem - 1px);
+  corner-shape: squircle;
+  outline: 0;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  text-align: center;
+  color: #6b6377;
+
+  [data-theme='dark'] & {
+    color: #a39cae;
+  }
+
+  &:focus-visible {
+    outline: 2px solid #7d6f98;
+    outline-offset: -2px;
+    z-index: 1;
+  }
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.Tabs-Paragraph {
+  margin: 0;
+}

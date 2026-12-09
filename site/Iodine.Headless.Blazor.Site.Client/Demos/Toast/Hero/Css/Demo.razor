@@ -1,0 +1,37 @@
+@* The demo's own manager, given to its provider: the site has no provider of its own around the page. *@
+<ToastProvider TData="NoPayload" Manager="@toasts">
+    <button type="button" class="Toast-Button" @onclick="CreateToast">Create toast</button>
+    <ToastPortal>
+        <ToastViewport class="Toast-Viewport">
+            <ToastsContent Context="list">
+                @foreach (ToastObject<NoPayload> toast in list)
+                {
+                    <ToastRoot @key="toast.Id" Toast="toast" class="Toast-Root">
+                        <ToastContent class="Toast-Content">
+                            <div class="Toast-Text">
+                                <ToastTitle class="Toast-Title" />
+                                <ToastDescription class="Toast-Description" />
+                            </div>
+                            <ToastClose class="Toast-Close">Dismiss</ToastClose>
+                        </ToastContent>
+                    </ToastRoot>
+                }
+            </ToastsContent>
+        </ToastViewport>
+    </ToastPortal>
+</ToastProvider>
+
+@code {
+    private readonly ToastManager toasts = new();
+    private int count;
+
+    private void CreateToast()
+    {
+        count++;
+        toasts.Add(new ToastObject
+        {
+            Title = $"Toast {count} created",
+            Description = "This is a toast notification.",
+        });
+    }
+}

@@ -1,0 +1,90 @@
+<NavigationMenuRoot TValue="string" class="NavigationMenu-Root">
+    <NavigationMenuList class="NavigationMenu-List">
+        <NavigationMenuItem>
+            <NavigationMenuTrigger class="NavigationMenu-Trigger">
+                Overview
+                <NavigationMenuIcon class="NavigationMenu-Icon">
+                    <svg class="NavigationMenu-CaretIcon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                        <path d="M12 6H4l4 4.5z" />
+                    </svg>
+                </NavigationMenuIcon>
+            </NavigationMenuTrigger>
+            <NavigationMenuContent class="NavigationMenu-Content">
+                <ul class="NavigationMenu-GridLinkList">
+                    @foreach (LinkInfo link in OverviewLinks)
+                    {
+                        <li @key="link.Href">
+                            @* A plain anchor: href is relative, so it resolves against the site's base address. *@
+                            <NavigationMenuLink class="NavigationMenu-LinkCard" href="@link.Href">
+                                <h3 class="NavigationMenu-LinkTitle">@link.Title</h3>
+                                <p class="NavigationMenu-LinkDescription">@link.Description</p>
+                            </NavigationMenuLink>
+                        </li>
+                    }
+                </ul>
+            </NavigationMenuContent>
+        </NavigationMenuItem>
+
+        <NavigationMenuItem>
+            <NavigationMenuTrigger class="NavigationMenu-Trigger">
+                Components
+                <NavigationMenuIcon class="NavigationMenu-Icon">
+                    <svg class="NavigationMenu-CaretIcon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                        <path d="M12 6H4l4 4.5z" />
+                    </svg>
+                </NavigationMenuIcon>
+            </NavigationMenuTrigger>
+            <NavigationMenuContent class="NavigationMenu-Content">
+                <ul class="NavigationMenu-FlexLinkList">
+                    @foreach (LinkInfo link in ComponentLinks)
+                    {
+                        <li @key="link.Href">
+                            <NavigationMenuLink class="NavigationMenu-LinkCard" href="@link.Href">
+                                <h3 class="NavigationMenu-LinkTitle">@link.Title</h3>
+                                <p class="NavigationMenu-LinkDescription">@link.Description</p>
+                            </NavigationMenuLink>
+                        </li>
+                    }
+                </ul>
+            </NavigationMenuContent>
+        </NavigationMenuItem>
+
+        <NavigationMenuItem>
+            <NavigationMenuLink class="NavigationMenu-Trigger" href="https://github.com/JakeMurrayDev/Iodine.Headless.Blazor">
+                GitHub
+            </NavigationMenuLink>
+        </NavigationMenuItem>
+    </NavigationMenuList>
+
+    <NavigationMenuPortal>
+        <NavigationMenuPositioner class="NavigationMenu-Positioner" SideOffset="10" CollisionPadding="@CollisionPadding" CollisionAvoidance="@KeepSide">
+            <NavigationMenuPopup class="NavigationMenu-Popup">
+                <NavigationMenuArrow class="NavigationMenu-Arrow" />
+                <NavigationMenuViewport class="NavigationMenu-Viewport" />
+            </NavigationMenuPopup>
+        </NavigationMenuPositioner>
+    </NavigationMenuPortal>
+</NavigationMenuRoot>
+
+@code {
+    // Fields, not expressions in the markup: a new object on every render would be a changed parameter.
+    private static readonly CollisionPaddingValue CollisionPadding = new PaddingSides(Top: 5, Right: 20, Bottom: 5, Left: 20);
+    private static readonly CollisionAvoidance KeepSide = new(Side: CollisionAvoidanceMode.None);
+
+    private static readonly LinkInfo[] OverviewLinks =
+    [
+        new("overview/quick-start", "Quick start", "Install the package and assemble your first component."),
+        new("overview/coming-from-base-ui", "Coming from Base UI", "How Base UI’s React names map onto Razor."),
+        new("handbook/styling", "Styling", "Style the parts with plain CSS, Tailwind CSS or any class you like."),
+        new("components/form", "Forms", "Validate fields and submit them with the parts you already use."),
+    ];
+
+    private static readonly LinkInfo[] ComponentLinks =
+    [
+        new("components/dialog", "Dialog", "A popup that opens on top of the page, with focus kept inside it."),
+        new("components/popover", "Popover", "An accessible popup anchored to a button."),
+        new("components/menu", "Menu", "A list of actions in a dropdown, enhanced with keyboard navigation."),
+    ];
+
+    private sealed record LinkInfo(string Href, string Title, string Description);
+}

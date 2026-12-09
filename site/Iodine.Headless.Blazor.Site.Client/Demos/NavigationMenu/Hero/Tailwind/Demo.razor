@@ -1,0 +1,112 @@
+<NavigationMenuRoot TValue="string" class="min-w-max text-ink-900 dark:text-ink-100">
+    <NavigationMenuList class="@ListClass">
+        <NavigationMenuItem>
+            <NavigationMenuTrigger class="@TriggerClass">
+                Overview
+                <NavigationMenuIcon class="@IconClass">
+                    <svg class="block" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                        <path d="M12 6H4l4 4.5z" />
+                    </svg>
+                </NavigationMenuIcon>
+            </NavigationMenuTrigger>
+            <NavigationMenuContent class="@ContentClass">
+                <ul class="m-0 grid list-none grid-cols-2 p-0 max-[500px]:grid-cols-1">
+                    @foreach (LinkInfo link in OverviewLinks)
+                    {
+                        <li @key="link.Href">
+                            @* A plain anchor: href is relative, so it resolves against the site's base address. *@
+                            <NavigationMenuLink class="@LinkCardClass" href="@link.Href">
+                                <h3 class="m-0 mb-1 block text-sm leading-4 font-medium">@link.Title</h3>
+                                <p class="m-0 block text-sm leading-5 text-ink-500 dark:text-ink-400">@link.Description</p>
+                            </NavigationMenuLink>
+                        </li>
+                    }
+                </ul>
+            </NavigationMenuContent>
+        </NavigationMenuItem>
+
+        <NavigationMenuItem>
+            <NavigationMenuTrigger class="@TriggerClass">
+                Components
+                <NavigationMenuIcon class="@IconClass">
+                    <svg class="block" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                        <path d="M12 6H4l4 4.5z" />
+                    </svg>
+                </NavigationMenuIcon>
+            </NavigationMenuTrigger>
+            <NavigationMenuContent class="@ContentClass">
+                <ul class="m-0 flex max-w-[400px] list-none flex-col justify-center p-0">
+                    @foreach (LinkInfo link in ComponentLinks)
+                    {
+                        <li @key="link.Href">
+                            <NavigationMenuLink class="@LinkCardClass" href="@link.Href">
+                                <h3 class="m-0 mb-1 block text-sm leading-4 font-medium">@link.Title</h3>
+                                <p class="m-0 block text-sm leading-5 text-ink-500 dark:text-ink-400">@link.Description</p>
+                            </NavigationMenuLink>
+                        </li>
+                    }
+                </ul>
+            </NavigationMenuContent>
+        </NavigationMenuItem>
+
+        <NavigationMenuItem>
+            <NavigationMenuLink class="@LinkTriggerClass" href="https://github.com/JakeMurrayDev/Iodine.Headless.Blazor">
+                GitHub
+            </NavigationMenuLink>
+        </NavigationMenuItem>
+    </NavigationMenuList>
+
+    <NavigationMenuPortal>
+        <NavigationMenuPositioner class="@PositionerClass" SideOffset="10" CollisionPadding="@CollisionPadding" CollisionAvoidance="@KeepSide">
+            <NavigationMenuPopup class="@PopupClass">
+                <NavigationMenuArrow class="@ArrowClass" />
+                <NavigationMenuViewport class="relative h-full w-full overflow-hidden rounded-[calc(1rem-1px)] [corner-shape:squircle]" />
+            </NavigationMenuPopup>
+        </NavigationMenuPositioner>
+    </NavigationMenuPortal>
+</NavigationMenuRoot>
+
+@code {
+    // Fields, not expressions in the markup: a new object on every render would be a changed parameter.
+    private static readonly CollisionPaddingValue CollisionPadding = new PaddingSides(Top: 5, Right: 20, Bottom: 5, Left: 20);
+    private static readonly CollisionAvoidance KeepSide = new(Side: CollisionAvoidanceMode.None);
+
+    private const string ListClass = "relative m-0 flex list-none gap-0.5 rounded-[0.8125rem] [corner-shape:squircle] border border-ink-200 bg-white p-1 dark:border-ink-700 dark:bg-ink-850";
+
+    // The plain links in the bar share the triggers' look; a trigger's caret stands in for some of its right padding.
+    private const string LinkTriggerClass = "flex h-8 items-center justify-center gap-1 rounded-lg [corner-shape:squircle] border-0 bg-transparent px-3 text-sm leading-5 font-medium text-inherit no-underline outline-none select-none cursor-pointer transition-colors duration-150 ease-out max-[500px]:px-2 hover:bg-ink-100 data-pressed:bg-iodine-100 focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-1 focus-visible:outline-iodine-500 dark:hover:bg-ink-800 dark:data-pressed:bg-iodine-400/16";
+
+    private const string TriggerClass = LinkTriggerClass + " pr-2";
+
+    private const string IconClass = "flex items-center justify-center text-ink-500 transition-transform duration-200 ease-out data-popup-open:rotate-180 dark:text-ink-400";
+
+    // Slides in from the side of the newly active trigger while the outgoing content slides away.
+    private const string ContentClass = "h-full w-[calc(100vw-40px)] p-1.5 min-[500px]:w-max min-[500px]:max-w-[400px] [transition:opacity_calc(var(--duration)*0.6)_ease-out,translate_var(--duration)_var(--easing)] data-starting-style:opacity-0 data-ending-style:opacity-0 data-starting-style:data-[activation-direction=left]:-translate-x-8 data-starting-style:data-[activation-direction=right]:translate-x-8 data-ending-style:data-[activation-direction=left]:translate-x-8 data-ending-style:data-[activation-direction=right]:-translate-x-8";
+
+    private const string LinkCardClass = "relative block h-full w-full cursor-pointer rounded-[0.625rem] [corner-shape:squircle] border-0 bg-transparent px-3 py-2.5 text-left text-inherit no-underline outline-none transition-colors duration-150 ease-out hover:bg-iodine-100 data-pressed:bg-iodine-100 focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-1 focus-visible:outline-iodine-500 dark:hover:bg-iodine-400/12 dark:data-pressed:bg-iodine-400/16";
+
+    // Glides between triggers; its ::before bridges the side offset for the pointer.
+    private const string PositionerClass = "[--duration:250ms] [--easing:var(--ease-out-expo)] h-(--positioner-height) w-(--positioner-width) max-w-(--available-width) transition-[top,left,right,bottom] duration-(--duration) ease-(--easing) before:absolute before:content-[''] data-instant:transition-none data-[side=bottom]:before:top-[-10px] data-[side=bottom]:before:right-0 data-[side=bottom]:before:left-0 data-[side=bottom]:before:h-2.5 data-[side=left]:before:top-0 data-[side=left]:before:right-[-10px] data-[side=left]:before:bottom-0 data-[side=left]:before:w-2.5 data-[side=right]:before:top-0 data-[side=right]:before:bottom-0 data-[side=right]:before:left-[-10px] data-[side=right]:before:w-2.5 data-[side=top]:before:right-0 data-[side=top]:before:bottom-[-10px] data-[side=top]:before:left-0 data-[side=top]:before:h-2.5";
+
+    // Grows out of the trigger, resizes to each content, and leaves faster than it came.
+    private const string PopupClass = "relative h-(--popup-height) w-(--popup-width) origin-(--transform-origin) rounded-2xl [corner-shape:squircle] border border-iodine-700/22 bg-white/88 bg-[radial-gradient(120%_80%_at_0%_0%,rgb(125_111_152/0.07),transparent_60%)] text-ink-900 outline-none backdrop-blur-md backdrop-saturate-150 shadow-[0_16px_36px_-14px_rgb(24_20_29/0.35),inset_0_1px_0_rgb(255_255_255/0.7)] [transition:opacity_150ms_ease-out,scale_200ms_var(--ease-spring),width_var(--duration)_var(--easing),height_var(--duration)_var(--easing)] data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:[transition:opacity_120ms_ease-in,scale_120ms_ease-in] dark:border-iodine-400/22 dark:bg-ink-850/88 dark:text-ink-100 dark:shadow-[0_16px_40px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.06)]";
+
+    private const string ArrowClass = "relative block h-[7px] w-3.5 overflow-clip transition-[left,right] duration-(--duration) ease-(--easing) data-[side=bottom]:top-[-7px] data-[side=left]:right-[-10.5px] data-[side=left]:rotate-90 data-[side=right]:left-[-10.5px] data-[side=right]:-rotate-90 data-[side=top]:bottom-[-7px] data-[side=top]:rotate-180 before:absolute before:bottom-0 before:left-1/2 before:size-[calc(7px*sqrt(2))] before:rounded-[2px] before:border before:border-iodine-700/22 before:bg-[#f9f8fb] before:[transform:translate(-50%,50%)_rotate(45deg)] dark:before:border-iodine-400/22 dark:before:bg-[#241e2c]";
+
+    private static readonly LinkInfo[] OverviewLinks =
+    [
+        new("overview/quick-start", "Quick start", "Install the package and assemble your first component."),
+        new("overview/coming-from-base-ui", "Coming from Base UI", "How Base UI’s React names map onto Razor."),
+        new("handbook/styling", "Styling", "Style the parts with plain CSS, Tailwind CSS or any class you like."),
+        new("components/form", "Forms", "Validate fields and submit them with the parts you already use."),
+    ];
+
+    private static readonly LinkInfo[] ComponentLinks =
+    [
+        new("components/dialog", "Dialog", "A popup that opens on top of the page, with focus kept inside it."),
+        new("components/popover", "Popover", "An accessible popup anchored to a button."),
+        new("components/menu", "Menu", "A list of actions in a dropdown, enhanced with keyboard navigation."),
+    ];
+
+    private sealed record LinkInfo(string Href, string Title, string Description);
+}

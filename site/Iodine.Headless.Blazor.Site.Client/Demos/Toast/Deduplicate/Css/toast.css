@@ -1,0 +1,31 @@
+/* Two keyframes alike but for their names: switching between them replays the pulse on the same element. */
+
+.Toast-PulseEven {
+  animation: Toast-pulse-even 250ms ease-out;
+}
+
+.Toast-PulseOdd {
+  animation: Toast-pulse-odd 250ms ease-out;
+}
+
+@keyframes Toast-pulse-even {
+  0%,
+  100% {
+    scale: 1;
+  }
+
+  50% {
+    scale: 1.03;
+  }
+}
+
+@keyframes Toast-pulse-odd {
+  0%,
+  100% {
+    scale: 1;
+  }
+
+  50% {
+    scale: 1.03;
+  }
+}

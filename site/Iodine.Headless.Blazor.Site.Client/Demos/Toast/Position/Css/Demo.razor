@@ -1,0 +1,39 @@
+@* The position is the stylesheet's: here the viewport sits at the top centre, and a swipe up dismisses a toast. *@
+<ToastProvider TData="NoPayload" Manager="@toasts">
+    <button type="button" class="Toast-Button" @onclick="CreateToast">Create toast</button>
+    <ToastPortal>
+        <ToastViewport class="Toast-Viewport Toast-TopViewport">
+            <ToastsContent Context="list">
+                @foreach (ToastObject<NoPayload> toast in list)
+                {
+                    <ToastRoot @key="toast.Id" Toast="toast" SwipeDirections="SwipeUp" class="Toast-Root Toast-TopRoot">
+                        <ToastContent class="Toast-Content">
+                            <div class="Toast-Text">
+                                <ToastTitle class="Toast-Title" />
+                                <ToastDescription class="Toast-Description" />
+                            </div>
+                            <ToastClose class="Toast-Close">Dismiss</ToastClose>
+                        </ToastContent>
+                    </ToastRoot>
+                }
+            </ToastsContent>
+        </ToastViewport>
+    </ToastPortal>
+</ToastProvider>
+
+@code {
+    private static readonly IReadOnlyList<SwipeDirection> SwipeUp = [SwipeDirection.Up];
+
+    private readonly ToastManager toasts = new();
+    private int count;
+
+    private void CreateToast()
+    {
+        count++;
+        toasts.Add(new ToastObject
+        {
+            Title = $"Toast {count} created",
+            Description = "This is a toast notification.",
+        });
+    }
+}

@@ -1,0 +1,108 @@
+/* Shared by every scroll area demo: a rounded frame, a slim pill scrollbar that fades in on hover and while scrolling, and a soft grey thumb. */
+
+.ScrollArea-Root {
+  box-sizing: border-box;
+  width: 24rem;
+  height: 8.5rem;
+  max-width: calc(100vw - 8rem);
+  overflow: hidden;
+  border: 1px solid #d3cbdd;
+  border-radius: 0.75rem;
+  corner-shape: squircle;
+  background-color: #fff;
+
+  [data-theme='dark'] & {
+    border-color: #3d3349;
+    background-color: #201a29;
+  }
+}
+
+.ScrollArea-Viewport {
+  box-sizing: border-box;
+  height: 100%;
+  /* The frame's radius, less its 1px border, so the focus outline follows the corners. */
+  border-radius: calc(0.75rem - 1px);
+  corner-shape: squircle;
+
+  &:focus-visible {
+    outline: 2px solid #7d6f98;
+    outline-offset: -2px;
+  }
+}
+
+.ScrollArea-Content {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  /* The end padding leaves room for the scrollbar: 0.5rem wide, 0.25rem from the edge. */
+  padding: 0.75rem 1.5rem 0.75rem 1rem;
+}
+
+.ScrollArea-Paragraph {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.375rem;
+  color: #1c1623;
+
+  [data-theme='dark'] & {
+    color: #e6e3ea;
+  }
+}
+
+/* The scroll area positions the scrollbar inline (absolute, against an edge), so only its size and look are set here. */
+.ScrollArea-Scrollbar {
+  display: flex;
+  margin: 0.25rem;
+  border-radius: 999px;
+  background-color: rgb(28 22 35 / 6%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease-out;
+
+  [data-theme='dark'] & {
+    background-color: rgb(255 255 255 / 8%);
+  }
+
+  &[data-orientation='vertical'] {
+    justify-content: center;
+    width: 0.5rem;
+  }
+
+  &[data-orientation='horizontal'] {
+    height: 0.5rem;
+  }
+
+  /* Shown at once while scrolling, faded out after. */
+  &[data-scrolling] {
+    transition-duration: 0ms;
+  }
+
+  &[data-hovering],
+  &[data-scrolling] {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+/* The scroll area writes the thumb's length inline; it fills the scrollbar's thickness. */
+.ScrollArea-Thumb {
+  border-radius: inherit;
+  background-color: #a39cae;
+  transition: background-color 150ms ease-out;
+
+  [data-theme='dark'] & {
+    background-color: #6b6377;
+  }
+
+  &[data-orientation='vertical'] {
+    width: 100%;
+  }
+
+  &:hover {
+    background-color: #6b6377;
+
+    [data-theme='dark'] & {
+      background-color: #a39cae;
+    }
+  }
+}

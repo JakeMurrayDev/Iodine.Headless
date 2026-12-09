@@ -1,0 +1,40 @@
+@implements IDisposable
+
+<ProgressRoot Value="value" class="Progress-Root">
+    <ProgressLabel class="Progress-Label">Export data</ProgressLabel>
+    <ProgressValue class="Progress-Value" />
+    <ProgressTrack class="Progress-Track">
+        <ProgressIndicator class="Progress-Indicator" />
+    </ProgressTrack>
+</ProgressRoot>
+
+@code {
+    private readonly CancellationTokenSource stop = new();
+    private double value = 20;
+
+    // Simulate changes: once a second, until the export completes. The islands run in the browser, so the timer starts
+    // after the first interactive render.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            while (value < 100 && await timer.WaitForNextTickAsync(stop.Token))
+            {
+                value = Math.Min(100, Math.Round(value + (Random.Shared.NextDouble() * 25)));
+                StateHasChanged();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The demo left the page.
+        }
+    }
+
+    public void Dispose() => stop.Cancel();
+}

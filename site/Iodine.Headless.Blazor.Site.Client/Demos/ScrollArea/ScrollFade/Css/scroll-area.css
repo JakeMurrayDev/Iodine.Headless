@@ -1,0 +1,37 @@
+/* A tinted, borderless frame whose text fades out towards an edge while there is more to scroll that way. */
+
+/* Two classes, so these win over the shared frame whatever order the stylesheets load in. */
+.ScrollArea-Root.ScrollArea-Root--Fade {
+  height: 12rem;
+  border-color: transparent;
+  background-color: #f2f0f5;
+
+  [data-theme='dark'] & {
+    border-color: transparent;
+    background-color: #2a2333;
+  }
+
+  /* The mask would hide an outline on the viewport, so the frame shows the focus instead. */
+  &:has(.ScrollArea-Viewport:focus-visible) {
+    outline: 2px solid #7d6f98;
+    outline-offset: 2px;
+  }
+}
+
+.ScrollArea-Viewport.ScrollArea-Viewport--Fade {
+  --fade-size: 40px;
+  /* Each edge fades over at most 40px, and only as far as there is content beyond it. The end variable falls back to the
+     full fade, so the prerendered page shows it before the first measurement. */
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    black min(var(--fade-size), var(--scroll-area-overflow-y-start)),
+    black calc(100% - min(var(--fade-size), var(--scroll-area-overflow-y-end, var(--fade-size)))),
+    transparent 100%
+  );
+  mask-repeat: no-repeat;
+
+  &:focus-visible {
+    outline: none;
+  }
+}

@@ -26,12 +26,20 @@
       "title": "Components",
       "items": [
         {
+          "title": "Accordion",
+          "slug": "components/accordion"
+        },
+        {
           "title": "Alert Dialog",
           "slug": "components/alert-dialog"
         },
         {
           "title": "Autocomplete",
           "slug": "components/autocomplete"
+        },
+        {
+          "title": "Avatar",
+          "slug": "components/avatar"
         },
         {
           "title": "Button",
@@ -44,6 +52,10 @@
         {
           "title": "Checkbox Group",
           "slug": "components/checkbox-group"
+        },
+        {
+          "title": "Collapsible",
+          "slug": "components/collapsible"
         },
         {
           "title": "Combobox",
@@ -86,6 +98,14 @@
           "slug": "components/menubar"
         },
         {
+          "title": "Meter",
+          "slug": "components/meter"
+        },
+        {
+          "title": "Navigation Menu",
+          "slug": "components/navigation-menu"
+        },
+        {
           "title": "Number Field",
           "slug": "components/number-field"
         },
@@ -102,12 +122,24 @@
           "slug": "components/preview-card"
         },
         {
+          "title": "Progress",
+          "slug": "components/progress"
+        },
+        {
           "title": "Radio Group",
           "slug": "components/radio-group"
         },
         {
+          "title": "Scroll Area",
+          "slug": "components/scroll-area"
+        },
+        {
           "title": "Select",
           "slug": "components/select"
+        },
+        {
+          "title": "Separator",
+          "slug": "components/separator"
         },
         {
           "title": "Slider",
@@ -118,12 +150,24 @@
           "slug": "components/switch"
         },
         {
+          "title": "Tabs",
+          "slug": "components/tabs"
+        },
+        {
+          "title": "Toast",
+          "slug": "components/toast"
+        },
+        {
           "title": "Toggle",
           "slug": "components/toggle"
         },
         {
           "title": "Toggle Group",
           "slug": "components/toggle-group"
+        },
+        {
+          "title": "Toolbar",
+          "slug": "components/toolbar"
         },
         {
           "title": "Tooltip",

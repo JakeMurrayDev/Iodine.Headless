@@ -1,0 +1,195 @@
+/* A copy button whose "Copied" toast grows out of it like a tooltip, beside a button for the bottom-right stack. */
+
+.Toast-ButtonGroup {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* 2.25rem with a 1px border leaves 2.125rem around the centred 1rem icon. */
+.Toast-CopyButton {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  margin: 0;
+  border: 1px solid #d3cbdd;
+  border-radius: 0.625rem;
+  corner-shape: squircle;
+  background-color: #fff;
+  color: #6b6377;
+  box-shadow: 0 1px 2px rgb(24 20 29 / 8%);
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  transition:
+    color 200ms ease-out,
+    background-color 200ms ease-out,
+    transform 150ms ease-out;
+
+  [data-theme='dark'] & {
+    border-color: #3d3349;
+    background-color: #201a29;
+    color: #a39cae;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 35%);
+  }
+
+  @media (hover: hover) {
+    &:hover:not([aria-disabled='true']) {
+      background-color: #faf9fb;
+      color: #1c1623;
+
+      [data-theme='dark'] & {
+        background-color: #2a2333;
+        color: #e6e3ea;
+      }
+    }
+  }
+
+  &:active:not([aria-disabled='true']) {
+    transform: scale(0.96);
+  }
+
+  /* Copied: the check stays until the toast closes, and the button rests. */
+  &[aria-disabled='true'] {
+    color: #1c1623;
+    cursor: default;
+
+    [data-theme='dark'] & {
+      color: #e6e3ea;
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid #7d6f98;
+    outline-offset: 2px;
+  }
+}
+
+.Toast-Icon {
+  display: block;
+  flex-shrink: 0;
+}
+
+.Toast-AnchoredViewport {
+  outline: 0;
+}
+
+.Toast-AnchoredPositioner {
+  z-index: calc(1000 - var(--toast-index));
+}
+
+/* The anchored toast and the tooltip share one small frosted surface that grows out of the button. */
+.Toast-AnchoredToast,
+.Toast-Tooltip {
+  box-sizing: border-box;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  padding: 0.375rem 0.625rem;
+  border: 1px solid rgb(77 67 99 / 22%);
+  border-radius: 0.625rem;
+  corner-shape: squircle;
+  background-color: rgb(255 255 255 / 88%);
+  backdrop-filter: blur(14px) saturate(1.5);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.125rem;
+  white-space: nowrap;
+  color: #1c1623;
+  box-shadow:
+    0 8px 24px -10px rgb(24 20 29 / 35%),
+    inset 0 1px 0 rgb(255 255 255 / 70%);
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity 150ms ease-out,
+    transform 200ms cubic-bezier(0.3, 1.15, 0.5, 1);
+
+  [data-theme='dark'] & {
+    border-color: rgb(155 143 179 / 22%);
+    background-color: rgb(32 26 41 / 88%);
+    color: #e6e3ea;
+    box-shadow:
+      0 8px 28px -10px rgb(0 0 0 / 70%),
+      inset 0 1px 0 rgb(255 255 255 / 6%);
+  }
+
+  &[data-starting-style] {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+
+  &[data-ending-style] {
+    opacity: 0;
+    transform: scale(0.98);
+    transition-duration: 120ms;
+    transition-timing-function: ease-in;
+  }
+
+  &[data-instant] {
+    transition: none;
+  }
+}
+
+.Toast-AnchoredToast:focus-visible {
+  outline: 2px solid #7d6f98;
+  outline-offset: 2px;
+}
+
+.Toast-AnchoredDescription {
+  margin: 0;
+}
+
+/* A 12 by 6 clip around a 6px diagonal square: it sits half its height outside the surface, and turns to face the button. */
+.Toast-Arrow {
+  display: block;
+  position: relative;
+  width: 12px;
+  height: 6px;
+  overflow: clip;
+
+  &[data-side='top'] {
+    bottom: -6px;
+    rotate: 180deg;
+  }
+
+  &[data-side='bottom'] {
+    top: -6px;
+    rotate: 0deg;
+  }
+
+  &[data-side='left'] {
+    right: -9px;
+    rotate: 90deg;
+  }
+
+  &[data-side='right'] {
+    left: -9px;
+    rotate: -90deg;
+  }
+
+  &::before {
+    content: '';
+    display: block;
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    box-sizing: border-box;
+    width: calc(6px * sqrt(2));
+    height: calc(6px * sqrt(2));
+    border-radius: 1.5px;
+    background-color: #f9f8fb;
+    border: 1px solid rgb(77 67 99 / 22%);
+    transform: translate(-50%, 50%) rotate(45deg);
+  }
+
+  /* Nesting cannot reach into ::before (& never stands for a pseudo-element), so the dark rule sits on the arrow. */
+  [data-theme='dark'] &::before {
+    background-color: #241e2c;
+    border-color: rgb(155 143 179 / 22%);
+  }
+}

@@ -1,0 +1,75 @@
+<AccordionRoot TValue="string" HiddenUntilFound="true" class="@RootClass">
+    <AccordionItem>
+        <AccordionHeader>
+            <AccordionTrigger class="@TriggerClass">
+                How long does shipping take?
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="square" stroke-linejoin="round" class="@IconClass" style="display: block"><path d="M1.5 8h13M8 14.5v-13" /></svg>
+            </AccordionTrigger>
+        </AccordionHeader>
+        <AccordionPanel class="@PanelClass">
+            <div class="px-4 pb-3.5">
+                Standard shipping takes 3–5 business days. Express delivery arrives in 1–2 business
+                days.
+            </div>
+        </AccordionPanel>
+    </AccordionItem>
+
+    <AccordionItem class="@ItemClass">
+        <AccordionHeader>
+            <AccordionTrigger class="@TriggerClass">
+                What is your return policy?
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="square" stroke-linejoin="round" class="@IconClass" style="display: block"><path d="M1.5 8h13M8 14.5v-13" /></svg>
+            </AccordionTrigger>
+        </AccordionHeader>
+        <AccordionPanel class="@PanelClass">
+            <div class="px-4 pb-3.5">
+                You can return any item within 30 days of delivery. Opened items may be subject to a 10%
+                restocking fee.
+            </div>
+        </AccordionPanel>
+    </AccordionItem>
+
+    <AccordionItem class="@ItemClass">
+        <AccordionHeader>
+            <AccordionTrigger class="@TriggerClass">
+                Do you ship internationally?
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="square" stroke-linejoin="round" class="@IconClass" style="display: block"><path d="M1.5 8h13M8 14.5v-13" /></svg>
+            </AccordionTrigger>
+        </AccordionHeader>
+        <AccordionPanel class="@PanelClass">
+            <div class="px-4 pb-3.5">
+                Yes, we ship to over 40 countries. International orders typically arrive within 7–14
+                business days.
+            </div>
+        </AccordionPanel>
+    </AccordionItem>
+
+    <AccordionItem class="@ItemClass">
+        <AccordionHeader>
+            <AccordionTrigger class="@TriggerClass">
+                How can I track my order?
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="square" stroke-linejoin="round" class="@IconClass" style="display: block"><path d="M1.5 8h13M8 14.5v-13" /></svg>
+            </AccordionTrigger>
+        </AccordionHeader>
+        <AccordionPanel class="@PanelClass">
+            <div class="px-4 pb-3.5">
+                Once your order ships, you’ll receive a tracking link by email. Tracking updates can
+                take up to 24 hours to appear.
+            </div>
+        </AccordionPanel>
+    </AccordionItem>
+</AccordionRoot>
+
+@code {
+    private const string RootClass = "flex w-full max-w-88 flex-col overflow-hidden rounded-xl [corner-shape:squircle] border border-ink-300 bg-white text-ink-900 shadow-[0_1px_2px_rgb(24_20_29/0.06)] dark:border-ink-700 dark:bg-ink-850 dark:text-ink-100 dark:shadow-[0_1px_2px_rgb(0_0_0/0.3)]";
+
+    private const string ItemClass = "border-t border-ink-200 dark:border-ink-800";
+
+    private const string TriggerClass = "group flex w-full items-center justify-between gap-4 bg-transparent px-4 py-3 text-left text-sm leading-5 font-medium text-inherit cursor-pointer select-none transition-colors duration-150 ease-out hover:not-data-disabled:bg-ink-50 focus-visible:relative focus-visible:z-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-iodine-500 dark:hover:not-data-disabled:bg-ink-800";
+
+    // The plus turns into a cross while its panel is open.
+    private const string IconClass = "shrink-0 text-ink-500 transition-transform duration-200 ease-spring group-data-panel-open:rotate-45 dark:text-ink-400";
+
+    // The height follows --accordion-panel-height, and starts and ends at zero, so the panel slides open and shut.
+    private const string PanelClass = "h-(--accordion-panel-height) overflow-hidden text-sm leading-5 text-ink-500 transition-[height] duration-200 ease-out data-starting-style:h-0 data-ending-style:h-0 dark:text-ink-400";
+}

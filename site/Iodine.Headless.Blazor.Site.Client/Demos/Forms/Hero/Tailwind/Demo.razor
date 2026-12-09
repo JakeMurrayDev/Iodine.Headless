@@ -1,0 +1,362 @@
+@using System.Globalization
+
+<div class="flex w-full max-w-80 flex-col gap-6">
+    @* OnFormSubmit runs only when every field is valid; the values arrive by field name. *@
+    <Form class="flex w-full flex-col gap-5" aria-label="Launch new cloud server" OnFormSubmit="Submit">
+        <FieldRoot Name="serverName" class="@FieldClass">
+            <FieldLabel class="@LabelClass">Server name</FieldLabel>
+            <FieldControl DefaultValue=""
+                          placeholder="e.g. api-server-01"
+                          required
+                          minlength="3"
+                          pattern=".*[A-Za-z].*"
+                          class="@InputClass" />
+            <FieldDescription class="@DescriptionClass">Must be 3 or more characters long</FieldDescription>
+            <FieldError class="@ErrorClass" />
+        </FieldRoot>
+
+        <FieldRoot Name="region" class="@FieldClass">
+            <ComboboxRoot TValue="string" Items="@s_regions" Required="true">
+                <FieldLabel class="@LabelClass">Region</FieldLabel>
+                <ComboboxInputGroup class="@InputGroupClass">
+                    <ComboboxInput placeholder="e.g. eu-central-1" class="@GroupInputClass" />
+                    <div class="absolute top-0 right-1 bottom-0 flex items-center">
+                        <ComboboxClear class="@($"combobox-clear {IconButtonClass}")" aria-label="Clear selection">
+                            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="square" stroke-linejoin="round" style="display: block" aria-hidden="true"><path d="m4.5 4.5 7 7m-7 0 7-7" /></svg>
+                        </ComboboxClear>
+                        <ComboboxTrigger class="@($"group {IconButtonClass}")" aria-label="Open popup">
+                            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" class="transition-[rotate] duration-200 ease-out group-data-popup-open:rotate-180" style="display: block" aria-hidden="true"><path d="M12 6H4l4 4.5z" /></svg>
+                        </ComboboxTrigger>
+                    </div>
+                </ComboboxInputGroup>
+                <ComboboxPortal>
+                    <ComboboxPositioner class="z-10 outline-none" SideOffset="4">
+                        <ComboboxPopup class="@PopupClass">
+                            <ComboboxEmpty>
+                                <div class="px-3 py-4 text-sm leading-4 text-ink-500 dark:text-ink-400">No matches</div>
+                            </ComboboxEmpty>
+                            <ComboboxList class="@ListClass">
+                                <ItemContent Context="region">
+                                    <ComboboxItem @key="region.Value" Value="@region.Value" class="@ItemClass">
+                                        <ComboboxItemIndicator class="@ItemIndicatorClass">
+                                            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" style="display: block" aria-hidden="true"><path d="m2.5 8.5 4 4 7-9" /></svg>
+                                        </ComboboxItemIndicator>
+                                        <span class="col-start-2">@region.Value</span>
+                                    </ComboboxItem>
+                                </ItemContent>
+                            </ComboboxList>
+                        </ComboboxPopup>
+                    </ComboboxPositioner>
+                </ComboboxPortal>
+            </ComboboxRoot>
+            <FieldError class="@ErrorClass" />
+        </FieldRoot>
+
+        @* The items are records: ItemToStringValue gives the text the input takes when one is chosen. *@
+        <FieldRoot Name="containerImage" class="@FieldClass">
+            <AutocompleteRoot TValue="Image"
+                              Items="@s_images"
+                              Mode="AutocompleteMode.Both"
+                              ItemToStringValue="@(static image => image.Url)"
+                              Required="true">
+                <FieldLabel class="@LabelClass">Container image</FieldLabel>
+                <AutocompleteInput placeholder="e.g. docker.io/library/node:latest" class="@InputClass" />
+                <FieldDescription class="@DescriptionClass">Enter a registry URL with optional tags</FieldDescription>
+                <AutocompletePortal>
+                    <AutocompletePositioner class="z-10 outline-none" SideOffset="4">
+                        <AutocompletePopup class="@PopupClass">
+                            <AutocompleteList TValue="Image" class="@ListClass">
+                                <ItemContent Context="image">
+                                    <AutocompleteItem TValue="Image" @key="image.Value.Url" Value="@image.Value" class="@ImageItemClass">
+                                        <span>@image.Value.Name</span>
+                                        <span class="font-mono text-xs whitespace-nowrap text-ink-500 dark:text-ink-400">@image.Value.Url</span>
+                                    </AutocompleteItem>
+                                </ItemContent>
+                            </AutocompleteList>
+                        </AutocompletePopup>
+                    </AutocompletePositioner>
+                </AutocompletePortal>
+            </AutocompleteRoot>
+            <FieldError class="@ErrorClass" />
+        </FieldRoot>
+
+        <FieldRoot Name="serverType" class="@FieldClass">
+            <SelectRoot TValue="string" Items="@s_serverTypes" Required="true">
+                <SelectLabel class="@LabelClass">Server type</SelectLabel>
+                <SelectTrigger class="@SelectTriggerClass">
+                    <SelectValue class="data-placeholder:text-ink-400 dark:data-placeholder:text-ink-500">
+                        <Placeholder>Select server type</Placeholder>
+                    </SelectValue>
+                    <SelectIcon class="flex text-ink-500 dark:text-ink-400">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block" aria-hidden="true"><path d="M11 10H5l3 3.5zm0-4H5l3-3.5z" /></svg>
+                    </SelectIcon>
+                </SelectTrigger>
+                <SelectPortal>
+                    <SelectPositioner class="z-10 outline-none" AlignItemWithTrigger="false" SideOffset="4">
+                        <SelectPopup class="@SelectPopupClass">
+                            <SelectList class="@ListClass">
+                                @foreach (LabeledValue<string> serverType in s_serverTypes)
+                                {
+                                    <SelectItem @key="serverType.Value" Value="@serverType.Value" class="@ItemClass">
+                                        <SelectItemIndicator class="@ItemIndicatorClass">
+                                            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" style="display: block" aria-hidden="true"><path d="m2.5 8.5 4 4 7-9" /></svg>
+                                        </SelectItemIndicator>
+                                        <SelectItemText class="col-start-2">@serverType.Label</SelectItemText>
+                                    </SelectItem>
+                                }
+                            </SelectList>
+                        </SelectPopup>
+                    </SelectPositioner>
+                </SelectPortal>
+            </SelectRoot>
+            <FieldError class="@ErrorClass" />
+        </FieldRoot>
+
+        <FieldRoot Name="numOfInstances" class="@FieldClass">
+            <NumberFieldRoot Min="1" Max="64" Required="true" class="@FieldClass">
+                <FieldLabel class="@LabelClass">Number of instances</FieldLabel>
+                <NumberFieldGroup class="@NumberGroupClass">
+                    <NumberFieldDecrement class="@StepperClass">
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" style="display: block" aria-hidden="true"><path d="M2 8h12" /></svg>
+                    </NumberFieldDecrement>
+                    <NumberFieldInput class="@NumberInputClass" />
+                    <NumberFieldIncrement class="@StepperClass">
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" style="display: block" aria-hidden="true"><path d="M2 8h12M8 14V2" /></svg>
+                    </NumberFieldIncrement>
+                </NumberFieldGroup>
+            </NumberFieldRoot>
+            <FieldError class="@ErrorClass" />
+        </FieldRoot>
+
+        @* The fieldset renders as the slider, so its legend names both thumbs; each thumb still gets its own label. *@
+        <FieldRoot Name="scalingThreshold" class="@FieldClass">
+            <FieldsetRoot class="m-0 grid w-full min-w-0 grid-cols-[1fr_auto] gap-y-1 border-0 p-0">
+                <RenderFunction Context="props">
+                    <SliderRoot DefaultValues="s_scalingThreshold"
+                                ThumbAlignment="SliderThumbAlignment.Edge"
+                                Min="0"
+                                Max="1"
+                                Step="0.01"
+                                Format="0%"
+                                @attributes="props.Attributes">
+                        @props.ChildContent
+                    </SliderRoot>
+                </RenderFunction>
+                <ChildContent>
+                    <FieldsetLegend class="@LabelClass">Scaling threshold</FieldsetLegend>
+                    <SliderValue class="col-start-2 text-end text-sm text-ink-500 tabular-nums dark:text-ink-400" />
+                    <SliderControl class="col-span-2 flex w-full touch-none items-center py-3 select-none">
+                        <SliderTrack class="@SliderTrackClass">
+                            <SliderIndicator class="@SliderIndicatorClass" />
+                            <SliderThumb Index="0" aria-label="Minimum threshold" class="@SliderThumbClass" />
+                            <SliderThumb Index="1" aria-label="Maximum threshold" class="@SliderThumbClass" />
+                        </SliderTrack>
+                    </SliderControl>
+                </ChildContent>
+            </FieldsetRoot>
+        </FieldRoot>
+
+        @* The fieldset renders as the radio group; each option has its own label in a FieldItem. *@
+        <FieldRoot Name="storageType" class="@FieldClass">
+            <FieldsetRoot class="@GroupClass">
+                <RenderFunction Context="props">
+                    <RadioGroup TValue="string" DefaultValue="@("ssd")" @attributes="props.Attributes">
+                        @props.ChildContent
+                    </RadioGroup>
+                </RenderFunction>
+                <ChildContent>
+                    <FieldsetLegend class="@LabelClass">Storage type</FieldsetLegend>
+                    <div class="flex gap-4">
+                        <FieldItem>
+                            <FieldLabel class="@ChoiceLabelClass">
+                                <RadioRoot TValue="string" Value="@("ssd")" class="@RadioClass">
+                                    <RadioIndicator class="@RadioIndicatorClass" />
+                                </RadioRoot>
+                                SSD
+                            </FieldLabel>
+                        </FieldItem>
+                        <FieldItem>
+                            <FieldLabel class="@ChoiceLabelClass">
+                                <RadioRoot TValue="string" Value="@("hdd")" class="@RadioClass">
+                                    <RadioIndicator class="@RadioIndicatorClass" />
+                                </RadioRoot>
+                                HDD
+                            </FieldLabel>
+                        </FieldItem>
+                    </div>
+                </ChildContent>
+            </FieldsetRoot>
+        </FieldRoot>
+
+        @* A label that encloses the switch labels it. *@
+        <FieldRoot Name="restartOnFailure" class="@FieldClass">
+            <FieldLabel class="flex items-center gap-2.5 text-sm font-medium text-ink-900 dark:text-ink-100">
+                Restart on failure
+                <SwitchRoot DefaultChecked="true" class="@SwitchClass">
+                    <SwitchThumb class="@SwitchThumbClass" />
+                </SwitchRoot>
+            </FieldLabel>
+        </FieldRoot>
+
+        <FieldRoot Name="allowedNetworkProtocols" class="@FieldClass">
+            <FieldsetRoot class="@GroupClass">
+                <RenderFunction Context="props">
+                    <CheckboxGroup DefaultValue="s_noProtocols" @attributes="props.Attributes">
+                        @props.ChildContent
+                    </CheckboxGroup>
+                </RenderFunction>
+                <ChildContent>
+                    <FieldsetLegend class="@LabelClass">Allowed network protocols</FieldsetLegend>
+                    <div class="flex gap-4">
+                        @foreach (string protocol in s_protocols)
+                        {
+                            <FieldItem @key="protocol">
+                                <FieldLabel class="@($"{ChoiceLabelClass} uppercase")">
+                                    <CheckboxRoot Value="@protocol" class="@CheckboxClass">
+                                        <CheckboxIndicator class="@IndicatorClass">
+                                            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="display: block" aria-hidden="true"><path d="m2.5 8.5 4 4 7-9" /></svg>
+                                        </CheckboxIndicator>
+                                    </CheckboxRoot>
+                                    @protocol
+                                </FieldLabel>
+                            </FieldItem>
+                        }
+                    </div>
+                </ChildContent>
+            </FieldsetRoot>
+        </FieldRoot>
+
+        <Button type="submit" class="@ButtonClass">Launch server</Button>
+    </Form>
+
+    @if (submitted is not null)
+    {
+        <div class="@OutputClass" role="status">
+            <div class="font-medium">Form submitted</div>
+            <pre class="m-0 font-mono text-xs leading-[1.125rem] wrap-anywhere whitespace-pre-wrap text-ink-500 dark:text-ink-400">@Describe(submitted)</pre>
+        </div>
+    }
+</div>
+
+@code {
+    private const string FieldClass = "flex w-full flex-col items-start gap-1.5";
+    private const string LabelClass = "cursor-default text-sm font-medium text-ink-900 dark:text-ink-100";
+    private const string DescriptionClass = "m-0 text-sm text-ink-500 dark:text-ink-400";
+    private const string ErrorClass = "text-sm text-red-700 dark:text-red-400";
+
+    // A white squircle input with a violet outline when focused and a red edge once its field is invalid. 16px text on
+    // touch screens keeps mobile browsers from zooming in on focus.
+    private const string InputClass = "h-9 w-full rounded-lg [corner-shape:squircle] border border-ink-300 bg-white px-3 text-sm font-normal text-ink-900 shadow-[0_1px_2px_rgb(24_20_29/0.06)] transition-[border-color] duration-150 ease-out any-pointer-coarse:text-base placeholder:text-ink-400 focus:outline-2 focus:-outline-offset-1 focus:outline-iodine-500 data-invalid:border-red-700 dark:border-ink-700 dark:bg-ink-850 dark:text-ink-100 dark:shadow-[0_1px_2px_rgb(0_0_0/0.3)] dark:placeholder:text-ink-500 dark:data-invalid:border-red-400";
+
+    // The combobox: the clear button is mounted only while there is a value; the text then stops before two buttons, not one.
+    private const string InputGroupClass = "relative h-9 w-full rounded-lg [corner-shape:squircle] border border-ink-300 bg-white shadow-[0_1px_2px_rgb(24_20_29/0.06)] transition-[border-color] duration-150 ease-out focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-iodine-500 data-invalid:border-red-700 dark:border-ink-700 dark:bg-ink-850 dark:shadow-[0_1px_2px_rgb(0_0_0/0.3)] dark:data-invalid:border-red-400 [&>input]:pr-[calc(0.25rem+1.75rem)] has-[.combobox-clear]:[&>input]:pr-[calc(0.25rem+1.75rem*2)]";
+
+    private const string GroupInputClass = "h-full w-full rounded-[inherit] border-0 bg-transparent pl-3 text-sm leading-5 font-normal text-ink-900 outline-none any-pointer-coarse:text-base placeholder:text-ink-400 dark:text-ink-100 dark:placeholder:text-ink-500";
+
+    // 1.75rem buttons in a 2.25rem box with a 1px border: 0.25rem of air above and below.
+    private const string IconButtonClass = "flex size-7 cursor-pointer items-center justify-center rounded-md [corner-shape:squircle] border-0 bg-transparent p-0 text-ink-500 transition-colors duration-150 ease-out hover:bg-ink-100 hover:text-ink-900 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-iodine-500 dark:text-ink-400 dark:hover:bg-ink-800 dark:hover:text-ink-100";
+
+    private const string SelectTriggerClass = "flex h-9 w-48 items-center justify-between gap-3 rounded-lg [corner-shape:squircle] border border-ink-300 bg-white pr-2 pl-3 text-sm leading-none font-normal whitespace-nowrap text-ink-900 shadow-[0_1px_2px_rgb(24_20_29/0.06)] outline-none select-none cursor-default transition-[border-color] duration-150 ease-out data-popup-open:border-iodine-400 focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-iodine-500 data-invalid:border-red-700 dark:border-ink-700 dark:bg-ink-850 dark:text-ink-100 dark:shadow-[0_1px_2px_rgb(0_0_0/0.3)] dark:data-popup-open:border-iodine-500 dark:data-invalid:border-red-400";
+
+    // The steppers and the input in one box, which takes the outline while the input has focus. The 1px border leaves 2.125rem inside.
+    private const string NumberGroupClass = "flex h-9 overflow-hidden rounded-lg [corner-shape:squircle] border border-ink-300 bg-white shadow-[0_1px_2px_rgb(24_20_29/0.06)] has-[input:focus]:outline-2 has-[input:focus]:-outline-offset-1 has-[input:focus]:outline-iodine-500 data-invalid:border-red-700 dark:border-ink-700 dark:bg-ink-850 dark:data-invalid:border-red-400";
+
+    private const string NumberInputClass = "m-0 h-full w-18 border-x border-y-0 border-ink-200 bg-transparent px-2 text-center font-[inherit] text-sm font-normal text-ink-900 tabular-nums outline-0 any-pointer-coarse:text-base dark:border-ink-800 dark:text-ink-100";
+
+    // Square with the group's inner height.
+    private const string StepperClass = "flex h-full w-8.5 cursor-pointer items-center justify-center bg-transparent text-ink-700 outline-0 select-none transition-colors duration-150 ease-out hover:not-data-disabled:bg-ink-100 active:not-data-disabled:bg-ink-200 data-disabled:cursor-default data-disabled:text-ink-400 dark:text-ink-300 dark:hover:not-data-disabled:bg-ink-800 dark:active:not-data-disabled:bg-ink-700 dark:data-disabled:text-ink-500";
+
+    // The popups of the combobox, the autocomplete and the select: frosted, as wide as their input, growing out of it.
+    private const string PopupClass = "w-(--anchor-width) max-w-(--available-width) origin-(--transform-origin) rounded-xl [corner-shape:squircle] border border-iodine-700/22 bg-white/92 bg-clip-padding text-ink-900 outline-none backdrop-blur-md backdrop-saturate-150 shadow-[0_16px_36px_-14px_rgb(24_20_29/0.35),inset_0_1px_0_rgb(255_255_255/0.7)] transition-[opacity,scale] duration-200 ease-spring data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-in dark:border-iodine-400/22 dark:bg-ink-850/92 dark:text-ink-100 dark:shadow-[0_16px_40px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.06)]";
+
+    // The select's list may be wider than its trigger, to fit the longest label beside the check mark.
+    private const string SelectPopupClass = "min-w-(--anchor-width) origin-(--transform-origin) rounded-xl [corner-shape:squircle] border border-iodine-700/22 bg-white/92 bg-clip-padding text-ink-900 outline-none backdrop-blur-md backdrop-saturate-150 shadow-[0_16px_36px_-14px_rgb(24_20_29/0.35),inset_0_1px_0_rgb(255_255_255/0.7)] transition-[opacity,scale] duration-200 ease-spring data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-in dark:border-iodine-400/22 dark:bg-ink-850/92 dark:text-ink-100 dark:shadow-[0_16px_40px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.06)]";
+
+    // The list's 0.25rem padding leaves the items' 0.5rem corners inside the popup's 0.75rem.
+    private const string ListClass = "max-h-[min(18rem,var(--available-height))] scroll-py-1 overflow-y-auto overscroll-contain p-1 outline-none data-empty:p-0";
+
+    private const string ItemClass = "grid cursor-default grid-cols-[1rem_1fr] items-center gap-2 rounded-lg [corner-shape:squircle] p-2 text-sm leading-4 outline-none select-none data-highlighted:bg-iodine-100 dark:data-highlighted:bg-iodine-500/22";
+
+    private const string ImageItemClass = "flex cursor-default flex-col items-start gap-1 rounded-lg [corner-shape:squircle] p-2 text-sm leading-4 outline-none select-none data-highlighted:bg-iodine-100 dark:data-highlighted:bg-iodine-500/22";
+
+    private const string ItemIndicatorClass = "col-start-1 flex text-iodine-600 dark:text-iodine-300";
+
+    private const string SliderTrackClass = "h-1.5 w-full rounded-full bg-ink-200 shadow-[inset_0_1px_2px_rgb(28_22_35/0.12)] select-none dark:bg-ink-800 dark:shadow-[inset_0_1px_2px_rgb(0_0_0/0.4)]";
+
+    // The fill inherits the track's thickness; the slider writes its length and position inline.
+    private const string SliderIndicatorClass = "rounded-[inherit] bg-linear-120 from-iodine-900 via-iodine-700 to-iodine-500 select-none dark:from-iodine-700 dark:via-iodine-500 dark:to-iodine-500";
+
+    // The slider positions the thumb inline, so only its look changes; its hidden input takes the keyboard focus.
+    private const string SliderThumbClass = "size-4.5 cursor-grab rounded-full border border-ink-300 bg-white shadow-[0_1px_2px_rgb(28_22_35/0.2),0_2px_6px_rgb(28_22_35/0.12)] select-none transition-shadow duration-150 ease-out active:cursor-grabbing active:shadow-[0_0_0_6px_rgb(77_67_99/0.16),0_2px_6px_rgb(28_22_35/0.18)] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-iodine-500 dark:border-ink-100 dark:bg-ink-100";
+
+    // The fieldsets rendered as a radio group and a checkbox group: the legend above, the choices in a row.
+    private const string GroupClass = "m-0 flex min-w-0 flex-col gap-2 border-0 p-0";
+
+    private const string ChoiceLabelClass = "flex items-center gap-2 text-sm font-medium text-ink-900 dark:text-ink-100";
+
+    // A 1px border leaves a 1.125rem circle for the 0.5rem dot. The graphite-to-violet fill sits in ::before and fades in: a gradient cannot be transitioned.
+    private const string RadioClass = "relative isolate flex size-5 shrink-0 items-center justify-center m-0 p-0 cursor-pointer rounded-full border border-ink-300 bg-white shadow-[0_1px_2px_rgb(24_20_29/0.08)] transition-[border-color,box-shadow,scale] duration-200 ease-out before:absolute before:-inset-px before:-z-10 before:rounded-[inherit] before:bg-linear-120 before:from-iodine-900 before:via-iodine-700 before:to-iodine-500 dark:before:from-iodine-700 dark:before:via-iodine-500 dark:before:to-iodine-500 before:opacity-0 before:transition-opacity before:duration-200 before:ease-out active:scale-96 data-checked:border-transparent data-checked:shadow-[0_4px_10px_-4px_rgb(24_20_29/0.3)] data-checked:before:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-iodine-500 dark:border-ink-700 dark:bg-ink-850 dark:shadow-[inset_0_1px_2px_rgb(0_0_0/0.4)]";
+
+    private const string RadioIndicatorClass = "flex items-center justify-center transition-[opacity,scale] duration-200 ease-spring data-starting-style:opacity-0 data-starting-style:scale-96 data-ending-style:opacity-0 data-ending-style:scale-96 before:size-2 before:rounded-full before:bg-white dark:before:bg-ink-100";
+
+    // The track fills with the graphite-to-violet gradient through its ::before, which fades in.
+    private const string SwitchClass = "relative isolate flex h-6 w-11 shrink-0 items-center cursor-pointer rounded-full border border-ink-300 bg-ink-200 p-0.5 shadow-[inset_0_1px_2px_rgb(28_22_35/0.12)] transition-[border-color,box-shadow] duration-250 ease-out before:absolute before:-inset-px before:-z-10 before:rounded-[inherit] before:bg-linear-120 before:from-iodine-900 before:via-iodine-700 before:to-iodine-500 dark:before:from-iodine-700 dark:before:via-iodine-500 dark:before:to-iodine-500 before:opacity-0 before:transition-opacity before:duration-250 data-checked:border-transparent data-checked:shadow-[0_6px_16px_-6px_rgb(24_20_29/0.3)] data-checked:before:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-iodine-500 dark:border-ink-700 dark:bg-ink-800 dark:shadow-[inset_0_1px_2px_rgb(0_0_0/0.4)]";
+
+    private const string SwitchThumbClass = "size-4.5 shrink-0 rounded-full bg-white shadow-[0_1px_2px_rgb(28_22_35/0.2),0_2px_6px_rgb(28_22_35/0.12)] transition-[translate] duration-250 ease-spring data-checked:translate-x-5 dark:bg-ink-100";
+
+    // A 1px border leaves a 1.125rem square for the 0.875rem mark.
+    private const string CheckboxClass = "relative isolate flex size-5 shrink-0 items-center justify-center m-0 p-0 cursor-pointer rounded-lg [corner-shape:squircle] border border-ink-300 bg-white text-white shadow-[0_1px_2px_rgb(24_20_29/0.08)] transition-[border-color,box-shadow,scale] duration-200 ease-out before:absolute before:-inset-px before:-z-10 before:rounded-[inherit] before:bg-linear-120 before:from-iodine-900 before:via-iodine-700 before:to-iodine-500 dark:before:from-iodine-700 dark:before:via-iodine-500 dark:before:to-iodine-500 before:opacity-0 before:transition-opacity before:duration-200 before:ease-out active:scale-96 data-checked:border-transparent data-checked:shadow-[0_4px_10px_-4px_rgb(24_20_29/0.3)] data-checked:before:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-iodine-500 dark:border-ink-700 dark:bg-ink-850 dark:shadow-[inset_0_1px_2px_rgb(0_0_0/0.4)]";
+
+    private const string IndicatorClass = "flex transition-[opacity,scale] duration-200 ease-spring data-starting-style:opacity-0 data-starting-style:scale-96 data-ending-style:opacity-0 data-ending-style:scale-96";
+
+    private const string ButtonClass = "mt-1 flex h-9 items-center justify-center gap-2 self-start rounded-xl [corner-shape:squircle] border-none bg-linear-120 from-iodine-900 via-iodine-700 to-iodine-500 px-4 text-sm leading-none font-medium whitespace-nowrap text-ink-50 select-none cursor-pointer shadow-[inset_0_1px_0_rgb(255_255_255/0.12),0_2px_6px_-2px_rgb(24_20_29/0.3)] transition-[scale,box-shadow] duration-150 ease-out hover:shadow-[inset_0_1px_0_rgb(255_255_255/0.12),0_8px_20px_-8px_rgb(24_20_29/0.35)] active:scale-98 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-iodine-500 dark:from-iodine-700 dark:via-iodine-500 dark:to-iodine-500 dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.1),0_2px_8px_-2px_rgb(0_0_0/0.5)] dark:hover:shadow-[inset_0_1px_0_rgb(255_255_255/0.1),0_8px_20px_-8px_rgb(0_0_0/0.6)]";
+
+    // What the last submission sent, in place of Base UI's toast.
+    private const string OutputClass = "flex flex-col gap-2 rounded-xl [corner-shape:squircle] border border-ink-200 bg-ink-50 px-4 py-3 text-sm text-ink-900 dark:border-ink-800 dark:bg-ink-900 dark:text-ink-100";
+
+    private static readonly string[] s_regions =
+    [
+        .. from area in new[] { "us", "eu", "ap" }
+           from direction in new[] { "central", "east", "west" }
+           from number in new[] { "1", "2", "3" }
+           select $"{area}-{direction}-{number}",
+    ];
+
+    private static readonly Image[] s_images =
+    [
+        .. new[] { "nginx:1.29-alpine", "node:22-slim", "postgres:18", "redis:8.2.2-alpine" }
+            .Select(static name => new Image($"docker.io/library/{name}", name)),
+    ];
+
+    private static readonly LabeledValue<string>[] s_serverTypes =
+    [
+        .. from family in new[] { "t", "m" }
+           from generation in new[] { "1", "2" }
+           from size in new[] { "small", "medium", "large" }
+           select new LabeledValue<string>($"{family}{generation}.{size}", $"{family}{generation}.{size}"),
+    ];
+
+    private static readonly double[] s_scalingThreshold = [0.2, 0.8];
+    private static readonly IReadOnlyList<string> s_noProtocols = [];
+    private static readonly string[] s_protocols = ["http", "https", "ssh"];
+
+    private FormValues? submitted;
+
+    private void Submit(FormSubmitEventArgs args) => submitted = args.Values;
+
+    // One line per field: its name and its value, as the field gives it (text, a number, a flag or a list).
+    private static string Describe(FormValues values) =>
+        string.Join("\n", values.Select(static pair => $"{pair.Key}: {Format(pair.Value)}"));
+
+    private static string Format(object? value) => value switch
+    {
+        null => "null",
+        string text => $"\"{text}\"",
+        bool flag => flag ? "true" : "false",
+        System.Collections.IEnumerable items => $"[{string.Join(", ", items.Cast<object?>().Select(Format))}]",
+        IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
+        _ => value.ToString() ?? string.Empty,
+    };
+
+    private sealed record Image(string Url, string Name);
+}

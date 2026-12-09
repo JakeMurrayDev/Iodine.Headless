@@ -1,0 +1,13 @@
+@* The provider tells the slider that the text reads right to left; the dir attribute sets the layout itself. *@
+<div dir="rtl">
+    <DirectionProvider Direction="TextDirection.Rtl">
+        <SliderRoot DefaultValue="25">
+            <SliderControl class="DirectionProvider-Control">
+                <SliderTrack class="DirectionProvider-Track">
+                    <SliderIndicator class="DirectionProvider-Indicator" />
+                    <SliderThumb aria-label="Volume" class="DirectionProvider-Thumb" />
+                </SliderTrack>
+            </SliderControl>
+        </SliderRoot>
+    </DirectionProvider>
+</div>

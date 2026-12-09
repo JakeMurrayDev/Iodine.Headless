@@ -1,0 +1,25 @@
+@using Iodine.Headless.Blazor.Rendering
+
+@* A paragraph by default; the element given in Render replaces it, with the same class and attributes merged in. *@
+<RenderElement TState="EmptyState" DefaultTagName="p" Props="@props" Render="@Render" ChildContent="@ChildContent" />
+
+@code {
+    private static readonly IReadOnlyDictionary<string, object> s_defaults = new Dictionary<string, object>
+    {
+        ["class"] = "RenderFunction-Text",
+    };
+
+    private IReadOnlyDictionary<string, object>? props;
+
+    [Parameter]
+    public RenderFragment? Render { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    // The attributes written on Text are merged over its defaults: they win, and their class comes first.
+    protected override void OnParametersSet() => props = MergeProps.MergeDictionaries(s_defaults, AdditionalAttributes);
+}

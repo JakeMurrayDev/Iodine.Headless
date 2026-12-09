@@ -1,0 +1,63 @@
+@using Iodine.Headless.Blazor.Rendering
+
+@* A button that counts its clicks. Its state says whether the count is odd: a data-odd attribute, and the State a render function receives. *@
+<RenderElement TState="CounterState" DefaultTagName="button" State="@state" Props="@props" Render="@Render" RenderFunction="@RenderFunction">
+    Counter: <span class="inline-block min-w-[2ch] text-end tabular-nums">@count</span>
+</RenderElement>
+
+@code {
+    private const string ButtonClass = "flex h-9 items-center justify-center gap-1 rounded-[0.625rem] [corner-shape:squircle] border border-ink-300 bg-white px-3.5 text-sm leading-5 font-medium whitespace-nowrap text-ink-900 shadow-[0_1px_2px_rgb(24_20_29/0.18)] select-none cursor-pointer transition-[background-color,scale] duration-150 ease-out hover:bg-iodine-50 active:scale-98 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-iodine-500 data-odd:border-iodine-300 dark:border-ink-700 dark:bg-ink-850 dark:text-ink-100 dark:hover:bg-ink-800 dark:data-odd:border-iodine-600";
+
+    private EventCallback increment;
+    private CounterState state = new(Odd: false);
+    private IReadOnlyDictionary<string, object>? props;
+    private int count;
+
+    [Parameter]
+    public RenderFragment? Render { get; set; }
+
+    [Parameter]
+    public RenderFragment<RenderProps<CounterState>>? RenderFunction { get; set; }
+
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    protected override void OnInitialized() => increment = EventCallback.Factory.Create(this, Increment);
+
+    protected override void OnParametersSet() => Update();
+
+    private void Increment()
+    {
+        count++;
+        Update();
+    }
+
+    // The counter's defaults first, then the attributes written on Counter, which win.
+    private void Update()
+    {
+        state = new CounterState(Odd: count % 2 == 1);
+        props = MergeProps.MergeDictionaries(
+            new Dictionary<string, object>
+            {
+                ["class"] = ButtonClass,
+                ["type"] = "button",
+                ["aria-label"] = $"Count is {count}, click to increase.",
+                ["onclick"] = increment,
+            },
+            AdditionalAttributes);
+    }
+
+    // In your own project, the generator that comes with the package writes this projection for
+    //     [PartState] public sealed partial record CounterState(bool Odd);
+    // The site's demos are compiled without it, so the record implements the interface itself.
+    public sealed record CounterState(bool Odd) : IPartState<CounterState>
+    {
+        public void ProjectStateAttributes(StateAttributesMapping<CounterState>? mapping, StateAttributeWriter writer)
+        {
+            if (Odd)
+            {
+                writer.Set("data-odd", "");
+            }
+        }
+    }
+}

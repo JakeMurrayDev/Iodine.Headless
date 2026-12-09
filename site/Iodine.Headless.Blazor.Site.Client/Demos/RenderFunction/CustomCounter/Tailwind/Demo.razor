@@ -1,0 +1,14 @@
+@* The render function receives the counter's attributes, its state and its content, and adds a suffix that reads the state. *@
+<Counter>
+    <RenderFunction Context="props">
+        <button @attributes="props.Attributes">
+            @props.ChildContent
+            <span class="@SuffixClass">@(props.State.Odd ? "Odd" : "Even")</span>
+        </button>
+    </RenderFunction>
+</Counter>
+
+@code {
+    // Divided from the count by a hairline in the button's own colour.
+    private const string SuffixClass = "ms-2 border-s border-current/30 ps-2 text-xs leading-4 font-semibold tracking-wide uppercase";
+}

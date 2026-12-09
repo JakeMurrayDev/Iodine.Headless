@@ -1,0 +1,88 @@
+<div class="Forms-Demo">
+    @* The component owns the values and the errors, so a plain form is enough: no Form, and no native constraints on the
+       controls. Each field takes its verdict through Invalid, and FieldError shows the message the component chose. *@
+    <form class="Forms-Form" novalidate aria-label="Create account" @onsubmit="Submit" @onsubmit:preventDefault>
+        <FieldRoot Name="username" Invalid="@(usernameError is not null)" class="Forms-Field">
+            <FieldLabel class="Forms-Label">Username</FieldLabel>
+            <FieldControl Value="@username" ValueChanged="ChangeUsername" autocomplete="username" placeholder="e.g. bob276" class="Forms-Input" />
+            <FieldError Match="@(usernameError is not null)" class="Forms-Error">@usernameError</FieldError>
+        </FieldRoot>
+
+        <FieldRoot Name="email" Invalid="@(emailError is not null)" class="Forms-Field">
+            <FieldLabel class="Forms-Label">Email</FieldLabel>
+            <FieldControl Value="@email" ValueChanged="ChangeEmail" autocomplete="email" inputmode="email" placeholder="@EmailPlaceholder" class="Forms-Input" />
+            <FieldError Match="@(emailError is not null)" class="Forms-Error">@emailError</FieldError>
+        </FieldRoot>
+
+        <Button type="submit" class="Forms-Button">Create account</Button>
+    </form>
+
+    @if (submitted is not null)
+    {
+        <div class="Forms-Output" role="status">
+            <div class="Forms-OutputTitle">Form submitted</div>
+            <pre class="Forms-OutputValues">@submitted</pre>
+        </div>
+    }
+</div>
+
+@code {
+    // Kept out of the markup, where an @ needs care in Razor.
+    private const string EmailPlaceholder = "e.g. bob@example.com";
+
+    private string username = string.Empty;
+    private string email = string.Empty;
+    private string? usernameError;
+    private string? emailError;
+    private bool attempted;
+    private string? submitted;
+
+    // The first submission validates every field; after it, a field revalidates whenever its value changes.
+    private void ChangeUsername(string? value)
+    {
+        username = value ?? string.Empty;
+        if (attempted)
+        {
+            Validate();
+        }
+    }
+
+    private void ChangeEmail(string? value)
+    {
+        email = value ?? string.Empty;
+        if (attempted)
+        {
+            Validate();
+        }
+    }
+
+    private void Submit()
+    {
+        attempted = true;
+        Validate();
+        submitted = usernameError is null && emailError is null
+            ? $"username: \"{username}\"\nemail: \"{email}\""
+            : null;
+    }
+
+    // One validator for the whole form, which returns an error per field.
+    private void Validate()
+    {
+        usernameError = username.Length switch
+        {
+            0 => "Username is required.",
+            < 3 => "At least 3 characters.",
+            _ => null,
+        };
+
+        emailError = email.Length == 0 ? "Email is required." : IsEmail(email) ? null : "Invalid email address.";
+    }
+
+    // Something before an @, and a dot somewhere after it with text on both sides.
+    private static bool IsEmail(string value)
+    {
+        int at = value.IndexOf('@');
+        int dot = value.LastIndexOf('.');
+        return at > 0 && dot > at + 1 && dot < value.Length - 1 && value.IndexOf('@', at + 1) < 0;
+    }
+}

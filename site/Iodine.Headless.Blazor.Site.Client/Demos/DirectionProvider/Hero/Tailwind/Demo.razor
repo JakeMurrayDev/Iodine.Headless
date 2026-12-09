@@ -1,0 +1,25 @@
+@* The provider tells the slider that the text reads right to left; the dir attribute sets the layout itself. *@
+<div dir="rtl">
+    <DirectionProvider Direction="TextDirection.Rtl">
+        <SliderRoot DefaultValue="25">
+            <SliderControl class="@ControlClass">
+                <SliderTrack class="@TrackClass">
+                    <SliderIndicator class="@IndicatorClass" />
+                    <SliderThumb aria-label="Volume" class="@ThumbClass" />
+                </SliderTrack>
+            </SliderControl>
+        </SliderRoot>
+    </DirectionProvider>
+</div>
+
+@code {
+    private const string ControlClass = "flex w-56 touch-none items-center py-3 select-none";
+
+    private const string TrackClass = "h-1.5 w-full rounded-full bg-ink-200 shadow-[inset_0_1px_2px_rgb(28_22_35/0.12)] select-none dark:bg-ink-800 dark:shadow-[inset_0_1px_2px_rgb(0_0_0/0.4)]";
+
+    // The fill inherits the track's thickness and grows from the right; the slider writes its length and position inline.
+    private const string IndicatorClass = "rounded-[inherit] bg-linear-240 from-iodine-900 via-iodine-700 to-iodine-500 select-none dark:from-iodine-700 dark:via-iodine-500 dark:to-iodine-500";
+
+    // The slider positions the thumb inline, so only its look changes: a quiet ring on hover and while pressed, an outline when its hidden input has keyboard focus.
+    private const string ThumbClass = "size-4.5 cursor-grab rounded-full border border-ink-300 bg-white shadow-[0_1px_2px_rgb(28_22_35/0.2),0_2px_6px_rgb(28_22_35/0.12)] select-none transition-shadow duration-150 ease-out hover:shadow-[0_0_0_4px_rgb(77_67_99/0.1),0_2px_6px_rgb(28_22_35/0.18)] active:cursor-grabbing active:shadow-[0_0_0_6px_rgb(77_67_99/0.16),0_2px_6px_rgb(28_22_35/0.18)] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-iodine-500 dark:border-ink-100 dark:bg-ink-100 dark:hover:shadow-[0_0_0_4px_rgb(185_175_202/0.14),0_2px_6px_rgb(0_0_0/0.4)] dark:active:shadow-[0_0_0_6px_rgb(185_175_202/0.2),0_2px_6px_rgb(0_0_0/0.4)]";
+}

@@ -10,6 +10,18 @@
         {
           "title": "Coming from Base UI",
           "slug": "overview/coming-from-base-ui"
+        },
+        {
+          "title": "Accessibility",
+          "slug": "overview/accessibility"
+        },
+        {
+          "title": "Releases",
+          "slug": "overview/releases"
+        },
+        {
+          "title": "About",
+          "slug": "overview/about"
         }
       ]
     },
@@ -19,6 +31,26 @@
         {
           "title": "Styling",
           "slug": "handbook/styling"
+        },
+        {
+          "title": "Animation",
+          "slug": "handbook/animation"
+        },
+        {
+          "title": "Composition",
+          "slug": "handbook/composition"
+        },
+        {
+          "title": "Customization",
+          "slug": "handbook/customization"
+        },
+        {
+          "title": "Forms",
+          "slug": "handbook/forms"
+        },
+        {
+          "title": "C#",
+          "slug": "handbook/csharp"
         }
       ]
     },
@@ -172,6 +204,27 @@
         {
           "title": "Tooltip",
           "slug": "components/tooltip"
+        }
+      ]
+    },
+    {
+      "title": "Utilities",
+      "items": [
+        {
+          "title": "CSP Provider",
+          "slug": "utilities/csp-provider"
+        },
+        {
+          "title": "Direction Provider",
+          "slug": "utilities/direction-provider"
+        },
+        {
+          "title": "Merging attributes",
+          "slug": "utilities/merging-attributes"
+        },
+        {
+          "title": "Render function",
+          "slug": "utilities/render-function"
         }
       ]
     }

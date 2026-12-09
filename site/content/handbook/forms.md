@@ -1,0 +1,485 @@
+---
+title: Forms
+subtitle: A guide to building forms with Iodine Headless Blazor components.
+description: Build accessible forms with Iodine Headless Blazor's Form, Field and Fieldset, Blazor's EditForm and DataAnnotations, and your own validation in C#.
+---
+
+The form controls extend the browser's [constraint validation API](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#the-constraint-validation-api), so you can build forms that collect user input or control an interface. They also work with Blazor's own form system, [`EditForm` and DataAnnotations](#editform-and-dataannotations), and with [form state you manage yourself](#managing-field-state-yourself) in C#.
+
+<demo name="forms/hero"></demo>
+
+## Naming form controls
+
+Form controls must have an accessible name so that assistive technologies recognize them. Use the label strategy below for each kind of control.
+
+### Input controls
+
+Use `FieldLabel` or a native `<label>` to label these controls:
+
+- [Input](/components/input)
+- [Number Field](/components/number-field)
+- [OTP Field](/components/otp-field)
+- [Autocomplete](/components/autocomplete)
+- [Combobox](/components/combobox) (input outside the popup)
+- [Checkbox](/components/checkbox)
+- [Radio](/components/radio-group)
+- [Switch](/components/switch)
+
+A `FieldLabel` that encloses a `CheckboxRoot`, a `RadioRoot` or a `SwitchRoot` labels it implicitly:
+
+```razor title="Implicitly labeling a switch"
+<FieldRoot>
+    <FieldLabel>
+        <SwitchRoot />
+        Developer mode
+    </FieldLabel>
+    <FieldDescription>Enables extra tools for web developers</FieldDescription>
+</FieldRoot>
+```
+
+### Trigger-based controls
+
+- Combobox (input inside the popup): use `ComboboxLabel`.
+- [Select](/components/select): use `SelectLabel`.
+- [Slider](/components/slider): use `SliderLabel`. For a slider with several thumbs, also give each `SliderThumb` an `aria-label` to tell the thumbs apart.
+
+### Fallback
+
+When no visible label is rendered, give the form control itself an `aria-label`.
+
+### Describing the control
+
+`FieldDescription` gives the control its accessible description:
+
+```razor title="Labeling select and slider"
+<Form>
+    <FieldRoot>
+        <SelectRoot TValue="string">
+            <SelectLabel>Time zone</SelectLabel>
+            <SelectTrigger />
+        </SelectRoot>
+        <FieldDescription>Used for notifications and reminders</FieldDescription>
+    </FieldRoot>
+
+    <FieldRoot>
+        <SliderRoot DefaultValue="50">
+            <SliderLabel>Zoom level</SliderLabel>
+            <FieldDescription>Adjust the size of the user interface</FieldDescription>
+            <SliderControl>
+                <SliderTrack>
+                    <SliderThumb />
+                </SliderTrack>
+            </SliderControl>
+        </SliderRoot>
+    </FieldRoot>
+</Form>
+```
+
+### Labeling control groups
+
+Compose a [Fieldset](/components/fieldset) when one label applies to several controls, such as a range slider with two thumbs or a section that combines several inputs. Render the fieldset as the group itself with a `RenderFunction`, passing its attributes on, so that its `FieldsetLegend` names the group. For checkbox and radio groups, keep the group's label in `FieldsetLegend` and wrap each option in a `FieldItem`:
+
+```razor title="Composing range slider and radio group with fieldset"
+<Form>
+    <FieldRoot>
+        <FieldsetRoot>
+            <RenderFunction Context="props">
+                <SliderRoot DefaultValues="priceRange" @attributes="props.Attributes">@props.ChildContent</SliderRoot>
+            </RenderFunction>
+            <ChildContent>
+                <FieldsetLegend>Price range</FieldsetLegend>
+                <SliderControl>
+                    <SliderTrack>
+                        <SliderThumb Index="0" aria-label="Minimum price" />
+                        <SliderThumb Index="1" aria-label="Maximum price" />
+                    </SliderTrack>
+                </SliderControl>
+            </ChildContent>
+        </FieldsetRoot>
+    </FieldRoot>
+
+    <FieldRoot>
+        <FieldsetRoot>
+            <RenderFunction Context="props">
+                <RadioGroup TValue="string" @attributes="props.Attributes">@props.ChildContent</RadioGroup>
+            </RenderFunction>
+            <ChildContent>
+                <FieldsetLegend>Storage type</FieldsetLegend>
+                <RadioRoot TValue="string" Value="@("ssd")" />
+                <RadioRoot TValue="string" Value="@("hdd")" />
+            </ChildContent>
+        </FieldsetRoot>
+    </FieldRoot>
+</Form>
+
+@code {
+    private readonly double[] priceRange = [20, 80];
+}
+```
+
+A `FieldItem` around each checkbox or radio option gives every control its own label and description:
+
+```razor title="Explicitly labeling checkboxes in a checkbox group"
+<FieldRoot>
+    <FieldsetRoot>
+        <RenderFunction Context="props">
+            <CheckboxGroup @attributes="props.Attributes">@props.ChildContent</CheckboxGroup>
+        </RenderFunction>
+        <ChildContent>
+            <FieldsetLegend>Backup schedule</FieldsetLegend>
+            <FieldItem>
+                <CheckboxRoot Value="daily" />
+                <FieldLabel>Daily</FieldLabel>
+                <FieldDescription>Daily at 00:00</FieldDescription>
+            </FieldItem>
+            <FieldItem>
+                <CheckboxRoot Value="monthly" />
+                <FieldLabel>Monthly</FieldLabel>
+                <FieldDescription>On the 5th of every month at 23:59</FieldDescription>
+            </FieldItem>
+        </ChildContent>
+    </FieldsetRoot>
+</FieldRoot>
+```
+
+## Building form fields
+
+Give `FieldRoot` a `Name` to include the value of the control it wraps when the enclosing form is submitted. The field's name takes precedence over a name on the control:
+
+```razor title="Assigning field name to combobox"
+<Form>
+    <FieldRoot Name="country">
+        <ComboboxRoot TValue="string" Items="countries">
+            <FieldLabel>Country of residence</FieldLabel>
+            <ComboboxInput />
+        </ComboboxRoot>
+    </FieldRoot>
+</Form>
+```
+
+## Submitting data
+
+`Form` validates every field when it is submitted, and blocks the submission while any field is invalid. A submission that passed validation runs `OnSubmit`, then `OnFormSubmit`; both receive a `FormSubmitEventArgs`.
+
+With `OnSubmit` alone, the browser then submits the form natively, to its `action`. Call `args.PreventNativeSubmit()` in it to handle the submission yourself:
+
+```razor title="Handling the submission in OnSubmit"
+<Form OnSubmit="SubmitAsync">
+    ...
+</Form>
+
+@code {
+    [Inject]
+    private HttpClient Http { get; set; } = null!;
+
+    private async Task SubmitAsync(FormSubmitEventArgs args)
+    {
+        // Keep the browser from submitting the form itself.
+        args.PreventNativeSubmit();
+
+        await Http.PostAsJsonAsync("https://api.example.com", args.Values.ToDictionary());
+    }
+}
+```
+
+With `OnFormSubmit`, the browser never submits the form, and you receive the values of its named fields as `args.Values`, a read-only dictionary by field name. Read a value with `TryGetValue<T>`: a `FieldControl` gives a `string`, a number field a `double`, a switch or a checkbox a `bool`.
+
+```razor title="Submission using OnFormSubmit"
+<Form OnFormSubmit="SubmitAsync">
+    ...
+</Form>
+
+@code {
+    [Inject]
+    private HttpClient Http { get; set; } = null!;
+
+    private async Task SubmitAsync(FormSubmitEventArgs args)
+    {
+        args.Values.TryGetValue("id", out string? id);
+        args.Values.TryGetValue("quantity", out double quantity);
+
+        var payload = new { product_id = id, order_quantity = quantity };
+        await Http.PostAsJsonAsync("https://api.example.com", payload);
+    }
+}
+```
+
+The [Form](/components/form) page has the full API.
+
+## Constraint validation
+
+The form controls support the native HTML validation attributes for many validation rules:
+
+- `required` makes a field required.
+- `minlength` and `maxlength` set the valid length of a text field.
+- `pattern` sets a regular expression that the field's value must match.
+- `step` sets an increment that a numeric field's value must be a whole multiple of.
+
+```razor title="Defining constraint validation on a text field"
+<FieldRoot Name="website">
+    <FieldControl type="url" required pattern="https?://.*" />
+    <FieldError />
+</FieldRoot>
+```
+
+Controls that are not native inputs, such as a select or a checkbox, render a hidden input to take part in native form submission and validation. When the browser's own validation messages are on (a plain `<form>`, or a `Form` with `NoValidate="false"`; `Form` turns them off by default because the fields render their own), the message points at that hidden input. To anchor it near the control, give the field a `Name`, and wrap the control in a relatively positioned container:
+
+```razor title="Positioning hidden inputs"
+<FieldRoot Name="apple">
+    <SelectRoot TValue="string">
+        <SelectLabel>Apple</SelectLabel>
+        <div class="relative">
+            <SelectTrigger />
+        </div>
+    </SelectRoot>
+</FieldRoot>
+```
+
+## Custom validation
+
+To add your own validation logic, give `FieldRoot` a `Validate` function. It runs after the native constraints pass, receives the value and the values of the enclosing form as `FieldValidationArguments`, and returns the error messages, or `null` when the value is valid. A `string` or a `string` array converts to the `FieldValidationResult` it returns. The function can be asynchronous: while it runs, the field's validity is unknown, and a pending check does not keep the form from submitting.
+
+`ValidationMode` sets when the field validates:
+
+- `ValidationMode.OnSubmit` (the default) validates every field when the enclosing `Form` is submitted, and again on every change after the first submission.
+- `ValidationMode.OnBlur` validates the field when focus leaves it.
+- `ValidationMode.OnChange` validates the field whenever its value changes, for example after each keypress in a text field, or when a checkbox is checked or unchecked.
+
+A field without its own mode uses the enclosing form's `ValidationMode`. `ValidationDebounceTime`, in milliseconds or as a `TimeSpan`, delays validation on change, for asynchronous checks or text fields that validate on every keypress.
+
+```razor title="Text input using custom asynchronous validation"
+<FieldRoot Name="username"
+           ValidationMode="ValidationMode.OnChange"
+           ValidationDebounceTime="300"
+           Validate="ValidateUsernameAsync">
+    <FieldControl required minlength="3" />
+    <FieldError />
+</FieldRoot>
+
+@code {
+    [Inject]
+    private HttpClient Http { get; set; } = null!;
+
+    private async ValueTask<FieldValidationResult?> ValidateUsernameAsync(FieldValidationArguments args)
+    {
+        string value = args.Value as string ?? string.Empty;
+
+        if (value == "admin")
+        {
+            // Return the error message when the value is invalid.
+            return "Reserved for system use.";
+        }
+
+        // Check the availability of the username with an external API.
+        bool available = await Http.GetFromJsonAsync<bool>($"https://api.example.com/usernames/{Uri.EscapeDataString(value)}");
+
+        if (!available)
+        {
+            return $"{value} is unavailable.";
+        }
+
+        // Return null when the value is valid.
+        return null;
+    }
+}
+```
+
+## Server-side validation
+
+Give the errors returned by validation on the server, after a submission, to the form's `Errors` parameter. They are merged into the fields' own state for display.
+
+`Errors` takes a `FormErrors` instance, keyed by field name, whose values are an error message or an array of messages. Give the form a new instance to replace its errors: the form does not watch an instance for changes. As soon as a field's value changes, the field stops showing its error from `Errors`.
+
+```razor title="Displaying errors returned by server-side validation"
+<Form Errors="errors" OnFormSubmit="SubmitAsync">
+    <FieldRoot Name="promoCode">
+        <FieldControl />
+        <FieldError />
+    </FieldRoot>
+</Form>
+
+@code {
+    private FormErrors errors = new();
+
+    private async Task SubmitAsync(FormSubmitEventArgs args)
+    {
+        errors = await SubmitToServerAsync(args.Values);
+    }
+
+    private static async Task<FormErrors> SubmitToServerAsync(FormValues values)
+    {
+        await Task.Delay(500);
+        return new FormErrors { ["promoCode"] = "This promo code has expired" };
+    }
+}
+```
+
+On Blazor Server, `OnFormSubmit` already runs on the server, so it can validate there and return the errors directly. On WebAssembly, send the values to an API with `HttpClient` and read the errors from its response. The [Form](/components/form#returning-errors-from-a-server) page has a live demo.
+
+## Displaying errors
+
+`FieldError` with no child content shows the field's error message, including the browser's own message for a native constraint, while the field is invalid. `Match` shows it only while one validity flag is set, which lets you write each message yourself and localize it in your own code:
+
+```razor title="Customizing error message for a required field"
+<FieldError Match="ValidityFlag.ValueMissing">You must create a username</FieldError>
+```
+
+`Match="true"` shows the error whatever the field's validity, which is useful when you decide yourself whether to show it. `FieldValidity` passes the field's validity state (its flags, its messages and its value) to its child content, for anything else you want to render from it. See [Field](/components/field).
+
+## EditForm and DataAnnotations
+
+Blazor's own form system plays the part that a form library plays in React. `EditForm` keeps the model and an `EditContext`, and a validator component such as `DataAnnotationsValidator` fills the context with messages. The fields work inside it.
+
+<demo name="forms/data-annotations"></demo>
+
+### Define the model
+
+Describe the values and their rules with DataAnnotations attributes on a model class, and give an instance to the `EditForm`:
+
+```razor title="Define the model"
+@using System.ComponentModel.DataAnnotations
+
+<EditForm Model="server">
+    <DataAnnotationsValidator />
+    ...
+</EditForm>
+
+@code {
+    private readonly Server server = new();
+
+    private sealed class Server
+    {
+        [Required(ErrorMessage = "This field is required.")]
+        [MinLength(3, ErrorMessage = "At least 3 characters.")]
+        public string? ServerName { get; set; }
+
+        [Required(ErrorMessage = "This field is required.")]
+        [Range(1, 64, ErrorMessage = "Choose between 1 and 64 instances.")]
+        public double? NumOfInstances { get; set; }
+    }
+}
+```
+
+### Integrate components
+
+Bind each control with `@bind-Value` (or `@bind-Checked` for a checkbox or a switch). The binding also supplies the control's `ValueExpression` (or `CheckedExpression`), so the control joins the `EditForm`'s `EditContext`: it notifies the context of each change, takes the property's name as its name, and its field turns invalid on the context's messages for that property. `FieldError` shows them while the field has no error from a `Form`; a `FieldError` with a validity flag in `Match` does not. Blazor's `ValidationMessage` and `ValidationSummary` work as well.
+
+```razor title="Integrating a field with the EditContext"
+<FieldRoot>
+    <FieldLabel>Server name</FieldLabel>
+    <FieldControl @bind-Value="server.ServerName" placeholder="e.g. api-server-01" />
+    <FieldDescription>Must be 3 or more characters long</FieldDescription>
+    <FieldError />
+</FieldRoot>
+
+<FieldRoot>
+    <NumberFieldRoot @bind-Value="server.NumOfInstances">
+        <FieldLabel>Number of instances</FieldLabel>
+        <NumberFieldInput />
+    </NumberFieldRoot>
+    <FieldError />
+</FieldRoot>
+```
+
+### Submitting data
+
+Use `EditForm` in place of `Form`, as HTML does not nest forms. Its `OnValidSubmit` runs once the validator finds no message, and the values are the model's:
+
+```razor title="Form submission handler"
+<EditForm Model="server" OnValidSubmit="SubmitAsync">
+    <DataAnnotationsValidator />
+    ...
+    <button type="submit">Launch server</button>
+</EditForm>
+
+@code {
+    [Inject]
+    private HttpClient Http { get; set; } = null!;
+
+    private async Task SubmitAsync()
+    {
+        await Http.PostAsJsonAsync("https://api.example.com", server);
+    }
+}
+```
+
+## Managing field state yourself
+
+When the values and the validation live in your own component, or in a validation library you call from C#, give each field the verdict you reached instead of letting it validate itself. `FieldRoot` takes it through three parameters:
+
+- `Invalid` marks the field invalid whatever its own validation says.
+- `Dirty` and `Touched` set whether the value differs from its initial value and whether the control has been touched. Leave them `null`, the default, to let the field track them.
+
+<demo name="forms/field-state"></demo>
+
+### Integrate components
+
+Own the control's value with `Value` and `ValueChanged`, and show your own message with `FieldError`, matched to your verdict:
+
+```razor title="Forwarding the field's state"
+<FieldRoot Name="username" Invalid="@(usernameError is not null)">
+    <FieldLabel>Username</FieldLabel>
+    <FieldControl Value="@username" ValueChanged="ChangeUsername" placeholder="e.g. bob276" />
+    <FieldError Match="@(usernameError is not null)">@usernameError</FieldError>
+</FieldRoot>
+```
+
+### Form validation
+
+To validate the way a native form does, run one validation for the whole form on the first submission, and after it, revalidate whenever a value changes:
+
+```razor title="Form-level validation"
+@code {
+    private string username = string.Empty;
+    private string? usernameError;
+    private bool attempted;
+
+    private void ChangeUsername(string? value)
+    {
+        username = value ?? string.Empty;
+        if (attempted)
+        {
+            Validate();
+        }
+    }
+
+    private void Validate()
+    {
+        usernameError = username.Length switch
+        {
+            0 => "Username is required.",
+            < 3 => "At least 3 characters.",
+            _ => null,
+        };
+    }
+}
+```
+
+A check against an external API is ordinary C#: await it in the change handler, and set the field's error when it completes.
+
+### Submitting data
+
+A plain `<form>` with an `@onsubmit` handler is enough, and `Form` is not needed: `Form` blocks a submission while any field is invalid, and its callbacks never run for a blocked submission.
+
+```razor title="Form submission handler"
+<form novalidate @onsubmit="SubmitAsync">
+    @* form fields *@
+    <button type="submit">Submit</button>
+</form>
+
+@code {
+    [Inject]
+    private HttpClient Http { get; set; } = null!;
+
+    private async Task SubmitAsync()
+    {
+        attempted = true;
+        Validate();
+
+        if (usernameError is null)
+        {
+            await Http.PostAsJsonAsync("https://api.example.com", new { username });
+        }
+    }
+}
+```

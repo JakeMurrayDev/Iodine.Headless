@@ -1,0 +1,22 @@
+/* Quiet body text; the strong variant only gains weight. */
+
+.RenderFunction-TextList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.RenderFunction-Text {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: #1c1623;
+
+  [data-theme='dark'] & {
+    color: #e6e3ea;
+  }
+
+  &:is(strong) {
+    font-weight: 600;
+  }
+}

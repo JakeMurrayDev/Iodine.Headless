@@ -2,7 +2,7 @@
  * The documentation site's styles (ADR 18 decision 6, Amendments 2026-12-09). Design tokens first: the iodine palette
  * in light and dark, the vapour gradient, the radii, the easings and the type stacks. The Iodine hub copies the two
  * :root blocks as they are. Rounded surfaces are squircles where the browser has `corner-shape`, plain rounded corners
- * elsewhere. Every animation stops under prefers-reduced-motion (the end of this file).
+ * elsewhere. Motion is small and short, with little overshoot; every animation stops under prefers-reduced-motion (the end of this file).
  */
 
 @font-face {
@@ -67,7 +67,7 @@
   --iod-radius-m: 0.875rem;
   --iod-radius-l: 1.25rem;
   --iod-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --iod-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --iod-ease-spring: cubic-bezier(0.3, 1.15, 0.5, 1);
   --iod-font-sans: 'Geist Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --iod-font-mono: 'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --iod-header-height: 3.5rem;
@@ -117,17 +117,21 @@ body::before {
     radial-gradient(40% 60% at 20% 30%, color-mix(in oklab, var(--iod-vapour-2) 10%, transparent), transparent 70%),
     radial-gradient(35% 50% at 80% 20%, color-mix(in oklab, var(--iod-vapour-3) 7%, transparent), transparent 70%);
   filter: blur(40px);
-  animation: iod-drift 24s ease-in-out infinite alternate;
+  animation: iod-drift 40s ease-in-out infinite alternate;
 }
 
 @keyframes iod-drift {
-  from { transform: translate3d(-3%, 0, 0) scale(1); }
-  to { transform: translate3d(3%, 4%, 0) scale(1.08); }
+  from { transform: translate3d(-1%, 0, 0); }
+  to { transform: translate3d(1%, 1.5%, 0) scale(1.02); }
 }
 
 @keyframes iod-rise {
-  from { opacity: 0; transform: translateY(0.75rem); }
+  from { opacity: 0; transform: translateY(0.25rem); }
   to { opacity: 1; transform: none; }
+}
+
+@keyframes iod-fade {
+  from { opacity: 0; }
 }
 
 @keyframes iod-shimmer {
@@ -206,7 +210,7 @@ a:hover {
   inset: auto 0 0;
   height: 1px;
   background: linear-gradient(90deg, var(--iod-border), var(--iod-vapour-2), var(--iod-vapour-3), var(--iod-border), var(--iod-border)) 0 0 / 200% 100%;
-  animation: iod-shimmer 10s linear infinite;
+  animation: iod-shimmer 24s linear infinite;
 }
 
 .site-header-inner {
@@ -228,12 +232,12 @@ a:hover {
   width: 2.125rem;
   height: 2.125rem;
   filter: drop-shadow(0 4px 10px var(--iod-glow));
-  transition: transform 450ms var(--iod-ease-spring), filter 300ms;
+  transition: transform 300ms var(--iod-ease-out), filter 300ms;
 }
 
 .brand:hover .logo,
 .brand:focus-visible .logo {
-  transform: rotate(-8deg) scale(1.08);
+  transform: rotate(-3deg);
   filter: drop-shadow(0 6px 16px var(--iod-glow));
 }
 
@@ -242,7 +246,7 @@ a:hover {
 }
 
 .brand:hover .logo-sheen {
-  opacity: 0.6;
+  opacity: 0.8;
 }
 
 .logo-number,
@@ -300,7 +304,7 @@ a:hover {
   background: transparent;
   color: var(--iod-text);
   cursor: pointer;
-  transition: border-color 200ms, box-shadow 200ms, transform 300ms var(--iod-ease-spring);
+  transition: border-color 200ms, box-shadow 200ms, transform 200ms var(--iod-ease-out);
 }
 
 .theme-toggle:hover {
@@ -309,31 +313,22 @@ a:hover {
 }
 
 .theme-toggle:active {
-  transform: scale(0.92);
+  transform: scale(0.96);
 }
 
 .theme-toggle svg {
-  animation: iod-spin-in 500ms var(--iod-ease-spring);
+  animation: iod-spin-in 300ms var(--iod-ease-out);
 }
 
 @keyframes iod-spin-in {
-  from { opacity: 0; transform: rotate(-90deg) scale(0.6); }
+  from { opacity: 0; transform: rotate(-30deg); }
 }
 
-/* The theme change: a circle of the new theme grows from the toggle (site.js sets the origin). */
+/* The theme change: a short cross-fade between the two themes (view transitions, from site.js). */
 ::view-transition-old(root),
 ::view-transition-new(root) {
-  animation: none;
-  mix-blend-mode: normal;
-}
-
-::view-transition-new(root) {
-  animation: iod-reveal 550ms var(--iod-ease-out);
-}
-
-@keyframes iod-reveal {
-  from { clip-path: circle(0 at var(--iod-reveal-x, 100%) var(--iod-reveal-y, 0)); }
-  to { clip-path: circle(150vmax at var(--iod-reveal-x, 100%) var(--iod-reveal-y, 0)); }
+  animation-duration: 250ms;
+  animation-timing-function: ease-out;
 }
 
 .theme-toggle svg {
@@ -403,14 +398,13 @@ a:hover {
   border-radius: var(--iod-radius-s);
   color: var(--iod-muted);
   text-decoration: none;
-  transition: color 150ms, background-color 200ms, translate 300ms var(--iod-ease-spring);
+  transition: color 150ms, background-color 200ms;
 }
 
 .side-nav a:hover,
 .side-nav-toggle a:hover {
   color: var(--iod-text);
   background: var(--iod-haze);
-  translate: 3px 0;
 }
 
 .side-nav a[aria-current='page'],
@@ -430,11 +424,11 @@ a:hover {
   width: 3px;
   border-radius: 3px;
   background: var(--iod-gradient);
-  animation: iod-grow 400ms var(--iod-ease-spring);
+  animation: iod-grow 250ms var(--iod-ease-out);
 }
 
 @keyframes iod-grow {
-  from { transform: scaleY(0); }
+  from { transform: scaleY(0.4); opacity: 0; }
 }
 
 .content {
@@ -529,7 +523,7 @@ a:hover {
 /* Prose */
 
 .doc {
-  animation: iod-rise 600ms var(--iod-ease-out) both;
+  animation: iod-rise 350ms var(--iod-ease-out) both;
 }
 
 .doc h1 {
@@ -687,8 +681,7 @@ a:hover {
   font-size: 0.75rem;
   cursor: pointer;
   opacity: 0;
-  transform: translateY(-2px);
-  transition: opacity 150ms, transform 250ms var(--iod-ease-spring), border-color 150ms, color 150ms;
+  transition: opacity 150ms, border-color 150ms, color 150ms;
 }
 
 .copy-button:hover {
@@ -699,7 +692,6 @@ a:hover {
 .code-block:hover .copy-button,
 .copy-button:focus-visible {
   opacity: 1;
-  transform: none;
 }
 
 .tok-comment { color: var(--iod-tok-comment); font-style: italic; }
@@ -721,11 +713,11 @@ a:hover {
     linear-gradient(var(--iod-bg), var(--iod-bg)) padding-box,
     linear-gradient(140deg, var(--iod-border), color-mix(in oklab, var(--iod-vapour-2) 55%, var(--iod-border)) 50%, var(--iod-border)) border-box;
   overflow: hidden;
-  transition: box-shadow 400ms var(--iod-ease-out);
+  transition: box-shadow 300ms var(--iod-ease-out);
 }
 
 .demo:hover {
-  box-shadow: 0 18px 48px -24px var(--iod-glow);
+  box-shadow: 0 12px 32px -24px var(--iod-glow);
 }
 
 .demo-toolbar {
@@ -753,7 +745,7 @@ a:hover {
   font-size: 0.75rem;
   font-weight: 500;
   cursor: pointer;
-  transition: color 150ms, background-color 200ms, box-shadow 250ms, transform 300ms var(--iod-ease-spring);
+  transition: color 150ms, background-color 200ms, box-shadow 200ms, transform 150ms var(--iod-ease-out);
 }
 
 .flavour-switch button:hover {
@@ -761,7 +753,7 @@ a:hover {
 }
 
 .flavour-switch button:active {
-  transform: scale(0.94);
+  transform: scale(0.97);
 }
 
 [data-flavour='css'] [data-flavour-set='css'],
@@ -777,7 +769,7 @@ a:hover {
 }
 
 .demo-flavour {
-  animation: iod-rise 400ms var(--iod-ease-out);
+  animation: iod-fade 200ms ease-out;
 }
 
 /* The stage: a dotted field under a haze of vapour. The demos bring their own colours, light and dark. */
@@ -817,7 +809,7 @@ a:hover {
   font-family: var(--iod-font-mono);
   font-size: 0.75rem;
   cursor: pointer;
-  transition: color 150ms, background-size 350ms var(--iod-ease-out);
+  transition: color 150ms, background-size 250ms var(--iod-ease-out);
 }
 
 .demo-file-tabs button:hover {

@@ -1,0 +1,21 @@
+<Button class="Button-Root"
+        Disabled="@loading"
+        FocusableWhenDisabled="true"
+        aria-labelledby="@LabelId"
+        @onclick="SubmitAsync">
+    <span id="@LabelId">@(loading ? "Submitting" : "Submit")</span>
+</Button>
+
+@code {
+    // The changing text names the button, so a screen reader announces it while focus stays on the button.
+    private const string LabelId = "button-loading-label-css";
+
+    private bool loading;
+
+    private async Task SubmitAsync()
+    {
+        loading = true;
+        await Task.Delay(4000);
+        loading = false;
+    }
+}

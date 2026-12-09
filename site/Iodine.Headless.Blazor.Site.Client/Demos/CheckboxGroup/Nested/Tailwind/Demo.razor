@@ -1,0 +1,109 @@
+@*
+    Two groups, one inside the other. "manage-users" is one of the outer group's values, held in step with the inner group:
+    it is in the outer value exactly while every user-management box is ticked. So the outer parent ticks and clears the
+    inner boxes too, and shows a rule while only some of them are ticked.
+*@
+<CheckboxGroup aria-labelledby="user-permissions-tw" Value="mainValue" ValueChanged="OnMainValueChanged" AllValues="s_mainPermissions" class="@GroupClass">
+    <label class="@ParentItemClass" id="user-permissions-tw">
+        <CheckboxRoot Parent="true" Indeterminate="ManagementIsPartial" class="@CheckboxClass">
+            <CheckboxIndicator class="@IndicatorClass">
+                @CheckIcon
+                @RuleIcon
+            </CheckboxIndicator>
+        </CheckboxRoot>
+        User Permissions
+    </label>
+
+    <label class="@ItemClass">
+        <CheckboxRoot Value="view-dashboard" class="@CheckboxClass">
+            <CheckboxIndicator class="@IndicatorClass">@CheckIcon</CheckboxIndicator>
+        </CheckboxRoot>
+        View Dashboard
+    </label>
+
+    <label class="@ItemClass">
+        <CheckboxRoot Value="access-reports" class="@CheckboxClass">
+            <CheckboxIndicator class="@IndicatorClass">@CheckIcon</CheckboxIndicator>
+        </CheckboxRoot>
+        Access Reports
+    </label>
+
+    <CheckboxGroup aria-labelledby="manage-users-tw" Value="managementValue" ValueChanged="OnManagementValueChanged" AllValues="s_managementPermissions" class="@GroupClass">
+        <label class="@ParentItemClass" id="manage-users-tw">
+            <CheckboxRoot Parent="true" class="@CheckboxClass">
+                <CheckboxIndicator class="@IndicatorClass">
+                    @CheckIcon
+                    @RuleIcon
+                </CheckboxIndicator>
+            </CheckboxRoot>
+            Manage Users
+        </label>
+
+        @foreach ((string permission, string label) in s_managementLabels)
+        {
+            <label class="@ItemClass">
+                <CheckboxRoot Value="@permission" class="@CheckboxClass">
+                    <CheckboxIndicator class="@IndicatorClass">@CheckIcon</CheckboxIndicator>
+                </CheckboxRoot>
+                @label
+            </label>
+        }
+    </CheckboxGroup>
+</CheckboxGroup>
+
+@code {
+    // The members sit under their parent's label: the box's 1.25rem and the 0.625rem gap make the 1.875rem indent.
+    private const string GroupClass = "ml-7.5 flex flex-col items-start gap-1.5 text-ink-900 dark:text-ink-100";
+    private const string ItemClass = "flex items-center gap-2.5 text-sm font-medium";
+    private const string ParentItemClass = ItemClass + " -ml-7.5";
+
+    // A 1px border leaves a 1.125rem square for the 0.875rem mark. The graphite-to-violet fill sits in ::before and fades in: a gradient cannot be transitioned.
+    private const string CheckboxClass = "relative isolate flex size-5 shrink-0 items-center justify-center m-0 p-0 cursor-pointer rounded-lg [corner-shape:squircle] border border-ink-300 bg-white text-white shadow-[0_1px_2px_rgb(24_20_29/0.08)] transition-[border-color,box-shadow,scale] duration-200 ease-out before:absolute before:-inset-px before:-z-10 before:rounded-[inherit] before:bg-linear-120 before:from-iodine-900 before:via-iodine-700 before:to-iodine-500 dark:before:from-iodine-700 dark:before:via-iodine-500 dark:before:to-iodine-500 before:opacity-0 before:transition-opacity before:duration-200 before:ease-out hover:not-data-checked:not-data-indeterminate:border-iodine-300 dark:hover:not-data-checked:not-data-indeterminate:border-iodine-600 active:scale-96 data-checked:border-transparent data-checked:shadow-[0_4px_10px_-4px_rgb(24_20_29/0.3)] data-checked:before:opacity-100 data-indeterminate:border-transparent data-indeterminate:before:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-iodine-500 dark:border-ink-700 dark:bg-ink-850 dark:shadow-[inset_0_1px_2px_rgb(0_0_0/0.4)]";
+
+    // Every indicator is a named group, so a parent's two marks can show the one that fits its state.
+    private const string IndicatorClass = "group/indicator flex transition-[opacity,scale] duration-200 ease-spring data-starting-style:opacity-0 data-starting-style:scale-96 data-ending-style:opacity-0 data-ending-style:scale-96";
+
+    private static readonly IReadOnlyList<string> s_mainPermissions = ["view-dashboard", "manage-users", "access-reports"];
+    private static readonly IReadOnlyList<string> s_managementPermissions = ["create-user", "edit-user", "delete-user", "assign-roles"];
+
+    private static readonly (string Value, string Label)[] s_managementLabels =
+    [
+        ("create-user", "Create User"),
+        ("edit-user", "Edit User"),
+        ("delete-user", "Delete User"),
+        ("assign-roles", "Assign Roles"),
+    ];
+
+    private static readonly RenderFragment CheckIcon =
+        @<svg class="block size-3.5 group-data-indeterminate/indicator:hidden" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2.5 8.5 4 4 7-9" /></svg>;
+
+    private static readonly RenderFragment RuleIcon =
+        @<svg class="hidden size-3.5 group-data-indeterminate/indicator:block" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9" /></svg>;
+
+    private IReadOnlyList<string> mainValue = [];
+    private IReadOnlyList<string> managementValue = [];
+
+    private bool ManagementIsPartial => managementValue.Count > 0 && managementValue.Count != s_managementPermissions.Count;
+
+    private void OnMainValueChanged(IReadOnlyList<string> value)
+    {
+        if (value.Contains("manage-users"))
+        {
+            managementValue = s_managementPermissions;
+        }
+        else if (managementValue.Count == s_managementPermissions.Count)
+        {
+            managementValue = [];
+        }
+
+        mainValue = value;
+    }
+
+    private void OnManagementValueChanged(IReadOnlyList<string> value)
+    {
+        mainValue = value.Count == s_managementPermissions.Count
+            ? [.. mainValue.Append("manage-users").Distinct()]
+            : [.. mainValue.Where(v => v != "manage-users")];
+        managementValue = value;
+    }
+}

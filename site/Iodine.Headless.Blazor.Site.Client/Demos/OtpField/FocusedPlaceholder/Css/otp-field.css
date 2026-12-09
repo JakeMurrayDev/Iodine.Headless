@@ -1,0 +1,15 @@
+/* The placeholder hint shows in every empty slot and turns transparent on the focused one. */
+
+.OtpField-Input {
+  &::placeholder {
+    color: #a39cae;
+  }
+
+  [data-theme='dark'] &::placeholder {
+    color: #6b6377;
+  }
+
+  &:focus::placeholder {
+    color: transparent;
+  }
+}

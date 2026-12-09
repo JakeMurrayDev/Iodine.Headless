@@ -1,0 +1,43 @@
+@* The parent box ticks or clears every apple, and shows a rule while only some are ticked. *@
+<CheckboxGroup aria-labelledby="apples-parent" @bind-Value="value" AllValues="s_apples" class="CheckboxGroup-Group CheckboxGroup-Group--indented">
+    <label class="CheckboxGroup-Item CheckboxGroup-Item--parent" id="apples-parent">
+        <CheckboxRoot Parent="true" class="CheckboxGroup-Checkbox">
+            <CheckboxIndicator class="CheckboxGroup-Indicator">
+                <svg class="CheckboxGroup-Icon CheckboxGroup-CheckIcon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m2.5 8.5 4 4 7-9" />
+                </svg>
+                <svg class="CheckboxGroup-Icon CheckboxGroup-RuleIcon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+                    <path d="M3.5 8h9" />
+                </svg>
+            </CheckboxIndicator>
+        </CheckboxRoot>
+        Apples
+    </label>
+
+    @foreach ((string apple, string label) in s_labels)
+    {
+        <label class="CheckboxGroup-Item">
+            <CheckboxRoot Value="@apple" class="CheckboxGroup-Checkbox">
+                <CheckboxIndicator class="CheckboxGroup-Indicator">
+                    <svg class="CheckboxGroup-Icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m2.5 8.5 4 4 7-9" />
+                    </svg>
+                </CheckboxIndicator>
+            </CheckboxRoot>
+            @label
+        </label>
+    }
+</CheckboxGroup>
+
+@code {
+    private static readonly IReadOnlyList<string> s_apples = ["fuji-apple", "gala-apple", "granny-smith-apple"];
+
+    private static readonly (string Value, string Label)[] s_labels =
+    [
+        ("fuji-apple", "Fuji"),
+        ("gala-apple", "Gala"),
+        ("granny-smith-apple", "Granny Smith"),
+    ];
+
+    private IReadOnlyList<string> value = [];
+}

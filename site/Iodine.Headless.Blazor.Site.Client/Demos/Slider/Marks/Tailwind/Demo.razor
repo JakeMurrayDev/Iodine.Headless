@@ -1,0 +1,39 @@
+@using System.Globalization
+
+<SliderRoot class="w-56" DefaultValue="40" Min="@Min" Max="@Max">
+    <SliderControl class="flex touch-none items-center py-3 select-none">
+        <SliderTrack class="@TrackClass">
+            <SliderIndicator class="@IndicatorClass" />
+            @foreach (double mark in s_marks)
+            {
+                <div @key="mark" aria-hidden="true" class="absolute top-1/2 h-2.5 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-[1px] bg-iodine-300 dark:bg-ink-500" style="left: @Percent(mark)%"></div>
+            }
+            <SliderThumb aria-label="Volume" class="@ThumbClass" />
+        </SliderTrack>
+    </SliderControl>
+    <div class="relative h-4 select-none" aria-hidden="true">
+        @foreach (double mark in s_marks)
+        {
+            <span @key="mark" class="absolute -translate-x-1/2 text-xs text-ink-500 tabular-nums whitespace-nowrap dark:text-ink-400" style="left: @Percent(mark)%">@mark</span>
+        }
+    </div>
+</SliderRoot>
+
+@code {
+    private const double Min = 0;
+    private const double Max = 100;
+
+    private static readonly double[] s_marks = [0, 25, 50, 75, 100];
+
+    private const string TrackClass = "h-1.5 w-full rounded-full bg-ink-200 shadow-[inset_0_1px_2px_rgb(28_22_35/0.12)] select-none dark:bg-ink-800 dark:shadow-[inset_0_1px_2px_rgb(0_0_0/0.4)]";
+
+    // The fill inherits the track's thickness; the slider writes its length and position inline.
+    private const string IndicatorClass = "rounded-[inherit] bg-linear-120 from-iodine-900 via-iodine-700 to-iodine-500 select-none dark:from-iodine-700 dark:via-iodine-500 dark:to-iodine-500";
+
+    // The slider positions the thumb inline, so only its look changes: a quiet ring on hover and while pressed, an outline when its hidden input has keyboard focus.
+    private const string ThumbClass = "size-4.5 cursor-grab rounded-full border border-ink-300 bg-white shadow-[0_1px_2px_rgb(28_22_35/0.2),0_2px_6px_rgb(28_22_35/0.12)] select-none transition-shadow duration-150 ease-out hover:shadow-[0_0_0_4px_rgb(77_67_99/0.1),0_2px_6px_rgb(28_22_35/0.18)] active:cursor-grabbing active:shadow-[0_0_0_6px_rgb(77_67_99/0.16),0_2px_6px_rgb(28_22_35/0.18)] has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-iodine-500 dark:border-ink-100 dark:bg-ink-100 dark:hover:shadow-[0_0_0_4px_rgb(185_175_202/0.14),0_2px_6px_rgb(0_0_0/0.4)] dark:active:shadow-[0_0_0_6px_rgb(185_175_202/0.2),0_2px_6px_rgb(0_0_0/0.4)]";
+
+    // Each mark sits at its share of the range, written with a dot whatever the culture.
+    private static string Percent(double value) =>
+        ((value - Min) / (Max - Min) * 100).ToString(CultureInfo.InvariantCulture);
+}

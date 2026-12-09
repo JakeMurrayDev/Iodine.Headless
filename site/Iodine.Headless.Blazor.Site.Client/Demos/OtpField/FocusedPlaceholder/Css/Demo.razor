@@ -1,0 +1,24 @@
+<div class="OtpField-Field">
+    <label for="@Id" class="OtpField-Label">Verification code</label>
+    <OtpFieldRoot Id="@Id" Length="CodeLength" aria-describedby="@DescriptionId" class="OtpField-Root">
+        @for (int i = 0; i < CodeLength; i++)
+        {
+            int index = i;
+            <OtpFieldInput @key="index" class="OtpField-Input" placeholder="•" aria-label="@SlotLabel(index)" />
+        }
+    </OtpFieldRoot>
+    <p id="@DescriptionId" class="OtpField-Description">
+        Placeholder hints can stay visible until the active slot is focused.
+    </p>
+</div>
+
+@code {
+    private const int CodeLength = 6;
+
+    // A fixed id, unique on the page: the label points at the first slot, which takes it.
+    private const string Id = "placeholder-code-css";
+    private const string DescriptionId = Id + "-description";
+
+    // The first slot is named by the label; the others say which character they hold.
+    private static string? SlotLabel(int index) => index == 0 ? null : $"Character {index + 1} of {CodeLength}";
+}

@@ -1,0 +1,51 @@
+@using System.ComponentModel.DataAnnotations
+@using System.Globalization
+@using Microsoft.AspNetCore.Components.Forms
+
+<EditForm Model="person" class="Form-Root">
+    <DataAnnotationsValidator />
+    <FieldRoot class="Form-Field">
+        <FieldLabel class="Form-Label">Name</FieldLabel>
+        <FieldControl @bind-Value="person.Name" placeholder="Enter name" class="Form-Input" />
+        <FieldError class="Form-Error" />
+    </FieldRoot>
+    <FieldRoot class="Form-Field">
+        <FieldLabel class="Form-Label">Age</FieldLabel>
+        <FieldControl @bind-Value="person.Age" placeholder="Enter age" class="Form-Input" />
+        <FieldError class="Form-Error" />
+    </FieldRoot>
+    <Button type="submit" class="Form-Button">Submit</Button>
+</EditForm>
+
+@code {
+    private readonly Person person = new();
+
+    // The schema: DataAnnotations attributes on the model, checked by the DataAnnotationsValidator. A control bound with
+    // @bind-Value joins the EditForm's EditContext, so its field turns invalid on the context's messages and FieldError
+    // shows them.
+    private sealed class Person
+    {
+        [Required(ErrorMessage = "Name is required")]
+        public string? Name { get; set; }
+
+        [PositiveNumber]
+        public string? Age { get; set; }
+    }
+
+    // The age arrives as text: it must read as a number, and the number must be greater than zero.
+    [AttributeUsage(AttributeTargets.Property)]
+    private sealed class PositiveNumberAttribute : ValidationAttribute
+    {
+        protected override ValidationResult? IsValid(object? value, ValidationContext validationContext)
+        {
+            string[] members = validationContext.MemberName is { } member ? [member] : [];
+
+            if (!double.TryParse(value as string, NumberStyles.Float, CultureInfo.InvariantCulture, out double number))
+            {
+                return new ValidationResult("Age must be a number", members);
+            }
+
+            return number > 0 ? ValidationResult.Success : new ValidationResult("Age must be a positive number", members);
+        }
+    }
+}

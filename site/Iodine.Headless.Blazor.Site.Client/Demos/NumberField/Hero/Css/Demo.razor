@@ -1,0 +1,30 @@
+@* Id names the visible input, so the label inside the scrub area can point at it; dragging the label scrubs the value. *@
+<NumberFieldRoot Id="@InputId" DefaultValue="100" class="NumberField-Root">
+    <NumberFieldScrubArea class="NumberField-ScrubArea">
+        <label for="@InputId" class="NumberField-Label">Amount</label>
+        <NumberFieldScrubAreaCursor class="NumberField-ScrubAreaCursor">
+            <svg width="26" height="14" viewBox="0 0 24 14" fill="#1c1623" stroke="#fff" style="display: block" aria-hidden="true">
+                <path d="M19.5 5.5L6.49737 5.51844V2L1 6.9999L6.5 12L6.49737 8.5L19.5 8.5V12L25 6.9999L19.5 2V5.5Z" />
+            </svg>
+        </NumberFieldScrubAreaCursor>
+    </NumberFieldScrubArea>
+
+    <NumberFieldGroup class="NumberField-Group">
+        <NumberFieldDecrement class="NumberField-Decrement">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" style="display: block" aria-hidden="true">
+                <path d="M2 8h12" />
+            </svg>
+        </NumberFieldDecrement>
+        <NumberFieldInput class="NumberField-Input" />
+        <NumberFieldIncrement class="NumberField-Increment">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" style="display: block" aria-hidden="true">
+                <path d="M2 8h12M8 14V2" />
+            </svg>
+        </NumberFieldIncrement>
+    </NumberFieldGroup>
+</NumberFieldRoot>
+
+@code {
+    // Each flavour has its own id, as both can be on one page.
+    private const string InputId = "number-field-hero-css-amount";
+}

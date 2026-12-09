@@ -1,0 +1,94 @@
+/* A squircle input that takes a violet outline when focused and a red edge when the field is invalid. */
+
+.Field-Root {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 0.25rem;
+  width: 100%;
+  max-width: 16rem;
+}
+
+.Field-Label {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  color: #1c1623;
+
+  [data-theme='dark'] & {
+    color: #e6e3ea;
+  }
+}
+
+.Field-Input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 2.25rem;
+  padding: 0 0.75rem;
+  margin: 0;
+  border: 1px solid #d3cbdd;
+  border-radius: 0.5rem;
+  corner-shape: squircle;
+  background-color: #fff;
+  font-family: inherit;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 400;
+  color: #1c1623;
+  box-shadow: 0 1px 2px rgb(24 20 29 / 6%);
+  transition: border-color 150ms ease-out;
+
+  @media (any-pointer: coarse) {
+    font-size: 1rem;
+    line-height: 1.5rem;
+  }
+
+  [data-theme='dark'] & {
+    border-color: #3d3349;
+    background-color: #201a29;
+    color: #e6e3ea;
+  }
+
+  &::placeholder {
+    color: #a39cae;
+  }
+
+  [data-theme='dark'] &::placeholder {
+    color: #6b6377;
+  }
+
+  &:focus {
+    outline: 2px solid #7d6f98;
+    outline-offset: -1px;
+  }
+
+  /* data-invalid comes from the field once it has validated, so the edge turns red only after a submission or a change. */
+  &[data-invalid] {
+    border-color: oklch(50.5% 0.213 27.518deg);
+
+    [data-theme='dark'] & {
+      border-color: oklch(70.4% 0.191 22.216deg);
+    }
+  }
+}
+
+.Field-Error {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: oklch(50.5% 0.213 27.518deg);
+
+  [data-theme='dark'] & {
+    color: oklch(70.4% 0.191 22.216deg);
+  }
+}
+
+.Field-Description {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: #6b6377;
+
+  [data-theme='dark'] & {
+    color: #a39cae;
+  }
+}

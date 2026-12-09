@@ -1,0 +1,130 @@
+/* Round radios that fill with graphite and violet when selected, with a white dot that fades in at the centre. */
+
+.RadioGroup-Group {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 0.375rem;
+  color: #1c1623;
+
+  [data-theme='dark'] & {
+    color: #e6e3ea;
+  }
+}
+
+.RadioGroup-Caption {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+}
+
+.RadioGroup-Item {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+}
+
+.RadioGroup-Radio {
+  box-sizing: border-box;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  /* A 1px border leaves a 1.125rem circle: the 0.5rem dot sits in its centre. */
+  width: 1.25rem;
+  height: 1.25rem;
+  padding: 0;
+  margin: 0;
+  border: 1px solid #d3cbdd;
+  border-radius: 999px;
+  background-color: #fff;
+  box-shadow: 0 1px 2px rgb(24 20 29 / 8%);
+  cursor: pointer;
+  transition:
+    border-color 200ms ease-out,
+    box-shadow 200ms ease-out,
+    scale 150ms ease-out;
+
+  [data-theme='dark'] & {
+    border-color: #3d3349;
+    background-color: #201a29;
+    box-shadow: inset 0 1px 2px rgb(0 0 0 / 40%);
+  }
+
+  /* The fill fades in rather than switching, as a gradient cannot be transitioned. */
+  &::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    z-index: -1;
+    border-radius: inherit;
+    background: linear-gradient(120deg, #282231, #4d4363 60%, #7d6f98);
+    opacity: 0;
+    transition: opacity 200ms ease-out;
+  }
+
+  @media (hover: hover) {
+    &:hover:not([data-checked], [data-disabled]) {
+      border-color: #b9afca;
+
+      [data-theme='dark'] & {
+        border-color: #63577d;
+      }
+    }
+  }
+
+  &:active:not([data-disabled]) {
+    scale: 0.96;
+  }
+
+  &[data-checked] {
+    border-color: transparent;
+    box-shadow: 0 4px 10px -4px rgb(24 20 29 / 30%);
+
+    &::before {
+      opacity: 1;
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid #7d6f98;
+    outline-offset: 2px;
+  }
+
+  /* Nesting cannot reach into ::before (& never stands for a pseudo-element), so the dark fill sits here. */
+  [data-theme='dark'] &::before {
+    background: linear-gradient(120deg, #4d4363, #7d6f98);
+  }
+}
+
+.RadioGroup-Indicator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    opacity 150ms ease-out,
+    scale 200ms cubic-bezier(0.3, 1.15, 0.5, 1);
+
+  &[data-starting-style],
+  &[data-ending-style] {
+    opacity: 0;
+    scale: 0.96;
+  }
+
+  &::before {
+    content: '';
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 999px;
+    background-color: #fff;
+  }
+
+  [data-theme='dark'] &::before {
+    background-color: #f2f0f5;
+  }
+}

@@ -10,6 +10,7 @@
     <PackageTags>blazor;headless;primitives;accessibility;base-ui</PackageTags>
     <RepositoryUrl>https://github.com/JakeMurrayDev/Iodine.Headless.Blazor</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
 
   <!--
@@ -126,6 +127,15 @@
   <ItemGroup>
     <None Include="..\..\LICENSE" Pack="true" PackagePath="" Visible="false" />
     <None Include="..\..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="" Visible="false" />
+  </ItemGroup>
+
+  <!--
+    The consumer documentation travels inside the package, where coding agents and IDEs read it: the README NuGet shows
+    (this folder's README.md, written for consumers, absolute links only) and the Base UI translation guide.
+  -->
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="" />
+    <None Include="..\..\docs\guides\base-ui-to-iodine.md" Pack="true" PackagePath="docs" Visible="false" />
   </ItemGroup>
 
 </Project>

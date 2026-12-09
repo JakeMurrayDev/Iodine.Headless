@@ -70,3 +70,5 @@ The mapping, applied in this order:
 | `iodine-headless` (the Node package name) | `iodine-headless-blazor` |
 
 Unchanged: the `iodine-*` JavaScript, CSS and attribute names, the `IOD` diagnostic ids, the `Iodine: ` message prefix, the `IODINE_` environment variables, and the folder on disk (decision 4). The `Iodine.*` prefix reservation of decision 5 covers the new id. As in decision 3, decision records 01–16 and `_qa-notes.md` keep their text, links aside, and each record gains a dated amendment pointing to this table; requirement documents are live text, each renamed one carrying a dated note at the end of its open-questions section and a `Revised` row. The text of this record above is kept as written. Considered and not chosen: keeping `AddIodineHeadless` while the package id changes, after the `AddIodineValidation` precedent of the sibling repository.
+
+**2026-12-09, the repository renamed.** The user's rename of Amendments 2026-12-06 is done: the repository is `JakeMurrayDev/Iodine.Headless.Blazor`, and GitHub redirects the old `JakeMurrayDev/Iodine.Headless` URLs. The package's `RepositoryUrl` and the package README link to the new name.

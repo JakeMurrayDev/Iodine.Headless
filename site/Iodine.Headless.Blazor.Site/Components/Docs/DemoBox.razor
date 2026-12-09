@@ -15,7 +15,7 @@
             <div class="demo-stage">
                 <DemoHost Name="@($"{Name}/{flavour}")" @rendermode="InteractiveWebAssembly" />
             </div>
-            <div class="demo-files" data-file-tabs>
+            <div class="demo-files" data-file-tabs data-collapsed="@(files.Any(f => IsLong(f.Source)) ? "" : null)">
                 @if (files.Count > 1)
                 {
                     <div class="demo-file-tabs" role="tablist">
@@ -27,8 +27,14 @@
                 }
                 @for (var i = 0; i < files.Count; i++)
                 {
-                    <div class="demo-file" data-file-panel="@i" hidden="@(i != 0)">
+                    var isLong = IsLong(files[i].Source);
+                    <div class="demo-file" data-file-panel="@i" hidden="@(i != 0)" data-long="@(isLong ? "" : null)">
                         @((MarkupString)SiteCodeBlockRenderer.RenderFigure(files[i].Language, files.Count == 1 ? files[i].Name : null, files[i].Source))
+                        @if (isLong)
+                        {
+                            @* Collapsed, it covers the clipped code, so a click anywhere opens it; open, it sticks to the code's foot. *@
+                            <button type="button" class="demo-code-toggle" data-code-toggle aria-expanded="false"><span>Show code</span></button>
+                        }
                     </div>
                 }
             </div>
@@ -38,6 +44,11 @@
 
 @code {
     private static readonly string[] Flavours = ["css", "tailwind"];
+
+    // Base UI's threshold: a file of 8 lines or more starts collapsed to its first few lines.
+    private const int CollapseFromLines = 8;
+
+    private static bool IsLong(string source) => source.TrimEnd().Count(c => c == '\n') + 1 >= CollapseFromLines;
 
     /// <summary>Gets or sets the demo's key without its flavour, for example <c>switch/hero</c>.</summary>
     [Parameter, EditorRequired]

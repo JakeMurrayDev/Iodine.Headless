@@ -1,6 +1,7 @@
-// The documentation site's behaviour (ADR 18): the theme toggle, the CSS/Tailwind switch, demo file tabs and copy
-// buttons. Event delegation on the document, so it survives Blazor's enhanced navigation; the choices are kept in
-// localStorage and re-applied after each enhanced page load, which replaces the <html> attributes.
+// The documentation site's behaviour (ADR 18): the theme toggle, the CSS/Tailwind switch, demo file tabs, the demo
+// code's show/hide toggle and copy buttons. Event delegation on the document, so it survives Blazor's enhanced
+// navigation; the choices are kept in localStorage and re-applied after each enhanced page load, which replaces the
+// <html> attributes.
 (function () {
   var root = document.documentElement;
 
@@ -43,6 +44,23 @@
       group.querySelectorAll('[data-file-panel]').forEach(function (p) {
         p.hidden = p.getAttribute('data-file-panel') !== index;
       });
+      return;
+    }
+
+    var toggle = target.closest('[data-code-toggle]');
+    if (toggle) {
+      // One state for all of a demo's files, as on Base UI's site.
+      var files = toggle.closest('[data-file-tabs]');
+      var open = files.hasAttribute('data-collapsed');
+      files.toggleAttribute('data-collapsed', !open);
+      files.querySelectorAll('[data-code-toggle]').forEach(function (t) {
+        t.setAttribute('aria-expanded', String(open));
+        t.firstElementChild.textContent = open ? 'Hide code' : 'Show code';
+      });
+      // Collapsing from far down the code would leave the reader below the demo: bring its code back into view.
+      if (!open && files.getBoundingClientRect().top < 100) {
+        files.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      }
       return;
     }
 

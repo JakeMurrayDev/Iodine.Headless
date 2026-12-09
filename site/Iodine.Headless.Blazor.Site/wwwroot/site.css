@@ -756,8 +756,9 @@ a:hover {
   transform: scale(0.97);
 }
 
-[data-flavour='css'] [data-flavour-set='css'],
-[data-flavour='tailwind'] [data-flavour-set='tailwind'] {
+/* Outranks the hover rule above, so the active button's text stays white on its dark fill. */
+[data-flavour='css'] .flavour-switch [data-flavour-set='css'],
+[data-flavour='tailwind'] .flavour-switch [data-flavour-set='tailwind'] {
   background: var(--iod-gradient);
   color: #fff;
   box-shadow: 0 4px 12px -4px var(--iod-glow);

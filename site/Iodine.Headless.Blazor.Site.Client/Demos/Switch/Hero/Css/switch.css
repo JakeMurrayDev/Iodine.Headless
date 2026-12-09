@@ -20,9 +20,11 @@
   isolation: isolate;
   display: flex;
   flex-shrink: 0;
+  align-items: center;
+  /* 1px border and 0.125rem padding leave a 2.375rem by 1.125rem box: the thumb's height, and 1.25rem of travel. */
   width: 2.75rem;
   height: 1.5rem;
-  padding: 0.1875rem;
+  padding: 0.125rem;
   border: 1px solid #d3cbdd;
   border-radius: 999px;
   background-color: #e9e4ef;
@@ -71,6 +73,7 @@
 }
 
 .Switch-Thumb {
+  flex-shrink: 0;
   width: 1.125rem;
   height: 1.125rem;
   border-radius: 999px;
@@ -87,14 +90,14 @@
   }
 
   &[data-checked] {
-    translate: 1.125rem 0;
+    translate: 1.25rem 0;
   }
 
   .Switch-Root:active & {
     width: 1.25rem;
 
     &[data-checked] {
-      translate: 1rem 0;
+      translate: 1.125rem 0;
     }
   }
 }

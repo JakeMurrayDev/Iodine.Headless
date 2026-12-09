@@ -962,10 +962,7 @@ public sealed class OtpFieldRoot : PartBase<OtpFieldRootState>
         int mask = 0;
         foreach (OtpFieldInput slot in slotParts)
         {
-            mask |= (slot.HasConsumer(OtpFieldTwin.KeyPoint) ? 1 : 0)
-                | (slot.HasConsumer(OtpFieldTwin.PressPoint) ? 2 : 0)
-                | (slot.HasConsumer(OtpFieldTwin.FocusPoint) ? 4 : 0)
-                | (slot.HasConsumer(OtpFieldTwin.BlurPoint) ? 8 : 0);
+            mask |= slot.PointsMask();
         }
 
         return mask;

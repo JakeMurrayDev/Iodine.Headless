@@ -139,7 +139,7 @@ public sealed class OtpFieldInput : PartBase<OtpFieldInputState>
         // OTP-STR-03, OTP-DOM-07: the guess comes first, since the slot's registered id derives from its index.
         int index = listItem!.EnsureGuess();
         listItem.SetRegistration(context!.Root.SlotId(index));
-        bool hadPoints = HasConsumer(OtpFieldTwin.KeyPoint) || HasConsumer(OtpFieldTwin.PressPoint) || HasConsumer(OtpFieldTwin.FocusPoint) || HasConsumer(OtpFieldTwin.BlurPoint);
+        int hadPoints = PointsMask();
         foreach (ConsumerHandler handler in (ReadOnlySpan<ConsumerHandler>)[keyDown, input, paste, mouseDown, focus, blur])
         {
             handler.Consumer = AdditionalAttributes is not null && AdditionalAttributes.TryGetValue(handler.Name, out object? supplied)
@@ -147,8 +147,10 @@ public sealed class OtpFieldInput : PartBase<OtpFieldInputState>
                 : default;
         }
 
-        bool hasPoints = HasConsumer(OtpFieldTwin.KeyPoint) || HasConsumer(OtpFieldTwin.PressPoint) || HasConsumer(OtpFieldTwin.FocusPoint) || HasConsumer(OtpFieldTwin.BlurPoint);
-        if (hadPoints || hasPoints)
+        // The root sends the decision points the slots' handlers need, so only a change of this slot's points refreshes it. A
+        // consumer's lambda is a new delegate on every render of the root's content: refreshing whenever the slot had a point
+        // re-rendered the root, which handed the slots new delegates, without end (the site's custom-sanitize demo, 2026-12-09).
+        if (PointsMask() != hadPoints)
         {
             context.Root.Refresh();
         }
@@ -265,17 +267,14 @@ public sealed class OtpFieldInput : PartBase<OtpFieldInputState>
         }
     }
 
-    /// <summary>Gets a value indicating whether the consumer passed the handler a decision point runs.</summary>
-    /// <param name="point">The decision point: <c>key</c>, <c>press</c>, <c>focus</c> or <c>blur</c>.</param>
-    /// <returns><see langword="true"/> when the slot has the consumer's handler for that point.</returns>
-    internal bool HasConsumer(string point) => point switch
-    {
-        OtpFieldTwin.KeyPoint => keyDown.Consumer.IsHandler,
-        OtpFieldTwin.PressPoint => mouseDown.Consumer.IsHandler,
-        OtpFieldTwin.FocusPoint => focus.Consumer.IsHandler,
-        OtpFieldTwin.BlurPoint => blur.Consumer.IsHandler,
-        _ => false,
-    };
+    // The root's mask of decision points: key 1, press 2, focus 4, blur 8.
+    /// <summary>Gets the decision points the slot's consumer handlers need.</summary>
+    /// <returns>One bit per point: 1 for <c>key</c>, 2 for <c>press</c>, 4 for <c>focus</c>, 8 for <c>blur</c>.</returns>
+    internal int PointsMask() =>
+        (keyDown.Consumer.IsHandler ? 1 : 0)
+        | (mouseDown.Consumer.IsHandler ? 2 : 0)
+        | (focus.Consumer.IsHandler ? 4 : 0)
+        | (blur.Consumer.IsHandler ? 8 : 0);
 
     // On WebAssembly, inside the root's decision: the consumer's handler for the event in flight, by the snapshot's type.
     /// <summary>Runs the consumer's handler for the event a decision point is asked about.</summary>

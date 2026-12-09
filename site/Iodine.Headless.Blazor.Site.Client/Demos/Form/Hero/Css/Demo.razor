@@ -1,0 +1,47 @@
+<Form class="Form-Root" Errors="errors" OnFormSubmit="SubmitAsync">
+    <FieldRoot Name="url" class="Form-Field">
+        <FieldLabel class="Form-Label">Homepage</FieldLabel>
+        <FieldControl type="url"
+                      required
+                      DefaultValue="https://example.com"
+                      placeholder="https://example.com"
+                      pattern="https?://.*"
+                      class="Form-Input" />
+        <FieldError class="Form-Error" />
+    </FieldRoot>
+    <Button type="submit" Disabled="loading" FocusableWhenDisabled="true" class="Form-Button">
+        Submit
+    </Button>
+</Form>
+
+@code {
+    private FormErrors errors = new();
+    private bool loading;
+
+    // OnFormSubmit runs only when every field is valid. The browser does not submit the form, and the fields' values
+    // arrive by name.
+    private async Task SubmitAsync(FormSubmitEventArgs args)
+    {
+        string value = args.Values.TryGetValue("url", out string? url) && url is not null ? url : string.Empty;
+
+        loading = true;
+        string? error = await SubmitFormAsync(value);
+
+        // A new FormErrors instance replaces the form's errors; a null message means no error.
+        errors = new FormErrors { ["url"] = error };
+        loading = false;
+    }
+
+    // Mimics a server response.
+    private static async Task<string?> SubmitFormAsync(string value)
+    {
+        await Task.Delay(1000);
+
+        if (!Uri.TryCreate(value, UriKind.Absolute, out Uri? url))
+        {
+            return "This is not a valid URL";
+        }
+
+        return url.Host.EndsWith("example.com", StringComparison.OrdinalIgnoreCase) ? "The example domain is not allowed" : null;
+    }
+}

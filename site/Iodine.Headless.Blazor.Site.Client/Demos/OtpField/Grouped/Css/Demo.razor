@@ -1,0 +1,30 @@
+<div class="OtpField-Field">
+    <label for="@Id" class="OtpField-Label">Verification code</label>
+    <OtpFieldRoot Id="@Id" Length="CodeLength" class="OtpField-Root">
+        <div class="OtpField-Group">
+            @for (int i = 0; i < 3; i++)
+            {
+                int index = i;
+                <OtpFieldInput @key="index" class="OtpField-Input" aria-label="@SlotLabel(index)" />
+            }
+        </div>
+        <OtpFieldSeparator class="OtpField-Separator" />
+        <div class="OtpField-Group">
+            @for (int i = 3; i < CodeLength; i++)
+            {
+                int index = i;
+                <OtpFieldInput @key="index" class="OtpField-Input" aria-label="@SlotLabel(index)" />
+            }
+        </div>
+    </OtpFieldRoot>
+</div>
+
+@code {
+    private const int CodeLength = 6;
+
+    // A fixed id, unique on the page: the label points at the first slot, which takes it.
+    private const string Id = "grouped-code-css";
+
+    // The first slot is named by the label; the others say which character they hold.
+    private static string? SlotLabel(int index) => index == 0 ? null : $"Character {index + 1} of {CodeLength}";
+}

@@ -1,0 +1,52 @@
+<Form class="Form-Root" Errors="errors" OnFormSubmit="SubmitAsync">
+    <FieldRoot Name="username" class="Form-Field">
+        <FieldLabel class="Form-Label">Username</FieldLabel>
+        <FieldControl type="text"
+                      autocomplete="username"
+                      required
+                      DefaultValue="admin"
+                      placeholder="e.g. alice132"
+                      class="Form-Input" />
+        <FieldError class="Form-Error" />
+    </FieldRoot>
+    <Button type="submit" Disabled="loading" FocusableWhenDisabled="true" class="Form-Button">
+        Submit
+    </Button>
+</Form>
+
+@code {
+    private FormErrors errors = new();
+    private bool loading;
+
+    // OnFormSubmit sends the values to the server, and the errors it returns go to the form's Errors, shown on the field
+    // with that name. A field's error goes away as soon as its value changes.
+    private async Task SubmitAsync(FormSubmitEventArgs args)
+    {
+        string username = args.Values.TryGetValue("username", out string? value) && value is not null ? value : string.Empty;
+
+        loading = true;
+        errors = await SubmitFormAsync(username);
+        loading = false;
+    }
+
+    // Stands in for the server. On Blazor Server this method already runs there; on WebAssembly it would send the values
+    // to an API with HttpClient and read the errors from the response.
+    private static async Task<FormErrors> SubmitFormAsync(string username)
+    {
+        // Mimic a server response.
+        await Task.Delay(1000);
+
+        if (username == "admin")
+        {
+            return new FormErrors { ["username"] = "'admin' is reserved for system use" };
+        }
+
+        // A 50% chance that the username is taken.
+        if (Random.Shared.Next(2) == 0)
+        {
+            return new FormErrors { ["username"] = $"{username} is unavailable" };
+        }
+
+        return new FormErrors();
+    }
+}

@@ -1,0 +1,39 @@
+@* Id names the visible input, so the label inside the scrub area can point at it; dragging the label scrubs the value. *@
+<NumberFieldRoot Id="@InputId" DefaultValue="100" class="flex flex-col items-start gap-1.5">
+    <NumberFieldScrubArea class="cursor-ew-resize select-none">
+        <label for="@InputId" class="cursor-ew-resize text-sm font-medium text-ink-900 dark:text-ink-100">Amount</label>
+        @* Rendered in the document body while the user scrubs. *@
+        <NumberFieldScrubAreaCursor class="drop-shadow-[0_1px_1px_rgb(24_20_29/0.35)]">
+            <svg width="26" height="14" viewBox="0 0 24 14" fill="#1c1623" stroke="#fff" style="display: block" aria-hidden="true">
+                <path d="M19.5 5.5L6.49737 5.51844V2L1 6.9999L6.5 12L6.49737 8.5L19.5 8.5V12L25 6.9999L19.5 2V5.5Z" />
+            </svg>
+        </NumberFieldScrubAreaCursor>
+    </NumberFieldScrubArea>
+
+    <NumberFieldGroup class="@GroupClass">
+        <NumberFieldDecrement class="@StepperClass">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" style="display: block" aria-hidden="true">
+                <path d="M2 8h12" />
+            </svg>
+        </NumberFieldDecrement>
+        <NumberFieldInput class="@InputClass" />
+        <NumberFieldIncrement class="@StepperClass">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" style="display: block" aria-hidden="true">
+                <path d="M2 8h12M8 14V2" />
+            </svg>
+        </NumberFieldIncrement>
+    </NumberFieldGroup>
+</NumberFieldRoot>
+
+@code {
+    // Each flavour has its own id, as both can be on one page.
+    private const string InputId = "number-field-hero-tailwind-amount";
+
+    // One rounded box for the steppers and the input; it takes the focus outline while the input has focus. The 1px border leaves 2.125rem inside.
+    private const string GroupClass = "flex h-9 overflow-hidden rounded-[0.625rem] [corner-shape:squircle] border border-ink-300 bg-white shadow-[0_1px_2px_rgb(24_20_29/0.06)] has-[input:focus]:outline-2 has-[input:focus]:-outline-offset-1 has-[input:focus]:outline-iodine-500 dark:border-ink-700 dark:bg-ink-850";
+
+    private const string InputClass = "m-0 h-full w-18 border-x border-y-0 border-ink-200 bg-transparent px-2 text-center font-[inherit] text-sm font-normal text-ink-900 tabular-nums outline-0 any-pointer-coarse:text-base dark:border-ink-800 dark:text-ink-100";
+
+    // Square with the group's inner height.
+    private const string StepperClass = "flex h-full w-8.5 cursor-pointer items-center justify-center bg-transparent text-ink-700 outline-0 select-none transition-colors duration-150 ease-out hover:not-data-disabled:bg-ink-100 active:not-data-disabled:bg-ink-200 data-disabled:cursor-default data-disabled:text-ink-400 dark:text-ink-300 dark:hover:not-data-disabled:bg-ink-800 dark:active:not-data-disabled:bg-ink-700 dark:data-disabled:text-ink-500";
+}

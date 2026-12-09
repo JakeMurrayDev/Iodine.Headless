@@ -1,0 +1,52 @@
+@* The parent box ticks or clears every apple, and shows a rule while only some are ticked. *@
+<CheckboxGroup aria-labelledby="apples-parent-tw" @bind-Value="value" AllValues="s_apples" class="ml-7.5 flex flex-col items-start gap-1.5 text-ink-900 dark:text-ink-100">
+    <label class="@ItemClass -ml-7.5" id="apples-parent-tw">
+        <CheckboxRoot Parent="true" class="@CheckboxClass">
+            <CheckboxIndicator class="@($"{IndicatorClass} group/indicator")">
+                <svg class="block size-3.5 group-data-indeterminate/indicator:hidden" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m2.5 8.5 4 4 7-9" />
+                </svg>
+                <svg class="hidden size-3.5 group-data-indeterminate/indicator:block" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+                    <path d="M3.5 8h9" />
+                </svg>
+            </CheckboxIndicator>
+        </CheckboxRoot>
+        Apples
+    </label>
+
+    @foreach ((string apple, string label) in s_labels)
+    {
+        <label class="@ItemClass">
+            <CheckboxRoot Value="@apple" class="@CheckboxClass">
+                <CheckboxIndicator class="@IndicatorClass">
+                    <svg class="block size-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="m2.5 8.5 4 4 7-9" />
+                    </svg>
+                </CheckboxIndicator>
+            </CheckboxRoot>
+            @label
+        </label>
+    }
+</CheckboxGroup>
+
+@code {
+    // The members sit under the parent's label: the box's 1.25rem and the 0.625rem gap make the 1.875rem indent.
+    private const string ItemClass = "flex items-center gap-2.5 text-sm font-medium";
+
+    // A 1px border leaves a 1.125rem square for the 0.875rem mark. The graphite-to-violet fill sits in ::before and fades in: a gradient cannot be transitioned.
+    private const string CheckboxClass = "relative isolate flex size-5 shrink-0 items-center justify-center m-0 p-0 cursor-pointer rounded-lg [corner-shape:squircle] border border-ink-300 bg-white text-white shadow-[0_1px_2px_rgb(24_20_29/0.08)] transition-[border-color,box-shadow,scale] duration-200 ease-out before:absolute before:-inset-px before:-z-10 before:rounded-[inherit] before:bg-linear-120 before:from-iodine-900 before:via-iodine-700 before:to-iodine-500 dark:before:from-iodine-700 dark:before:via-iodine-500 dark:before:to-iodine-500 before:opacity-0 before:transition-opacity before:duration-200 before:ease-out hover:not-data-checked:not-data-indeterminate:border-iodine-300 dark:hover:not-data-checked:not-data-indeterminate:border-iodine-600 active:scale-96 data-checked:border-transparent data-checked:shadow-[0_4px_10px_-4px_rgb(24_20_29/0.3)] data-checked:before:opacity-100 data-indeterminate:border-transparent data-indeterminate:before:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-iodine-500 dark:border-ink-700 dark:bg-ink-850 dark:shadow-[inset_0_1px_2px_rgb(0_0_0/0.4)]";
+
+    // A parent's indicator holds both marks and shows the one that fits its state.
+    private const string IndicatorClass = "flex transition-[opacity,scale] duration-200 ease-spring data-starting-style:opacity-0 data-starting-style:scale-96 data-ending-style:opacity-0 data-ending-style:scale-96";
+
+    private static readonly IReadOnlyList<string> s_apples = ["fuji-apple", "gala-apple", "granny-smith-apple"];
+
+    private static readonly (string Value, string Label)[] s_labels =
+    [
+        ("fuji-apple", "Fuji"),
+        ("gala-apple", "Gala"),
+        ("granny-smith-apple", "Granny Smith"),
+    ];
+
+    private IReadOnlyList<string> value = [];
+}

@@ -1,0 +1,74 @@
+/* A rejected character nudges the active slot sideways and edges it in red for a moment. Two identical animations take
+   turns, so a second rejection restarts the nudge. */
+
+/* Scoped under the root so that it outweighs the filled slot's edge and the focus outline. */
+.OtpField-Root .OtpField-Input {
+  &.OtpField-Input--invalid-a,
+  &.OtpField-Input--invalid-b {
+    border-color: oklch(50.5% 0.213 27.518deg);
+    outline: 2px solid oklch(50.5% 0.213 27.518deg);
+    outline-offset: -1px;
+
+    [data-theme='dark'] & {
+      border-color: oklch(70.4% 0.191 22.216deg);
+      outline-color: oklch(70.4% 0.191 22.216deg);
+    }
+  }
+
+  &.OtpField-Input--invalid-a {
+    animation: OtpField-nudge-a 180ms ease-out;
+  }
+
+  &.OtpField-Input--invalid-b {
+    animation: OtpField-nudge-b 180ms ease-out;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    &.OtpField-Input--invalid-a,
+    &.OtpField-Input--invalid-b {
+      animation: none;
+    }
+  }
+}
+
+.OtpField-ScreenReaderOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@keyframes OtpField-nudge-a {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+
+  25% {
+    transform: translateX(-3px);
+  }
+
+  75% {
+    transform: translateX(3px);
+  }
+}
+
+@keyframes OtpField-nudge-b {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+
+  25% {
+    transform: translateX(-3px);
+  }
+
+  75% {
+    transform: translateX(3px);
+  }
+}

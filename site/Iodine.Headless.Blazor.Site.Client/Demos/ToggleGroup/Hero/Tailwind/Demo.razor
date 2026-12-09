@@ -1,0 +1,24 @@
+<ToggleGroup aria-label="Text alignment" DefaultValue="@(new[] { "left" })" class="@PanelClass">
+    <Toggle aria-label="Align left" Value="left" class="@ButtonClass">
+        <svg class="block shrink-0" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+            <path stroke-linecap="square" stroke-linejoin="round" d="M2.5 4.5h11m-11 7h9M2.5 8h5" />
+        </svg>
+    </Toggle>
+    <Toggle aria-label="Align center" Value="center" class="@ButtonClass">
+        <svg class="block shrink-0" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+            <path stroke-linecap="square" stroke-linejoin="round" d="M2.5 4.5h11m-10 7h9M5.5 8h5" />
+        </svg>
+    </Toggle>
+    <Toggle aria-label="Align right" Value="right" class="@ButtonClass">
+        <svg class="block shrink-0" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+            <path stroke-linecap="square" stroke-linejoin="round" d="M2.5 4.5h11m-9 7h9M8.5 8h5" />
+        </svg>
+    </Toggle>
+</ToggleGroup>
+
+@code {
+    // A sunken squircle tray; the 0.75rem radius less its 1px border and 0.1875rem padding leaves 0.5rem for the tiles.
+    private const string PanelClass = "flex items-center gap-0.5 rounded-xl [corner-shape:squircle] border border-ink-300 bg-ink-100 p-0.75 shadow-[inset_0_1px_2px_rgb(24_20_29/0.08)] dark:border-ink-700 dark:bg-ink-850 dark:shadow-[inset_0_1px_2px_rgb(0_0_0/0.35)]";
+
+    private const string ButtonClass = "flex size-8 items-center justify-center rounded-lg [corner-shape:squircle] border-none bg-transparent p-0 text-ink-500 select-none cursor-pointer transition-[color,background-color,box-shadow,scale] duration-200 ease-out hover:not-data-disabled:not-data-pressed:bg-ink-200 hover:not-data-disabled:not-data-pressed:text-ink-900 active:not-data-disabled:scale-96 data-pressed:bg-white data-pressed:text-ink-900 data-pressed:shadow-[0_1px_2px_rgb(24_20_29/0.18),0_2px_6px_-2px_rgb(24_20_29/0.18)] focus-visible:relative focus-visible:z-1 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-iodine-500 data-disabled:opacity-50 data-disabled:cursor-default dark:text-ink-400 dark:hover:not-data-disabled:not-data-pressed:bg-ink-800 dark:hover:not-data-disabled:not-data-pressed:text-ink-100 dark:data-pressed:bg-iodine-800 dark:data-pressed:text-ink-100 dark:data-pressed:shadow-[inset_0_1px_0_rgb(255_255_255/0.06),0_1px_3px_rgb(0_0_0/0.4)]";
+}

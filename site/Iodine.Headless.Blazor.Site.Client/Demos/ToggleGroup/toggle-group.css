@@ -1,0 +1,99 @@
+/* A segmented control: a sunken squircle tray whose pressed toggles rise as white tiles. */
+
+.ToggleGroup-Panel {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+  /* 1px border and 0.1875rem padding: the 0.75rem outer radius leaves 0.5rem for the tiles, so the corners run parallel. */
+  padding: 0.1875rem;
+  border: 1px solid #d3cbdd;
+  border-radius: 0.75rem;
+  corner-shape: squircle;
+  background-color: #f2f0f5;
+  box-shadow: inset 0 1px 2px rgb(24 20 29 / 8%);
+
+  [data-theme='dark'] & {
+    border-color: #3d3349;
+    background-color: #201a29;
+    box-shadow: inset 0 1px 2px rgb(0 0 0 / 35%);
+  }
+}
+
+.ToggleGroup-Button {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* No border or padding: the 1rem icon sits in the centre of the 2rem tile. */
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 0.5rem;
+  corner-shape: squircle;
+  background-color: transparent;
+  color: #6b6377;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  transition:
+    color 200ms ease-out,
+    background-color 200ms ease-out,
+    box-shadow 200ms ease-out,
+    transform 150ms ease-out;
+
+  [data-theme='dark'] & {
+    color: #a39cae;
+  }
+
+  @media (hover: hover) {
+    &:hover:not([data-disabled], [data-pressed]) {
+      background-color: #e9e4ef;
+      color: #1c1623;
+
+      [data-theme='dark'] & {
+        background-color: #2a2333;
+        color: #e6e3ea;
+      }
+    }
+  }
+
+  &:active:not([data-disabled]) {
+    transform: scale(0.96);
+  }
+
+  &[data-pressed] {
+    background-color: #fff;
+    color: #1c1623;
+    box-shadow:
+      0 1px 2px rgb(24 20 29 / 18%),
+      0 2px 6px -2px rgb(24 20 29 / 18%);
+
+    [data-theme='dark'] & {
+      background-color: #3a3249;
+      color: #e6e3ea;
+      box-shadow:
+        inset 0 1px 0 rgb(255 255 255 / 6%),
+        0 1px 3px rgb(0 0 0 / 40%);
+    }
+  }
+
+  &:focus-visible {
+    position: relative;
+    z-index: 1;
+    outline: 2px solid #7d6f98;
+    outline-offset: 1px;
+  }
+
+  &[data-disabled] {
+    opacity: 0.5;
+    cursor: default;
+  }
+}
+
+.ToggleGroup-Icon {
+  display: block;
+  flex-shrink: 0;
+}

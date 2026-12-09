@@ -1,0 +1,22 @@
+<RadioGroup aria-labelledby="best-apple" DefaultValue="@("fuji-apple")" class="RadioGroup-Group">
+    <div class="RadioGroup-Caption" id="best-apple">Best apple</div>
+
+    @foreach ((string apple, string label) in s_apples)
+    {
+        <label class="RadioGroup-Item">
+            <RadioRoot Value="@apple" class="RadioGroup-Radio">
+                <RadioIndicator class="RadioGroup-Indicator" />
+            </RadioRoot>
+            @label
+        </label>
+    }
+</RadioGroup>
+
+@code {
+    private static readonly (string Value, string Label)[] s_apples =
+    [
+        ("fuji-apple", "Fuji"),
+        ("gala-apple", "Gala"),
+        ("granny-smith-apple", "Granny Smith"),
+    ];
+}

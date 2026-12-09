@@ -1,0 +1,58 @@
+<Form class="@FormClass" Errors="errors" OnFormSubmit="SubmitAsync">
+    <FieldRoot Name="url" class="@FieldClass">
+        <FieldLabel class="@LabelClass">Homepage</FieldLabel>
+        <FieldControl type="url"
+                      required
+                      DefaultValue="https://example.com"
+                      placeholder="https://example.com"
+                      pattern="https?://.*"
+                      class="@InputClass" />
+        <FieldError class="@ErrorClass" />
+    </FieldRoot>
+    <Button type="submit" Disabled="loading" FocusableWhenDisabled="true" class="@ButtonClass">
+        Submit
+    </Button>
+</Form>
+
+@code {
+    private const string FormClass = "flex w-full max-w-64 flex-col gap-4";
+    private const string FieldClass = "flex flex-col items-start gap-1";
+    private const string LabelClass = "text-sm font-medium text-ink-900 dark:text-ink-100";
+    private const string ErrorClass = "text-sm text-red-700 dark:text-red-400";
+
+    // A squircle input with a red edge while its field is invalid.
+    private const string InputClass = "h-9 w-full rounded-lg [corner-shape:squircle] border border-ink-300 bg-white px-3 text-sm font-normal text-ink-900 shadow-[0_1px_2px_rgb(24_20_29/0.06)] transition-[border-color] duration-150 ease-out any-pointer-coarse:text-base placeholder:text-ink-400 focus:outline-2 focus:-outline-offset-1 focus:outline-iodine-500 data-invalid:border-red-700 dark:border-ink-700 dark:bg-ink-850 dark:text-ink-100 dark:placeholder:text-ink-500 dark:data-invalid:border-red-400";
+
+    // Filled with graphite and violet; while the submission is pending it is disabled but stays focusable, so it fades and keeps its outline.
+    private const string ButtonClass = "flex h-9 items-center justify-center gap-2 rounded-xl [corner-shape:squircle] border-none bg-linear-120 from-iodine-900 via-iodine-700 to-iodine-500 px-4 text-sm leading-none font-medium whitespace-nowrap text-ink-50 select-none cursor-pointer shadow-[inset_0_1px_0_rgb(255_255_255/0.12),0_2px_6px_-2px_rgb(24_20_29/0.3)] transition-[scale,box-shadow,opacity] duration-150 ease-out hover:not-data-disabled:shadow-[inset_0_1px_0_rgb(255_255_255/0.12),0_8px_20px_-8px_rgb(24_20_29/0.35)] active:not-data-disabled:scale-98 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-iodine-500 data-disabled:opacity-60 data-disabled:cursor-default dark:from-iodine-700 dark:via-iodine-500 dark:to-iodine-500 dark:shadow-[inset_0_1px_0_rgb(255_255_255/0.1),0_2px_8px_-2px_rgb(0_0_0/0.5)] dark:hover:not-data-disabled:shadow-[inset_0_1px_0_rgb(255_255_255/0.1),0_8px_20px_-8px_rgb(0_0_0/0.6)]";
+
+    private FormErrors errors = new();
+    private bool loading;
+
+    // OnFormSubmit runs only when every field is valid. The browser does not submit the form, and the fields' values
+    // arrive by name.
+    private async Task SubmitAsync(FormSubmitEventArgs args)
+    {
+        string value = args.Values.TryGetValue("url", out string? url) && url is not null ? url : string.Empty;
+
+        loading = true;
+        string? error = await SubmitFormAsync(value);
+
+        // A new FormErrors instance replaces the form's errors; a null message means no error.
+        errors = new FormErrors { ["url"] = error };
+        loading = false;
+    }
+
+    // Mimics a server response.
+    private static async Task<string?> SubmitFormAsync(string value)
+    {
+        await Task.Delay(1000);
+
+        if (!Uri.TryCreate(value, UriKind.Absolute, out Uri? url))
+        {
+            return "This is not a valid URL";
+        }
+
+        return url.Host.EndsWith("example.com", StringComparison.OrdinalIgnoreCase) ? "The example domain is not allowed" : null;
+    }
+}

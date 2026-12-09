@@ -1,0 +1,76 @@
+/* A squircle icon button that tints violet and fills its heart while pressed. */
+
+.Toggle-Button {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* 1px border and no padding leave a 2.125rem square: the 1rem heart sits in its centre. */
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  margin: 0;
+  border: 1px solid #d3cbdd;
+  border-radius: 0.625rem;
+  corner-shape: squircle;
+  background-color: #fff;
+  color: #6b6377;
+  box-shadow: 0 1px 2px rgb(24 20 29 / 18%);
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  transition:
+    color 200ms ease-out,
+    background-color 200ms ease-out,
+    border-color 200ms ease-out,
+    transform 150ms ease-out;
+
+  [data-theme='dark'] & {
+    border-color: #3d3349;
+    background-color: #201a29;
+    color: #a39cae;
+  }
+
+  @media (hover: hover) {
+    &:hover:not([data-disabled], [data-pressed]) {
+      background-color: #f5f3f8;
+      color: #3d3349;
+
+      [data-theme='dark'] & {
+        background-color: #2a2333;
+        color: #e6e3ea;
+      }
+    }
+  }
+
+  &:active:not([data-disabled]) {
+    transform: scale(0.96);
+  }
+
+  &[data-pressed] {
+    border-color: #b9afca;
+    background-color: #ebe7f1;
+    color: #63577d;
+
+    [data-theme='dark'] & {
+      border-color: #63577d;
+      background-color: #3a3249;
+      color: #d6cfe1;
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid #7d6f98;
+    outline-offset: 2px;
+  }
+
+  &[data-disabled] {
+    opacity: 0.5;
+    cursor: default;
+  }
+}
+
+.Toggle-Icon {
+  display: block;
+  flex-shrink: 0;
+}

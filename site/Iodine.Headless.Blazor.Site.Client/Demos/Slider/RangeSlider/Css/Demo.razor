@@ -1,0 +1,14 @@
+@* A list of values makes a range slider: one thumb per value, each with its index so the prerendered markup places it. *@
+<SliderRoot DefaultValues="s_initialValues">
+    <SliderControl class="Slider-Control">
+        <SliderTrack class="Slider-Track">
+            <SliderIndicator class="Slider-Indicator" />
+            <SliderThumb Index="0" aria-label="Minimum value" class="Slider-Thumb" />
+            <SliderThumb Index="1" aria-label="Maximum value" class="Slider-Thumb" />
+        </SliderTrack>
+    </SliderControl>
+</SliderRoot>
+
+@code {
+    private static readonly double[] s_initialValues = [25, 45];
+}

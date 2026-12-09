@@ -1,0 +1,31 @@
+@using System.Globalization
+
+<SliderRoot class="Slider-Root" DefaultValue="40" Min="@Min" Max="@Max">
+    <SliderControl class="Slider-Control">
+        <SliderTrack class="Slider-Track">
+            <SliderIndicator class="Slider-Indicator" />
+            @foreach (double mark in s_marks)
+            {
+                <div @key="mark" aria-hidden="true" class="Slider-Mark" style="left: @Percent(mark)%"></div>
+            }
+            <SliderThumb aria-label="Volume" class="Slider-Thumb" />
+        </SliderTrack>
+    </SliderControl>
+    <div class="Slider-MarkLabels" aria-hidden="true">
+        @foreach (double mark in s_marks)
+        {
+            <span @key="mark" class="Slider-MarkLabel" style="left: @Percent(mark)%">@mark</span>
+        }
+    </div>
+</SliderRoot>
+
+@code {
+    private const double Min = 0;
+    private const double Max = 100;
+
+    private static readonly double[] s_marks = [0, 25, 50, 75, 100];
+
+    // Each mark sits at its share of the range, written with a dot whatever the culture.
+    private static string Percent(double value) =>
+        ((value - Min) / (Max - Min) * 100).ToString(CultureInfo.InvariantCulture);
+}

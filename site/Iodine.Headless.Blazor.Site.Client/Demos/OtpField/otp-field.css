@@ -1,0 +1,103 @@
+/* Square squircle slots that edge in violet once filled and take a violet outline on the active one. */
+
+.OtpField-Field {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 0.25rem;
+  width: 100%;
+  max-width: 20rem;
+}
+
+.OtpField-Label {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  color: #1c1623;
+
+  [data-theme='dark'] & {
+    color: #e6e3ea;
+  }
+}
+
+.OtpField-Root {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.OtpField-Group {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.OtpField-Input {
+  box-sizing: border-box;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  margin: 0;
+  border: 1px solid #d3cbdd;
+  border-radius: 0.625rem;
+  corner-shape: squircle;
+  background-color: #fff;
+  font-family: inherit;
+  font-size: 1rem;
+  line-height: 1.5rem;
+  font-weight: 500;
+  text-align: center;
+  color: #1c1623;
+  box-shadow: 0 1px 2px rgb(24 20 29 / 6%);
+  transition: border-color 150ms ease-out;
+
+  [data-theme='dark'] & {
+    border-color: #3d3349;
+    background-color: #201a29;
+    color: #e6e3ea;
+  }
+
+  &[data-filled] {
+    border-color: #9b8fb3;
+
+    [data-theme='dark'] & {
+      border-color: #63577d;
+    }
+  }
+
+  &:focus {
+    outline: 2px solid #7d6f98;
+    outline-offset: -1px;
+  }
+}
+
+.OtpField-Separator {
+  flex-shrink: 0;
+  width: 1rem;
+  height: 1px;
+  background-color: #a39cae;
+
+  [data-theme='dark'] & {
+    background-color: #6b6377;
+  }
+}
+
+.OtpField-Description {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: #6b6377;
+
+  [data-theme='dark'] & {
+    color: #a39cae;
+  }
+}
+
+.OtpField-Code {
+  font-family: 'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: #1c1623;
+
+  [data-theme='dark'] & {
+    color: #e6e3ea;
+  }
+}

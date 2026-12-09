@@ -1,11 +1,13 @@
 <PopoverRoot TPayload="NoPayload">
     <PopoverTrigger class="@TriggerClass">Notifications</PopoverTrigger>
     <PopoverPortal>
-        <PopoverPositioner SideOffset="8">
-            <PopoverPopup class="relative flex h-[var(--popup-height,auto)] w-[var(--popup-width,auto)] max-w-[500px] flex-col gap-1 origin-[var(--transform-origin)] bg-white dark:bg-neutral-950 p-3 text-neutral-950 dark:text-white outline-none border border-neutral-950 dark:border-white shadow-[0.25rem_0.25rem_0] shadow-black/12 dark:shadow-none transition-[scale,opacity] duration-100 ease-out data-ending-style:scale-[0.98] data-ending-style:opacity-0 data-starting-style:scale-[0.98] data-starting-style:opacity-0">
-                <PopoverArrow class="relative block w-3 h-1.5 overflow-clip data-[side=bottom]:top-[-6px] data-[side=left]:right-[-9px] data-[side=left]:rotate-90 data-[side=right]:left-[-9px] data-[side=right]:-rotate-90 data-[side=top]:bottom-[-6px] data-[side=top]:rotate-180 before:content-[''] before:absolute before:bottom-0 before:left-1/2 before:w-[calc(6px*sqrt(2))] before:h-[calc(6px*sqrt(2))] before:bg-white dark:before:bg-neutral-950 before:border before:border-neutral-950 dark:before:border-white before:[transform:translate(-50%,50%)_rotate(45deg)]" />
-                <PopoverTitle class="text-sm font-bold">Notifications</PopoverTitle>
-                <PopoverDescription class="text-sm text-neutral-600 dark:text-neutral-400">
+        <PopoverPositioner SideOffset="10">
+            <PopoverPopup class="@PopupClass">
+                <PopoverArrow class="@ArrowClass" />
+                <PopoverTitle class="w-fit bg-linear-120 from-iodine-700 to-orchid-500 bg-clip-text text-[0.9375rem] leading-5 font-semibold text-transparent dark:from-iodine-300 dark:to-orchid-300">
+                    Notifications
+                </PopoverTitle>
+                <PopoverDescription class="text-sm text-ink-500 dark:text-ink-400">
                     You are all caught up. Good job!
                 </PopoverDescription>
             </PopoverPopup>
@@ -14,5 +16,11 @@
 </PopoverRoot>
 
 @code {
-    private const string TriggerClass = "flex h-8 items-center justify-center border border-neutral-950 dark:border-white bg-white dark:bg-neutral-950 px-3 text-sm font-normal whitespace-nowrap text-neutral-950 dark:text-white select-none hover:not-data-disabled:bg-neutral-100 dark:hover:not-data-disabled:bg-neutral-800 active:not-data-disabled:bg-neutral-200 dark:active:not-data-disabled:bg-neutral-700 data-disabled:border-neutral-500 data-disabled:text-neutral-500 disabled:border-neutral-500 disabled:text-neutral-500 dark:data-disabled:border-neutral-400 dark:data-disabled:text-neutral-400 data-pressed:bg-neutral-100 dark:data-pressed:bg-neutral-800 focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-neutral-950 dark:focus-visible:outline-white";
+    // A gradient edge: a white fill on the padding box over the vapour gradient on the border box.
+    private const string TriggerClass = "flex h-9 items-center justify-center rounded-xl [corner-shape:squircle] border border-transparent px-4 text-sm font-medium whitespace-nowrap text-ink-900 select-none cursor-pointer [background:linear-gradient(#fff,#fff)_padding-box,linear-gradient(120deg,var(--color-iodine-700),var(--color-iodine-500)_55%,var(--color-orchid-400))_border-box] shadow-[0_2px_6px_-2px_rgb(87_51_138/0.25)] transition-[translate,scale,box-shadow] duration-350 ease-spring hover:-translate-y-px hover:shadow-[0_8px_20px_-8px_rgb(139_92_201/0.65)] active:scale-96 data-popup-open:shadow-[0_0_0_4px_rgb(139_92_201/0.18),0_8px_20px_-8px_rgb(139_92_201/0.65)] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-iodine-400 dark:text-ink-100 dark:[background:linear-gradient(#201a29,#201a29)_padding-box,linear-gradient(120deg,var(--color-iodine-600),var(--color-iodine-400)_55%,var(--color-orchid-300))_border-box]";
+
+    // Springs out of the trigger (scale and blur), and leaves faster than it came.
+    private const string PopupClass = "relative flex h-(--popup-height,auto) w-(--popup-width,auto) max-w-[500px] flex-col gap-1 origin-(--transform-origin) rounded-2xl [corner-shape:squircle] border border-iodine-500/28 bg-white/88 bg-[radial-gradient(120%_80%_at_0%_0%,rgb(167_123_220/0.14),transparent_60%)] px-4.5 py-4 text-ink-900 outline-none backdrop-blur-md backdrop-saturate-150 shadow-[0_16px_36px_-14px_rgb(63_37_102/0.45),inset_0_1px_0_rgb(255_255_255/0.7)] transition-[opacity,scale,filter] duration-420 ease-spring data-starting-style:scale-85 data-starting-style:opacity-0 data-starting-style:blur-xs data-ending-style:scale-95 data-ending-style:opacity-0 data-ending-style:blur-[2px] data-ending-style:duration-150 data-ending-style:ease-in dark:border-iodine-400/30 dark:bg-ink-850/88 dark:text-ink-100 dark:shadow-[0_16px_40px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.06)]";
+
+    private const string ArrowClass = "relative block h-[7px] w-3.5 overflow-clip data-[side=bottom]:top-[-7px] data-[side=left]:right-[-10.5px] data-[side=left]:rotate-90 data-[side=right]:left-[-10.5px] data-[side=right]:-rotate-90 data-[side=top]:bottom-[-7px] data-[side=top]:rotate-180 before:absolute before:bottom-0 before:left-1/2 before:size-[calc(7px*sqrt(2))] before:rounded-[2px] before:border before:border-iodine-500/28 before:bg-[#f8f5fc] before:[transform:translate(-50%,50%)_rotate(45deg)] dark:before:border-iodine-400/30 dark:before:bg-[#2a2235]";
 }

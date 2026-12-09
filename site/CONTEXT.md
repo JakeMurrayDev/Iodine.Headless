@@ -15,7 +15,7 @@ The documentation website: a Blazor Web App whose pages are static HTML and whos
   - `<demo name="family/name"></demo>` on its own line mounts that demo in both flavours, with its source files;
   - `<api part="SwitchRoot"></api>` on its own line renders that part's parameter, data-attribute and CSS-variable tables;
   - a link starting with `/` is a site route (written base-relative); a fenced block may carry `title="File.razor"`.
-- `Iodine.Headless.Blazor.Site/` (the host): `Content/` (Markdig pipeline, highlighter, `ContentStore`), `Api/ApiReference.cs`, `Components/` (layout, side navigation, `Pages/DocRoute.razor` the one route, `Docs/DemoBox.razor`, `Docs/ApiTables.razor`), `Export/StaticExporter.cs`, `wwwroot/site.css` (the design tokens in one `:root` block, light and dark, then the layout) and `wwwroot/site.js` (theme and flavour switches, file tabs, copy buttons). `Site:Url` and `Site:HubUrl` (configuration) set the canonical address and the logo's link to the Iodine hub site, when there is one.
+- `Iodine.Headless.Blazor.Site/` (the host): `Content/` (Markdig pipeline, highlighter, `ContentStore`), `Api/ApiReference.cs`, `Components/` (layout, side navigation, `Pages/DocRoute.razor` the one route, `Docs/DemoBox.razor`, `Docs/ApiTables.razor`), `Export/StaticExporter.cs`, `wwwroot/site.css` (the design tokens in two `:root` blocks, light and dark: palette, vapour gradient, radii, easings; then the layout and the motion, all of it off under `prefers-reduced-motion`) and `wwwroot/site.js` (theme and flavour switches, file tabs, copy buttons). `Site:Url` and `Site:HubUrl` (configuration) set the canonical address and the logo's link to the Iodine hub site, when there is one.
 - `Iodine.Headless.Blazor.Site.Client/` (the demos): `Demos/<Family>/<Name>/{Css,Tailwind}/Demo.razor` is one demo in one flavour (namespace `…Client.Demos.<Family>.<Name>.<Flavour>`, class `Demo`; its key is `family/name/flavour` in kebab case); `Demos/<Family>/**/*.css` are the CSS flavour's global stylesheets, class names prefixed by the family (`.Popover-Popup`) and dark styles under `[data-theme='dark']`; the build concatenates them into `wwwroot/demos.css` and runs Tailwind on `Styles/tailwind.css` into `wwwroot/tailwind.css` (both ignored by git).
 - To translate a page: write `content/<section>/<page>.md` from Base UI's MDX (React names become the port's, per the translation guide), add it to `navigation.json`, and add each demo it shows in both flavours.
 
@@ -35,7 +35,8 @@ The documentation website: a Blazor Web App whose pages are static HTML and whos
 
 ## Human check
 
-- No page can pass for base-ui.com: Iodine's palette, fonts and logo, and the credit to Base UI in the footer.
+- No page can pass for base-ui.com: Iodine's palette, vapour gradient, squircle logo and fonts, and the credit to Base UI in the footer. A demo shows what Base UI's shows in Iodine's look (the `iodine`, `orchid` and `ink` scales, squircle corners, spring easing), never Base UI's black-and-white styling.
+- Motion stays calm and stops entirely with reduced motion turned on in the system settings.
 - A translated page says what the port does, not what React does: parameter names, `@bind-`, `RenderFragment` slots, and the Server relaxations where they apply.
 - Every demo works in both flavours and both themes, and its popups are styled (a stylesheet that does not reach a portaled popup is the usual fault).
 - Nothing under `src/` references this folder, and `samples/` is not used by it.

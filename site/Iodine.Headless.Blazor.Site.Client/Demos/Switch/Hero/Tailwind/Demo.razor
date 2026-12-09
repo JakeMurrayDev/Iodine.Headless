@@ -1,7 +1,13 @@
-<label class="flex items-center gap-2 text-sm font-normal text-neutral-950 dark:text-white">
-    <SwitchRoot DefaultChecked="true"
-                class="flex h-5 w-9 shrink-0 border border-neutral-950 bg-white p-0.5 transition-colors duration-150 ease-[ease] dark:border-white dark:bg-neutral-950 data-checked:bg-neutral-950 dark:data-checked:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-950 dark:focus-visible:outline-white">
-        <SwitchThumb class="size-3.5 bg-neutral-950 transition-[translate,background-color] duration-150 ease-[ease] data-checked:translate-x-4 data-checked:bg-white dark:bg-white dark:data-checked:bg-neutral-950" />
+<label class="flex items-center gap-2.5 text-sm font-medium text-ink-900 dark:text-ink-100">
+    <SwitchRoot DefaultChecked="true" class="@RootClass">
+        <SwitchThumb class="@ThumbClass" />
     </SwitchRoot>
     Notifications
 </label>
+
+@code {
+    // The track fills with the vapour gradient through its ::before, which fades in: a gradient cannot be transitioned.
+    private const string RootClass = "group relative isolate flex h-6 w-11 shrink-0 cursor-pointer rounded-full border border-ink-300 bg-ink-200 p-0.75 shadow-[inset_0_1px_2px_rgb(28_22_35/0.12)] transition-[border-color,box-shadow] duration-300 ease-out-expo before:absolute before:-inset-px before:-z-10 before:rounded-[inherit] before:bg-linear-120 before:from-iodine-700 before:via-iodine-500 before:to-orchid-400 before:opacity-0 before:transition-opacity before:duration-250 data-checked:border-transparent data-checked:shadow-[0_6px_16px_-6px_rgb(139_92_201/0.7)] data-checked:before:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-iodine-400 dark:border-ink-700 dark:bg-ink-800 dark:shadow-[inset_0_1px_2px_rgb(0_0_0/0.4)]";
+
+    private const string ThumbClass = "size-4.5 rounded-full bg-white shadow-[0_1px_2px_rgb(28_22_35/0.2),0_2px_6px_rgb(28_22_35/0.12)] transition-[translate,width] duration-450 ease-spring data-checked:translate-x-4.5 group-active:w-5.5 group-active:data-checked:translate-x-3.5 dark:bg-ink-100";
+}

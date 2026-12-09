@@ -1,61 +1,149 @@
+/* A gradient-edged trigger that lifts on hover, and a frosted popup that springs out of it and blurs away. */
+
+.Popover-Button {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  height: 2.25rem;
+  padding: 0 1rem;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: 0.75rem;
+  corner-shape: squircle;
+  background:
+    linear-gradient(#fff, #fff) padding-box,
+    linear-gradient(120deg, #57338a, #8b5cc9 55%, #d67fd6) border-box;
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  color: #1c1623;
+  box-shadow: 0 2px 6px -2px rgb(87 51 138 / 25%);
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  transition:
+    transform 350ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 300ms cubic-bezier(0.22, 1, 0.36, 1);
+
+  [data-theme='dark'] & {
+    background:
+      linear-gradient(#201a29, #201a29) padding-box,
+      linear-gradient(120deg, #6b3fa6, #a77bdc 55%, #e39be3) border-box;
+    color: #e6e3ea;
+    box-shadow: 0 2px 8px -2px rgb(0 0 0 / 50%);
+  }
+
+  @media (hover: hover) {
+    &:hover:not([data-disabled], :disabled) {
+      transform: translateY(-1px);
+      box-shadow: 0 8px 20px -8px rgb(139 92 201 / 65%);
+    }
+  }
+
+  &:active:not([data-disabled], :disabled) {
+    transform: scale(0.96);
+  }
+
+  &[data-popup-open] {
+    box-shadow:
+      0 0 0 4px rgb(139 92 201 / 18%),
+      0 8px 20px -8px rgb(139 92 201 / 65%);
+  }
+
+  &[data-disabled],
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  &:focus-visible {
+    outline: 2px solid #a77bdc;
+    outline-offset: 3px;
+  }
+}
+
 .Popover-Popup {
   box-sizing: border-box;
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
-  padding: 0.75rem;
+  padding: 1rem 1.125rem;
   outline: none;
-  border: 1px solid oklch(14.5% 0 0deg);
-  background-color: white;
-  color: oklch(14.5% 0 0deg);
-  box-shadow: 0.25rem 0.25rem 0 rgb(0 0 0 / 12%);
+  border: 1px solid rgb(139 92 201 / 28%);
+  border-radius: 1rem;
+  corner-shape: squircle;
+  background:
+    radial-gradient(120% 80% at 0% 0%, rgb(167 123 220 / 14%), transparent 60%),
+    rgb(255 255 255 / 88%);
+  backdrop-filter: blur(14px) saturate(1.5);
+  color: #1c1623;
+  box-shadow:
+    0 16px 36px -14px rgb(63 37 102 / 45%),
+    inset 0 1px 0 rgb(255 255 255 / 70%);
   transform-origin: var(--transform-origin);
   transition:
-    transform 100ms ease-out,
-    opacity 100ms ease-out;
+    opacity 200ms ease-out,
+    transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    filter 200ms ease-out;
   width: var(--popup-width, auto);
   height: var(--popup-height, auto);
   max-width: 500px;
 
   [data-theme='dark'] & {
-    border: 1px solid white;
-    background-color: oklch(14.5% 0 0deg);
-    color: white;
-    box-shadow: none;
+    border-color: rgb(167 123 220 / 30%);
+    background:
+      radial-gradient(120% 80% at 0% 0%, rgb(167 123 220 / 16%), transparent 60%),
+      rgb(32 26 41 / 88%);
+    color: #e6e3ea;
+    box-shadow:
+      0 16px 40px -12px rgb(0 0 0 / 70%),
+      inset 0 1px 0 rgb(255 255 255 / 6%);
   }
 
-  &[data-starting-style],
+  &[data-starting-style] {
+    opacity: 0;
+    transform: scale(0.85);
+    filter: blur(4px);
+  }
+
   &[data-ending-style] {
     opacity: 0;
-    transform: scale(0.98);
+    transform: scale(0.95);
+    filter: blur(2px);
+    transition-duration: 150ms;
+    transition-timing-function: ease-in;
   }
 }
 
 .Popover-Arrow {
   display: block;
   position: relative;
-  width: 12px;
-  height: 6px;
+  width: 14px;
+  height: 7px;
   overflow: clip;
 
   &[data-side='top'] {
-    bottom: -6px;
+    bottom: -7px;
     rotate: 180deg;
   }
 
   &[data-side='bottom'] {
-    top: -6px;
+    top: -7px;
     rotate: 0deg;
   }
 
   &[data-side='left'] {
-    right: -9px;
+    right: -10.5px;
     rotate: 90deg;
   }
 
   &[data-side='right'] {
-    left: -9px;
+    left: -10.5px;
     rotate: -90deg;
   }
 
@@ -66,106 +154,44 @@
     bottom: 0;
     left: 50%;
     box-sizing: border-box;
-    width: calc(6px * sqrt(2));
-    height: calc(6px * sqrt(2));
-    background-color: white;
-    border: 1px solid oklch(14.5% 0 0deg);
+    width: calc(7px * sqrt(2));
+    height: calc(7px * sqrt(2));
+    border-radius: 2px;
+    background-color: #f8f5fc;
+    border: 1px solid rgb(139 92 201 / 28%);
     transform: translate(-50%, 50%) rotate(45deg);
+  }
 
-    [data-theme='dark'] & {
-      background-color: oklch(14.5% 0 0deg);
-      border: 1px solid white;
-    }
+  /* Nesting cannot reach into ::before (& never stands for a pseudo-element), so the dark rule sits on the arrow. */
+  [data-theme='dark'] &::before {
+    background-color: #262030;
+    border-color: rgb(167 123 220 / 30%);
   }
 }
 
 .Popover-Title {
+  width: fit-content;
   margin: 0;
-  font-size: 0.875rem;
+  background: linear-gradient(120deg, #57338a, #c05ac2);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-size: 0.9375rem;
   line-height: 1.25rem;
-  font-weight: 700;
+  font-weight: 650;
+
+  [data-theme='dark'] & {
+    background-image: linear-gradient(120deg, #c9a3f2, #e9a8e9);
+  }
 }
 
 .Popover-Description {
   margin: 0;
   font-size: 0.875rem;
   line-height: 1.25rem;
-  color: oklch(43.9% 0 0deg);
+  color: #6b6377;
 
   [data-theme='dark'] & {
-    color: oklch(70.8% 0 0deg);
-  }
-}
-
-.Popover-Button {
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  height: 2rem;
-  padding: 0 0.75rem;
-  margin: 0;
-  border: 1px solid oklch(14.5% 0 0deg);
-  background-color: white;
-  font-family: inherit;
-  font-size: 0.875rem;
-  font-weight: 400;
-  line-height: 1;
-  white-space: nowrap;
-  color: oklch(14.5% 0 0deg);
-  -webkit-user-select: none;
-  user-select: none;
-
-  [data-theme='dark'] & {
-    border: 1px solid white;
-    background-color: oklch(14.5% 0 0deg);
-    color: white;
-  }
-
-  @media (hover: hover) {
-    &:hover:not([data-disabled], :disabled) {
-      background-color: oklch(97% 0 0deg);
-
-      [data-theme='dark'] & {
-        background-color: oklch(26.9% 0 0deg);
-      }
-    }
-  }
-
-  &:active:not([data-disabled], :disabled) {
-    background-color: oklch(92.2% 0 0deg);
-
-    [data-theme='dark'] & {
-      background-color: oklch(37.1% 0 0deg);
-    }
-  }
-
-  &[data-pressed]:not([data-disabled], :disabled) {
-    background-color: oklch(97% 0 0deg);
-
-    [data-theme='dark'] & {
-      background-color: oklch(26.9% 0 0deg);
-    }
-  }
-
-  &[data-disabled],
-  &:disabled {
-    color: oklch(55.6% 0 0deg);
-    border-color: oklch(55.6% 0 0deg);
-
-    [data-theme='dark'] & {
-      color: oklch(70.8% 0 0deg);
-      border-color: oklch(70.8% 0 0deg);
-    }
-  }
-
-  &:focus-visible {
-    outline: 2px solid oklch(14.5% 0 0deg);
-    outline-offset: -1px;
-
-    [data-theme='dark'] & {
-      outline-color: white;
-    }
+    color: #a39cae;
   }
 }

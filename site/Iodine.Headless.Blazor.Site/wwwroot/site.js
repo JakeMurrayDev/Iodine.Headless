@@ -15,9 +15,18 @@
     var target = event.target instanceof Element ? event.target : null;
     if (!target) return;
 
-    if (target.closest('[data-theme-toggle]')) {
+    var toggle = target.closest('[data-theme-toggle]');
+    if (toggle) {
       localStorage.setItem('iodine-theme', root.dataset.theme === 'dark' ? 'light' : 'dark');
-      apply();
+      // The new theme grows as a circle from the toggle, where the browser has view transitions and motion is on.
+      if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        apply();
+        return;
+      }
+      var box = toggle.getBoundingClientRect();
+      root.style.setProperty('--iod-reveal-x', box.left + box.width / 2 + 'px');
+      root.style.setProperty('--iod-reveal-y', box.top + box.height / 2 + 'px');
+      document.startViewTransition(apply);
       return;
     }
 

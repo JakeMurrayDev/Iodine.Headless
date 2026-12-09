@@ -1,6 +1,8 @@
 /*
- * The documentation site's styles (ADR 18 decision 6). Design tokens first: the iodine palette in light and dark and
- * the type stacks. The Iodine hub copies this :root block as it is.
+ * The documentation site's styles (ADR 18 decision 6, Amendments 2026-12-09). Design tokens first: the iodine palette
+ * in light and dark, the vapour gradient, the radii, the easings and the type stacks. The Iodine hub copies the two
+ * :root blocks as they are. Rounded surfaces are squircles where the browser has `corner-shape`, plain rounded corners
+ * elsewhere. Every animation stops under prefers-reduced-motion (the end of this file).
  */
 
 @font-face {
@@ -55,6 +57,18 @@
   --iod-tok-attr: #8a4b12;
   --iod-tok-type: #1f5f8b;
   --iod-tok-number: #a2361f;
+  --iod-vapour-1: #4b2a6e;
+  --iod-vapour-2: #8b5cc9;
+  --iod-vapour-3: #c05ac2;
+  --iod-gradient: linear-gradient(120deg, var(--iod-vapour-1), var(--iod-vapour-2) 55%, var(--iod-vapour-3));
+  --iod-gradient-text: linear-gradient(100deg, var(--iod-text) 35%, var(--iod-vapour-2) 75%, var(--iod-vapour-3));
+  --iod-glow: color-mix(in oklab, var(--iod-vapour-2) 32%, transparent);
+  --iod-haze: color-mix(in oklab, var(--iod-vapour-2) 9%, transparent);
+  --iod-radius-s: 0.5rem;
+  --iod-radius-m: 0.875rem;
+  --iod-radius-l: 1.25rem;
+  --iod-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --iod-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
   --iod-font-sans: 'Geist Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --iod-font-mono: 'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --iod-header-height: 3.5rem;
@@ -77,6 +91,11 @@
   --iod-tok-attr: #e6b98a;
   --iod-tok-type: #8ec3ea;
   --iod-tok-number: #f0a08a;
+  --iod-vapour-1: #6b3fa6;
+  --iod-vapour-2: #a77bdc;
+  --iod-vapour-3: #e39be3;
+  --iod-glow: color-mix(in oklab, var(--iod-vapour-2) 28%, transparent);
+  --iod-haze: color-mix(in oklab, var(--iod-vapour-2) 12%, transparent);
   color-scheme: dark;
 }
 
@@ -84,11 +103,54 @@
 
 html {
   scroll-padding-top: calc(var(--iod-header-height) + 1rem);
+  background: var(--iod-bg);
+}
+
+/* The vapour: two soft clouds of the gradient's colours drifting behind every page. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: -20vh -10vw auto;
+  height: 70vh;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(40% 60% at 20% 30%, color-mix(in oklab, var(--iod-vapour-2) 22%, transparent), transparent 70%),
+    radial-gradient(35% 50% at 80% 20%, color-mix(in oklab, var(--iod-vapour-3) 16%, transparent), transparent 70%);
+  filter: blur(40px);
+  animation: iod-drift 24s ease-in-out infinite alternate;
+}
+
+@keyframes iod-drift {
+  from { transform: translate3d(-3%, 0, 0) scale(1); }
+  to { transform: translate3d(3%, 4%, 0) scale(1.08); }
+}
+
+@keyframes iod-rise {
+  from { opacity: 0; transform: translateY(0.75rem); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes iod-shimmer {
+  to { background-position: 200% 0; }
+}
+
+.code-block,
+.demo,
+.demo-stage,
+.flavour-switch,
+.flavour-switch button,
+.theme-toggle,
+.side-nav a,
+.side-nav-toggle a,
+.copy-button,
+.doc :not(pre) > code {
+  corner-shape: squircle;
 }
 
 body {
   margin: 0;
-  background: var(--iod-bg);
+  background: transparent;
   color: var(--iod-text);
   font-family: var(--iod-font-sans);
   font-size: 1rem;
@@ -98,7 +160,14 @@ body {
 
 a {
   color: var(--iod-accent);
+  text-decoration-thickness: 1px;
   text-underline-offset: 0.2em;
+  transition: color 150ms, text-decoration-thickness 150ms, text-underline-offset 200ms var(--iod-ease-out);
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.28em;
 }
 
 :focus-visible {
@@ -127,9 +196,18 @@ a {
   top: 0;
   z-index: 50;
   height: var(--iod-header-height);
-  border-bottom: 1px solid var(--iod-border);
-  background: color-mix(in oklab, var(--iod-bg) 88%, transparent);
-  backdrop-filter: blur(8px);
+  background: color-mix(in oklab, var(--iod-bg) 78%, transparent);
+  backdrop-filter: blur(12px) saturate(1.4);
+}
+
+/* A hairline of vapour under the header, slowly moving. */
+.site-header::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background: linear-gradient(90deg, var(--iod-border), var(--iod-vapour-2), var(--iod-vapour-3), var(--iod-border), var(--iod-border)) 0 0 / 200% 100%;
+  animation: iod-shimmer 10s linear infinite;
 }
 
 .site-header-inner {
@@ -148,24 +226,35 @@ a {
 }
 
 .logo {
-  width: 2rem;
-  height: 2rem;
+  width: 2.125rem;
+  height: 2.125rem;
+  filter: drop-shadow(0 4px 10px var(--iod-glow));
+  transition: transform 450ms var(--iod-ease-spring), filter 300ms;
 }
 
-.logo-tile {
-  fill: var(--iod-text);
-  stroke: var(--iod-accent);
-  stroke-width: 1.5;
+.brand:hover .logo,
+.brand:focus-visible .logo {
+  transform: rotate(-8deg) scale(1.08);
+  filter: drop-shadow(0 6px 16px var(--iod-glow));
+}
+
+.logo-sheen {
+  transition: opacity 300ms;
+}
+
+.brand:hover .logo-sheen {
+  opacity: 0.6;
 }
 
 .logo-number,
 .logo-symbol {
-  fill: var(--iod-bg);
+  fill: #fff;
   font-family: var(--iod-font-sans);
 }
 
 .logo-number {
-  font-size: 8px;
+  fill-opacity: 0.8;
+  font-size: 7.5px;
   font-weight: 500;
 }
 
@@ -197,6 +286,7 @@ a {
 .header-links a {
   color: var(--iod-muted);
   text-decoration: none;
+  transition: color 150ms;
 }
 
 .header-links a:hover {
@@ -207,10 +297,44 @@ a {
   display: inline-flex;
   padding: 0.375rem;
   border: 1px solid var(--iod-border);
-  border-radius: 0.375rem;
+  border-radius: var(--iod-radius-s);
   background: transparent;
   color: var(--iod-text);
   cursor: pointer;
+  transition: border-color 200ms, box-shadow 200ms, transform 300ms var(--iod-ease-spring);
+}
+
+.theme-toggle:hover {
+  border-color: var(--iod-vapour-2);
+  box-shadow: 0 0 0 4px var(--iod-haze);
+}
+
+.theme-toggle:active {
+  transform: scale(0.92);
+}
+
+.theme-toggle svg {
+  animation: iod-spin-in 500ms var(--iod-ease-spring);
+}
+
+@keyframes iod-spin-in {
+  from { opacity: 0; transform: rotate(-90deg) scale(0.6); }
+}
+
+/* The theme change: a circle of the new theme grows from the toggle (site.js sets the origin). */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-new(root) {
+  animation: iod-reveal 550ms var(--iod-ease-out);
+}
+
+@keyframes iod-reveal {
+  from { clip-path: circle(0 at var(--iod-reveal-x, 100%) var(--iod-reveal-y, 0)); }
+  to { clip-path: circle(150vmax at var(--iod-reveal-x, 100%) var(--iod-reveal-y, 0)); }
 }
 
 .theme-toggle svg {
@@ -273,26 +397,45 @@ a {
 
 .side-nav a,
 .side-nav-toggle a {
+  position: relative;
   display: block;
-  padding: 0.25rem 0.5rem;
-  margin-left: -0.5rem;
-  border-radius: 0.25rem;
+  padding: 0.3rem 0.625rem;
+  margin-left: -0.625rem;
+  border-radius: var(--iod-radius-s);
   color: var(--iod-muted);
   text-decoration: none;
+  transition: color 150ms, background-color 200ms, translate 300ms var(--iod-ease-spring);
 }
 
 .side-nav a:hover,
 .side-nav-toggle a:hover {
   color: var(--iod-text);
-  background: var(--iod-surface);
+  background: var(--iod-haze);
+  translate: 3px 0;
 }
 
 .side-nav a[aria-current='page'],
 .side-nav-toggle a[aria-current='page'] {
   color: var(--iod-text);
-  background: var(--iod-surface);
-  box-shadow: inset 2px 0 0 var(--iod-accent);
-  font-weight: 500;
+  background: linear-gradient(90deg, var(--iod-haze), transparent);
+  font-weight: 550;
+}
+
+.side-nav a[aria-current='page']::before,
+.side-nav-toggle a[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.35rem;
+  bottom: 0.35rem;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--iod-gradient);
+  animation: iod-grow 400ms var(--iod-ease-spring);
+}
+
+@keyframes iod-grow {
+  from { transform: scaleY(0); }
 }
 
 .content {
@@ -341,6 +484,7 @@ a {
 .toc a {
   color: var(--iod-muted);
   text-decoration: none;
+  transition: color 150ms;
 }
 
 .toc a:hover {
@@ -385,11 +529,21 @@ a {
 
 /* Prose */
 
+.doc {
+  animation: iod-rise 600ms var(--iod-ease-out) both;
+}
+
 .doc h1 {
+  width: fit-content;
   margin: 0 0 0.5rem;
-  font-size: 2.25rem;
-  font-weight: 650;
-  letter-spacing: -0.025em;
+  padding-bottom: 0.05em;
+  background: var(--iod-gradient-text);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-size: 2.5rem;
+  font-weight: 680;
+  letter-spacing: -0.03em;
   line-height: 1.15;
 }
 
@@ -402,7 +556,8 @@ a {
 .doc h2 {
   margin: 3rem 0 0.75rem;
   padding-top: 1.5rem;
-  border-top: 1px solid var(--iod-border);
+  border-top: 1px solid;
+  border-image: linear-gradient(90deg, var(--iod-vapour-2), var(--iod-border) 40%, transparent) 1;
   font-size: 1.5rem;
   font-weight: 600;
   letter-spacing: -0.015em;
@@ -426,8 +581,8 @@ a {
 
 .doc :not(pre) > code {
   padding: 0.1em 0.35em;
-  border-radius: 0.25rem;
-  background: var(--iod-surface);
+  border-radius: 0.375rem;
+  background: var(--iod-haze);
   font-family: var(--iod-font-mono);
   font-size: 0.875em;
 }
@@ -435,8 +590,9 @@ a {
 .doc blockquote {
   margin: 0 0 1rem;
   padding: 0.5rem 1rem;
-  border-left: 3px solid var(--iod-accent);
-  background: var(--iod-surface);
+  border-left: 3px solid;
+  border-image: var(--iod-gradient) 1;
+  background: var(--iod-haze);
 }
 
 .doc hr {
@@ -504,7 +660,7 @@ a {
   position: relative;
   margin: 0 0 1.25rem;
   border: 1px solid var(--iod-border);
-  border-radius: 0.5rem;
+  border-radius: var(--iod-radius-m);
   background: var(--iod-code-bg);
   overflow: hidden;
 }
@@ -538,12 +694,19 @@ a {
   font-size: 0.75rem;
   cursor: pointer;
   opacity: 0;
-  transition: opacity 120ms;
+  transform: translateY(-2px);
+  transition: opacity 150ms, transform 250ms var(--iod-ease-spring), border-color 150ms, color 150ms;
+}
+
+.copy-button:hover {
+  border-color: var(--iod-vapour-2);
+  color: var(--iod-text);
 }
 
 .code-block:hover .copy-button,
 .copy-button:focus-visible {
   opacity: 1;
+  transform: none;
 }
 
 .tok-comment { color: var(--iod-tok-comment); font-style: italic; }
@@ -556,43 +719,63 @@ a {
 
 /* Demos */
 
+/* A gradient border (padding-box over border-box), which brightens on hover. */
 .demo {
-  margin: 1.5rem 0 2rem;
-  border: 1px solid var(--iod-border);
-  border-radius: 0.625rem;
+  margin: 1.75rem 0 2.25rem;
+  border: 1px solid transparent;
+  border-radius: var(--iod-radius-l);
+  background:
+    linear-gradient(var(--iod-bg), var(--iod-bg)) padding-box,
+    linear-gradient(140deg, var(--iod-border), color-mix(in oklab, var(--iod-vapour-2) 55%, var(--iod-border)) 50%, var(--iod-border)) border-box;
   overflow: hidden;
+  transition: box-shadow 400ms var(--iod-ease-out);
+}
+
+.demo:hover {
+  box-shadow: 0 18px 48px -24px var(--iod-glow);
 }
 
 .demo-toolbar {
   display: flex;
   justify-content: flex-end;
-  padding: 0.375rem;
+  padding: 0.5rem;
   border-bottom: 1px solid var(--iod-border);
 }
 
 .flavour-switch {
   display: inline-flex;
-  padding: 0.125rem;
-  border-radius: 0.375rem;
+  gap: 0.125rem;
+  padding: 0.1875rem;
+  border-radius: var(--iod-radius-s);
   background: var(--iod-surface);
 }
 
 .flavour-switch button {
-  padding: 0.1875rem 0.625rem;
+  padding: 0.25rem 0.75rem;
   border: 0;
-  border-radius: 0.25rem;
+  border-radius: 0.375rem;
   background: transparent;
   color: var(--iod-muted);
   font: inherit;
   font-size: 0.75rem;
+  font-weight: 500;
   cursor: pointer;
+  transition: color 150ms, background-color 200ms, box-shadow 250ms, transform 300ms var(--iod-ease-spring);
+}
+
+.flavour-switch button:hover {
+  color: var(--iod-text);
+}
+
+.flavour-switch button:active {
+  transform: scale(0.94);
 }
 
 [data-flavour='css'] [data-flavour-set='css'],
 [data-flavour='tailwind'] [data-flavour-set='tailwind'] {
-  background: var(--iod-bg);
-  color: var(--iod-text);
-  box-shadow: 0 0 0 1px var(--iod-border);
+  background: var(--iod-gradient);
+  color: #fff;
+  box-shadow: 0 4px 12px -4px var(--iod-glow);
 }
 
 [data-flavour='css'] [data-flavour-panel='tailwind'],
@@ -600,20 +783,25 @@ a {
   display: none;
 }
 
-/* The stage keeps the demos' own colours: white in light, black in dark, as Base UI's do. */
+.demo-flavour {
+  animation: iod-rise 400ms var(--iod-ease-out);
+}
+
+/* The stage: a dotted field under a haze of vapour. The demos bring their own colours, light and dark. */
 .demo-stage {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 12rem;
+  min-height: 13rem;
+  margin: 0.5rem;
   padding: 3rem 1.5rem;
-  background: white;
-  color: oklch(14.5% 0 0deg);
-}
-
-[data-theme='dark'] .demo-stage {
-  background: oklch(14.5% 0 0deg);
-  color: white;
+  border-radius: var(--iod-radius-m);
+  background:
+    radial-gradient(60% 80% at 15% 0%, var(--iod-haze), transparent 70%),
+    radial-gradient(50% 70% at 100% 100%, color-mix(in oklab, var(--iod-vapour-3) 8%, transparent), transparent 70%),
+    radial-gradient(circle at 1px 1px, color-mix(in oklab, var(--iod-muted) 28%, transparent) 1px, transparent 0) 0 0 / 1.25rem 1.25rem,
+    var(--iod-surface);
+  color: var(--iod-text);
 }
 
 .demo-files {
@@ -628,19 +816,23 @@ a {
 }
 
 .demo-file-tabs button {
-  padding: 0.25rem 0.625rem;
+  padding: 0.3rem 0.625rem;
   border: 0;
-  border-bottom: 2px solid transparent;
-  background: transparent;
+  background: linear-gradient(var(--iod-vapour-2), var(--iod-vapour-3)) no-repeat 50% 100% / 0 2px;
   color: var(--iod-muted);
   font: inherit;
   font-family: var(--iod-font-mono);
   font-size: 0.75rem;
   cursor: pointer;
+  transition: color 150ms, background-size 350ms var(--iod-ease-out);
+}
+
+.demo-file-tabs button:hover {
+  color: var(--iod-text);
 }
 
 .demo-file-tabs button[aria-selected='true'] {
-  border-bottom-color: var(--iod-accent);
+  background-size: 100% 2px;
   color: var(--iod-text);
 }
 
@@ -653,7 +845,8 @@ a {
 /* Footer */
 
 .site-footer {
-  border-top: 1px solid var(--iod-border);
+  border-top: 1px solid;
+  border-image: linear-gradient(90deg, transparent, var(--iod-border), var(--iod-vapour-2), var(--iod-border), transparent) 1;
   padding: 1.5rem 1.25rem;
   color: var(--iod-muted);
   font-size: 0.8125rem;
@@ -663,4 +856,18 @@ a {
 .site-footer p {
   max-width: 46rem;
   margin: 0 auto;
+}
+
+/* Motion off: no drift, shimmer, rise, spring or reveal, for the site and its demos alike. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after,
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

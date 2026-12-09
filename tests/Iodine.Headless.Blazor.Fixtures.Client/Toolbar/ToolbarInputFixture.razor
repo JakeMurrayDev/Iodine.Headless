@@ -1,0 +1,103 @@
+@namespace Iodine.Headless.Blazor.Fixtures.Client.ToolbarFixtures
+@using Iodine.Headless.Blazor
+@inherits ToolbarFixtureBase
+
+@*
+    The `toolbar-input` fixture (tests/browser/toolbar.spec.ts): ToolbarInput.test.tsx's browser pages.
+    - `caret-ltr`, `caret-rtl`: "respects caret and selection boundaries in horizontal %s toolbars".
+    - `caret-rtl-text`: the same toolbar with right-to-left text in an `rtl` input, which Base UI's harness cannot
+      simulate (toolbar §16 Q8).
+    - `orientation-horizontal`, `orientation-vertical`: "orientation: $orientation".
+    - `disabled-trap`: "does not trap keyboard focus when disabled"; `disabled-vertical`: "does not block vertical roving
+      focus when disabled" (both over the derived disabled indices, M3 track 1's E3).
+    - `pointer`: "does not steal focus while disabled and becomes pointer-focusable when enabled"; `data-flip` enables
+      the input.
+    - `checkbox`: "prevents click default actions while disabled", a checkbox-type input; `data-flip` enables it.
+*@
+<FixtureContainer Name="toolbar-input" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync">
+    <button type="button" data-sync-button @onclick="() => Sync++">Sync</button>
+
+    @foreach ((string name, TextDirection direction) in s_caretCases)
+    {
+        <ToolbarCaseFrame Name="@name" Case="@cases[name]">
+            <DirectionProvider Direction="direction">
+                <ToolbarRoot @ref="Root" Orientation="Orientation.Horizontal" data-root>
+                    <ToolbarButton @ref="Button" data-item="before">Before</ToolbarButton>
+                    <ToolbarInput @ref="Input" DefaultValue="abcd" data-item="input" />
+                    <ToolbarButton @ref="Button" data-item="after">After</ToolbarButton>
+                </ToolbarRoot>
+            </DirectionProvider>
+        </ToolbarCaseFrame>
+    }
+
+    <ToolbarCaseFrame Name="caret-rtl-text" Case="@cases["caret-rtl-text"]">
+        <DirectionProvider Direction="TextDirection.Rtl">
+            <ToolbarRoot @ref="Root" Orientation="Orientation.Horizontal" data-root>
+                <ToolbarButton @ref="Button" data-item="before">Before</ToolbarButton>
+                <ToolbarInput @ref="Input" DefaultValue="אבגד" dir="rtl" data-item="input" />
+                <ToolbarButton @ref="Button" data-item="after">After</ToolbarButton>
+            </ToolbarRoot>
+        </DirectionProvider>
+    </ToolbarCaseFrame>
+
+    @foreach ((string name, Orientation orientation) in s_orientationCases)
+    {
+        <ToolbarCaseFrame Name="@name" Case="@cases[name]">
+            <ToolbarRoot @ref="Root" Orientation="orientation" data-root>
+                <ToolbarButton @ref="Button" data-item="button1">Button 1</ToolbarButton>
+                <ToolbarInput @ref="Input" DefaultValue="abcd" data-item="input" />
+                <ToolbarButton @ref="Button" data-item="button2">Button 2</ToolbarButton>
+            </ToolbarRoot>
+        </ToolbarCaseFrame>
+    }
+
+    <ToolbarCaseFrame Name="disabled-trap" Case="@cases["disabled-trap"]">
+        <ToolbarRoot @ref="Root" data-root>
+            <ToolbarButton @ref="Button" data-item="button">Button</ToolbarButton>
+            <ToolbarInput @ref="Input" DefaultValue="abcd" Disabled="true" data-item="input" />
+        </ToolbarRoot>
+    </ToolbarCaseFrame>
+
+    <ToolbarCaseFrame Name="disabled-vertical" Case="@cases["disabled-vertical"]">
+        <ToolbarRoot @ref="Root" Orientation="Orientation.Vertical" data-root>
+            <ToolbarButton @ref="Button" data-item="button1">Button 1</ToolbarButton>
+            <ToolbarInput @ref="Input" DefaultValue="abcd" Disabled="true" data-item="input" />
+            <ToolbarButton @ref="Button" data-item="button2">Button 2</ToolbarButton>
+        </ToolbarRoot>
+    </ToolbarCaseFrame>
+
+    <ToolbarCaseFrame Name="pointer" Case="@cases["pointer"]">
+        <ToolbarRoot @ref="Root" data-root>
+            <ToolbarButton @ref="Button" data-item="button">Button</ToolbarButton>
+            <ToolbarInput @ref="Input" Disabled="pointerDisabled" data-item="input" />
+        </ToolbarRoot>
+        <button type="button" data-flip @onclick="() => pointerDisabled = false">Enable</button>
+    </ToolbarCaseFrame>
+
+    <ToolbarCaseFrame Name="checkbox" Case="@cases["checkbox"]">
+        <ToolbarRoot @ref="Root" data-root>
+            <ToolbarInput @ref="Input" type="checkbox" Disabled="checkboxDisabled" data-item="input" />
+        </ToolbarRoot>
+        <button type="button" data-flip @onclick="() => checkboxDisabled = false">Enable</button>
+    </ToolbarCaseFrame>
+</FixtureContainer>
+
+@code {
+    private static readonly (string Name, TextDirection Direction)[] s_caretCases =
+    [
+        ("caret-ltr", TextDirection.Ltr),
+        ("caret-rtl", TextDirection.Rtl),
+    ];
+
+    private static readonly (string Name, Orientation Orientation)[] s_orientationCases =
+    [
+        ("orientation-horizontal", Orientation.Horizontal),
+        ("orientation-vertical", Orientation.Vertical),
+    ];
+
+    private readonly Dictionary<string, ToolbarCase> cases = new[] { "caret-ltr", "caret-rtl", "caret-rtl-text", "orientation-horizontal", "orientation-vertical", "disabled-trap", "disabled-vertical", "pointer", "checkbox" }
+        .ToDictionary(name => name, _ => new ToolbarCase());
+
+    private bool pointerDisabled = true;
+    private bool checkboxDisabled = true;
+}

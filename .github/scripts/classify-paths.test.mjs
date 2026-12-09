@@ -46,7 +46,7 @@ describe('family folder names', () => {
 
 describe('scoped L4', () => {
   it('a change confined to one family folder runs that family\'s specs in both modes', () => {
-    const result = run(['src/Iodine.Headless/Tabs/TabsRoot.cs', 'src/Iodine.Headless/Tabs/TabsList.cs']);
+    const result = run(['src/Iodine.Headless.Blazor/Tabs/TabsRoot.cs', 'src/Iodine.Headless.Blazor/Tabs/TabsList.cs']);
     expect(result.l4).toBe('scoped');
     expect(result.families).toEqual(['tabs']);
     expect(result.specs).toEqual(['tests/browser/tabs.indicator.spec.ts', 'tests/browser/tabs.spec.ts']);
@@ -62,7 +62,7 @@ describe('scoped L4', () => {
 
   it('matches a spec to its family by the name before the first dot, so checkbox does not claim checkbox-group', () => {
     expect(run(['tests/browser/checkbox.spec.ts']).specs).toEqual(['tests/browser/checkbox.spec.ts']);
-    expect(run(['src/Iodine.Headless/CheckboxGroup/CheckboxGroupRoot.cs']).specs).toEqual(['tests/browser/checkbox-group.spec.ts']);
+    expect(run(['src/Iodine.Headless.Blazor/CheckboxGroup/CheckboxGroupRoot.cs']).specs).toEqual(['tests/browser/checkbox-group.spec.ts']);
   });
 
   // Audit 2026-12-01 (F1): a spec whose name joins the family to the rest with `-` (select-nav.spec.ts,
@@ -82,13 +82,13 @@ describe('scoped L4', () => {
         'tests/browser/scroll-lock.spec.ts',
       ],
     };
-    expect(run(['src/Iodine.Headless/Select/SelectRoot.cs'], withSelect).specs).toEqual([
+    expect(run(['src/Iodine.Headless.Blazor/Select/SelectRoot.cs'], withSelect).specs).toEqual([
       'tests/browser/select-form.spec.ts',
       'tests/browser/select-nav.spec.ts',
       'tests/browser/select.spec.ts',
     ]);
     expect(run(['tests/browser/select-nav.spec.ts'], withSelect)).toMatchObject({ l4: 'scoped', families: ['select'] });
-    expect(run(['src/Iodine.Headless/Menubar/Menubar.cs'], withSelect).specs).toEqual(['tests/browser/menubar.spec.ts']);
+    expect(run(['src/Iodine.Headless.Blazor/Menubar/Menubar.cs'], withSelect).specs).toEqual(['tests/browser/menubar.spec.ts']);
     expect(run(['tests/browser/menu-figures.spec.ts'], withSelect).families).toEqual(['menu']);
     expect(run(['tests/browser/button-behavior.spec.ts'], withSelect).families).toEqual(['button']);
     expect(run(['tests/browser/toggle-group.spec.ts'], withSelect).families).toEqual(['toggle-group']);
@@ -97,7 +97,7 @@ describe('scoped L4', () => {
   });
 
   it('several families run all of their specs', () => {
-    const result = run(['src/Iodine.Headless/Tabs/TabsRoot.cs', 'src/Iodine.Headless/AlertDialog/AlertDialogRoot.cs']);
+    const result = run(['src/Iodine.Headless.Blazor/Tabs/TabsRoot.cs', 'src/Iodine.Headless.Blazor/AlertDialog/AlertDialogRoot.cs']);
     expect(result.l4).toBe('scoped');
     expect(result.families).toEqual(['alert-dialog', 'tabs']);
     expect(result.specs).toEqual(['tests/browser/alert-dialog.spec.ts', 'tests/browser/tabs.indicator.spec.ts', 'tests/browser/tabs.spec.ts']);
@@ -111,7 +111,7 @@ describe('scoped L4', () => {
   });
 
   it('a family with no spec yet is scoped and has nothing to run', () => {
-    const result = run(['src/Iodine.Headless/Button/Button.cs']);
+    const result = run(['src/Iodine.Headless.Blazor/Button/Button.cs']);
     expect(result.l4).toBe('scoped');
     expect(result.specs).toEqual([]);
     expect(result.runL4).toBe(false);
@@ -119,10 +119,10 @@ describe('scoped L4', () => {
 
   it('files that cannot change a browser result do not widen a family change', () => {
     const result = run([
-      'src/Iodine.Headless/Tabs/TabsRoot.cs',
-      'tests/Iodine.Headless.Tests/Tabs/TabsRootTests.cs',
-      'tests/Iodine.Headless.Tests.Components/Tabs/TabsRootRenderTests.cs',
-      'src/Iodine.Headless/Tabs/CONTEXT.md',
+      'src/Iodine.Headless.Blazor/Tabs/TabsRoot.cs',
+      'tests/Iodine.Headless.Blazor.Tests/Tabs/TabsRootTests.cs',
+      'tests/Iodine.Headless.Blazor.Tests.Components/Tabs/TabsRootRenderTests.cs',
+      'src/Iodine.Headless.Blazor/Tabs/CONTEXT.md',
     ]);
     expect(result.l4).toBe('scoped');
     expect(result.families).toEqual(['tabs']);
@@ -135,8 +135,8 @@ describe('scoped L4', () => {
 describe('dependent families', () => {
   /** A library file at `path` that declares `declares` and uses `uses`, as the repository writes one. */
   const file = (path, declares, uses = []) => [
-    `src/Iodine.Headless/${path}`,
-    ['namespace Iodine.Headless;', '', `public sealed class ${declares}`, '{', ...uses.map((type, index) => `    private readonly ${type} field${index} = new();`), '}', ''].join('\n'),
+    `src/Iodine.Headless.Blazor/${path}`,
+    ['namespace Iodine.Headless.Blazor;', '', `public sealed class ${declares}`, '{', ...uses.map((type, index) => `    private readonly ${type} field${index} = new();`), '}', ''].join('\n'),
   ];
 
   // Settled by the orchestrator 2026-10-27 (M4 track 9): AlertDialog's parts are sealed shells over the behaviours in
@@ -147,12 +147,12 @@ describe('dependent families', () => {
       specFiles: [...specFiles, 'tests/browser/dialog.spec.ts'],
       graph: sourceGraph([file('Dialog/DialogPopupBehavior.cs', 'DialogPopupBehavior'), file('AlertDialog/AlertDialogPopup.cs', 'AlertDialogPopup', ['DialogPopupBehavior'])]),
     };
-    const shared = run(['src/Iodine.Headless/Dialog/DialogPopupBehavior.cs'], withDialog);
+    const shared = run(['src/Iodine.Headless.Blazor/Dialog/DialogPopupBehavior.cs'], withDialog);
     expect(shared.l4).toBe('scoped');
     expect(shared.families).toEqual(['alert-dialog', 'dialog']);
     expect(shared.specs).toEqual(['tests/browser/alert-dialog.spec.ts', 'tests/browser/dialog.spec.ts']);
 
-    expect(run(['src/Iodine.Headless/AlertDialog/AlertDialogPopup.cs'], withDialog).specs).toEqual(['tests/browser/alert-dialog.spec.ts']);
+    expect(run(['src/Iodine.Headless.Blazor/AlertDialog/AlertDialogPopup.cs'], withDialog).specs).toEqual(['tests/browser/alert-dialog.spec.ts']);
     expect(run(['tests/browser/dialog.spec.ts'], withDialog).specs).toEqual(['tests/browser/dialog.spec.ts']);
   });
 
@@ -167,7 +167,7 @@ describe('dependent families', () => {
         file('Menubar/Menubar.cs', 'Menubar', ['MenuTriggerBehavior']),
       ]),
     };
-    const shared = run(['src/Iodine.Headless/Menu/MenuTriggerBehavior.cs'], withMenu);
+    const shared = run(['src/Iodine.Headless.Blazor/Menu/MenuTriggerBehavior.cs'], withMenu);
     expect(shared.families).toEqual(['context-menu', 'menu', 'menubar']);
     expect(shared.specs).toEqual([
       'tests/browser/context-menu.spec.ts',
@@ -176,8 +176,8 @@ describe('dependent families', () => {
       'tests/browser/menubar.spec.ts',
     ]);
 
-    expect(run(['src/Iodine.Headless/ContextMenu/ContextMenuTrigger.cs'], withMenu).specs).toEqual(['tests/browser/context-menu.spec.ts']);
-    expect(run(['src/Iodine.Headless/Menubar/Menubar.cs'], withMenu).specs).toEqual(['tests/browser/menubar.spec.ts']);
+    expect(run(['src/Iodine.Headless.Blazor/ContextMenu/ContextMenuTrigger.cs'], withMenu).specs).toEqual(['tests/browser/context-menu.spec.ts']);
+    expect(run(['src/Iodine.Headless.Blazor/Menubar/Menubar.cs'], withMenu).specs).toEqual(['tests/browser/menubar.spec.ts']);
   });
 
   // Audit F1: the dependence is followed through files in shared folders and through further families, so a change to
@@ -191,7 +191,7 @@ describe('dependent families', () => {
       file('CheckboxGroup/CheckboxGroupContext.cs', 'CheckboxGroupContext', ['CheckboxRoot']),
       file('Button/Button.cs', 'Button'),
     ]);
-    const result = run(['src/Iodine.Headless/Button/ButtonBehavior.cs'], { graph });
+    const result = run(['src/Iodine.Headless.Blazor/Button/ButtonBehavior.cs'], { graph });
     expect(result.l4).toBe('scoped');
     expect(result.families).toEqual(['button', 'checkbox', 'checkbox-group', 'tabs']);
     expect(result.specs).toEqual([
@@ -202,13 +202,13 @@ describe('dependent families', () => {
     ]);
     expect(result.reasons).toContain('of which built on the changed files: checkbox, checkbox-group, tabs');
     // A file of the same folder that nobody uses scopes to its own family.
-    expect(run(['src/Iodine.Headless/Button/Button.cs'], { graph }).families).toEqual(['button']);
+    expect(run(['src/Iodine.Headless.Blazor/Button/Button.cs'], { graph }).families).toEqual(['button']);
   });
 
   it('a spec whose fixtures use a changed file runs, though its family is not built on it', () => {
     const graph = sourceGraph([file('Checkbox/CheckboxRoot.cs', 'CheckboxRoot')]);
-    const specSources = new Map([['tests/browser/tabs.spec.ts', new Set(['src/Iodine.Headless/Checkbox/CheckboxRoot.cs'])]]);
-    const result = run(['src/Iodine.Headless/Checkbox/CheckboxRoot.cs'], { graph, specSources });
+    const specSources = new Map([['tests/browser/tabs.spec.ts', new Set(['src/Iodine.Headless.Blazor/Checkbox/CheckboxRoot.cs'])]]);
+    const result = run(['src/Iodine.Headless.Blazor/Checkbox/CheckboxRoot.cs'], { graph, specSources });
     expect(result.families).toEqual(['checkbox']);
     expect(result.specs).toEqual(['tests/browser/checkbox.spec.ts', 'tests/browser/tabs.spec.ts']);
     expect(result.reasons).toContain('specs whose fixtures use the changed files: tabs.spec.ts');
@@ -217,15 +217,15 @@ describe('dependent families', () => {
 
 describe('full L4', () => {
   it.each([
-    'src/Iodine.Headless/Rendering/PartBase.cs',
-    'src/Iodine.Headless/Store/Store.cs',
-    'src/Iodine.Headless/Events/ChangeEventDetails.cs',
-    'src/Iodine.Headless/Interop/TwinBase.cs',
-    'src/Iodine.Headless/js/twin.ts',
-    'src/Iodine.Headless/Iodine.Headless.csproj',
-    'src/Iodine.Headless.Generators/PartStateGenerator.cs',
-    'tests/Iodine.Headless.Fixtures/Program.cs',
-    'tests/Iodine.Headless.Fixtures.Client/FixtureCatalog.cs',
+    'src/Iodine.Headless.Blazor/Rendering/PartBase.cs',
+    'src/Iodine.Headless.Blazor/Store/Store.cs',
+    'src/Iodine.Headless.Blazor/Events/ChangeEventDetails.cs',
+    'src/Iodine.Headless.Blazor/Interop/TwinBase.cs',
+    'src/Iodine.Headless.Blazor/js/twin.ts',
+    'src/Iodine.Headless.Blazor/Iodine.Headless.Blazor.csproj',
+    'src/Iodine.Headless.Blazor.Generators/PartStateGenerator.cs',
+    'tests/Iodine.Headless.Blazor.Fixtures/Program.cs',
+    'tests/Iodine.Headless.Blazor.Fixtures.Client/FixtureCatalog.cs',
     'tests/browser/helpers/navigation.ts',
     'tests/browser/wasm-warmup.setup.ts',
     'playwright.config.ts',
@@ -245,11 +245,11 @@ describe('full L4', () => {
   });
 
   it('a path nobody classified forces it, so a new folder is never silently skipped', () => {
-    expect(run(['src/Iodine.Headless/Frobnicate/Frob.cs']).l4).toBe('full');
+    expect(run(['src/Iodine.Headless.Blazor/Frobnicate/Frob.cs']).l4).toBe('full');
   });
 
   it('a family folder and a shared folder together are full L4 (the synthetic pull request of issue 22)', () => {
-    const result = run(['src/Iodine.Headless/Tabs/TabsRoot.cs', 'src/Iodine.Headless/Rendering/PartBase.cs']);
+    const result = run(['src/Iodine.Headless.Blazor/Tabs/TabsRoot.cs', 'src/Iodine.Headless.Blazor/Rendering/PartBase.cs']);
     expect(result.l4).toBe('full');
     expect(result.runL4).toBe(true);
   });
@@ -288,24 +288,24 @@ describe('no L4', () => {
 
   it('a change confined to the L1, L2 and generator test projects needs no browser run', () => {
     const result = run([
-      'tests/Iodine.Headless.Tests/Store/StoreTests.cs',
-      'tests/Iodine.Headless.Tests.Components/Rendering/RenderPipelineTests.cs',
-      'tests/Iodine.Headless.Tests.Generators/PartState/PartStateGeneratorTests.cs',
+      'tests/Iodine.Headless.Blazor.Tests/Store/StoreTests.cs',
+      'tests/Iodine.Headless.Blazor.Tests.Components/Rendering/RenderPipelineTests.cs',
+      'tests/Iodine.Headless.Blazor.Tests.Generators/PartState/PartStateGeneratorTests.cs',
     ]);
     expect(result).toMatchObject({ docs: false, code: true, l4: 'none', runL4: false });
   });
 
   it('a change confined to samples/ runs build-and-test, which builds the sample application, and needs no browser run', () => {
     const result = run([
-      'samples/Iodine.Headless.Demo/Program.cs',
-      'samples/Iodine.Headless.Demo.Client/Demos/MeterDemo.razor.css',
+      'samples/Iodine.Headless.Blazor.Demo/Program.cs',
+      'samples/Iodine.Headless.Blazor.Demo.Client/Demos/MeterDemo.razor.css',
       'samples/README.md',
     ]);
     expect(result).toMatchObject({ docs: false, code: true, l4: 'none', runL4: false });
   });
 
   it('samples/ next to a family change leaves the scope at that family', () => {
-    const result = run(['samples/Iodine.Headless.Demo.Client/Demos/ButtonDemo.razor', 'src/Iodine.Headless/Button/Button.cs']);
+    const result = run(['samples/Iodine.Headless.Blazor.Demo.Client/Demos/ButtonDemo.razor', 'src/Iodine.Headless.Blazor/Button/Button.cs']);
     expect(result).toMatchObject({ code: true, l4: 'scoped', families: ['button'] });
   });
 
@@ -318,7 +318,7 @@ describe('no L4', () => {
   });
 
   it('documents and a family change together run docs-lint and the family\'s specs', () => {
-    const result = run(['docs/components/tabs.md', 'src/Iodine.Headless/Tabs/TabsRoot.cs']);
+    const result = run(['docs/components/tabs.md', 'src/Iodine.Headless.Blazor/Tabs/TabsRoot.cs']);
     expect(result).toMatchObject({ docs: true, code: true, l4: 'scoped', families: ['tabs'] });
   });
 });
@@ -326,7 +326,7 @@ describe('no L4', () => {
 // The source graph's lexical reading (audit 2026-12-01, F1). It may over-approximate, never under-approximate a type
 // named in code: these titles pin what counts as a use and what does not.
 describe('the source graph', () => {
-  const segments = new Set(['Iodine', 'Headless', 'Interop', 'global']);
+  const segments = new Set(['Iodine', 'Headless', 'Blazor', 'Interop', 'global']);
   const uses = (code) => [...referencedNames(csharpCode(code), segments)].sort();
 
   it('names a spec\'s family by the longest stem followed by a dot or a hyphen', () => {
@@ -358,7 +358,7 @@ describe('the source graph', () => {
   it('reads the top-level types and delegates a file declares, not the nested or file-local ones', () => {
     const code = csharpCode(
       [
-        'namespace Iodine.Headless;',
+        'namespace Iodine.Headless.Blazor;',
         'public sealed class ButtonBehavior',
         '{',
         '    private readonly record struct DecidedKey(string Key);',
@@ -378,7 +378,7 @@ describe('the source graph', () => {
     expect(uses('List<SelectItem> items; (Toggle)value; typeof(Input); Orientation.Horizontal;')).toEqual(
       expect.arrayContaining(['SelectItem', 'Toggle', 'Input', 'Orientation']),
     );
-    expect(uses('x = Headless.Orientation.Vertical; global::Iodine.Headless.Form f;')).toEqual(expect.arrayContaining(['Orientation', 'Form']));
+    expect(uses('x = Blazor.Orientation.Vertical; global::Iodine.Headless.Blazor.Form f;')).toEqual(expect.arrayContaining(['Orientation', 'Form']));
     expect(uses('Deserialize(json, IodineJsonContext.Default.TabsSelection);')).toContain('TabsSelection');
     const left = uses('public bool? Toggle { get; init; } long Button; string? Form { get; set; } x.Input; new() { Select = 1 };');
     for (const name of ['Toggle', 'Button', 'Form', 'Input', 'Select']) expect(left).not.toContain(name);
@@ -405,18 +405,18 @@ describe('the source graph', () => {
 
   it('follows uses from file to file, one way, and registers a serializer context\'s types without passing them on', () => {
     const graph = sourceGraph([
-      ['src/Iodine.Headless/Tabs/TabsTabPosition.cs', 'namespace Iodine.Headless;\npublic enum TabsTabPosition { Start }\n'],
-      ['src/Iodine.Headless/Interop/TabsPayloads.cs', 'namespace Iodine.Headless.Interop;\ninternal sealed record TabsSelection(TabsTabPosition Position);\n'],
-      ['src/Iodine.Headless/Interop/IodineJsonContext.cs', 'namespace Iodine.Headless.Interop;\n[JsonSerializable(typeof(TabsSelection))]\ninternal sealed partial class IodineJsonContext;\n'],
-      ['src/Iodine.Headless/Interop/ScrollAreaTwin.cs', 'namespace Iodine.Headless.Interop;\ninternal sealed class ScrollAreaTwin { object o = IodineJsonContext.Default; }\n'],
-      ['src/Iodine.Headless/Interop/TabsTwin.cs', 'namespace Iodine.Headless.Interop;\ninternal sealed class TabsTwin { object o = IodineJsonContext.Default.TabsSelection; }\n'],
+      ['src/Iodine.Headless.Blazor/Tabs/TabsTabPosition.cs', 'namespace Iodine.Headless.Blazor;\npublic enum TabsTabPosition { Start }\n'],
+      ['src/Iodine.Headless.Blazor/Interop/TabsPayloads.cs', 'namespace Iodine.Headless.Blazor.Interop;\ninternal sealed record TabsSelection(TabsTabPosition Position);\n'],
+      ['src/Iodine.Headless.Blazor/Interop/IodineJsonContext.cs', 'namespace Iodine.Headless.Blazor.Interop;\n[JsonSerializable(typeof(TabsSelection))]\ninternal sealed partial class IodineJsonContext;\n'],
+      ['src/Iodine.Headless.Blazor/Interop/ScrollAreaTwin.cs', 'namespace Iodine.Headless.Blazor.Interop;\ninternal sealed class ScrollAreaTwin { object o = IodineJsonContext.Default; }\n'],
+      ['src/Iodine.Headless.Blazor/Interop/TabsTwin.cs', 'namespace Iodine.Headless.Blazor.Interop;\ninternal sealed class TabsTwin { object o = IodineJsonContext.Default.TabsSelection; }\n'],
     ]);
-    expect([...affectedFiles(graph, ['src/Iodine.Headless/Tabs/TabsTabPosition.cs'])].sort()).toEqual([
-      'src/Iodine.Headless/Interop/TabsPayloads.cs',
-      'src/Iodine.Headless/Interop/TabsTwin.cs',
-      'src/Iodine.Headless/Tabs/TabsTabPosition.cs',
+    expect([...affectedFiles(graph, ['src/Iodine.Headless.Blazor/Tabs/TabsTabPosition.cs'])].sort()).toEqual([
+      'src/Iodine.Headless.Blazor/Interop/TabsPayloads.cs',
+      'src/Iodine.Headless.Blazor/Interop/TabsTwin.cs',
+      'src/Iodine.Headless.Blazor/Tabs/TabsTabPosition.cs',
     ]);
-    expect([...affectedFiles(graph, ['src/Iodine.Headless/Interop/TabsTwin.cs'])]).toEqual(['src/Iodine.Headless/Interop/TabsTwin.cs']);
+    expect([...affectedFiles(graph, ['src/Iodine.Headless.Blazor/Interop/TabsTwin.cs'])]).toEqual(['src/Iodine.Headless.Blazor/Interop/TabsTwin.cs']);
   });
 
   it('reads the fixture catalog and the fixture names a spec quotes', () => {
@@ -438,7 +438,7 @@ describe('the repository tree', () => {
   const runTree = (changed) => classify({ changed, labels: [], event: 'pull_request', ...repository });
 
   it('a change under Select/ runs every Select spec, select-nav.spec.ts among them', () => {
-    const result = runTree(['src/Iodine.Headless/Select/SelectRoot.cs']);
+    const result = runTree(['src/Iodine.Headless.Blazor/Select/SelectRoot.cs']);
     expect(result.l4).toBe('scoped');
     for (const spec of ['select.spec.ts', 'select-aligned.spec.ts', 'select-form.spec.ts', 'select-lifecycle.spec.ts', 'select-nav.spec.ts', 'select-press.spec.ts']) {
       expect(result.specs).toContain(`tests/browser/${spec}`);
@@ -446,11 +446,11 @@ describe('the repository tree', () => {
   });
 
   it('a change under Menu/ runs menu-figures.spec.ts', () => {
-    expect(runTree(['src/Iodine.Headless/Menu/MenuRoot.cs']).specs).toContain('tests/browser/menu-figures.spec.ts');
+    expect(runTree(['src/Iodine.Headless.Blazor/Menu/MenuRoot.cs']).specs).toContain('tests/browser/menu-figures.spec.ts');
   });
 
   it('a change to Button/ButtonBehavior.cs runs the specs of the families built on it', () => {
-    const result = runTree(['src/Iodine.Headless/Button/ButtonBehavior.cs']);
+    const result = runTree(['src/Iodine.Headless.Blazor/Button/ButtonBehavior.cs']);
     expect(result.l4).toBe('scoped');
     for (const family of ['button', 'tabs', 'radio', 'navigation-menu', 'toggle', 'checkbox', 'switch', 'collapsible', 'accordion', 'select', 'menu', 'dialog', 'alert-dialog']) {
       expect(result.families).toContain(family);
@@ -461,7 +461,7 @@ describe('the repository tree', () => {
   });
 
   it('a change to Collapsible/CollapsiblePanelBehavior.cs runs accordion.spec.ts', () => {
-    const result = runTree(['src/Iodine.Headless/Collapsible/CollapsiblePanelBehavior.cs']);
+    const result = runTree(['src/Iodine.Headless.Blazor/Collapsible/CollapsiblePanelBehavior.cs']);
     expect(result.specs).toContain('tests/browser/collapsible.spec.ts');
     expect(result.specs).toContain('tests/browser/accordion.spec.ts');
   });
@@ -479,16 +479,16 @@ describe('the repository tree', () => {
   // A spec also covers the families its fixtures render: toolbar.spec.ts's Switch block renders a SwitchRoot inside a
   // ToolbarRoot, though nothing under Toolbar/ uses Switch's types.
   it('a change under Switch/ runs toolbar.spec.ts, whose fixtures render a switch in a toolbar', () => {
-    const result = runTree(['src/Iodine.Headless/Switch/SwitchRoot.cs']);
+    const result = runTree(['src/Iodine.Headless.Blazor/Switch/SwitchRoot.cs']);
     expect(result.specs).toContain('tests/browser/switch.spec.ts');
     expect(result.specs).toContain('tests/browser/toolbar.spec.ts');
   });
 
   // The dependents the hand-kept list held until 2026-12-01 (ADR 11 Amendments 2026-10-29 to 2026-11-18) are found.
   it.each([
-    ['src/Iodine.Headless/Dialog/DialogPopupBehavior.cs', ['alert-dialog', 'drawer']],
-    ['src/Iodine.Headless/Menu/MenuTriggerBehavior.cs', ['context-menu', 'menubar']],
-    ['src/Iodine.Headless/Combobox/ComboboxStore.cs', ['autocomplete']],
+    ['src/Iodine.Headless.Blazor/Dialog/DialogPopupBehavior.cs', ['alert-dialog', 'drawer']],
+    ['src/Iodine.Headless.Blazor/Menu/MenuTriggerBehavior.cs', ['context-menu', 'menubar']],
+    ['src/Iodine.Headless.Blazor/Combobox/ComboboxStore.cs', ['autocomplete']],
   ])('a change to %s also runs the specs of %j, built on it', (path, dependents) => {
     const result = runTree([path]);
     for (const family of dependents) {
@@ -498,12 +498,12 @@ describe('the repository tree', () => {
   });
 
   it('the dependence runs one way: a change to a shell family scopes to that family', () => {
-    expect(runTree(['src/Iodine.Headless/AlertDialog/AlertDialogRoot.cs']).families).toEqual(['alert-dialog']);
-    expect(runTree(['src/Iodine.Headless/Autocomplete/AutocompleteRoot.cs']).families).toEqual(['autocomplete']);
+    expect(runTree(['src/Iodine.Headless.Blazor/AlertDialog/AlertDialogRoot.cs']).families).toEqual(['alert-dialog']);
+    expect(runTree(['src/Iodine.Headless.Blazor/Autocomplete/AutocompleteRoot.cs']).families).toEqual(['autocomplete']);
   });
 
   it('a change to Field/CheckableFieldBehavior.cs runs the checkable families\' specs', () => {
-    const result = runTree(['src/Iodine.Headless/Field/CheckableFieldBehavior.cs']);
+    const result = runTree(['src/Iodine.Headless.Blazor/Field/CheckableFieldBehavior.cs']);
     for (const family of ['field', 'checkbox', 'checkbox-group', 'switch', 'radio', 'radio-group']) {
       expect(result.families).toContain(family);
     }
@@ -512,7 +512,7 @@ describe('the repository tree', () => {
 
 describe('workflow outputs', () => {
   it('writes the keys the workflow reads, with specs space-separated and empty for full L4', () => {
-    const scoped = formatOutputs(run(['src/Iodine.Headless/Tabs/TabsRoot.cs']));
+    const scoped = formatOutputs(run(['src/Iodine.Headless.Blazor/Tabs/TabsRoot.cs']));
     expect(scoped).toBe(
       [
         'docs=false',
@@ -559,12 +559,12 @@ describe('reading a checkout', () => {
   it('a file moved from one family folder to another scopes both families', () => {
     const root = checkout();
     try {
-      write(root, 'src/Iodine.Headless/Select/LabeledValue.cs', 'namespace Iodine.Headless;\n\npublic readonly record struct LabeledValue(string Label);\n');
+      write(root, 'src/Iodine.Headless.Blazor/Select/LabeledValue.cs', 'namespace Iodine.Headless.Blazor;\n\npublic readonly record struct LabeledValue(string Label);\n');
       git(root, 'add', '-A');
       git(root, 'commit', '-q', '-m', 'base');
       const base = git(root, 'rev-parse', 'HEAD');
-      mkdirSync(join(root, 'src/Iodine.Headless/Combobox'), { recursive: true });
-      git(root, 'mv', 'src/Iodine.Headless/Select/LabeledValue.cs', 'src/Iodine.Headless/Combobox/LabeledValue.cs');
+      mkdirSync(join(root, 'src/Iodine.Headless.Blazor/Combobox'), { recursive: true });
+      git(root, 'mv', 'src/Iodine.Headless.Blazor/Select/LabeledValue.cs', 'src/Iodine.Headless.Blazor/Combobox/LabeledValue.cs');
       git(root, 'commit', '-q', '-m', 'move');
       const result = outputs(root, base, git(root, 'rev-parse', 'HEAD'));
       expect(result['l4']).toBe('scoped');

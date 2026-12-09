@@ -112,9 +112,9 @@ jobs:
     env:
       # L1, L2 and the generator tests. The fixture host is not built here (ADR 09 section 3); the browser jobs build it.
       TEST_PROJECTS: >-
-        tests/Iodine.Headless.Tests
-        tests/Iodine.Headless.Tests.Components
-        tests/Iodine.Headless.Tests.Generators
+        tests/Iodine.Headless.Blazor.Tests
+        tests/Iodine.Headless.Blazor.Tests.Components
+        tests/Iodine.Headless.Blazor.Tests.Generators
     steps:
       - uses: actions/checkout@v7
         with:
@@ -132,7 +132,7 @@ jobs:
         run: for project in $TEST_PROJECTS; do dotnet build "$project" -c Release --no-restore; done
       - name: Build (sample application)
         # ADR 09 Amendments 2026-10-22: one build of the sample host and its client, no tests; it is never packed.
-        run: dotnet build samples/Iodine.Headless.Demo -c Release
+        run: dotnet build samples/Iodine.Headless.Blazor.Demo -c Release
       - name: Test (.NET)
         # ADR 16 Amendments 2026-11-11 (issue 216): without the allocation-budget classes, which the next step runs.
         run: for project in $TEST_PROJECTS; do dotnet test --project "$project" -c Release --no-build $(node .github/scripts/allocation-budgets.mjs --exclusions "$project"); done
@@ -142,7 +142,7 @@ jobs:
         # asserts that the mode is on; a filter that runs no test exits 8 and fails the step.
         env:
           DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: '1'
-        run: dotnet test --project tests/Iodine.Headless.Tests -c Release --no-build --filter-method "*Under_invariant_globalization*"
+        run: dotnet test --project tests/Iodine.Headless.Blazor.Tests -c Release --no-build --filter-method "*Under_invariant_globalization*"
       - name: Test (.NET allocation budgets, one class per process)
         # ADR 16 and ADR 11 Amendments 2026-11-11 (issue 216): a budget class run alone measures its floor every time; inside
         # a full run the state the earlier tests leave in the process moved it by 80 to 192 bytes in some processes.
@@ -150,8 +150,8 @@ jobs:
       - name: Ownership lint (families checked and skipped)
         # Already ran with L1; run alone it prints how many families have a folder and were compared with the registry.
         run: >-
-          dotnet test --project tests/Iodine.Headless.Tests -c Release --no-build
-          --filter-method Iodine.Headless.Tests.Lints.OwnershipLintTests.The_documents_and_the_ownership_registry_agree
+          dotnet test --project tests/Iodine.Headless.Blazor.Tests -c Release --no-build
+          --filter-method Iodine.Headless.Blazor.Tests.Lints.OwnershipLintTests.The_documents_and_the_ownership_registry_agree
           --show-test-results all
       - name: Typecheck (TypeScript)
         # ADR 11 section 5 (Amendments 2026-10-21): tsc over the modules, the vitest files and the browser specs.
@@ -285,11 +285,11 @@ jobs:
           fetch-depth: 0 # MinVer
       - uses: ./.github/actions/setup
       - name: Pack
-        run: dotnet pack src/Iodine.Headless -c Release -o artifacts/packages -p:IncludeSymbols=true -p:SymbolPackageFormat=snupkg
+        run: dotnet pack src/Iodine.Headless.Blazor -c Release -o artifacts/packages -p:IncludeSymbols=true -p:SymbolPackageFormat=snupkg
       - name: Assert the package content
         run: |
           ls -l artifacts/packages
-          node .github/scripts/assert-package.mjs artifacts/packages/*.nupkg --inputs src/Iodine.Headless/obj/Release/net11.0/iodine-js.inputs.json
+          node .github/scripts/assert-package.mjs artifacts/packages/*.nupkg --inputs src/Iodine.Headless.Blazor/obj/Release/net11.0/iodine-js.inputs.json
       - uses: actions/upload-artifact@v6
         with:
           name: packages
@@ -300,7 +300,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         with:
           name: js-outputs
-          path: src/Iodine.Headless/wwwroot
+          path: src/Iodine.Headless.Blazor/wwwroot
           retention-days: 30
 
   # The one required check: the jobs ADR 11 lists (docs-lint, build-and-test, browser-server, browser-wasm, red-check)

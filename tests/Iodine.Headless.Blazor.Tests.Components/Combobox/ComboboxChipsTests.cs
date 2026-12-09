@@ -1,0 +1,601 @@
+using AngleSharp.Dom;
+using Iodine.Headless.Blazor.Interop;
+using Bunit;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
+
+// Family tests use the project's root namespace.
+namespace Iodine.Headless.Blazor.Tests.Components;
+
+// CMB §3.4..3.6 at L2: what C# renders for the chips, the order the composite module reports and C# sends back to the chips'
+// handle, and the removals and the open the `combobox` module reports (its keys and focus moves are L3). Base UI's chip
+// titles are browser interactions (L4); these are port titles over the requests C# runs.
+/// <summary>Combobox's Chips, Chip and ChipRemove at L2.</summary>
+public sealed class ComboboxChipsTests : IDisposable
+{
+    private static readonly string[] s_values = ["apple", "cherry"];
+
+    private readonly ComboboxTestContext test = new();
+
+    /// <inheritdoc />
+    public void Dispose() => test.Dispose();
+
+    // ADR 04 Amendments 2026-11-10: as the input group's (CMB-PTR-08's preventBaseUIHandler clause).
+    [Fact(DisplayName = "port: the chips' onmousedown runs once inside press, and its PreventPartHandler() vetoes the press")]
+    [Trait("Requirement", "CMB-PTR-08")]
+    public async Task The_chips_onmousedown_runs_once_inside_press()
+    {
+        int calls = 0;
+        void Extra(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<ComboboxChips>(0);
+            builder.AddComponentParameter(1, "data-testid", "chips");
+            builder.AddComponentParameter(2, "onmousedown", EventCallback.Factory.Create<MouseEventArgs>(this, e =>
+            {
+                calls++;
+                e.PreventPartHandler();
+            }));
+            builder.CloseComponent();
+        }
+
+        IRenderedComponent<ComboboxHarness> cut = test.Context.Render<ComboboxHarness>(p => p.Add(x => x.Extra, (RenderFragment)Extra));
+        Assert.Contains("\"decidesPress\":true", test.LastOptions(ComboboxTwin.ChipsPart), StringComparison.Ordinal);
+        ComboboxTwin twin = test.TwinOf(ComboboxTwin.ChipsPart);
+
+        Assert.Equal("stop", await cut.InvokeAsync(() => twin.Decide(ComboboxTwin.PressPoint, ComboboxTestContext.Event(ComboboxTestContext.Click, "mousedown", 2))));
+        await cut.InvokeAsync(() => cut.Find("[data-testid=chips]").MouseDown(new MouseEventArgs { Type = "mousedown", Detail = 1 }));
+        Assert.Equal(1, calls);
+        await cut.InvokeAsync(() => cut.Find("[data-testid=chips]").MouseDown(new MouseEventArgs { Type = "mousedown", Detail = 1 }));
+
+        Assert.Equal(2, calls);
+    }
+
+    [Fact(DisplayName = "port: the chips container is a toolbar only while a value is selected")]
+    [Trait("Requirement", "CMB-STR-09")]
+    public void The_chips_container_is_a_toolbar_only_while_a_value_is_selected()
+    {
+        Assert.Equal("toolbar", Render(new() { ["Multiple"] = true, ["DefaultValues"] = (IReadOnlyList<string>)s_values }).Find("[data-testid=chips]").GetAttribute("role"));
+        Assert.False(Render(new() { ["Multiple"] = true }, chips: []).Find("[data-testid=chips]").HasAttribute("role"));
+    }
+
+    [Fact(DisplayName = "port: a chip has tabindex -1, and aria-disabled and aria-readonly from the root")]
+    [Trait("Requirement", "CMB-ARIA-17")]
+    [Trait("Requirement", "CMB-STA-03")]
+    public void A_chip_carries_the_roots_disabled_and_readonly_state()
+    {
+        IElement chip = Render(new() { ["Multiple"] = true, ["DefaultValues"] = (IReadOnlyList<string>)s_values, ["Disabled"] = true, ["ReadOnly"] = true }).Find("[data-testid=chip-apple]");
+
+        Assert.Equal("div", chip.TagName.ToLowerInvariant());
+        Assert.Equal("-1", chip.GetAttribute("tabindex"));
+        Assert.Equal("true", chip.GetAttribute("aria-disabled"));
+        Assert.Equal("true", chip.GetAttribute("aria-readonly"));
+        Assert.True(chip.HasAttribute("data-disabled"));
+    }
+
+    [Fact(DisplayName = "port: the chips' handle receives the chips' ids in the order the composite module reports")]
+    [Trait("Requirement", "CMB-KEY-07")]
+    public async Task The_chips_handle_receives_the_reported_order()
+    {
+        IRenderedComponent<ComboboxHarness> cut = Render(new() { ["Multiple"] = true, ["DefaultValues"] = (IReadOnlyList<string>)s_values });
+        string apple = cut.Find("[data-testid=chip-apple]").Id!;
+        string cherry = cut.Find("[data-testid=chip-cherry]").Id!;
+
+        await ReportOrderAsync(cut, cherry, apple);
+
+        Assert.Contains($"\"chipIds\":[\"{cherry}\",\"{apple}\"]", ChipsOptions(), StringComparison.Ordinal);
+        Assert.Contains($"\"chipsId\":\"{cut.Find("[data-testid=chips]").Id}\"", test.LastInputOptions(), StringComparison.Ordinal);
+    }
+
+    [Fact(DisplayName = "port: Backspace on a chip removes its value with the reason none")]
+    [Trait("Requirement", "CMB-KEY-08")]
+    public async Task Backspace_on_a_chip_removes_its_value()
+    {
+        IRenderedComponent<ComboboxHarness> cut = Render(new() { ["Multiple"] = true, ["DefaultValues"] = (IReadOnlyList<string>)s_values });
+        ComboboxTwin chips = test.TwinOf(ComboboxTwin.ChipsPart);
+
+        await cut.InvokeAsync(() => chips.OnRemove($$"""{"index":1,"event":{{ComboboxTestContext.Key("Backspace")}}}"""));
+
+        (IReadOnlyList<string> values, EventReason reason) = Assert.Single(cut.Instance.ValuesChanges);
+        Assert.Equal(["apple"], values);
+        Assert.Equal(EventReason.None, reason);
+    }
+
+    [Fact(DisplayName = "port: ArrowDown on a chip opens the popup with list-navigation")]
+    [Trait("Requirement", "CMB-KEY-09")]
+    public async Task ArrowDown_on_a_chip_opens_the_popup()
+    {
+        IRenderedComponent<ComboboxHarness> cut = Render(new() { ["Multiple"] = true, ["DefaultValues"] = (IReadOnlyList<string>)s_values });
+        ComboboxTwin chips = test.TwinOf(ComboboxTwin.ChipsPart);
+
+        await cut.InvokeAsync(() => chips.OnOpenRequest(ComboboxTestContext.Key("ArrowDown")));
+
+        (bool open, EventReason reason) = Assert.Single(cut.Instance.OpenChanges);
+        Assert.True(open);
+        Assert.Equal(EventReason.ListNavigation, reason);
+    }
+
+    [Fact(DisplayName = "port: a chip remove button's report removes its chip's value with chip-remove-press")]
+    [Trait("Requirement", "CMB-PTR-10")]
+    public async Task A_chip_remove_report_removes_the_value()
+    {
+        IRenderedComponent<ComboboxHarness> cut = Render(new() { ["Multiple"] = true, ["DefaultValues"] = (IReadOnlyList<string>)s_values });
+        await ReportOrderAsync(cut, cut.Find("[data-testid=chip-apple]").Id!, cut.Find("[data-testid=chip-cherry]").Id!);
+        Assert.Contains(RemoveOptions(), options => options.Contains("\"index\":0", StringComparison.Ordinal));
+        ComboboxTwin remove = RemoveTwins()[0];
+
+        await cut.InvokeAsync(() => remove.OnRemove($$"""{"index":0,"event":{{ComboboxTestContext.Click}}}"""));
+
+        (IReadOnlyList<string> values, EventReason reason) = Assert.Single(cut.Instance.ValuesChanges);
+        Assert.Equal(["cherry"], values);
+        Assert.Equal(EventReason.ChipRemovePress, reason);
+    }
+
+    [Fact(DisplayName = "port: on WebAssembly the remove point removes the chip's value and stops the event")]
+    [Trait("Requirement", "CMB-PTR-10")]
+    [Trait("Requirement", "CMB-KEY-10")]
+    public async Task The_remove_point_removes_and_stops()
+    {
+        IRenderedComponent<ComboboxHarness> cut = Render(new() { ["Multiple"] = true, ["DefaultValues"] = (IReadOnlyList<string>)s_values });
+        await ReportOrderAsync(cut, cut.Find("[data-testid=chip-apple]").Id!, cut.Find("[data-testid=chip-cherry]").Id!);
+        ComboboxTwin remove = RemoveTwins()[1];
+
+        string verdict = await cut.InvokeAsync(() => remove.Decide(ComboboxTwin.RemovePoint, ComboboxTestContext.Click));
+
+        Assert.Equal("stop", verdict);
+        (IReadOnlyList<string> values, EventReason reason) = Assert.Single(cut.Instance.ValuesChanges);
+        Assert.Equal(["apple"], values);
+        Assert.Equal(EventReason.ChipRemovePress, reason);
+    }
+
+    // ComboboxChipRemove.tsx:76-114: removeChip filters the selection by the chip's index and calls setSelectedValue whatever the
+    // index holds, so a chip whose value is already gone still reports the change and its allowPropagation() lets the event through
+    // (the second activation of "allows click and keyboard events to propagate when requested").
+    [Fact(DisplayName = "port: a chip remove whose value is already removed still reports the change, and allowPropagation() lets the event through")]
+    [Trait("Requirement", "CMB-KEY-10")]
+    [Trait("Requirement", "CMB-EVT-09")]
+    public async Task A_chip_remove_whose_value_is_already_removed_still_reports_the_change()
+    {
+        List<IReadOnlyList<string>> changes = [];
+        IRenderedComponent<ComboboxHarness> cut = Render(
+            new()
+            {
+                ["Multiple"] = true,
+                ["DefaultValues"] = (IReadOnlyList<string>)["apple"],
+                ["OnValuesChange"] = EventCallback.Factory.Create<ValueChangeEventArgs<IReadOnlyList<string>>>(this, args =>
+                {
+                    changes.Add(args.Value);
+                    args.Details.AllowPropagation();
+                }),
+            },
+            ["apple"]);
+        await ReportOrderAsync(cut, cut.Find("[data-testid=chip-apple]").Id!);
+        ComboboxTwin remove = RemoveTwins()[0];
+
+        Assert.Equal("run", await cut.InvokeAsync(() => remove.Decide(ComboboxTwin.RemovePoint, ComboboxTestContext.Click)));
+        Assert.Equal("run", await cut.InvokeAsync(() => remove.Decide(ComboboxTwin.RemovePoint, ComboboxTestContext.Key("Enter"))));
+
+        Assert.Equal(2, changes.Count);
+        Assert.All(changes, Assert.Empty);
+    }
+
+    // M2's Chips batch (2026-11-11): a render while the first attach awaits the module must not lose its options. The
+    // combobox module's import is held; the chips register meanwhile; once it resolves, the chips' handle has their ids.
+#pragma warning disable BL0016 // The calls below go to the test's fake runtime, not to JavaScript.
+    [Fact(DisplayName = "port: options that change while the chips' attach is in flight reach the module once it attaches")]
+    [Trait("Requirement", "CMB-KEY-08")]
+    public async Task Options_that_change_while_the_attach_is_in_flight_reach_the_module()
+    {
+        HeldModuleRuntime runtime = new(ComboboxTestContext.ComboboxPath);
+        test.Context.Services.AddSingleton<IJSRuntime>(runtime);
+        IRenderedComponent<ComboboxHarness> cut = Render(new() { ["Multiple"] = true, ["DefaultValues"] = (IReadOnlyList<string>)s_values });
+        string apple = cut.Find("[data-testid=chip-apple]").Id!;
+        string cherry = cut.Find("[data-testid=chip-cherry]").Id!;
+        // The registry's handle attaches after the composite module's import resolves, which a parallel run can delay past the
+        // render: the title polls for it on the renderer's thread, as it polls for the options below.
+        CompositeTwin? FindRegistry() => runtime.Twins().OfType<CompositeTwin>().FirstOrDefault(twin => runtime.AttachedOptionsOrNull(twin)?.Contains("\"registrationOnly\":true", StringComparison.Ordinal) == true);
+        CompositeTwin? registry = await cut.InvokeAsync(FindRegistry);
+        for (int wait = 0; wait < 500 && registry is null; wait++)
+        {
+            await Task.Delay(10, Xunit.TestContext.Current.CancellationToken);
+            registry = await cut.InvokeAsync(FindRegistry);
+        }
+
+        Assert.NotNull(registry);
+        await cut.InvokeAsync(() => registry.OnItemsChange("{\"ids\":[\"" + apple + "\",\"" + cherry + "\"]}"));
+
+        await cut.InvokeAsync(runtime.Release);
+
+        // The update renders nothing, so a wait that re-checks on renders can miss it under load: the title polls the
+        // module's record, on the renderer's thread that writes it (it timed out in a full Combobox run, 2026-11-11).
+        bool Sent(string[] options) => Array.Exists(options, json => json.Contains(apple, StringComparison.Ordinal) && json.Contains(cherry, StringComparison.Ordinal));
+        for (int wait = 0; wait < 500 && !Sent(await cut.InvokeAsync(runtime.ChipsOptions)); wait++)
+        {
+            await Task.Delay(10, Xunit.TestContext.Current.CancellationToken);
+        }
+
+        Assert.True(Sent(await cut.InvokeAsync(runtime.ChipsOptions)));
+    }
+#pragma warning restore BL0016
+
+    [Fact(DisplayName = "should remove chip on click when enabled")]
+    [Trait("Requirement", "CMB-PTR-10")]
+    public async Task Should_remove_chip_on_click_when_enabled()
+    {
+        IRenderedComponent<ComboboxHarness> cut = Render(new() { ["Multiple"] = true, ["DefaultValues"] = (IReadOnlyList<string>)s_values });
+        await ReportOrderAsync(cut, cut.Find("[data-testid=chip-apple]").Id!, cut.Find("[data-testid=chip-cherry]").Id!);
+
+        await cut.InvokeAsync(() => RemoveTwins()[0].Decide(ComboboxTwin.RemovePoint, ComboboxTestContext.Click));
+
+        (IReadOnlyList<string> values, _) = Assert.Single(cut.Instance.ValuesChanges);
+        Assert.Equal(["cherry"], values);
+    }
+
+    [Fact(DisplayName = "should not remove chip when disabled")]
+    [Trait("Requirement", "CMB-PTR-10")]
+    public async Task Should_not_remove_chip_when_disabled()
+    {
+        IRenderedComponent<ComboboxHarness> cut = Render(new() { ["Multiple"] = true, ["Disabled"] = true, ["DefaultValues"] = (IReadOnlyList<string>)s_values });
+        await ReportOrderAsync(cut, cut.Find("[data-testid=chip-apple]").Id!, cut.Find("[data-testid=chip-cherry]").Id!);
+
+        await cut.InvokeAsync(() => RemoveTwins()[0].Decide(ComboboxTwin.RemovePoint, ComboboxTestContext.Click));
+        await cut.InvokeAsync(() => RemoveTwins()[0].OnRemove($$"""{"index":0,"event":{{ComboboxTestContext.Click}}}"""));
+
+        Assert.Empty(cut.Instance.ValuesChanges);
+        Assert.NotNull(cut.Find("[data-testid=chip-apple]"));
+    }
+
+    [Fact(DisplayName = "should render disabled attribute when disabled")]
+    [Trait("Requirement", "CMB-PTR-10")]
+    public void Should_render_disabled_attribute_when_disabled()
+    {
+        IRenderedComponent<ComboboxHarness> cut = Render(new() { ["Multiple"] = true, ["Disabled"] = true, ["DefaultValues"] = (IReadOnlyList<string>)s_values });
+
+        Assert.Equal("true", cut.Find("[data-testid=remove-apple]").GetAttribute("aria-disabled"));
+    }
+
+    [Fact(DisplayName = "should have proper tab index")]
+    [Trait("Requirement", "CMB-PTR-10")]
+    public void Should_have_proper_tab_index()
+    {
+        IRenderedComponent<ComboboxHarness> cut = Render(new() { ["Multiple"] = true, ["DefaultValues"] = (IReadOnlyList<string>)s_values });
+
+        Assert.Equal("-1", cut.Find("[data-testid=remove-apple]").GetAttribute("tabindex"));
+    }
+
+    // Focus is the browser's: the L2 half is that the button stays focusable (no disabled attribute) and removes nothing.
+    [Fact(DisplayName = "should be focusable but not functional when readOnly")]
+    [Trait("Requirement", "CMB-PTR-10")]
+    public async Task Should_be_focusable_but_not_functional_when_readOnly()
+    {
+        IRenderedComponent<ComboboxHarness> cut = Render(new() { ["Multiple"] = true, ["ReadOnly"] = true, ["DefaultValues"] = (IReadOnlyList<string>)s_values });
+        await ReportOrderAsync(cut, cut.Find("[data-testid=chip-apple]").Id!, cut.Find("[data-testid=chip-cherry]").Id!);
+        Assert.False(cut.Find("[data-testid=remove-apple]").HasAttribute("disabled"));
+
+        await cut.InvokeAsync(() => RemoveTwins()[0].Decide(ComboboxTwin.RemovePoint, ComboboxTestContext.Key("Enter")));
+
+        Assert.Empty(cut.Instance.ValuesChanges);
+        Assert.NotNull(cut.Find("[data-testid=remove-apple]"));
+    }
+
+    [Fact(DisplayName = "throws a descriptive error when rendered outside <Combobox.Chip>")]
+    [Trait("Requirement", "CMB-STR-02")]
+    public void Throws_a_descriptive_error_when_rendered_outside_a_chip()
+    {
+        RenderFragment extra = builder =>
+        {
+            builder.OpenComponent<ComboboxChips>(0);
+            builder.AddComponentParameter(1, "ChildContent", (RenderFragment)(inner =>
+            {
+                inner.OpenComponent<ComboboxChipRemove>(0);
+                inner.CloseComponent();
+            }));
+            builder.CloseComponent();
+        };
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => test.Context.Render<ComboboxHarness>(p => p
+            .Add(x => x.RootParameters, new Dictionary<string, object?> { ["Multiple"] = true })
+            .Add(x => x.Extra, extra)));
+
+        Assert.StartsWith("Iodine: `ComboboxChipContext` is missing.", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact(DisplayName = "port: a chip outside the chips container throws the missing chips error")]
+    [Trait("Requirement", "CMB-STR-02")]
+    public void A_chip_outside_the_chips_container_throws()
+    {
+        RenderFragment extra = builder =>
+        {
+            builder.OpenComponent<ComboboxChip>(0);
+            builder.CloseComponent();
+        };
+
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => test.Context.Render<ComboboxHarness>(p => p.Add(x => x.Extra, extra)));
+
+        Assert.StartsWith("Iodine: `ComboboxChipsContext` is missing.", error.Message, StringComparison.Ordinal);
+    }
+
+    // ComboboxChip.tsx:100-127 with mergeProps: the consumer's onKeyDown and onMouseDown run before the chip's own handling and
+    // the Chips' press, and preventBaseUIHandler() skips them. The chips module stops the keys and decides the press before
+    // Blazor's document-level dispatch, so a Chip declines the two handlers and runs them in its own handle's `navigate` and
+    // `press` points (option (a), settled by the orchestrator 2026-11-11); a chip without them attaches no handle.
+    [Fact(DisplayName = "port: a chip's consumer onkeydown and onmousedown run inside its own handle's navigate and press points, and PreventPartHandler() stops the chip's handling")]
+    [Trait("Requirement", "CMB-KEY-10")]
+    [Trait("Requirement", "CMB-PTR-08")]
+    public async Task A_chips_consumer_handlers_run_inside_its_handles_points()
+    {
+        List<string> ran = [];
+        IRenderedComponent<ComboboxHarness> cut = Render(
+            new() { ["Multiple"] = true, ["DefaultValues"] = (IReadOnlyList<string>)s_values },
+            chipAttributes: value => value != "apple" ? null : new Dictionary<string, object>
+            {
+                ["onkeydown"] = EventCallback.Factory.Create<KeyboardEventArgs>(this, args =>
+                {
+                    ran.Add("key:" + args.Key);
+                    if (args.Key == "Enter")
+                    {
+                        args.PreventPartHandler();
+                    }
+                }),
+                ["onmousedown"] = EventCallback.Factory.Create<MouseEventArgs>(this, args =>
+                {
+                    ran.Add("down");
+                    args.PreventPartHandler();
+                }),
+            });
+        IElement apple = cut.Find("[data-testid=chip-apple]");
+        Assert.False(apple.HasAttribute("blazor:onkeydown"));
+        Assert.False(apple.HasAttribute("blazor:onmousedown"));
+        ComboboxTwin chip = Assert.Single(ChipTwins());
+
+        string enter = await cut.InvokeAsync(() => chip.Decide(ComboboxTwin.NavigatePoint, ComboboxTestContext.Key("Enter")));
+        string letter = await cut.InvokeAsync(() => chip.Decide(ComboboxTwin.NavigatePoint, ComboboxTestContext.Key("a")));
+        string press = await cut.InvokeAsync(() => chip.Decide(ComboboxTwin.PressPoint, ComboboxTestContext.Event(ComboboxTestContext.Click, "mousedown", 2)));
+
+        Assert.Equal(["stop", "run", "stop"], [enter, letter, press]);
+        Assert.Equal(["key:Enter", "key:a", "down"], ran);
+    }
+
+    [Fact(DisplayName = "port: on Server a chip's consumer onkeydown runs from its own handle's report")]
+    [Trait("Requirement", "CMB-KEY-10")]
+    public async Task On_server_a_chips_consumer_onkeydown_runs_from_its_handles_report()
+    {
+        List<string> ran = [];
+        IRenderedComponent<ComboboxHarness> cut = Render(
+            new() { ["Multiple"] = true, ["DefaultValues"] = (IReadOnlyList<string>)s_values },
+            chipAttributes: value => value != "apple" ? null : new Dictionary<string, object>
+            {
+                ["onkeydown"] = EventCallback.Factory.Create<KeyboardEventArgs>(this, args => ran.Add("key:" + args.Key)),
+            });
+
+        await cut.InvokeAsync(() => Assert.Single(ChipTwins()).OnChipEvent(ComboboxTestContext.Key("Enter")));
+
+        Assert.Equal(["key:Enter"], ran);
+    }
+
+    private List<ComboboxTwin> ChipTwins()
+    {
+        List<ComboboxTwin> twins = [];
+        foreach (JSRuntimeInvocation attach in test.Snap(test.Combobox, "attach"))
+        {
+            if (attach.Arguments[1] is string json && json.Contains("\"part\":\"chip\"", StringComparison.Ordinal))
+            {
+                twins.Add(((DotNetObjectReference<ComboboxTwin>)attach.Arguments[2]!).Value);
+            }
+        }
+
+        return twins;
+    }
+
+    private Task ReportOrderAsync(IRenderedComponent<ComboboxHarness> cut, params string[] ids)
+    {
+        JSRuntimeInvocation attach = test.Snap(test.Composite, "attach").Last(invocation => invocation.Arguments[1] is string json && json.Contains("\"registrationOnly\":true", StringComparison.Ordinal));
+        CompositeTwin twin = ((DotNetObjectReference<CompositeTwin>)attach.Arguments[2]!).Value;
+        string payload = "{\"ids\":[" + string.Join(',', ids.Select(id => "\"" + id + "\"")) + "]}";
+        return cut.InvokeAsync(() => twin.OnItemsChange(payload));
+    }
+
+    private string ChipsOptions() => Options("chips").Last();
+
+    private List<string> RemoveOptions() => Options("chip-remove");
+
+    private List<string> Options(string part)
+    {
+        string marker = "\"part\":\"" + part + "\"";
+        List<string> options = [];
+        foreach (JSRuntimeInvocation attach in test.Snap(test.Combobox, "attach"))
+        {
+            if (attach.Arguments[1] is string json && json.Contains(marker, StringComparison.Ordinal))
+            {
+                options.Add(json);
+            }
+        }
+
+        foreach (JSRuntimeInvocation update in test.Snap(test.ComboboxHandle, "update"))
+        {
+            if (update.Arguments[0] is string json && json.Contains(marker, StringComparison.Ordinal))
+            {
+                options.Add(json);
+            }
+        }
+
+        return options;
+    }
+
+    private List<ComboboxTwin> RemoveTwins()
+    {
+        List<ComboboxTwin> twins = [];
+        foreach (JSRuntimeInvocation attach in test.Snap(test.Combobox, "attach"))
+        {
+            if (attach.Arguments[1] is string json && json.Contains("\"part\":\"chip-remove\"", StringComparison.Ordinal))
+            {
+                twins.Add(((DotNetObjectReference<ComboboxTwin>)attach.Arguments[2]!).Value);
+            }
+        }
+
+        return twins;
+    }
+
+    private IRenderedComponent<ComboboxHarness> Render(Dictionary<string, object?> root, IReadOnlyList<string>? chips = null, Func<string, IReadOnlyDictionary<string, object>?>? chipAttributes = null)
+    {
+        IReadOnlyList<string> values = chips ?? s_values;
+        void Extra(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<ComboboxChips>(0);
+            builder.AddComponentParameter(1, "data-testid", "chips");
+            builder.AddComponentParameter(2, "ChildContent", (RenderFragment)(inner =>
+            {
+                foreach (string value in values)
+                {
+                    inner.OpenComponent<ComboboxChip>(0);
+                    inner.SetKey(value);
+                    inner.AddComponentParameter(1, "data-testid", "chip-" + value);
+                    if (chipAttributes?.Invoke(value) is { } attributes)
+                    {
+                        inner.AddMultipleAttributes(1, attributes);
+                    }
+
+                    inner.AddComponentParameter(2, "ChildContent", (RenderFragment)(chip =>
+                    {
+                        chip.AddContent(0, value);
+                        chip.OpenComponent<ComboboxChipRemove>(1);
+                        chip.AddComponentParameter(2, "data-testid", "remove-" + value);
+                        chip.CloseComponent();
+                    }));
+                    inner.CloseComponent();
+                }
+            }));
+            builder.CloseComponent();
+        }
+
+        return test.Context.Render<ComboboxHarness>(p => p.Add(x => x.RootParameters, root).Add(x => x.Extra, (RenderFragment)Extra));
+    }
+
+    // A JS runtime for one title: the held module's import stays pending until Release; every other import resolves at once.
+    // Each handle records the options it receives. A test fake: nothing here calls JavaScript, so BL0016 does not apply.
+    // The modules' calls can arrive off the renderer's thread while the title polls, so every write and every read of the
+    // records below takes the one gate, and each read returns a copy (CI run 42997538015: "Collection was modified").
+#pragma warning disable BL0016
+    private sealed class HeldModuleRuntime(string heldPath) : IJSRuntime
+    {
+        // Completed inline by Release, inside the renderer's dispatcher.
+        private readonly TaskCompletionSource<IJSObjectReference> held = new();
+
+        private readonly Lock gate = new();
+
+        private readonly List<FakeHandle> handles = [];
+
+        private readonly List<object> twins = [];
+
+        public void Release() => held.SetResult(new FakeModule(this));
+
+        public object[] Twins()
+        {
+            lock (gate)
+            {
+                return [.. twins];
+            }
+        }
+
+        public string? AttachedOptionsOrNull(object twin)
+        {
+            lock (gate)
+            {
+                return handles.FirstOrDefault(handle => ReferenceEquals(handle.Twin, twin))?.Options[0];
+            }
+        }
+
+        public string[] ChipsOptions()
+        {
+            lock (gate)
+            {
+                return [.. handles.Where(handle => handle.Options[0].Contains("\"part\":\"chips\"", StringComparison.Ordinal)).SelectMany(handle => handle.Options)];
+            }
+        }
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => Answer<TValue>(identifier, args);
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) => Answer<TValue>(identifier, args);
+
+        private ValueTask<TValue> Answer<TValue>(string identifier, object?[]? args)
+        {
+            if (identifier == "import" && args is [string path, ..])
+            {
+                return path == heldPath
+                    ? new ValueTask<TValue>((Task<TValue>)(object)held.Task)
+                    : ValueTask.FromResult((TValue)(object)new FakeModule(this));
+            }
+
+            return ValueTask.FromResult(default(TValue)!);
+        }
+
+        private sealed class FakeModule(HeldModuleRuntime runtime) : IJSObjectReference
+        {
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+            public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => Answer<TValue>(identifier, args);
+
+            public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) => Answer<TValue>(identifier, args);
+
+            private ValueTask<TValue> Answer<TValue>(string identifier, object?[]? args)
+            {
+                if (identifier == "attach" && args is [_, string options, DotNetObjectReference<CompositeTwin> composite, ..])
+                {
+                    return Attach<TValue>(options, composite.Value);
+                }
+
+                if (identifier == "attach" && args is [_, string json, ..])
+                {
+                    return Attach<TValue>(json, null);
+                }
+
+                return ValueTask.FromResult(default(TValue)!);
+            }
+
+            private ValueTask<TValue> Attach<TValue>(string options, object? twin)
+            {
+                FakeHandle handle = new(runtime, twin, options);
+                lock (runtime.gate)
+                {
+                    runtime.handles.Add(handle);
+                    if (twin is not null)
+                    {
+                        runtime.twins.Add(twin);
+                    }
+                }
+
+                return ValueTask.FromResult((TValue)(object)handle);
+            }
+        }
+
+        private sealed class FakeHandle(HeldModuleRuntime runtime, object? twin, string options) : IJSObjectReference
+        {
+            public object? Twin { get; } = twin;
+
+            // Read and written only under the runtime's gate.
+            public List<string> Options { get; } = [options];
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+            public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => Answer<TValue>(identifier, args);
+
+            public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) => Answer<TValue>(identifier, args);
+
+            private ValueTask<TValue> Answer<TValue>(string identifier, object?[]? args)
+            {
+                if (identifier == "update" && args is [string json, ..])
+                {
+                    lock (runtime.gate)
+                    {
+                        Options.Add(json);
+                    }
+                }
+
+                return ValueTask.FromResult(default(TValue)!);
+            }
+        }
+    }
+#pragma warning restore BL0016
+}

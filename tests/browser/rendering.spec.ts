@@ -1,6 +1,6 @@
 import { test, expect, gotoFixture, type Page } from './helpers';
 
-// The render pipeline's own L4 titles (src/Iodine.Headless/Rendering). Issue 87: a part's created handler is on its
+// The render pipeline's own L4 titles (src/Iodine.Headless.Blazor/Rendering). Issue 87: a part's created handler is on its
 // element only in a render that adds it, so on Server a key press reaches C# only when a consumer handler needs it
 // (ADR 16 rule 6). The `button-custom` fixture's `enabled` Button has no consumer key handler; its `veto` Button has a
 // consumer keydown and keyup.

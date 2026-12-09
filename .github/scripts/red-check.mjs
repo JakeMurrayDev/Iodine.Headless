@@ -286,7 +286,7 @@ export function disagreeingModes({ added, coverage, projectCoverage, results }) 
  * @returns {string[]} git pathspecs, relative to the repository root
  */
 export function headPathspecsOnBase() {
-  return [':(glob)src/Iodine.Headless/js/**/*.test.ts', ':(glob)src/Iodine.Headless/js/test-support/**'];
+  return [':(glob)src/Iodine.Headless.Blazor/js/**/*.test.ts', ':(glob)src/Iodine.Headless.Blazor/js/test-support/**'];
 }
 
 // ---- renames -----------------------------------------------------------------------------------------------------
@@ -649,10 +649,10 @@ export function summarize(layers, { names: renamedNames = new Map() } = {}) {
 // ---- driving the tools -------------------------------------------------------------------------------------------
 
 const layers = {
-  l1: { kind: 'dotnet', project: 'tests/Iodine.Headless.Tests', changedUnder: ['tests/Iodine.Headless.Tests/'] },
-  l2: { kind: 'dotnet', project: 'tests/Iodine.Headless.Tests.Components', changedUnder: ['tests/Iodine.Headless.Tests.Components/'] },
-  generators: { kind: 'dotnet', project: 'tests/Iodine.Headless.Tests.Generators', changedUnder: ['tests/Iodine.Headless.Tests.Generators/'] },
-  l3: { kind: 'vitest', dir: 'src/Iodine.Headless/js', changedUnder: ['src/Iodine.Headless/js/'], changedSuffix: '.test.ts' },
+  l1: { kind: 'dotnet', project: 'tests/Iodine.Headless.Blazor.Tests', changedUnder: ['tests/Iodine.Headless.Blazor.Tests/'] },
+  l2: { kind: 'dotnet', project: 'tests/Iodine.Headless.Blazor.Tests.Components', changedUnder: ['tests/Iodine.Headless.Blazor.Tests.Components/'] },
+  generators: { kind: 'dotnet', project: 'tests/Iodine.Headless.Blazor.Tests.Generators', changedUnder: ['tests/Iodine.Headless.Blazor.Tests.Generators/'] },
+  l3: { kind: 'vitest', dir: 'src/Iodine.Headless.Blazor/js', changedUnder: ['src/Iodine.Headless.Blazor/js/'], changedSuffix: '.test.ts' },
   l4: { kind: 'playwright', changedUnder: ['tests/browser/'] },
 };
 
@@ -743,7 +743,7 @@ function runLayer(layer, added, resultsDir) {
     return { buildFailed: false, outcomes: vitestOutcomes(text, cwd), failedFiles: vitestFailedFiles(text, cwd) };
   }
   // The fixture host is part of what the base branch's src/ must build for.
-  if (!dotnetBuild('tests/Iodine.Headless.Fixtures', cwd)) return { buildFailed: true, outcomes: new Map() };
+  if (!dotnetBuild('tests/Iodine.Headless.Blazor.Fixtures', cwd)) return { buildFailed: true, outcomes: new Map() };
   const files = [...new Set(added.map((key) => key.split('::')[0]))];
   const report = join(resultsDir, `${layer}.json`);
   spawnSync('npx', ['playwright', 'test', ...files, '--reporter=json'], {

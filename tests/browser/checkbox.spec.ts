@@ -1066,7 +1066,7 @@ test.describe('<Checkbox.Indicator />', () => {
   test('port: an indicator toggled while its module loads leaves once unchecked', async ({ page, mode }) => {
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
-    await page.route(/\/_content\/Iodine\.Headless\/js\/transitions(\.[a-z0-9]+)?\.js$/, async (route) => {
+    await page.route(/\/_content\/Iodine\.Headless\.Blazor\/js\/transitions(\.[a-z0-9]+)?\.js$/, async (route) => {
       await held;
       await route.continue();
     });

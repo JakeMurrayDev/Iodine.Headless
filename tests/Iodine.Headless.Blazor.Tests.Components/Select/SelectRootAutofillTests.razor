@@ -1,0 +1,624 @@
+@namespace Iodine.Headless.Blazor.Tests.Components
+@inherits SelectTestBase
+@using System.Text.Json
+@using AngleSharp.Dom
+@using Iodine.Headless.Blazor.Interop
+@using Bunit
+@using Microsoft.JSInterop
+@*
+    L2: SelectRoot.test.tsx's browser autofill, `autoComplete`, multiple-mode `[data-dirty]` and forced-open disabled and
+    read-only titles (M5 track 9, final review B1). A browser autofill is the form module's report of the hidden input's
+    `change` (FormTwin.OnAutofill, as the module sends it on Server); the module's restore of the input's value after an
+    autofill the root does not take, and the browser filling the input, are the module's (L3 in form.test.ts, L4).
+*@
+
+@code {
+    private sealed record Country(string Name, string Code);
+
+    // A reference type without value equality, as Base UI's `{ value, label }` objects compare by reference.
+    private sealed class ObjectItem(string value, string label)
+    {
+        public string Value { get; } = value;
+
+        public string Label { get; } = label;
+    }
+
+    private static IElement HiddenInput(IRenderedComponent<SelectHost> cut) => cut.Find("input[aria-hidden=\"true\"]");
+
+    private static IElement OptionNamed(IRenderedComponent<SelectHost> cut, string text) =>
+        cut.FindAll("[role=\"option\"]").First(option => option.TextContent.Trim() == text);
+
+    // The hidden input's `change` with the browser's text, as the form module reports an autofill on Server, then the
+    // refreshes the commit starts answered as the module answers them.
+    private async Task AutofillAsync(IRenderedComponent<SelectHost> cut, string text)
+    {
+        JSRuntimeInvocation attach = OnRenderer(() => Form.Invocations["attach"]
+            .Last(invocation => JsonSerializer.Deserialize((string)invocation.Arguments[1]!, IodineJsonContext.Default.FormOptions)!.Control is { ReportAutofill: true }));
+        FormTwin twin = ((DotNetObjectReference<FormTwin>)attach.Arguments[2]!).Value;
+        string json = "{\"text\":\"" + JsonEncodedText.Encode(text).ToString() + "\",\"defaultPrevented\":false,\"event\":{\"kind\":\"Event\",\"type\":\"change\",\"isTrusted\":true}}";
+        await cut.InvokeAsync(() => twin.OnAutofill(json));
+        await this.SettleFormAsync(cut);
+    }
+
+    [Fact(DisplayName = "should handle browser autofill")]
+    [Trait("Requirement", "SEL-API-07")]
+    [Trait("Requirement", "SEL-STA-09")]
+    [Trait("Requirement", "SEL-DOM-47")]
+    [Trait("Requirement", "SEL-FRM-18")]
+    public async Task Should_handle_browser_autofill()
+    {
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="string" Name="select">
+            <SelectTrigger data-testid="trigger">
+                <SelectValue />
+            </SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner>
+                    <SelectPopup>
+                        <SelectItem Value="@("a")">a</SelectItem>
+                        <SelectItem Value="@("b")">b</SelectItem>
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+        await this.SettleFormAsync(cut);
+
+        Assert.Equal("select", HiddenInput(cut).GetAttribute("name"));
+
+        // SEL-STA-09: the items are not rendered before the first focus or open; the autofill force-mounts them so they
+        // register for the match.
+        Assert.Empty(cut.FindAll("[role=\"option\"]"));
+        await AutofillAsync(cut, "b");
+        Assert.Equal(2, cut.FindAll("[role=\"option\"]").Count);
+
+        await OpenAsync(cut);
+
+        Assert.Equal(string.Empty, OptionNamed(cut, "b").GetAttribute("data-selected"));
+    }
+
+    [Fact(DisplayName = "ignores browser autofill in multiple mode")]
+    [Trait("Requirement", "SEL-FRM-19")]
+    public async Task Ignores_browser_autofill_in_multiple_mode()
+    {
+        List<IReadOnlyList<string>> changes = [];
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="string" Multiple="true" Name="select" OnValuesChange="e => changes.Add(e.Value)">
+            <SelectTrigger data-testid="trigger">
+                <SelectValue />
+            </SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner>
+                    <SelectPopup>
+                        <SelectItem Value="@("a")">a</SelectItem>
+                        <SelectItem Value="@("b")">b</SelectItem>
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+        await this.SettleFormAsync(cut);
+
+        // The hidden input reports its autofill to the root in multiple mode too; the drop is the root's.
+        Assert.True(this.InputOptions()!.ReportAutofill);
+
+        // Autofill only ever writes a single scalar, which can't be meaningfully applied to a multi-selection, so it must
+        // be dropped rather than collapsing the value to one item.
+        await AutofillAsync(cut, "b");
+
+        Assert.Empty(changes);
+        Assert.Empty(StoreOf<string>(cut).Values);
+    }
+
+    // SEL-STA-09, SEL-FRM-18 (SelectRoot.tsx:526-541): Base UI force-mounts on any autofill that is not prevented while
+    // enabled and editable, and drops the multiple-mode value only in the microtask's match.
+    [Fact(DisplayName = "port: an autofill in multiple mode force-mounts the items and changes no value")]
+    [Trait("Requirement", "SEL-STA-09")]
+    [Trait("Requirement", "SEL-FRM-18")]
+    public async Task An_autofill_in_multiple_mode_force_mounts_the_items()
+    {
+        List<IReadOnlyList<string>> changes = [];
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="string" Multiple="true" Name="select" OnValuesChange="e => changes.Add(e.Value)">
+            <SelectTrigger data-testid="trigger">
+                <SelectValue />
+            </SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner>
+                    <SelectPopup>
+                        <SelectItem Value="@("a")">a</SelectItem>
+                        <SelectItem Value="@("b")">b</SelectItem>
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+        await this.SettleFormAsync(cut);
+        Assert.Empty(cut.FindAll("[role=\"option\"]"));
+
+        await AutofillAsync(cut, "b");
+
+        Assert.Equal(2, cut.FindAll("[role=\"option\"]").Count);
+        Assert.Empty(changes);
+    }
+
+    [Fact(DisplayName = "leaves the value untouched when autofill matches no item")]
+    [Trait("Requirement", "SEL-FRM-19")]
+    public async Task Leaves_the_value_untouched_when_autofill_matches_no_item()
+    {
+        List<string> changes = [];
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="string" Name="select" DefaultValue="@("a")" OnValueChange="e => changes.Add(e.Value)">
+            <SelectTrigger data-testid="trigger">
+                <SelectValue />
+            </SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner>
+                    <SelectPopup>
+                        <SelectItem Value="@("a")">a</SelectItem>
+                        <SelectItem Value="@("b")">b</SelectItem>
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+        await this.SettleFormAsync(cut);
+
+        await AutofillAsync(cut, "not-an-option");
+
+        // The root took the report (it force-mounted the items to match against, SEL-FRM-18) and found nothing.
+        Assert.Equal(2, cut.FindAll("[role=\"option\"]").Count);
+        Assert.Empty(changes);
+        Assert.Equal("a", Trigger(cut).TextContent.Trim());
+        Assert.Equal("a", this.InputOptions()!.Value);
+    }
+
+    [Fact(DisplayName = "should pass autoComplete to the hidden input")]
+    [Trait("Requirement", "SEL-API-09")]
+    [Trait("Requirement", "SEL-DOM-47")]
+    public void Should_pass_autoComplete_to_the_hidden_input()
+    {
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="string" Name="country" AutoComplete="country">
+            <SelectTrigger data-testid="trigger">
+                <SelectValue />
+            </SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner>
+                    <SelectPopup>
+                        <SelectItem Value="@("US")">United States</SelectItem>
+                        <SelectItem Value="@("CA")">Canada</SelectItem>
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+
+        IElement hiddenInput = HiddenInput(cut);
+        Assert.Equal("country", hiddenInput.GetAttribute("name"));
+        Assert.Equal("country", hiddenInput.GetAttribute("autocomplete"));
+    }
+
+    [Fact(DisplayName = "should handle browser autofill with object values")]
+    [Trait("Requirement", "SEL-FRM-18")]
+    public async Task Should_handle_browser_autofill_with_object_values()
+    {
+        Country[] items = [new("United States", "US"), new("Canada", "CA")];
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="Country" Name="country" ItemToStringLabel="@(item => item.Name)" ItemToStringValue="@(item => item.Code)">
+            <SelectTrigger data-testid="trigger">
+                <SelectValue />
+            </SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner>
+                    <SelectPopup>
+                        @foreach (Country it in items)
+                        {
+                            <SelectItem @key="it.Code" Value="@it">@it.Name</SelectItem>
+                        }
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+        await this.SettleFormAsync(cut);
+
+        Assert.Equal("country", HiddenInput(cut).GetAttribute("name"));
+        await AutofillAsync(cut, "CA");
+
+        await OpenAsync(cut);
+
+        Assert.Equal(string.Empty, OptionNamed(cut, "Canada").GetAttribute("data-selected"));
+    }
+
+    [Fact(DisplayName = "should handle browser autofill with object values when autofill uses the label")]
+    [Trait("Requirement", "SEL-FRM-18")]
+    public async Task Should_handle_browser_autofill_with_object_values_when_autofill_uses_the_label()
+    {
+        // Browsers autofill with the displayed text (label), not the underlying value. For example, Chrome will autofill
+        // "United States" (the label), not "US" (the value).
+        Country[] items = [new("United States", "US"), new("Canada", "CA")];
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="Country" Name="country" ItemToStringLabel="@(item => item.Name)" ItemToStringValue="@(item => item.Code)">
+            <SelectTrigger data-testid="trigger">
+                <SelectValue />
+            </SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner>
+                    <SelectPopup>
+                        @foreach (Country it in items)
+                        {
+                            <SelectItem @key="it.Code" Value="@it">@it.Name</SelectItem>
+                        }
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+        await this.SettleFormAsync(cut);
+
+        Assert.Equal("country", HiddenInput(cut).GetAttribute("name"));
+
+        // The browser sends "Canada" (the label), not "CA" (the value).
+        await AutofillAsync(cut, "Canada");
+
+        await OpenAsync(cut);
+
+        Assert.Equal(string.Empty, OptionNamed(cut, "Canada").GetAttribute("data-selected"));
+    }
+
+    [Fact(DisplayName = "marks the field dirty and validates after successful autofill")]
+    [Trait("Requirement", "SEL-EVT-13")]
+    [Trait("Requirement", "SEL-FRM-18")]
+    public async Task Marks_the_field_dirty_and_validates_after_successful_autofill()
+    {
+        List<object?> validated = [];
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<FieldRoot ValidationMode="@ValidationMode.OnChange" Validate="@(args => { validated.Add(args.Value); return ValueTask.FromResult<FieldValidationResult?>(Equals(args.Value, "CA") ? null : "error"); })">
+            <SelectRoot TValue="string" Name="country">
+                <SelectTrigger data-testid="trigger">
+                    <SelectValue />
+                </SelectTrigger>
+                <SelectPortal>
+                    <SelectPositioner>
+                        <SelectPopup>
+                            <SelectItem Value="@("US")">United States</SelectItem>
+                            <SelectItem Value="@("CA")">Canada</SelectItem>
+                        </SelectPopup>
+                    </SelectPositioner>
+                </SelectPortal>
+            </SelectRoot>
+        </FieldRoot>);
+        await this.SettleFormAsync(cut);
+
+        Assert.False(Trigger(cut).HasAttribute("data-dirty"));
+
+        await AutofillAsync(cut, "CA");
+
+        Assert.NotEmpty(validated);
+        Assert.Equal("CA", validated[^1]);
+        Assert.Equal(string.Empty, Trigger(cut).GetAttribute("data-dirty"));
+    }
+
+    [Fact(DisplayName = "does not update field state when autofill is canceled")]
+    [Trait("Requirement", "SEL-EVT-02")]
+    [Trait("Requirement", "SEL-EVT-03")]
+    [Trait("Requirement", "SEL-FRM-09")]
+    public async Task Does_not_update_field_state_when_autofill_is_canceled()
+    {
+        this.RecordTransitions();
+        FormErrors errors = new() { ["country"] = "server error" };
+        List<(string Value, EventReason Reason)> changes = [];
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<Form Errors="errors">
+            <FieldRoot Name="country">
+                <SelectRoot TValue="string" OnValueChange="@(e => { changes.Add((e.Value, e.Details.Reason)); e.Details.Cancel(); })">
+                    <SelectTrigger data-testid="trigger">
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectPortal>
+                        <SelectPositioner>
+                            <SelectPopup>
+                                <SelectItem Value="@("US")">United States</SelectItem>
+                                <SelectItem Value="@("CA")">Canada</SelectItem>
+                            </SelectPopup>
+                        </SelectPositioner>
+                    </SelectPortal>
+                </SelectRoot>
+                <FieldError data-testid="error" />
+            </FieldRoot>
+        </Form>);
+        await this.SettleFormAsync(cut);
+
+        Assert.False(Trigger(cut).HasAttribute("data-dirty"));
+        Assert.Equal("server error", cut.Find("[data-testid=\"error\"]").TextContent.Trim());
+
+        await AutofillAsync(cut, "CA");
+
+        // SEL-EVT-02: the match was requested, with reason `none`, and the consumer canceled it.
+        Assert.Equal([("CA", EventReason.None)], changes);
+        Assert.False(Trigger(cut).HasAttribute("data-dirty"));
+        Assert.Equal("server error", cut.Find("[data-testid=\"error\"]").TextContent.Trim());
+    }
+
+    [Fact(DisplayName = "removes [data-dirty] in multiple mode after returning to the initial value")]
+    [Trait("Requirement", "SEL-FRM-04")]
+    public async Task Removes_data_dirty_in_multiple_mode_after_returning_to_the_initial_value()
+    {
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<FieldRoot>
+            <SelectRoot TValue="string" Multiple="true" DefaultOpen="true" DefaultValues="@(new[] { "a" })">
+                <SelectTrigger data-testid="trigger">
+                    <SelectValue />
+                </SelectTrigger>
+                <SelectPortal>
+                    <SelectPositioner>
+                        <SelectPopup>
+                            <SelectItem Value="@("a")">a</SelectItem>
+                            <SelectItem Value="@("b")">b</SelectItem>
+                        </SelectPopup>
+                    </SelectPositioner>
+                </SelectPortal>
+            </SelectRoot>
+        </FieldRoot>);
+        await PublishOrderAsync(cut);
+        await this.SettleFormAsync(cut);
+
+        Assert.False(Trigger(cut).HasAttribute("data-dirty"));
+
+        await ClickOptionAsync(cut, "b");
+        await this.SettleFormAsync(cut);
+
+        Assert.Equal(string.Empty, Trigger(cut).GetAttribute("data-dirty"));
+
+        await ClickOptionAsync(cut, "b");
+        await this.SettleFormAsync(cut);
+
+        Assert.False(Trigger(cut).HasAttribute("data-dirty"));
+    }
+
+    [Fact(DisplayName = "compares object values with isItemEqualToValue when clearing [data-dirty] in multiple mode")]
+    [Trait("Requirement", "SEL-API-22")]
+    [Trait("Requirement", "SEL-FRM-04")]
+    public async Task Compares_object_values_with_isItemEqualToValue_when_clearing_data_dirty_in_multiple_mode()
+    {
+        ObjectItem[] items = [new("a", "a"), new("b", "b")];
+
+        // A distinct object reference from `items[0]`, but equal to it via `IsItemEqualToValue`.
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<FieldRoot>
+            <SelectRoot TValue="ObjectItem" Multiple="true" DefaultOpen="true" DefaultValues="@(new[] { new ObjectItem("a", "a") })" IsItemEqualToValue="@((a, b) => a.Value == b.Value)">
+                <SelectTrigger data-testid="trigger">
+                    <SelectValue />
+                </SelectTrigger>
+                <SelectPortal>
+                    <SelectPositioner>
+                        <SelectPopup>
+                            <SelectItem Value="@items[0]">a</SelectItem>
+                            <SelectItem Value="@items[1]">b</SelectItem>
+                        </SelectPopup>
+                    </SelectPositioner>
+                </SelectPortal>
+            </SelectRoot>
+        </FieldRoot>);
+        await PublishOrderAsync(cut);
+        await this.SettleFormAsync(cut);
+
+        Assert.False(Trigger(cut).HasAttribute("data-dirty"));
+
+        // Deselect the initial item, then reselect it. The reselected value is `items[0]`, a different object reference
+        // than the initial default object, so a reference comparison would incorrectly report dirty.
+        await ClickOptionAsync(cut, "a");
+        await this.SettleFormAsync(cut);
+
+        Assert.Equal(string.Empty, Trigger(cut).GetAttribute("data-dirty"));
+
+        await ClickOptionAsync(cut, "a");
+        await this.SettleFormAsync(cut);
+
+        Assert.False(Trigger(cut).HasAttribute("data-dirty"));
+    }
+
+    [Fact(DisplayName = "does not invoke isItemEqualToValue with the value array in multiple mode when empty")]
+    [Trait("Requirement", "SEL-API-22")]
+    public async Task Does_not_invoke_isItemEqualToValue_with_the_value_array_in_multiple_mode_when_empty()
+    {
+        ObjectItem[] items = [new("a", "a"), new("b", "b")];
+
+        // The comparer is `Func<TValue, TValue, bool>`, so the value array cannot reach it in C#; the runtime half of the
+        // title is that an empty selection is compared against nothing selected, so the comparer only ever sees two
+        // non-null values (SEL-API-22) while the items mount and register.
+        List<(ObjectItem? Item, ObjectItem? Selected)> calls = [];
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="ObjectItem" Multiple="true" DefaultOpen="true" DefaultValues="@(Array.Empty<ObjectItem>())" IsItemEqualToValue="@((a, b) => { calls.Add((a, b)); return a.Value == b.Value; })">
+            <SelectTrigger data-testid="trigger">
+                <SelectValue />
+            </SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner>
+                    <SelectPopup>
+                        <SelectItem Value="@items[0]">a</SelectItem>
+                        <SelectItem Value="@items[1]">b</SelectItem>
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+        await PublishOrderAsync(cut);
+
+        Assert.NotNull(Trigger(cut));
+        Assert.Equal(2, cut.FindAll("[role=\"option\"]").Count);
+        Assert.All(calls, call =>
+        {
+            Assert.NotNull(call.Item);
+            Assert.NotNull(call.Selected);
+        });
+    }
+
+    [Fact(DisplayName = "keeps [data-dirty] in multiple mode when the same values return in a different order")]
+    [Trait("Requirement", "SEL-FRM-04")]
+    public async Task Keeps_data_dirty_in_multiple_mode_when_the_same_values_return_in_a_different_order()
+    {
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<FieldRoot>
+            <SelectRoot TValue="string" Multiple="true" DefaultOpen="true" DefaultValues="@(new[] { "a", "b" })">
+                <SelectTrigger data-testid="trigger">
+                    <SelectValue />
+                </SelectTrigger>
+                <SelectPortal>
+                    <SelectPositioner>
+                        <SelectPopup>
+                            <SelectItem Value="@("a")">a</SelectItem>
+                            <SelectItem Value="@("b")">b</SelectItem>
+                        </SelectPopup>
+                    </SelectPositioner>
+                </SelectPortal>
+            </SelectRoot>
+        </FieldRoot>);
+        await PublishOrderAsync(cut);
+        await this.SettleFormAsync(cut);
+
+        Assert.False(Trigger(cut).HasAttribute("data-dirty"));
+
+        // Deselect `a` (the value becomes ["b"]), then reselect it (the value becomes ["b", "a"]). The set of values
+        // matches the initial ["a", "b"], but the order differs, so the field stays dirty: the comparison is order-sensitive.
+        await ClickOptionAsync(cut, "a");
+        await this.SettleFormAsync(cut);
+        await ClickOptionAsync(cut, "a");
+        await this.SettleFormAsync(cut);
+
+        Assert.Equal(["b", "a"], StoreOf<string>(cut).Values);
+        Assert.Equal(string.Empty, Trigger(cut).GetAttribute("data-dirty"));
+    }
+
+    [Theory(DisplayName = "ignores hidden-input autofill when $lockState $label")]
+    [InlineData("readOnly", "inside Field", true)]
+    [InlineData("disabled", "inside Field", true)]
+    [InlineData("readOnly", "outside Field", false)]
+    [InlineData("disabled", "outside Field", false)]
+    [Trait("Requirement", "SEL-DOM-47")]
+    [Trait("Requirement", "SEL-FRM-12")]
+    [Trait("Requirement", "SEL-FRM-19")]
+    public async Task Ignores_hidden_input_autofill(string lockState, string label, bool withField)
+    {
+        _ = label;
+        this.RecordTransitions();
+        List<string> changes = [];
+        FormErrors errors = new() { ["select"] = "test" };
+        RenderFragment select = @<SelectRoot TValue="string" Name="@(withField ? null : "select")" ReadOnly="@(lockState == "readOnly")" Disabled="@(lockState == "disabled")" OnValueChange="e => changes.Add(e.Value)">
+            <SelectTrigger data-testid="trigger">
+                <SelectValue />
+            </SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner>
+                    <SelectPopup>
+                        <SelectItem Value="@("a")">a</SelectItem>
+                        <SelectItem Value="@("b")">b</SelectItem>
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>;
+
+        IRenderedComponent<SelectHost> cut = withField
+            ? RenderSelect(@<Form Errors="errors">
+                <FieldRoot Name="select">
+                    @select
+                    <FieldError data-testid="error" />
+                </FieldRoot>
+            </Form>)
+            : RenderSelect(select);
+        await this.SettleFormAsync(cut);
+
+        Assert.Equal("select", HiddenInput(cut).GetAttribute("name"));
+
+        // Only the Field wrapper renders an error.
+        string? expectedError = withField ? "test" : null;
+        Assert.Equal(expectedError, cut.FindAll("[data-testid=\"error\"]").SingleOrDefault()?.TextContent.Trim());
+
+        await AutofillAsync(cut, "b");
+
+        // The value C# hands the form module for the input stays empty; putting it back over the browser's text is the
+        // module's (form.test.ts, L4).
+        Assert.Empty(changes);
+        Assert.Equal(string.Empty, this.InputOptions()!.Value);
+        Assert.Equal(expectedError, cut.FindAll("[data-testid=\"error\"]").SingleOrDefault()?.TextContent.Trim());
+    }
+
+    [Theory(DisplayName = "does not commit item selection when root is %s and forced open")]
+    [InlineData("disabled")]
+    [InlineData("readOnly")]
+    [Trait("Requirement", "SEL-EDGE-06")]
+    public async Task Does_not_commit_item_selection_when_root_is_locked_and_forced_open(string lockState)
+    {
+        List<string> changes = [];
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="string" Open="true" OnValueChange="e => changes.Add(e.Value)" Disabled="@(lockState == "disabled")" ReadOnly="@(lockState == "readOnly")">
+            <SelectTrigger data-testid="trigger">
+                <SelectValue />
+            </SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner>
+                    <SelectPopup>
+                        <SelectItem Value="@("a")">a</SelectItem>
+                        <SelectItem Value="@("b")">b</SelectItem>
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+        await PublishOrderAsync(cut);
+
+        // The forced-open popup renders its items. The activation is reported as the select module reports a click; while
+        // disabled the module would not report it (the items are disabled, L4), so this checks the commit's own re-check
+        // of both flags, which SEL-EDGE-06 requires independently of the interaction gates.
+        await ClickOptionAsync(cut, "b");
+
+        Assert.Empty(changes);
+        Assert.False(OptionNamed(cut, "b").HasAttribute("data-selected"));
+    }
+
+    // SEL-FRM-18's third priority (SelectRoot.tsx:551-561; issue 312, ADR 04 Amendments 2026-11-26): the list handle's
+    // `labels` read answers the attached items' ids and rendered labels in rendered order; Base UI's `findIndex` stops at
+    // the first rendered label that matches, and an index with no value there sets nothing.
+    private void AnswerRenderedLabels(string[] ids, string?[] labels) =>
+        CompositeHandle.Setup<string?>("labels", _ => true).SetResult(JsonSerializer.Serialize(new CompositeListLabels(ids, labels), IodineJsonContext.Default.CompositeListLabels));
+
+    [Fact(DisplayName = "port: the first item in rendered order whose rendered label matches the autofill decides, and one with no registered item matches nothing")]
+    [Trait("Requirement", "SEL-FRM-18")]
+    public async Task The_first_rendered_label_match_decides()
+    {
+        List<string> changes = [];
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="string" Name="country" OnValueChange="e => changes.Add(e.Value)">
+            <SelectTrigger data-testid="trigger">
+                <SelectValue />
+            </SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner>
+                    <SelectPopup>
+                        <SelectItem id="item-us" Value="@("us")">United States</SelectItem>
+                        <SelectItem id="item-um" Value="@("um")">United States</SelectItem>
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+        await this.SettleFormAsync(cut);
+
+        // The rendered order puts the second item first: it decides.
+        AnswerRenderedLabels(["item-um", "item-us"], ["United States", "United States"]);
+        await AutofillAsync(cut, "united states");
+        Assert.Equal(["um"], changes);
+
+        // A first match whose item is no longer registered matches nothing, as Base UI's hole in its values array does.
+        AnswerRenderedLabels(["item-gone", "item-us"], ["United States", "United States"]);
+        await AutofillAsync(cut, "united states");
+        Assert.Equal(["um"], changes);
+    }
+
+    // Deviation (a) of ADR 04 Amendments 2026-11-26 (issue 312, a consequence of the order chosen by the user 2026-11-26):
+    // the explicit-label pass runs before the rendered-label read, so a later item's explicit `Label` beats an earlier
+    // item's rendered text, where Base UI's one labels array would pick the earlier item.
+    [Fact(DisplayName = "port: a later item's explicit Label beats an earlier item's rendered text in the autofill match")]
+    [Trait("Requirement", "SEL-FRM-18")]
+    [Trait("Coverage", "issue-312")]
+    public async Task A_later_explicit_label_beats_an_earlier_rendered_text()
+    {
+        List<string> changes = [];
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="string" Name="country" OnValueChange="e => changes.Add(e.Value)">
+            <SelectTrigger data-testid="trigger">
+                <SelectValue />
+            </SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner>
+                    <SelectPopup>
+                        <SelectItem id="item-us" Value="@("us")">United States</SelectItem>
+                        <SelectItem id="item-usa" Value="@("usa")" Label="United States">USA</SelectItem>
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+        await this.SettleFormAsync(cut);
+        AnswerRenderedLabels(["item-us", "item-usa"], ["United States", "United States"]);
+
+        await AutofillAsync(cut, "united states");
+
+        Assert.Equal(["usa"], changes);
+        Assert.Empty(OnRenderer(() => CompositeHandle.Invocations["labels"].ToArray()));
+    }
+}

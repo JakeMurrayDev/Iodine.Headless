@@ -24,7 +24,7 @@
 //   - every family with a file that uses a type a changed file declares, directly or through other files of the library
 //     (shared folders included), read from the head's sources at each run, so the list cannot fall out of date;
 //   - every spec whose fixtures use such a file's types: the fixture names the spec (or a module it imports) quotes,
-//     the fixture's sources in tests/Iodine.Headless.Fixtures.Client, and the library types they name.
+//     the fixture's sources in tests/Iodine.Headless.Blazor.Fixtures.Client, and the library types they name.
 // The graph is lexical: a name used where a type can stand links the file to the files that declare a top-level type of
 // that name. It over-approximates (a member that shares a type's name may link two files) and never under-approximates a
 // reference written in the source; a fixture named only through a computed string is not found, and its spec still runs
@@ -34,16 +34,16 @@ import { execFileSync } from 'node:child_process';
 import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const libraryRoot = 'src/Iodine.Headless/';
+const libraryRoot = 'src/Iodine.Headless.Blazor/';
 const browserRoot = 'tests/browser/';
-const fixtureRoot = 'tests/Iodine.Headless.Fixtures.Client/';
+const fixtureRoot = 'tests/Iodine.Headless.Blazor.Fixtures.Client/';
 // Paths that Playwright never builds or runs against: a change confined to them cannot change a browser result. The three
 // test projects have tests of their own; samples/ is the sample application (ADR 09, Amendments 2026-10-22), which
 // build-and-test builds and no spec visits.
 const inertPrefixes = [
-  'tests/Iodine.Headless.Tests/',
-  'tests/Iodine.Headless.Tests.Components/',
-  'tests/Iodine.Headless.Tests.Generators/',
+  'tests/Iodine.Headless.Blazor.Tests/',
+  'tests/Iodine.Headless.Blazor.Tests.Components/',
+  'tests/Iodine.Headless.Blazor.Tests.Generators/',
   'samples/',
 ];
 
@@ -270,7 +270,7 @@ const isWord = (token) => /^[A-Za-z_]/.test(token);
 
 /**
  * The names a piece of code uses where a type can stand. Left out: a member access (`x.Input`; a namespace-qualified
- * `Headless.Orientation` stays, and so does a serializer context's `Default.TabsSelection`, the type's metadata), a name
+ * `Blazor.Orientation` stays, and so does a serializer context's `Default.TabsSelection`, the type's metadata), a name
  * assigned to (`Toggle = false`), a name declared after its type (`bool Toggle`, `string? Form {`).
  * @param {string} code @param {Set<string>} namespaceSegments the segments of the namespaces the sources declare
  * @returns {Set<string>}
@@ -372,7 +372,7 @@ const noGraph = { declaring: new Map(), references: new Map(), dependents: new M
  *   graph?: { dependents: Map<string, Set<string>> }, specSources?: Map<string, Set<string>>,
  *   specImports?: Map<string, Set<string>> }} input
  *   `families` are the stems of docs/components/*.md; `specFiles` are the files of tests/browser at the PR's head;
- *   `graph` is the source graph of src/Iodine.Headless at the head, `specSources` the library files each spec's
+ *   `graph` is the source graph of src/Iodine.Headless.Blazor at the head, `specSources` the library files each spec's
  *   fixtures use and `specImports` the modules under tests/browser each spec imports (`readRepository`).
  */
 export function classify({ changed, labels, event, families, specFiles, graph = noGraph, specSources = new Map(), specImports = new Map() }) {

@@ -9,7 +9,7 @@ import { gotoPopupFixture, settle, type PopupFixtureOptions } from './suites/pop
 
 const FIXTURE = 'menubar-root';
 const SERVER_DELAY_MS = 40;
-const FOCUS_MANAGER_MODULE = /\/_content\/Iodine\.Headless\/js\/focus-manager(\.[0-9a-z]+)?\.js$/;
+const FOCUS_MANAGER_MODULE = /\/_content\/Iodine\.Headless\.Blazor\/js\/focus-manager(\.[0-9a-z]+)?\.js$/;
 
 async function renderFixture(page: Page, mode: RenderMode, options: PopupFixtureOptions = {}): Promise<Locator> {
   if (mode === 'server') {
@@ -433,7 +433,7 @@ test.describe('<Menubar />', () => {
       const held: Route[] = [];
       let hits = 0;
       let released = false;
-      await page.route(/\/_content\/Iodine\.Headless\/js\/popup(\.[0-9a-z]+)?\.js$/, (route) => {
+      await page.route(/\/_content\/Iodine\.Headless\.Blazor\/js\/popup(\.[0-9a-z]+)?\.js$/, (route) => {
         hits += 1;
         return released ? route.continue() : held.push(route);
       });

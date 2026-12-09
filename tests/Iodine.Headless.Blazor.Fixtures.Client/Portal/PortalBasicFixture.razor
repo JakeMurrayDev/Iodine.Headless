@@ -1,0 +1,132 @@
+@namespace Iodine.Headless.Blazor.Fixtures.Client.PortalFixtures
+@using Iodine.Headless.Blazor
+@using Iodine.Headless.Blazor.Fixtures.Client.PopupFixtures
+@using Microsoft.JSInterop
+@inherits PopupSuiteFixtureBase
+@inject IJSRuntime JS
+
+@*
+    The `portal-basic` fixture (tests/browser/portal.spec.ts): the test-only FixturePortal (FLT-API-13, FLT-DOM-11; ADR 04
+    Amendments 2026-10-27, decision 5) and issue 8's verification item (ADR-04/3). The portal's logical parent holds
+    siblings Blazor inserts and removes around it, and its node holds children Blazor edits wherever the node is.
+    - `container=selector|ref|pending|shadow`: the first match of `#portal-target`, an element reference to
+      `[data-ref-target]`, pending until `[data-set-container]` supplies one, or a closed shadow root a page script
+      creates on `[data-shadow-host]` after the first render and hands C# as an IJSObjectReference; absent, the body;
+    - `publish=true`: a stand-in for the focus manager inside the portal publishes a non-modal, open state, so the full
+      portal renders its outside guards and owner; `lite=true`: the lite portal;
+    - `nested=true`: a second portal inside the first, with no container;
+    - buttons: `[data-add-before]`, `[data-add-after]`, `[data-remove-siblings]` (siblings of the portal),
+      `[data-add-child]`, `[data-remove-child]` (children inside the node), `[data-toggle-portal]` (removes the portal or
+      renders it again), `[data-set-container]` (`selector`, `ref` or `body`).
+*@
+<FixtureContainer Name="portal-basic" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync">
+    <button type="button" data-sync-button @onclick="() => Sync++">Sync</button>
+    <button type="button" data-add-before @onclick="() => before++">Add before</button>
+    <button type="button" data-add-after @onclick="() => after++">Add after</button>
+    <button type="button" data-remove-siblings @onclick="() => { before = 0; after = 0; }">Remove siblings</button>
+    <button type="button" data-add-child @onclick="() => children++">Add child</button>
+    <button type="button" data-remove-child @onclick="() => children = Math.Max(0, children - 1)">Remove child</button>
+    <button type="button" data-toggle-portal @onclick="() => mounted = !mounted">Toggle portal</button>
+    @foreach (string value in new[] { "selector", "ref", "body" })
+    {
+        <button type="button" data-set-container="@value" @onclick="() => SetContainer(value)">Container @value</button>
+    }
+
+    <div id="portal-target" data-target></div>
+    <div data-ref-target @ref="refTarget"></div>
+    <div data-shadow-host @ref="shadowHost"></div>
+
+    <section data-logical-parent>
+        @for (int index = 0; index < before; index++)
+        {
+            <p data-sibling="before" @key="@($"before-{index}")">Before @index</p>
+        }
+
+        @if (mounted)
+        {
+            <FixturePortal @ref="portal" Container="@container" Lite="@lite" class="portal-node" data-testid="portal">
+                <p data-testid="portal-content">Portal content</p>
+                @if (publish)
+                {
+                    <FixturePortalFocusPublisher Modal="false" Open="true" />
+                }
+                @for (int index = 0; index < children; index++)
+                {
+                    <span data-child @key="index">Child @index</span>
+                }
+
+                @if (nested)
+                {
+                    <FixturePortal data-testid="inner-portal">
+                        <p data-testid="inner-content">Inner content</p>
+                    </FixturePortal>
+                }
+            </FixturePortal>
+        }
+
+        @for (int index = 0; index < after; index++)
+        {
+            <p data-sibling="after" @key="@($"after-{index}")">After @index</p>
+        }
+    </section>
+</FixtureContainer>
+
+@code {
+    private ElementReference refTarget;
+    private ElementReference shadowHost;
+    private bool publish;
+    private bool lite;
+    private FixturePortal? portal;
+    private PortalContainerValue? container;
+    private bool mounted = true;
+    private bool nested;
+    private int before;
+    private int after;
+    private int children;
+
+    protected override IEnumerable<Task> Attachments => portal is null || container is { IsPending: true } ? [] : [portal.TwinAttached];
+
+    protected override void OnInitialized()
+    {
+        nested = QueryFlag("nested") == true;
+        publish = QueryFlag("publish") == true;
+        lite = QueryFlag("lite") == true;
+        container = Query("container") switch
+        {
+            "selector" => (PortalContainerValue?)"#portal-target",
+            "pending" => PortalContainerValue.Pending,
+            _ => null,
+        };
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        await base.OnAfterRenderAsync(firstRender);
+
+        // An element reference exists only after the first render; so does the shadow root's host.
+        if (firstRender && Query("container") == "ref")
+        {
+            container = refTarget;
+            StateHasChanged();
+        }
+        else if (firstRender && RendererInfo.IsInteractive && Query("container") == "shadow")
+        {
+            try
+            {
+                container = new PortalContainerValue(await JS.InvokeAsync<IJSObjectReference>("iodineFixtureDom.createClosedShadowRoot", shadowHost));
+                StateHasChanged();
+            }
+            catch (JSDisconnectedException)
+            {
+                // The circuit went while the page was set up.
+            }
+        }
+    }
+
+    private void SetContainer(string value) => container = value switch
+    {
+        "selector" => (PortalContainerValue?)"#portal-target",
+        "ref" => refTarget,
+        _ => null,
+    };
+}

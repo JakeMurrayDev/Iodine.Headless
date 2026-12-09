@@ -1,4 +1,4 @@
-# Iodine.Headless
+# Iodine.Headless.Blazor
 
 The Blazor (C#) port of MUI Base UI v1.9.0. The behavioural vocabulary of the library itself (parts, element substitution, state object, event details, the seven timing terms) is defined in `docs/conventions.md` and the `docs/architecture/*.md` §2 tables and is not repeated here. This glossary holds only the terms the port adds on top of Base UI.
 

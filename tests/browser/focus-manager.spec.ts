@@ -5,7 +5,7 @@ import type { Locator } from '@playwright/test';
 // item 1: no public part manages focus before Popover and Dialog). The browser-only Base UI titles of
 // FloatingFocusManager.test.tsx (prop: restoreFocus) and tabbable.test.ts run here; the rest of the module is L3. The
 // fixture plays the popup store (FocusManagerFixtureBase); the module reads the open state from the applied batch.
-const focusManagerModule = '/_content/Iodine.Headless/js/focus-manager.js';
+const focusManagerModule = '/_content/Iodine.Headless.Blazor/js/focus-manager.js';
 
 async function gotoFocusManager(page: Page, mode: 'server' | 'wasm', name: string, query = ''): Promise<Locator> {
   if (query) {

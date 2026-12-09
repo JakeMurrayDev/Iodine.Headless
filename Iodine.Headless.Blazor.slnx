@@ -1,0 +1,18 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Iodine.Headless.Blazor.Analyzers/Iodine.Headless.Blazor.Analyzers.csproj" />
+    <Project Path="src/Iodine.Headless.Blazor.Generators/Iodine.Headless.Blazor.Generators.csproj" />
+    <Project Path="src/Iodine.Headless.Blazor/Iodine.Headless.Blazor.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/Iodine.Headless.Blazor.Demo.Client/Iodine.Headless.Blazor.Demo.Client.csproj" />
+    <Project Path="samples/Iodine.Headless.Blazor.Demo/Iodine.Headless.Blazor.Demo.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Iodine.Headless.Blazor.Fixtures.Client/Iodine.Headless.Blazor.Fixtures.Client.csproj" />
+    <Project Path="tests/Iodine.Headless.Blazor.Fixtures/Iodine.Headless.Blazor.Fixtures.csproj" />
+    <Project Path="tests/Iodine.Headless.Blazor.Tests.Components/Iodine.Headless.Blazor.Tests.Components.csproj" />
+    <Project Path="tests/Iodine.Headless.Blazor.Tests.Generators/Iodine.Headless.Blazor.Tests.Generators.csproj" />
+    <Project Path="tests/Iodine.Headless.Blazor.Tests/Iodine.Headless.Blazor.Tests.csproj" />
+  </Folder>
+</Solution>

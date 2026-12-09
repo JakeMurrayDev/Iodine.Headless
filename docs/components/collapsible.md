@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/collapsible/page.mdx` |
 | Prefix | `COL` |
 | Status | implemented |
-| Revised | 2026-12-03 |
+| Revised | 2026-12-08 |
 | Builds on | none |
 | Derived by | [accordion](accordion.md) |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [transitions-and-mounting](../architecture/transitions-and-mounting.md), [button-behavior](../architecture/button-behavior.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [shared-utilities](../architecture/shared-utilities.md) |
@@ -772,4 +772,6 @@ Counts: STR 4, API 10, STA 9, DOM 20, ARIA 5, KEY 4, PTR 3, FOC 1, EVT 8, ANI 30
 
 **Identity rename (2026-11-23, [ADR 17](../decisions/17-product-name-and-package-identity.md)).** Every `Blazix.Primitives` in this document now reads `Iodine.Headless`, the `Blazix: ` message prefix reads `Iodine: `, every other `Blazix`, `blazix` or `BLZX` name reads its `Iodine`, `iodine` or `IOD` form, and links point to `JakeMurrayDev/Iodine.Headless`. No requirement's meaning, level or test changed.
 
-**Citation paths (2026-11-28, [issue 391](https://github.com/JakeMurrayDev/Iodine.Headless/issues/391)).** A fidelity correction against the pinned source: a `Source:` citation named a path the v1.9.0 tree lacks (a file without its folder, a stale folder or a wrong extension), so it did not resolve under conventions §3.1; it now names the file's full path, with the same line numbers: `useCollapsiblePanel.ts` → `collapsible/panel/useCollapsiblePanel.ts` (COL-EVT-06). Statements, levels and `Test:` lines are unchanged.
+**Citation paths (2026-11-28, [issue 391](https://github.com/JakeMurrayDev/Iodine.Headless.Blazor/issues/391)).** A fidelity correction against the pinned source: a `Source:` citation named a path the v1.9.0 tree lacks (a file without its folder, a stale folder or a wrong extension), so it did not resolve under conventions §3.1; it now names the file's full path, with the same line numbers: `useCollapsiblePanel.ts` → `collapsible/panel/useCollapsiblePanel.ts` (COL-EVT-06). Statements, levels and `Test:` lines are unchanged.
+
+**Identity rename (2026-12-08, [ADR 17](../decisions/17-product-name-and-package-identity.md) Amendments 2026-12-06).** Every `Iodine.Headless` in this document now reads `Iodine.Headless.Blazor`, every `IodineHeadless` name (`AddIodineHeadless`) reads its `IodineHeadlessBlazor` form, and links point to `JakeMurrayDev/Iodine.Headless.Blazor`; the 2026-11-23 note above keeps its text. No requirement's meaning, level or test changed.

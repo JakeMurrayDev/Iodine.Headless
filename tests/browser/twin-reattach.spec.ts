@@ -15,7 +15,7 @@ test.describe('twin re-attach in flight', () => {
     const held = new Promise<void>((resolve) => (release = resolve));
     let requested!: () => void;
     const requestedOnce = new Promise<void>((resolve) => (requested = resolve));
-    await page.route(/\/_content\/Iodine\.Headless\/js\/button(\.[0-9a-z]+)?\.js$/, async (route) => {
+    await page.route(/\/_content\/Iodine\.Headless\.Blazor\/js\/button(\.[0-9a-z]+)?\.js$/, async (route) => {
       requested();
       await held;
       await route.continue();

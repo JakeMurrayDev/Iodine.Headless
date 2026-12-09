@@ -1,0 +1,11 @@
+@namespace Iodine.Headless.Blazor.Tests.Components
+@*
+    A consumer that writes Razor's event directive `@onsubmit` on Form, beside (not instead of) the OnSubmit parameter: the
+    binding check of issue 78 deliverable 1 (Razor binds component parameters case-insensitively).
+*@
+<Form data-testid="form" @onsubmit="() => Directive++" />
+
+@code {
+    [Parameter]
+    public int Directive { get; set; }
+}

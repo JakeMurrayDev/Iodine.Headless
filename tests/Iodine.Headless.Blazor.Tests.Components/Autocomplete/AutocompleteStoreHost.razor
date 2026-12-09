@@ -1,0 +1,31 @@
+@namespace Iodine.Headless.Blazor.Tests.Components
+@* store.test.tsx's `InlineOwnershipFixture` (M6 track 11, issue 257): an Autocomplete over alpha and beta named `search`, with
+   `Inline` from the parameter, a Trigger, and the Input inside a kept-mounted popup. `Probe` renders first among the root's
+   children, so a test can reach the store from a descendant's first initialization. *@
+<AutocompleteRoot TValue="string" @ref="Root" Items="s_items" Inline="Inline" Name="search" OnOpenChange="OnOpenChange">
+    @Probe
+    <AutocompleteTrigger data-testid="trigger" />
+    <AutocompletePortal KeepMounted="true">
+        <AutocompletePositioner>
+            <AutocompletePopup>
+                <AutocompleteInput data-testid="popup-input" />
+            </AutocompletePopup>
+        </AutocompletePositioner>
+    </AutocompletePortal>
+</AutocompleteRoot>
+
+@code {
+    private static readonly string[] s_items = ["alpha", "beta"];
+
+    [Parameter]
+    public bool Inline { get; set; }
+
+    [Parameter]
+    public RenderFragment? Probe { get; set; }
+
+    [Parameter]
+    public EventCallback<ValueChangeEventArgs<bool>> OnOpenChange { get; set; }
+
+    /// <summary>Gets the rendered root.</summary>
+    public AutocompleteRoot<string>? Root { get; private set; }
+}

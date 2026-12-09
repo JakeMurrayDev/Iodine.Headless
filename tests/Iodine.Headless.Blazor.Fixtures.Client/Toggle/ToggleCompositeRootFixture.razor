@@ -1,0 +1,26 @@
+@namespace Iodine.Headless.Blazor.Fixtures.Client.ToggleFixtures
+@using Iodine.Headless.Blazor
+@using Iodine.Headless.Blazor.Fixtures.Client.CompositeFixtures
+@inherits ToggleFixtureBase
+
+@*
+    The `toggle-composite-root` fixture (tests/browser/toggle.spec.ts): TGL-EDGE-09's mechanism without Toolbar, a bare
+    Toggle between two items of the test-only composite root. The toggle is in composite button mode (Space on keydown)
+    and is not an item, so the root's arrows skip it and a native button keeps its own tab stop.
+*@
+<FixtureContainer Name="toggle-composite-root" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync">
+    <button type="button" data-sync-button @onclick="() => Sync++">Sync</button>
+    <style>[data-toggle], [data-item] { display: inline-block; min-width: 2rem; min-height: 1rem; border: 1px solid; }</style>
+
+    <ToggleCaseFrame Name="bare" Case="bare">
+        <FixtureCompositeRoot @ref="Root" Orientation="Orientation.Horizontal" data-root>
+            <FixtureCompositeItem data-item="1">1</FixtureCompositeItem>
+            <Toggle @ref="Toggle" data-toggle OnPressedChange="bare.Press">Bare</Toggle>
+            <FixtureCompositeItem data-item="2">2</FixtureCompositeItem>
+        </FixtureCompositeRoot>
+    </ToggleCaseFrame>
+</FixtureContainer>
+
+@code {
+    private readonly ToggleCase bare = new();
+}

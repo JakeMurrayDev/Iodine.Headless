@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/tabs/page.mdx` |
 | Prefix | `TAB` |
 | Status | implemented |
-| Revised | 2026-12-03 |
+| Revised | 2026-12-08 |
 | Builds on | none |
 | Derived by | none |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [composite-and-list-navigation](../architecture/composite-and-list-navigation.md), [button-behavior](../architecture/button-behavior.md), [transitions-and-mounting](../architecture/transitions-and-mounting.md), [shared-utilities](../architecture/shared-utilities.md) |
@@ -701,9 +701,9 @@ Roving tabindex is owned by the composite mechanism (CMP-STA-22..30, CMP-DOM-01,
   Source: `tabs/panel/TabsPanel.tsx:70,73-74`. Test: none.
 - **TAB-FOC-10** — MUST. Focus moved by a navigation key lands on the target Tab one microtask after the keydown (CMP-FOC-02), which lets a surrounding focus manager (Popover, Dialog) finish its own focus work first; Tabs inside such popups receive initial focus on the highlighted Tab and navigate normally.
   Source: `internals/composite/root/useCompositeRoot.ts:312-315`. Test: [L4] `TabsRoot.test.tsx` "works inside Popover", "works inside Dialog".
-  Port note 2026-10-28 (M4 track 8, [issue 123](https://github.com/JakeMurrayDev/Iodine.Headless/issues/123)): "works inside Dialog" runs in `tabs.spec.ts` on the `tabs-dialog` fixture, both modes ("works inside Popover" is track 5's, below).
-  Port note (2026-10-29, M4 track 5, [issue 125](https://github.com/JakeMurrayDev/Iodine.Headless/issues/125)): "works inside Popover" runs in `tabs.spec.ts` on the `tabs-popover` fixture, both modes; "works inside Dialog" waits on Dialog (M4 track 8).
-  Correction (2026-11-18, M6 track 0, [issue 261](https://github.com/JakeMurrayDev/Iodine.Headless/issues/261); the M5 audit): "works inside Dialog" no longer waits: it runs at [L4] in `tests/browser/tabs.spec.ts` on the `tabs-dialog` fixture (`:498` at 124c1dcf).
+  Port note 2026-10-28 (M4 track 8, [issue 123](https://github.com/JakeMurrayDev/Iodine.Headless.Blazor/issues/123)): "works inside Dialog" runs in `tabs.spec.ts` on the `tabs-dialog` fixture, both modes ("works inside Popover" is track 5's, below).
+  Port note (2026-10-29, M4 track 5, [issue 125](https://github.com/JakeMurrayDev/Iodine.Headless.Blazor/issues/125)): "works inside Popover" runs in `tabs.spec.ts` on the `tabs-popover` fixture, both modes; "works inside Dialog" waits on Dialog (M4 track 8).
+  Correction (2026-11-18, M6 track 0, [issue 261](https://github.com/JakeMurrayDev/Iodine.Headless.Blazor/issues/261); the M5 audit): "works inside Dialog" no longer waits: it runs at [L4] in `tests/browser/tabs.spec.ts` on the `tabs-dialog` fixture (`:498` at 124c1dcf).
 - **TAB-FOC-11** — MUST. When a navigation key moves the highlight, the target Tab is scrolled into view inside the List (nearest-edge alignment on the orientation's axis, honoring `scroll-margin`/`scroll-padding`, RTL-aware; CMP-STA-30); focusing by pointer or programmatically does not scroll (the only other scroll is the initial one of TAB-FOC-13).
   Source: `internals/composite/root/useCompositeRoot.ts:101-108,310`; `internals/composite/composite.ts:44-144`; see CMP-ALG-19. Test: none in `tabs/`.
 - **TAB-FOC-12** — MUST. Activation never moves focus by itself: a click focuses the Tab only through the browser's native behavior, a controlled value change does not focus the new Tab, and an automatic fallback does not focus anything.
@@ -1184,3 +1184,5 @@ Non-normative.
 **The Tabs, ScrollArea and OtpField audit (2026-12-01; the owner delegated the audit's decisions to the orchestrator).** Two findings changed behaviour, each red first: F4 (TAB-PTR-01, TAB-KEY-10: on Server a second activation inside the round trip compares against the unanswered first one) and F6 (TAB-STA-20: the mirrored direction and the Indicator's measurement reach a part's state only for a state function, ADR 16 rule 8). Each row carries its dated note, and §9's two rows a dated amendment; the status stays `implemented`.
 
 **Identity rename (2026-11-23, [ADR 17](../decisions/17-product-name-and-package-identity.md)).** Every `Blazix.Primitives` in this document now reads `Iodine.Headless`, the `Blazix: ` message prefix reads `Iodine: `, every other `Blazix`, `blazix` or `BLZX` name reads its `Iodine`, `iodine` or `IOD` form, and links point to `JakeMurrayDev/Iodine.Headless`. No requirement's meaning, level or test changed.
+
+**Identity rename (2026-12-08, [ADR 17](../decisions/17-product-name-and-package-identity.md) Amendments 2026-12-06).** Every `Iodine.Headless` in this document now reads `Iodine.Headless.Blazor`, every `IodineHeadless` name (`AddIodineHeadless`) reads its `IodineHeadlessBlazor` form, and links point to `JakeMurrayDev/Iodine.Headless.Blazor`; the 2026-11-23 note above keeps its text. No requirement's meaning, level or test changed.

@@ -524,7 +524,7 @@ test.describe('filterable submenu navigation, focus and pointer', () => {
   // fixture this title failed on both modes, 3 of 3 (`served` false when `data-attached` turned true).
   test('port: with the parent list attaching last, the fixture reports attached only once the list module was served', { tag: '@coverage' }, async ({ page, mode }) => {
     let served = false;
-    await page.route(/\/_content\/Iodine\.Headless\/js\/composite(\.[0-9a-z]+)?\.js$/, (route) => {
+    await page.route(/\/_content\/Iodine\.Headless\.Blazor\/js\/composite(\.[0-9a-z]+)?\.js$/, (route) => {
       setTimeout(() => {
         served = true;
         void route.continue();

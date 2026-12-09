@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | accepted (2026-11-23) |
+| Status | accepted (2026-11-23); amended 2026-12-06 |
 | Project | Blazix.Primitives (Iodine.Headless from the rename pull request on) |
 | Decides | the product name, the package id and root namespace, the repository layout of the product family, the reach and timing of the rename, the folder on disk, and when the NuGet prefix is reserved |
 | Affects | no requirement IDs; amends ADR 07 (repository name), ADR 08 (root namespace), ADR 09 (project names), ADR 10 (package id) by the dated amendments the rename pull request writes |
@@ -24,7 +24,7 @@ No pull request was open on 2026-11-23; `main` was at d10252dd, with M6 in progr
 
    | Old | New |
    |---|---|
-   | `github.com/JakeMurrayDev/Blazix.Primitives` (every link, history included) | `github.com/JakeMurrayDev/Iodine.Headless` |
+   | `github.com/JakeMurrayDev/Blazix.Primitives` (every link, history included) | `github.com/JakeMurrayDev/Iodine.Headless.Blazor` |
    | `Blazix.Primitives` (package, namespace, projects, paths, `_content/`) | `Iodine.Headless` |
    | `BlazixPrimitives` (for example `AddBlazixPrimitives`) | `IodineHeadless` |
    | `blazix-primitives` (the Node package name) | `iodine-headless` |
@@ -53,3 +53,20 @@ No pull request was open on 2026-11-23; `main` was at d10252dd, with M6 in progr
 * A monorepo `Iodine`: atomic cross-package changes and one CI, at the cost of restructuring the tag scheme, `docs/` and CI path filters while M6 is in flight.
 * Renaming after M6: every M6 track adds occurrences, and the rename would land just before the release tag.
 * Rewriting every occurrence, history included: it contradicts `conventions.md` §3.5, and commits and issues would still say Blazix.
+
+## Amendments
+
+**2026-12-06, the package becomes `Iodine.Headless.Blazor` (chosen by the user the same day; applied by the rename pull request of 2026-12-08).** Decision 1's package id and root namespace become `Iodine.Headless.Blazor`, and the static assets are served at `_content/Iodine.Headless.Blazor/`. Decision 2's repository becomes `JakeMurrayDev/Iodine.Headless.Blazor`, renamed by the user after the pull request merges (GitHub redirects the old URL). The service registration becomes `AddIodineHeadlessBlazor`.
+
+*Why.* The sibling repositories put the platform in the last segment of the name: `Iodine.Validation` with `Iodine.Validation.AspNetCore` (and `.Blazor` and `.Protobuf` planned), and `Iodine.Reactive`. Beside them the bare `Iodine.Headless` reads as a platform-neutral core, which this package is not: it is the Blazor port. A NuGet id is permanent once published, and nothing is published yet (ADR 10), so the rename costs least now.
+
+The mapping, applied in this order:
+
+| Old | New |
+|---|---|
+| `github.com/JakeMurrayDev/Iodine.Headless` (every link, history included) | `github.com/JakeMurrayDev/Iodine.Headless.Blazor` |
+| `Iodine.Headless` (package id, root namespace, every project, the solution `Iodine.Headless.Blazor.slnx`, paths, `_content/`), with its regex-escaped forms such as `Iodine\.Headless` | `Iodine.Headless.Blazor` |
+| `IodineHeadless` (for example `AddIodineHeadless`, `IodineHeadlessServiceCollectionExtensions`) | `IodineHeadlessBlazor` |
+| `iodine-headless` (the Node package name) | `iodine-headless-blazor` |
+
+Unchanged: the `iodine-*` JavaScript, CSS and attribute names, the `IOD` diagnostic ids, the `Iodine: ` message prefix, the `IODINE_` environment variables, and the folder on disk (decision 4). The `Iodine.*` prefix reservation of decision 5 covers the new id. As in decision 3, decision records 01–16 and `_qa-notes.md` keep their text, links aside, and each record gains a dated amendment pointing to this table; requirement documents are live text, each renamed one carrying a dated note at the end of its open-questions section and a `Revised` row. The text of this record above is kept as written. Considered and not chosen: keeping `AddIodineHeadless` while the package id changes, after the `AddIodineValidation` precedent of the sibling repository.

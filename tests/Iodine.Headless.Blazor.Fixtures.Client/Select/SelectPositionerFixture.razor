@@ -1,0 +1,128 @@
+@namespace Iodine.Headless.Blazor.Fixtures.Client.SelectFixtures
+@using Iodine.Headless.Blazor
+@using Iodine.Headless.Blazor.Fixtures.Client.PopupFixtures
+@inherits PopupSuiteFixtureBase
+
+@*
+    The `select-positioner` fixture (tests/browser/select.spec.ts, M5 track 9): the positioner conformance suite's cases
+    (tests/browser/suites/positioner-conformance.ts, Base UI's test/positionerConformanceTests.tsx) on Select's parts, as
+    SelectPositioner.test.tsx runs it: `align="center"`, `alignItemWithTrigger={false}`. One case per page, named by
+    `?case=`: a default-open root whose 72×36 trigger sits at the viewport origin, and a portaled positioner holding a 52×24
+    popup.
+    - `default`; `sideOffset-number`, `alignOffset-number` (7); `sideOffset-function` (anchor width plus positioner
+      width), `alignOffset-function` (positioner width);
+    - `<prop>-override-<n>`: the four callback-data cases (1: side left, keyed right; 2: right/start, keyed end;
+      3: inline-start, keyed inline-end; 4: inline-start under an rtl DirectionProvider, keyed inline-start);
+    - `collision-padding`: the trigger fixed at bottom 8px, left 16px, a 200×1000 popup capped by --available-height,
+      side bottom, sideOffset 8, collisionPadding 12, fallbackAxisSide none, opened by `[data-open-button]` after mount;
+    - `kept-mounted` (SelectPositioner.test.tsx "does not retain stale coordinates while closed"): a default-open root, a
+      72×36 trigger, a 52×24 popup; the outside button `outside` closes it.
+*@
+<FixtureContainer Name="select-positioner" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync" data-case="@Case"
+                  data-open-changes="@OpenChanges">
+    <button type="button" data-sync-button data-key-control style="position: fixed; right: 0; bottom: 0" @onclick="() => Sync++" @onkeydown="OnShift(() => Sync++)">Sync</button>
+
+    @if (Case == "collision-padding")
+    {
+        <SelectRoot TValue="string" @ref="root" Open="@open">
+            <div style="position: fixed; bottom: 8px; left: 16px">
+                <SelectTrigger @ref="trigger" id="trigger" data-testid="trigger" style="@AnchorSize">Trigger</SelectTrigger>
+            </div>
+            <SelectPortal Container="@s_host">
+                <SelectPositioner @ref="positioner" data-testid="positioner" AlignItemWithTrigger="false" Align="Align.Center" Side="Side.Bottom" SideOffset="8" CollisionPadding="12" CollisionAvoidance="s_noFallback">
+                    <SelectPopup style="width: 200px; height: 1000px; max-height: var(--available-height); padding: 0; border: 0">Popup</SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>
+        <button type="button" data-open-button data-key-control style="position: fixed; right: 0; top: 0" @onclick="() => open = true" @onkeydown="OnShift(() => open = true)">Open</button>
+    }
+    else if (Case == "kept-mounted")
+    {
+        <SelectRoot TValue="string" @ref="root" DefaultOpen="true" OnOpenChange="RecordOpenChange">
+            <SelectTrigger @ref="trigger" data-testid="trigger" style="width: 72px; height: 36px">Trigger</SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner @ref="positioner" data-testid="positioner" AlignItemWithTrigger="false">
+                    <SelectPopup style="width: 52px; height: 24px">Popup</SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>
+        <button type="button" data-testid="outside" style="position: fixed; right: 0; top: 40px">Outside</button>
+    }
+    else
+    {
+        <DirectionProvider Direction="@direction">
+            <SelectRoot TValue="string" @ref="root" DefaultOpen="true">
+                <SelectTrigger @ref="trigger" id="trigger" data-testid="trigger" style="@("position: fixed; top: 0; left: 0; " + AnchorSize)">Trigger</SelectTrigger>
+                <SelectPortal Container="@s_host">
+                    <SelectPositioner @ref="positioner" data-testid="positioner" AlignItemWithTrigger="false" Side="@side" Align="@(align ?? Align.Center)" SideOffset="@sideOffset" AlignOffset="@alignOffset">
+                        <SelectPopup style="width: 52px; height: 24px; padding: 0; border: 0; box-sizing: border-box">Popup</SelectPopup>
+                    </SelectPositioner>
+                </SelectPortal>
+            </SelectRoot>
+        </DirectionProvider>
+    }
+    @* The suite finds the positioner in the container: the portal moves it into this static host, so the positioner's
+       containing block is still the initial one. *@
+    <div id="select-positioner-host"></div>
+</FixtureContainer>
+
+@code {
+    private static readonly CollisionAvoidance s_noFallback = new(FallbackAxisSide: FallbackAxisSide.None);
+    private static readonly PortalContainerValue s_host = new("#select-positioner-host");
+    private const string AnchorSize = "width: 72px; height: 36px; box-sizing: border-box; margin: 0; padding: 0; border: 0";
+
+    private SelectRoot<string>? root;
+    private SelectTrigger<string>? trigger;
+    private SelectPositioner? positioner;
+    private bool open;
+    private Side? side;
+    private Align? align;
+    private TextDirection direction = TextDirection.Ltr;
+    private OffsetValue? sideOffset;
+    private OffsetValue? alignOffset;
+
+    protected override IEnumerable<Task> Attachments =>
+    [
+        trigger?.TwinsAttached ?? Task.CompletedTask,
+        root?.SessionAttached ?? Task.CompletedTask,
+        positioner?.TwinAttached ?? Task.CompletedTask,
+    ];
+
+    protected override void OnInitialized()
+    {
+        sideOffset = Case switch
+        {
+            "sideOffset-number" => 7,
+            "sideOffset-function" => new Offset(AnchorWidth: 1, PositionerWidth: 1),
+            _ => null,
+        };
+        alignOffset = Case switch
+        {
+            "alignOffset-number" => 7,
+            "alignOffset-function" => new Offset(PositionerWidth: 1),
+            _ => null,
+        };
+        if (Case.StartsWith("sideOffset-override-", StringComparison.Ordinal) || Case.StartsWith("alignOffset-override-", StringComparison.Ordinal))
+        {
+            bool sideCase = Case.StartsWith("sideOffset-", StringComparison.Ordinal);
+            int number = Case[^1] - '0';
+            OffsetOverride keyed = number switch
+            {
+                1 => new OffsetOverride(Blazor.Side.Right, null, Constant: 5),
+                2 => new OffsetOverride(null, Blazor.Align.End, Constant: 5),
+                3 => new OffsetOverride(Blazor.Side.InlineEnd, null, Constant: 5),
+                _ => new OffsetOverride(Blazor.Side.InlineStart, null, Constant: 5),
+            };
+            OffsetValue offset = new Offset { Overrides = [keyed] };
+            (side, align, direction) = number switch
+            {
+                1 => (Blazor.Side.Left, (Align?)null, TextDirection.Ltr),
+                2 => (Blazor.Side.Right, Blazor.Align.Start, TextDirection.Ltr),
+                3 => (Blazor.Side.InlineStart, null, TextDirection.Ltr),
+                _ => (Blazor.Side.InlineStart, null, TextDirection.Rtl),
+            };
+            sideOffset = sideCase ? offset : null;
+            alignOffset = sideCase ? null : offset;
+        }
+    }
+}

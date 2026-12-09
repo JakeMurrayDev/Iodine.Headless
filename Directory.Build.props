@@ -15,19 +15,19 @@
 
   <!-- The two shipped assemblies produce XML documentation; under warnings-as-errors a public or protected member without a
        documentation comment (CS1591) or a cref, paramref or typeparamref that does not resolve fails the build. -->
-  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Iodine.Headless' Or '$(MSBuildProjectName)' == 'Iodine.Headless.Generators'">
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Iodine.Headless.Blazor' Or '$(MSBuildProjectName)' == 'Iodine.Headless.Blazor.Generators'">
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
 
   <!-- The library only. -->
-  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Iodine.Headless'">
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Iodine.Headless.Blazor'">
     <!-- ADR 16 rule 1: reflection or dynamic code in the library fails the build. -->
     <IsTrimmable>true</IsTrimmable>
     <IsAotCompatible>true</IsAotCompatible>
     <MinVerTagPrefix>v</MinVerTagPrefix>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Iodine.Headless'">
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Iodine.Headless.Blazor'">
     <PackageReference Include="MinVer" PrivateAssets="all" />
   </ItemGroup>
 

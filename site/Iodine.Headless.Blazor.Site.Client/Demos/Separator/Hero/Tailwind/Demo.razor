@@ -1,0 +1,16 @@
+<div class="flex gap-4 text-nowrap">
+    <a href="#" class="@LinkClass">Home</a>
+    <a href="#" class="@LinkClass">Pricing</a>
+    <a href="#" class="@LinkClass">Blog</a>
+    <a href="#" class="@LinkClass">Support</a>
+
+    @* A vertical separator stretches to the row's height: it only needs a width and a colour. *@
+    <Separator Orientation="Orientation.Vertical" class="w-px bg-ink-300 dark:bg-ink-700" />
+
+    <a href="#" class="@LinkClass">Log in</a>
+    <a href="#" class="@LinkClass">Sign up</a>
+</div>
+
+@code {
+    private const string LinkClass = "rounded-sm text-sm leading-5 font-medium text-ink-900 decoration-iodine-300 decoration-1 underline-offset-4 hover:underline focus-visible:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-iodine-500 dark:text-ink-100 dark:decoration-iodine-600";
+}

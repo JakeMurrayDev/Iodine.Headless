@@ -1,0 +1,52 @@
+<ToastProvider TData="NoPayload" Manager="@toasts">
+    <button type="button" class="Toast-Button" @onclick="RunPromise">Run promise</button>
+    <ToastPortal>
+        <ToastViewport class="Toast-Viewport">
+            <ToastsContent Context="list">
+                @foreach (ToastObject<NoPayload> toast in list)
+                {
+                    <ToastRoot @key="toast.Id" Toast="toast" class="Toast-Root">
+                        <ToastContent class="Toast-Content">
+                            <div class="Toast-Text">
+                                <ToastTitle class="Toast-Title" />
+                                <ToastDescription class="Toast-Description Toast-Status" />
+                            </div>
+                            <ToastClose class="Toast-Close">Dismiss</ToastClose>
+                        </ToastContent>
+                    </ToastRoot>
+                }
+            </ToastsContent>
+        </ToastViewport>
+    </ToastPortal>
+</ToastProvider>
+
+@code {
+    private readonly ToastManager toasts = new();
+
+    // The toast follows the task: "Loading data…" while it runs, then the success or the error description, with the
+    // matching type. The returned task fails as the request did, after the toast shows the error.
+    private async Task RunPromise()
+    {
+        try
+        {
+            await toasts.Promise(SimulateRequest(), new ToastPromiseOptions<string>
+            {
+                Loading = "Loading data…",
+                Success = new ToastPromiseState<string, NoPayload>(data => $"Success: {data}"),
+                Error = new ToastPromiseState<Exception, NoPayload>(error => $"Error: {error.Message}"),
+            });
+        }
+        catch (InvalidOperationException)
+        {
+            // The toast already says so.
+        }
+    }
+
+    // Simulates an API request that settles after 2 seconds and succeeds seven times in ten.
+    private static async Task<string> SimulateRequest()
+    {
+        bool succeeds = Random.Shared.NextDouble() > 0.3;
+        await Task.Delay(2000);
+        return succeeds ? "operation completed" : throw new InvalidOperationException("operation failed");
+    }
+}

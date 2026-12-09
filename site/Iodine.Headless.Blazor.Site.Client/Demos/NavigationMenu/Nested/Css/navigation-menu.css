@@ -1,0 +1,46 @@
+/* A trigger card among the links that opens a second panel to its right; the classes add to the family's shared ones. */
+
+.NavigationMenu-Content.NavigationMenu-NestedContent {
+  @media (min-width: 500px) {
+    min-width: 400px;
+    max-width: none;
+  }
+}
+
+.NavigationMenu-GridLinkList.NavigationMenu-NestedGrid {
+  @media (min-width: 640px) {
+    grid-template-columns: 12rem 12rem;
+  }
+}
+
+.NavigationMenu-NestedList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The caret sits in the card's right padding, centred on the card's height. */
+.NavigationMenu-LinkCard.NavigationMenu-NestedTrigger {
+  padding-right: 2rem;
+}
+
+.NavigationMenu-NestedIcon {
+  position: absolute;
+  top: 50%;
+  right: 0.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  translate: 0 -50%;
+  color: #6b6377;
+  transition: translate 200ms ease-out;
+
+  [data-theme='dark'] & {
+    color: #a39cae;
+  }
+
+  /* Nudges towards the panel it opened. */
+  &[data-popup-open] {
+    translate: 0.125rem -50%;
+  }
+}

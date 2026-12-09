@@ -1,0 +1,24 @@
+<CollapsibleRoot class="flex min-h-36 w-48 flex-col justify-center text-ink-900 dark:text-ink-100">
+    <CollapsibleTrigger class="@TriggerClass">
+        Recovery keys
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" class="@IconClass" style="display: block"><path d="M6 12V4l4.5 4z" /></svg>
+    </CollapsibleTrigger>
+    <CollapsiblePanel class="@PanelClass">
+        <div class="flex flex-col gap-2 px-3.5 py-2 font-mono text-[0.8125rem] leading-5 text-ink-500 dark:text-ink-400">
+            <div>alien-bean-pasta</div>
+            <div>wild-irish-burrito</div>
+            <div>horse-battery-staple</div>
+        </div>
+    </CollapsiblePanel>
+</CollapsibleRoot>
+
+@code {
+    // A white squircle button whose edge warms to violet while its panel is open.
+    private const string TriggerClass = "group flex h-9 items-center justify-between gap-2 rounded-lg [corner-shape:squircle] border border-ink-300 bg-white pr-2 pl-3 text-sm leading-none font-medium whitespace-nowrap text-ink-900 select-none cursor-pointer shadow-[0_1px_2px_rgb(24_20_29/0.06)] transition-[border-color,scale] duration-150 ease-out hover:not-data-disabled:border-iodine-300 active:not-data-disabled:scale-98 data-panel-open:border-iodine-400 focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-iodine-500 data-disabled:opacity-50 data-disabled:cursor-default dark:border-ink-700 dark:bg-ink-850 dark:text-ink-100 dark:shadow-[0_1px_2px_rgb(0_0_0/0.3)] dark:hover:not-data-disabled:border-iodine-600 dark:data-panel-open:border-iodine-500";
+
+    private const string IconClass = "text-ink-500 transition-transform duration-200 ease-spring group-data-panel-open:rotate-90 dark:text-ink-400";
+
+    // The height follows --collapsible-panel-height, and starts and ends at zero. display: flex would override the hidden
+    // attribute, so a hidden panel is put back to display: none, except while it is hidden until found.
+    private const string PanelClass = "flex h-(--collapsible-panel-height) flex-col justify-end overflow-hidden text-sm transition-[height] duration-200 ease-out [&[hidden]:not([hidden='until-found'])]:hidden data-starting-style:h-0 data-ending-style:h-0";
+}

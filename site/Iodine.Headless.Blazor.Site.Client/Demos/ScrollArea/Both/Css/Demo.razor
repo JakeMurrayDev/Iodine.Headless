@@ -1,0 +1,20 @@
+<ScrollAreaRoot class="ScrollArea-Root ScrollArea-Root--Square">
+    <ScrollAreaViewport class="ScrollArea-Viewport">
+        <ScrollAreaContent class="ScrollArea-Content--Grid">
+            <ul class="ScrollArea-Grid">
+                @foreach (int number in Enumerable.Range(1, 100))
+                {
+                    <li class="ScrollArea-Item">@number</li>
+                }
+            </ul>
+        </ScrollAreaContent>
+    </ScrollAreaViewport>
+    <ScrollAreaScrollbar class="ScrollArea-Scrollbar">
+        <ScrollAreaThumb class="ScrollArea-Thumb" />
+    </ScrollAreaScrollbar>
+    <ScrollAreaScrollbar Orientation="Orientation.Horizontal" class="ScrollArea-Scrollbar">
+        <ScrollAreaThumb class="ScrollArea-Thumb" />
+    </ScrollAreaScrollbar>
+    @* The corner fills the square where the two scrollbars would meet, so they stop short of each other. *@
+    <ScrollAreaCorner />
+</ScrollAreaRoot>

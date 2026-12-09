@@ -1,0 +1,53 @@
+<ToolbarRoot class="Toolbar-Root">
+    @* The toggles are the toolbar's buttons: each ToolbarButton renders a Toggle, and its value reaches the toggle. *@
+    <ToggleGroup class="Toolbar-Group" aria-label="Alignment">
+        <ToolbarButton Render="s_toggle" aria-label="Align left" value="align-left" class="Toolbar-Button Toolbar-Toggle">
+            Align Left
+        </ToolbarButton>
+        <ToolbarButton Render="s_toggle" aria-label="Align right" value="align-right" class="Toolbar-Button Toolbar-Toggle">
+            Align Right
+        </ToolbarButton>
+    </ToggleGroup>
+    <ToolbarSeparator class="Toolbar-Separator" />
+    <ToolbarGroup class="Toolbar-Group" aria-label="Numerical format">
+        <ToolbarButton class="Toolbar-Button" aria-label="Format as currency">$</ToolbarButton>
+        <ToolbarButton class="Toolbar-Button" aria-label="Format as percent">%</ToolbarButton>
+    </ToolbarGroup>
+    <ToolbarSeparator class="Toolbar-Separator" />
+    <SelectRoot TValue="string" DefaultValue="@("Helvetica")">
+        @* The select's trigger is a toolbar button too; the button's content becomes the trigger's. *@
+        <ToolbarButton Render="s_selectTrigger" class="Toolbar-Button Toolbar-SelectTrigger">
+            <SelectValue TValue="string" />
+            <SelectIcon class="Toolbar-SelectIcon">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block"><path d="M11 10H5l3 3.5zm0-4H5l3-3.5z" /></svg>
+            </SelectIcon>
+        </ToolbarButton>
+        <SelectPortal>
+            <SelectPositioner class="Toolbar-Positioner" SideOffset="6" AlignItemWithTrigger="false">
+                <SelectPopup class="Toolbar-Popup">
+                    <SelectItem Value="@("Helvetica")" class="Toolbar-Item">
+                        <SelectItemIndicator class="Toolbar-ItemIndicator">
+                            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" style="display: block"><path d="m2.5 8.5 4 4 7-9" /></svg>
+                        </SelectItemIndicator>
+                        <SelectItemText class="Toolbar-ItemText">Helvetica</SelectItemText>
+                    </SelectItem>
+                    <SelectItem Value="@("Arial")" class="Toolbar-Item">
+                        <SelectItemIndicator class="Toolbar-ItemIndicator">
+                            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" style="display: block"><path d="m2.5 8.5 4 4 7-9" /></svg>
+                        </SelectItemIndicator>
+                        <SelectItemText class="Toolbar-ItemText">Arial</SelectItemText>
+                    </SelectItem>
+                </SelectPopup>
+            </SelectPositioner>
+        </SelectPortal>
+    </SelectRoot>
+    <ToolbarSeparator class="Toolbar-Separator" />
+    <ToolbarLink class="Toolbar-Link" href="#">Edited 51m ago</ToolbarLink>
+</ToolbarRoot>
+
+@code {
+    // Base UI's render={<Toggle />} and render={<Select.Trigger />}: the part the toolbar button renders in its place.
+    private static readonly RenderFragment s_toggle = @<Toggle />;
+
+    private static readonly RenderFragment s_selectTrigger = @<SelectTrigger TValue="string" />;
+}

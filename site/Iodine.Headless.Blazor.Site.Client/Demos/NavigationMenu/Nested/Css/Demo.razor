@@ -1,0 +1,96 @@
+<NavigationMenuRoot TValue="string" class="NavigationMenu-Root">
+    <NavigationMenuList class="NavigationMenu-List">
+        <NavigationMenuItem>
+            <NavigationMenuTrigger class="NavigationMenu-Trigger">
+                Overview
+                <NavigationMenuIcon class="NavigationMenu-Icon">
+                    <svg class="NavigationMenu-CaretIcon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                        <path d="M12 6H4l4 4.5z" />
+                    </svg>
+                </NavigationMenuIcon>
+            </NavigationMenuTrigger>
+            <NavigationMenuContent class="NavigationMenu-Content NavigationMenu-NestedContent">
+                <ul class="NavigationMenu-GridLinkList NavigationMenu-NestedGrid">
+                    @foreach (LinkInfo link in OverviewLinks)
+                    {
+                        <li @key="link.Href">
+                            <NavigationMenuLink class="NavigationMenu-LinkCard" href="@link.Href">
+                                <h3 class="NavigationMenu-LinkTitle">@link.Title</h3>
+                                <p class="NavigationMenu-LinkDescription">@link.Description</p>
+                            </NavigationMenuLink>
+                        </li>
+                    }
+                    <li>
+                        @* A root inside a content is nested: its own portal opens a second popup beside this one. *@
+                        <NavigationMenuRoot TValue="string" Orientation="Orientation.Vertical">
+                            <NavigationMenuList class="NavigationMenu-NestedList">
+                                <NavigationMenuItem>
+                                    <NavigationMenuTrigger class="NavigationMenu-LinkCard NavigationMenu-NestedTrigger">
+                                        <span class="NavigationMenu-LinkTitle">Components</span>
+                                        <span class="NavigationMenu-LinkDescription">Browse the parts the port ships.</span>
+                                        <NavigationMenuIcon class="NavigationMenu-NestedIcon">
+                                            <svg class="NavigationMenu-CaretIcon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                                                <path d="M6 12V4l4.5 4z" />
+                                            </svg>
+                                        </NavigationMenuIcon>
+                                    </NavigationMenuTrigger>
+                                    <NavigationMenuContent class="NavigationMenu-Content">
+                                        <ul class="NavigationMenu-FlexLinkList">
+                                            @foreach (LinkInfo link in ComponentLinks)
+                                            {
+                                                <li @key="link.Href">
+                                                    <NavigationMenuLink class="NavigationMenu-LinkCard" href="@link.Href">
+                                                        <h3 class="NavigationMenu-LinkTitle">@link.Title</h3>
+                                                        <p class="NavigationMenu-LinkDescription">@link.Description</p>
+                                                    </NavigationMenuLink>
+                                                </li>
+                                            }
+                                        </ul>
+                                    </NavigationMenuContent>
+                                </NavigationMenuItem>
+                            </NavigationMenuList>
+
+                            <NavigationMenuPortal>
+                                <NavigationMenuPositioner class="NavigationMenu-Positioner" Side="Side.Right" Align="Align.End" SideOffset="8" AlignOffset="-8">
+                                    <NavigationMenuPopup class="NavigationMenu-Popup">
+                                        <NavigationMenuViewport class="NavigationMenu-Viewport" />
+                                    </NavigationMenuPopup>
+                                </NavigationMenuPositioner>
+                            </NavigationMenuPortal>
+                        </NavigationMenuRoot>
+                    </li>
+                </ul>
+            </NavigationMenuContent>
+        </NavigationMenuItem>
+    </NavigationMenuList>
+
+    <NavigationMenuPortal>
+        <NavigationMenuPositioner class="NavigationMenu-Positioner" SideOffset="10" CollisionPadding="@CollisionPadding">
+            <NavigationMenuPopup class="NavigationMenu-Popup">
+                <NavigationMenuArrow class="NavigationMenu-Arrow" />
+                <NavigationMenuViewport class="NavigationMenu-Viewport" />
+            </NavigationMenuPopup>
+        </NavigationMenuPositioner>
+    </NavigationMenuPortal>
+</NavigationMenuRoot>
+
+@code {
+    // A field, not an expression in the markup: a new object on every render would be a changed parameter.
+    private static readonly CollisionPaddingValue CollisionPadding = new PaddingSides(Top: 5, Right: 20, Bottom: 5, Left: 20);
+
+    private static readonly LinkInfo[] OverviewLinks =
+    [
+        new("overview/quick-start", "Quick start", "Install the package and assemble your first component."),
+        new("overview/coming-from-base-ui", "Coming from Base UI", "How Base UI’s React names map onto Razor."),
+        new("handbook/styling", "Styling", "Style the parts with plain CSS, Tailwind CSS or any class you like."),
+    ];
+
+    private static readonly LinkInfo[] ComponentLinks =
+    [
+        new("components/dialog", "Dialog", "A popup that opens on top of the page, with focus kept inside it."),
+        new("components/popover", "Popover", "An accessible popup anchored to a button."),
+        new("components/menu", "Menu", "A list of actions in a dropdown, enhanced with keyboard navigation."),
+    ];
+
+    private sealed record LinkInfo(string Href, string Title, string Description);
+}

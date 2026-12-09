@@ -1,0 +1,72 @@
+<ToastProvider TData="NoPayload" Manager="@toasts">
+    <button type="button" class="@ButtonClass" @onclick="RunPromise">Run promise</button>
+    <ToastPortal>
+        <ToastViewport class="@ViewportClass">
+            <ToastsContent Context="list">
+                @foreach (ToastObject<NoPayload> toast in list)
+                {
+                    <ToastRoot @key="toast.Id" Toast="toast" class="@RootClass">
+                        <ToastContent class="@ContentClass">
+                            <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+                                <ToastTitle class="@TitleClass" />
+                                <ToastDescription class="@StatusClass" />
+                            </div>
+                            <ToastClose class="@CloseClass">Dismiss</ToastClose>
+                        </ToastContent>
+                    </ToastRoot>
+                }
+            </ToastsContent>
+        </ToastViewport>
+    </ToastPortal>
+</ToastProvider>
+
+@code {
+    private readonly ToastManager toasts = new();
+
+    // The toast follows the task: "Loading data…" while it runs, then the success or the error description, with the
+    // matching type. The returned task fails as the request did, after the toast shows the error.
+    private async Task RunPromise()
+    {
+        try
+        {
+            await toasts.Promise(SimulateRequest(), new ToastPromiseOptions<string>
+            {
+                Loading = "Loading data…",
+                Success = new ToastPromiseState<string, NoPayload>(data => $"Success: {data}"),
+                Error = new ToastPromiseState<Exception, NoPayload>(error => $"Error: {error.Message}"),
+            });
+        }
+        catch (InvalidOperationException)
+        {
+            // The toast already says so.
+        }
+    }
+
+    // Simulates an API request that settles after 2 seconds and succeeds seven times in ten.
+    private static async Task<string> SimulateRequest()
+    {
+        bool succeeds = Random.Shared.NextDouble() > 0.3;
+        await Task.Delay(2000);
+        return succeeds ? "operation completed" : throw new InvalidOperationException("operation failed");
+    }
+
+    // The description takes the toast's type, data-type: green once the task succeeds, red when it fails.
+    private const string StatusClass = "m-0 text-sm leading-5 text-ink-500 data-[type=success]:text-green-700 data-[type=error]:text-red-700 dark:text-ink-400 dark:data-[type=success]:text-green-400 dark:data-[type=error]:text-red-400";
+
+    // A gradient edge: a white fill on the padding box over a graphite-to-violet gradient on the border box.
+    private const string ButtonClass = "flex h-9 items-center justify-center rounded-xl [corner-shape:squircle] border border-transparent px-4 text-sm font-medium whitespace-nowrap text-ink-900 select-none cursor-pointer [background:linear-gradient(#fff,#fff)_padding-box,linear-gradient(120deg,var(--color-iodine-900),var(--color-iodine-700)_60%,var(--color-iodine-500))_border-box] shadow-[0_2px_6px_-2px_rgb(24_20_29/0.18)] transition-[scale,box-shadow] duration-150 ease-out hover:shadow-[0_8px_20px_-8px_rgb(24_20_29/0.3)] active:scale-98 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-iodine-500 dark:text-ink-100 dark:[background:linear-gradient(#201a29,#201a29)_padding-box,linear-gradient(120deg,var(--color-iodine-700),var(--color-iodine-500)_60%,var(--color-iodine-400))_border-box]";
+
+    // The stack's corner: bottom right, 22.5rem wide from 500px up.
+    private const string ViewportClass = "fixed top-auto right-4 bottom-4 left-auto z-1 mx-auto w-[calc(100vw-2rem)] min-[500px]:right-8 min-[500px]:bottom-8 min-[500px]:w-90";
+
+    // Collapsed, each toast behind the frontmost one peeks 0.75rem above it, slightly smaller, clamped to the frontmost
+    // toast's height. Expanded, they stand apart by --toast-offset-y plus a 0.75rem gap each.
+    private const string RootClass = "[--gap:0.75rem] [--peek:0.75rem] [--scale:calc(max(0,1-(var(--toast-index)*0.05)))] [--shrink:calc(1-var(--scale))] [--height:var(--toast-frontmost-height,var(--toast-height))] [--offset-y:calc(var(--toast-offset-y)*-1+(var(--toast-index)*var(--gap)*-1)+var(--toast-swipe-movement-y))] absolute right-0 bottom-0 left-auto z-[calc(1000-var(--toast-index))] box-border ml-auto h-[var(--height)] w-full origin-bottom rounded-xl [corner-shape:squircle] border border-ink-200 bg-white text-ink-900 shadow-[0_12px_28px_-12px_rgb(24_20_29/0.28),0_1px_2px_rgb(24_20_29/0.06)] cursor-default select-none [transform:translateX(var(--toast-swipe-movement-x))_translateY(calc(var(--toast-swipe-movement-y)-(var(--toast-index)*var(--peek))-(var(--shrink)*var(--height))))_scale(var(--scale))] [transition:transform_250ms_cubic-bezier(0.22,1,0.36,1),opacity_250ms_ease-out,height_150ms_ease-out] after:absolute after:top-full after:left-0 after:h-[calc(var(--gap)+1px)] after:w-full after:content-[''] data-expanded:h-[var(--toast-height)] data-expanded:[transform:translateX(var(--toast-swipe-movement-x))_translateY(var(--offset-y))] data-starting-style:[transform:translateY(150%)] data-limited:opacity-0 data-ending-style:opacity-0 [&[data-ending-style]:not([data-limited]):not([data-swipe-direction])]:[transform:translateY(150%)] data-ending-style:data-[swipe-direction=down]:[transform:translateY(calc(var(--toast-swipe-movement-y)+150%))] data-expanded:data-ending-style:data-[swipe-direction=down]:[transform:translateY(calc(var(--toast-swipe-movement-y)+150%))] data-ending-style:data-[swipe-direction=up]:[transform:translateY(calc(var(--toast-swipe-movement-y)-150%))] data-expanded:data-ending-style:data-[swipe-direction=up]:[transform:translateY(calc(var(--toast-swipe-movement-y)-150%))] data-ending-style:data-[swipe-direction=left]:[transform:translateX(calc(var(--toast-swipe-movement-x)-150%))_translateY(var(--offset-y))] data-expanded:data-ending-style:data-[swipe-direction=left]:[transform:translateX(calc(var(--toast-swipe-movement-x)-150%))_translateY(var(--offset-y))] data-ending-style:data-[swipe-direction=right]:[transform:translateX(calc(var(--toast-swipe-movement-x)+150%))_translateY(var(--offset-y))] data-expanded:data-ending-style:data-[swipe-direction=right]:[transform:translateX(calc(var(--toast-swipe-movement-x)+150%))_translateY(var(--offset-y))] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-iodine-500 dark:border-ink-700 dark:bg-ink-850 dark:text-ink-100 dark:shadow-[0_12px_32px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.04)]";
+
+    // The toasts behind the frontmost one hide their content until the stack expands.
+    private const string ContentClass = "box-border flex items-center gap-4 overflow-hidden py-3 pr-3 pl-4 transition-opacity duration-250 ease-out-expo data-behind:opacity-0 data-expanded:opacity-100";
+
+    private const string TitleClass = "m-0 text-sm leading-5 font-semibold text-ink-900 dark:text-ink-100";
+
+    private const string CloseClass = "box-border flex h-8 shrink-0 items-center justify-center rounded-lg [corner-shape:squircle] border border-ink-300 bg-white px-3 text-[0.8125rem] leading-none font-medium whitespace-nowrap text-ink-700 cursor-pointer transition-[background-color,scale] duration-150 ease-out hover:not-data-disabled:bg-ink-100 active:not-data-disabled:scale-97 data-disabled:opacity-50 data-disabled:cursor-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-iodine-500 dark:border-ink-700 dark:bg-ink-800 dark:text-ink-100 dark:hover:not-data-disabled:bg-ink-700";
+}

@@ -1,0 +1,107 @@
+@*
+    Anchored toasts in a provider of their own, apart from the stacked ones. While a "Copied" toast is shown the
+    tooltip is disabled, and the button stays focusable but ignores presses.
+*@
+<TooltipProvider>
+    <ToastProvider TData="NoPayload" Manager="@anchoredToasts">
+        <ToastPortal>
+            <ToastViewport class="Toast-AnchoredViewport">
+                <ToastsContent Context="list">
+                    @foreach (ToastObject<NoPayload> toast in list)
+                    {
+                        <ToastPositioner @key="toast.Id" Toast="toast" class="Toast-AnchoredPositioner">
+                            <ToastRoot Toast="toast" class="Toast-AnchoredToast">
+                                <ToastArrow class="Toast-Arrow" />
+                                <ToastContent>
+                                    <ToastDescription class="Toast-AnchoredDescription" />
+                                </ToastContent>
+                            </ToastRoot>
+                        </ToastPositioner>
+                    }
+                </ToastsContent>
+            </ToastViewport>
+        </ToastPortal>
+    </ToastProvider>
+
+    <ToastProvider TData="NoPayload" Manager="@stackedToasts">
+        <ToastPortal>
+            <ToastViewport class="Toast-Viewport">
+                <ToastsContent Context="list">
+                    @foreach (ToastObject<NoPayload> toast in list)
+                    {
+                        <ToastRoot @key="toast.Id" Toast="toast" class="Toast-Root">
+                            <ToastContent class="Toast-Content">
+                                <div class="Toast-Text">
+                                    <ToastTitle class="Toast-Title" />
+                                    <ToastDescription class="Toast-Description" />
+                                </div>
+                                <ToastClose class="Toast-Close">Dismiss</ToastClose>
+                            </ToastContent>
+                        </ToastRoot>
+                    }
+                </ToastsContent>
+            </ToastViewport>
+        </ToastPortal>
+    </ToastProvider>
+
+    <div class="Toast-ButtonGroup">
+        <TooltipRoot TPayload="NoPayload" Disabled="@copied">
+            <TooltipTrigger TPayload="NoPayload" @ref="copyButton" CloseOnClick="false" class="Toast-CopyButton" aria-label="Copy to clipboard"
+                            aria-disabled="@(copied ? "true" : "false")" @onclick="Copy">
+                @if (copied)
+                {
+                    <svg class="Toast-Icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+                        <path d="m2.5 8.5 4 4 7-9" />
+                    </svg>
+                }
+                else
+                {
+                    <svg class="Toast-Icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                        <rect width="8" height="4" x="8" y="2" rx="1" ry="1" />
+                        <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+                    </svg>
+                }
+            </TooltipTrigger>
+            <TooltipPortal>
+                <TooltipPositioner SideOffset="10">
+                    <TooltipPopup class="Toast-Tooltip">
+                        <TooltipArrow class="Toast-Arrow" />
+                        Copy
+                    </TooltipPopup>
+                </TooltipPositioner>
+            </TooltipPortal>
+        </TooltipRoot>
+        <button type="button" class="Toast-Button" @onclick="CreateStackedToast">Stacked toast</button>
+    </div>
+</TooltipProvider>
+
+@code {
+    // One manager and one provider for the anchored toasts, another for the stack.
+    private readonly ToastManager anchoredToasts = new();
+    private readonly ToastManager stackedToasts = new();
+    private TooltipTrigger<NoPayload>? copyButton;
+    private bool copied;
+
+    private void Copy()
+    {
+        if (copied || copyButton?.Element is not { } button)
+        {
+            return;
+        }
+
+        copied = true;
+        anchoredToasts.Add(new ToastObject
+        {
+            Description = "Copied",
+            Positioner = new ToastPositionerSettings { Anchor = button, SideOffset = 10 },
+            Timeout = 1500,
+            OnClose = () => _ = InvokeAsync(() =>
+            {
+                copied = false;
+                StateHasChanged();
+            }),
+        });
+    }
+
+    private void CreateStackedToast() => stackedToasts.Add(new ToastObject { Description = "Copied" });
+}

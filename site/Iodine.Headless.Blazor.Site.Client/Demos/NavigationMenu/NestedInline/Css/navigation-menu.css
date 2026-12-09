@@ -1,0 +1,209 @@
+/* A wide panel whose own list of audiences switches the content beside it, inside the same popup. */
+
+.NavigationMenu-Content.NavigationMenu-ProductContent,
+.NavigationMenu-Content.NavigationMenu-GuidesContent {
+  padding: 0;
+
+  @media (min-width: 500px) {
+    width: calc(100vw - 40px);
+    max-width: none;
+  }
+}
+
+.NavigationMenu-Content.NavigationMenu-ProductContent {
+  @media (min-width: 700px) {
+    width: min(675px, calc(100vw - 40px));
+  }
+}
+
+.NavigationMenu-Content.NavigationMenu-GuidesContent {
+  @media (min-width: 700px) {
+    width: min(500px, calc(100vw - 40px));
+  }
+}
+
+.NavigationMenu-SubmenuRoot {
+  overflow: hidden;
+  overflow: clip;
+}
+
+/* The audiences above the content on a narrow screen, in a column beside it from 700px. */
+.NavigationMenu-SubmenuLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
+  overflow: clip;
+
+  @media (min-width: 700px) {
+    grid-template-columns: 13rem minmax(0, 1fr);
+  }
+}
+
+.NavigationMenu-SubmenuList {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  margin: 0;
+  padding: 0.375rem;
+  list-style: none;
+
+  @media (min-width: 700px) {
+    height: var(--popup-height);
+    overflow-y: clip;
+    border-right: 1px solid rgb(77 67 99 / 14%);
+    transition: height var(--duration) var(--easing);
+
+    [data-theme='dark'] & {
+      border-right-color: rgb(155 143 179 / 16%);
+    }
+  }
+}
+
+.NavigationMenu-SubmenuTrigger {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  width: 100%;
+  min-width: 10rem;
+  margin: 0;
+  padding: 0.5rem 0.625rem;
+  border: 0;
+  outline: 0;
+  border-radius: 0.625rem;
+  corner-shape: squircle;
+  background-color: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 150ms ease-out;
+
+  @media (hover: hover) {
+    &:hover {
+      background-color: #f2f0f5;
+
+      [data-theme='dark'] & {
+        background-color: rgb(155 143 179 / 10%);
+      }
+    }
+  }
+
+  &[data-pressed] {
+    background-color: #ebe7f1;
+
+    [data-theme='dark'] & {
+      background-color: rgb(155 143 179 / 16%);
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid #7d6f98;
+    outline-offset: -1px;
+  }
+}
+
+.NavigationMenu-SubmenuLabel {
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1rem;
+}
+
+.NavigationMenu-SubmenuHint {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: #6b6377;
+
+  [data-theme='dark'] & {
+    color: #a39cae;
+  }
+}
+
+.NavigationMenu-SubmenuViewport {
+  position: relative;
+  overflow: hidden;
+  min-height: 16.5rem;
+  border-top: 1px solid rgb(77 67 99 / 14%);
+
+  [data-theme='dark'] & {
+    border-top-color: rgb(155 143 179 / 16%);
+  }
+
+  @media (min-width: 700px) {
+    border-top: 0;
+  }
+}
+
+/* Slides in from above or below, the side of the newly active audience, while the outgoing content slides away. */
+.NavigationMenu-SubmenuContent {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  height: 100%;
+  padding: 1rem;
+  transition:
+    opacity calc(var(--duration) * 0.6) ease-out,
+    transform var(--duration) var(--easing);
+
+  &[data-starting-style],
+  &[data-ending-style] {
+    opacity: 0;
+  }
+
+  &[data-starting-style] {
+    &[data-activation-direction='up'] {
+      transform: translateY(-1.5rem);
+    }
+
+    &[data-activation-direction='down'] {
+      transform: translateY(1.5rem);
+    }
+  }
+
+  &[data-ending-style] {
+    &[data-activation-direction='up'] {
+      transform: translateY(1.5rem);
+    }
+
+    &[data-activation-direction='down'] {
+      transform: translateY(-1.5rem);
+    }
+  }
+}
+
+.NavigationMenu-SubmenuTitle {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+}
+
+.NavigationMenu-SubmenuDescription {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: #6b6377;
+
+  [data-theme='dark'] & {
+    color: #a39cae;
+  }
+}
+
+/* The cards' own padding pulls back out, so their text lines up with the title above. */
+.NavigationMenu-LinkList {
+  display: flex;
+  flex-direction: column;
+  margin: 0 -0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.NavigationMenu-GuidesPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem;
+}

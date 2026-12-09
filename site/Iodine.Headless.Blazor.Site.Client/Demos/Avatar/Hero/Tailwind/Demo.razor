@@ -1,0 +1,15 @@
+<div class="flex items-center gap-4">
+    <AvatarRoot class="@RootClass">
+        <AvatarImage Src="https://images.unsplash.com/photo-1543610892-0b1f7e6d8ac1?w=128&h=128&dpr=2&q=80"
+                     width="48"
+                     height="48"
+                     class="size-full object-cover transition-opacity duration-200 ease-out data-starting-style:opacity-0" />
+        @* The initials wait 600 ms, so a picture that loads quickly never flashes them first. *@
+        <AvatarFallback Delay="600" class="flex size-full items-center justify-center">LT</AvatarFallback>
+    </AvatarRoot>
+    <AvatarRoot class="@RootClass">LT</AvatarRoot>
+</div>
+
+@code {
+    private const string RootClass = "inline-flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-ink-200 align-middle text-sm leading-none font-medium text-iodine-700 select-none dark:bg-ink-800 dark:text-iodine-200";
+}

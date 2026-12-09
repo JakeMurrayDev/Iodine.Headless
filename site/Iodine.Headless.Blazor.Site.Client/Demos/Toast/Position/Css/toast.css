@@ -1,0 +1,59 @@
+/* The stack turned upside down: the viewport at the top centre, toasts peeking below the frontmost one and arriving from
+   above. Each rule joins the shared class, so it wins over the bottom-right stack whatever the stylesheets' order. */
+
+.Toast-Viewport.Toast-TopViewport {
+  top: 1rem;
+  right: 0;
+  bottom: auto;
+  left: 0;
+  width: calc(100vw - 2rem);
+  max-width: 22.5rem;
+  margin: 0 auto;
+}
+
+.Toast-Root.Toast-TopRoot {
+  --offset-y: calc(var(--toast-offset-y) + (var(--toast-index) * var(--gap)) + var(--toast-swipe-movement-y));
+  top: 0;
+  right: 0;
+  bottom: auto;
+  left: 0;
+  margin: 0 auto;
+  transform-origin: top center;
+  transform: translateX(var(--toast-swipe-movement-x))
+    translateY(
+      calc(var(--toast-swipe-movement-y) + (var(--toast-index) * var(--peek)) + (var(--shrink) * var(--height)))
+    )
+    scale(var(--scale));
+
+  &[data-expanded] {
+    transform: translateX(var(--toast-swipe-movement-x)) translateY(var(--offset-y));
+  }
+
+  &[data-starting-style],
+  &[data-ending-style] {
+    transform: translateY(-150%);
+  }
+
+  &[data-ending-style] {
+    &[data-swipe-direction='up'] {
+      transform: translateY(calc(var(--toast-swipe-movement-y) - 150%));
+    }
+
+    &[data-swipe-direction='down'] {
+      transform: translateY(calc(var(--toast-swipe-movement-y) + 150%));
+    }
+
+    &[data-swipe-direction='left'] {
+      transform: translateX(calc(var(--toast-swipe-movement-x) - 150%)) translateY(var(--offset-y));
+    }
+
+    &[data-swipe-direction='right'] {
+      transform: translateX(calc(var(--toast-swipe-movement-x) + 150%)) translateY(var(--offset-y));
+    }
+  }
+
+  &::after {
+    top: auto;
+    bottom: 100%;
+  }
+}

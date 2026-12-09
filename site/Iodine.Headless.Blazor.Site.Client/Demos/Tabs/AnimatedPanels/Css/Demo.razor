@@ -1,0 +1,19 @@
+<TabsRoot DefaultValue="@("overview")" class="Tabs-Root">
+    <TabsList class="Tabs-List">
+        <TabsTab Value="@("overview")" class="Tabs-Tab">Overview</TabsTab>
+        <TabsTab Value="@("projects")" class="Tabs-Tab">Projects</TabsTab>
+        <TabsTab Value="@("account")" class="Tabs-Tab">Account</TabsTab>
+        <TabsIndicator class="Tabs-Indicator" />
+    </TabsList>
+    <div class="Tabs-PanelViewport">
+        <TabsPanel Value="@("overview")" class="Tabs-Panel Tabs-AnimatedPanel">
+            <p class="Tabs-Paragraph">Workspace stats and activity.</p>
+        </TabsPanel>
+        <TabsPanel Value="@("projects")" class="Tabs-Panel Tabs-AnimatedPanel">
+            <p class="Tabs-Paragraph">Milestones and deadlines.</p>
+        </TabsPanel>
+        <TabsPanel Value="@("account")" class="Tabs-Panel Tabs-AnimatedPanel">
+            <p class="Tabs-Paragraph">Profile and preferences.</p>
+        </TabsPanel>
+    </div>
+</TabsRoot>

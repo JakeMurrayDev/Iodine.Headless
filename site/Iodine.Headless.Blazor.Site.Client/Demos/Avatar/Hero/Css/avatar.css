@@ -1,0 +1,51 @@
+/* A soft violet-grey disc that shows the picture once it has loaded, and the initials until then or without one. */
+
+.Avatar-Row {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.Avatar-Root {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 999px;
+  background-color: #e9e4ef;
+  vertical-align: middle;
+  font-size: 0.875rem;
+  line-height: 1;
+  font-weight: 500;
+  color: #4d4363;
+  -webkit-user-select: none;
+  user-select: none;
+
+  [data-theme='dark'] & {
+    background-color: #2a2333;
+    color: #d6cfe1;
+  }
+}
+
+/* The picture fades in over the initials once it has loaded. */
+.Avatar-Image {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: opacity 200ms ease-out;
+
+  &[data-starting-style] {
+    opacity: 0;
+  }
+}
+
+.Avatar-Fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}

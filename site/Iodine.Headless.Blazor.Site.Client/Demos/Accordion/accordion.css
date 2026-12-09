@@ -1,0 +1,116 @@
+/* A squircle card of questions, each trigger a quiet row whose plus turns into a cross as its answer slides open. */
+
+.Accordion-Root {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 22rem;
+  overflow: hidden;
+  border: 1px solid #d3cbdd;
+  border-radius: 0.75rem;
+  corner-shape: squircle;
+  background-color: #fff;
+  color: #1c1623;
+  box-shadow: 0 1px 2px rgb(24 20 29 / 6%);
+
+  [data-theme='dark'] & {
+    border-color: #3d3349;
+    background-color: #201a29;
+    color: #e6e3ea;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 30%);
+  }
+}
+
+.Accordion-Item {
+  & + & {
+    border-top: 1px solid #e9e4ef;
+
+    [data-theme='dark'] & {
+      border-top-color: #2a2333;
+    }
+  }
+}
+
+.Accordion-Header {
+  margin: 0;
+}
+
+.Accordion-Trigger {
+  box-sizing: border-box;
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background-color: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+  text-align: left;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: background-color 150ms ease-out;
+
+  @media (hover: hover) {
+    &:hover:not([data-disabled]) {
+      background-color: #faf9fb;
+
+      [data-theme='dark'] & {
+        background-color: #2a2333;
+      }
+    }
+  }
+
+  &:focus-visible {
+    position: relative;
+    z-index: 1;
+    outline: 2px solid #7d6f98;
+    outline-offset: -2px;
+  }
+}
+
+.Accordion-Icon {
+  flex-shrink: 0;
+  color: #6b6377;
+  transition: transform 200ms cubic-bezier(0.3, 1.15, 0.5, 1);
+
+  [data-theme='dark'] & {
+    color: #a39cae;
+  }
+
+  [data-panel-open] > & {
+    transform: rotate(45deg);
+  }
+}
+
+/* The panel's height follows --accordion-panel-height, and starts and ends at zero, so it slides open and shut. */
+.Accordion-Panel {
+  box-sizing: border-box;
+  height: var(--accordion-panel-height);
+  overflow: hidden;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: #6b6377;
+  transition: height 200ms ease-out;
+
+  [data-theme='dark'] & {
+    color: #a39cae;
+  }
+
+  &[data-starting-style],
+  &[data-ending-style] {
+    height: 0;
+  }
+}
+
+.Accordion-Content {
+  padding: 0 1rem 0.875rem;
+}

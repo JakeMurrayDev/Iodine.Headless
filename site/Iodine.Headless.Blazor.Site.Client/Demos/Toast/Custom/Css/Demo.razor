@@ -1,0 +1,42 @@
+@* The provider's TData is the type of the custom data the toasts carry; the toasts read it as toast.Data. *@
+<ToastProvider TData="CustomToastData" Manager="@toasts">
+    <button type="button" class="Toast-Button" @onclick="CreateToast">Create custom toast</button>
+    <ToastPortal>
+        <ToastViewport class="Toast-Viewport">
+            <ToastsContent Context="list">
+                @foreach (ToastObject<CustomToastData> toast in list)
+                {
+                    <ToastRoot @key="toast.Id" Toast="toast" class="Toast-Root">
+                        <ToastContent class="Toast-Content">
+                            <div class="Toast-Text">
+                                <ToastTitle class="Toast-Title">@toast.Title</ToastTitle>
+                                @if (toast.Data is { } data)
+                                {
+                                    <ToastDescription class="Toast-Description">Data.UserId is @data.UserId</ToastDescription>
+                                }
+                                else
+                                {
+                                    <ToastDescription class="Toast-Description" />
+                                }
+                            </div>
+                            <ToastClose class="Toast-Close">Dismiss</ToastClose>
+                        </ToastContent>
+                    </ToastRoot>
+                }
+            </ToastsContent>
+        </ToastViewport>
+    </ToastPortal>
+</ToastProvider>
+
+@code {
+    private readonly ToastManager<CustomToastData> toasts = new();
+
+    private void CreateToast() => toasts.Add(new ToastObject<CustomToastData>
+    {
+        Title = "Toast with custom data",
+        Data = new CustomToastData("123"),
+    });
+
+    // Public, as the generated code of the generic parts refers to it.
+    public sealed record CustomToastData(string UserId);
+}

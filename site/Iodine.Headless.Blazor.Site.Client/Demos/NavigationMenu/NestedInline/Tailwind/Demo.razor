@@ -1,0 +1,201 @@
+<NavigationMenuRoot TValue="string" class="min-w-max text-ink-900 dark:text-ink-100">
+    <NavigationMenuList class="@ListClass">
+        <NavigationMenuItem>
+            <NavigationMenuTrigger class="@TriggerClass">
+                Product
+                <NavigationMenuIcon class="@IconClass">
+                    <svg class="block" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                        <path d="M12 6H4l4 4.5z" />
+                    </svg>
+                </NavigationMenuIcon>
+            </NavigationMenuTrigger>
+            <NavigationMenuContent class="@ProductContentClass">
+                @* An inline nested root: a list and a viewport, no portal, so its content switches inside this panel. *@
+                <NavigationMenuRoot TValue="string" DefaultValue="@("developers")" Orientation="Orientation.Vertical" class="overflow-hidden overflow-clip">
+                    <div class="grid grid-cols-1 overflow-hidden overflow-clip min-[700px]:grid-cols-[13rem_minmax(0,1fr)]">
+                        <NavigationMenuList class="@SubmenuListClass">
+                            @foreach (AudienceMenu menu in AudienceMenus)
+                            {
+                                <NavigationMenuItem Value="@menu.Value" @key="menu.Value">
+                                    <NavigationMenuTrigger class="@SubmenuTriggerClass">
+                                        <span class="text-sm leading-4 font-medium">@menu.Label</span>
+                                        <span class="text-sm leading-5 text-ink-500 dark:text-ink-400">@menu.Hint</span>
+                                    </NavigationMenuTrigger>
+                                    <NavigationMenuContent class="@SubmenuContentClass">
+                                        <div>
+                                            <h4 class="m-0 text-base leading-5 font-medium">@menu.Title</h4>
+                                            <p class="m-0 mt-1 text-sm leading-5 text-ink-500 dark:text-ink-400">@menu.Description</p>
+                                        </div>
+                                        <ul class="-mx-3 my-0 flex list-none flex-col p-0">
+                                            @foreach (LinkInfo link in menu.Links)
+                                            {
+                                                <li @key="link.Href">
+                                                    <NavigationMenuLink class="@LinkCardClass" href="@link.Href">
+                                                        <h5 class="m-0 mb-1 block text-sm leading-4 font-medium">@link.Title</h5>
+                                                        <p class="m-0 block text-sm leading-5 text-ink-500 dark:text-ink-400">@link.Description</p>
+                                                    </NavigationMenuLink>
+                                                </li>
+                                            }
+                                        </ul>
+                                    </NavigationMenuContent>
+                                </NavigationMenuItem>
+                            }
+                        </NavigationMenuList>
+
+                        <NavigationMenuViewport class="relative min-h-[16.5rem] overflow-hidden border-t border-iodine-700/14 min-[700px]:border-t-0 dark:border-iodine-400/16" />
+                    </div>
+                </NavigationMenuRoot>
+            </NavigationMenuContent>
+        </NavigationMenuItem>
+
+        <NavigationMenuItem>
+            <NavigationMenuTrigger class="@TriggerClass">
+                Learn
+                <NavigationMenuIcon class="@IconClass">
+                    <svg class="block" width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                        <path d="M12 6H4l4 4.5z" />
+                    </svg>
+                </NavigationMenuIcon>
+            </NavigationMenuTrigger>
+            <NavigationMenuContent class="@GuidesContentClass">
+                <div class="flex flex-col gap-4 p-4">
+                    <div>
+                        <h4 class="m-0 text-base leading-5 font-medium">Where teams usually start</h4>
+                        <p class="m-0 mt-1 text-sm leading-5 text-ink-500 dark:text-ink-400">
+                            These are the pages people reach for first when they are turning a prototype into shared UI.
+                        </p>
+                    </div>
+                    <ul class="-mx-3 my-0 flex list-none flex-col p-0">
+                        @foreach (LinkInfo link in GuideLinks)
+                        {
+                            <li @key="link.Href">
+                                <NavigationMenuLink class="@LinkCardClass" href="@link.Href">
+                                    <h5 class="m-0 mb-1 block text-sm leading-4 font-medium">@link.Title</h5>
+                                    <p class="m-0 block text-sm leading-5 text-ink-500 dark:text-ink-400">@link.Description</p>
+                                </NavigationMenuLink>
+                            </li>
+                        }
+                    </ul>
+                </div>
+            </NavigationMenuContent>
+        </NavigationMenuItem>
+
+        <NavigationMenuItem>
+            <NavigationMenuLink class="@LinkTriggerClass" href="handbook/styling">
+                Styling
+            </NavigationMenuLink>
+        </NavigationMenuItem>
+
+        <NavigationMenuItem>
+            <NavigationMenuLink class="@LinkTriggerClass" href="https://github.com/JakeMurrayDev/Iodine.Headless.Blazor">
+                GitHub
+            </NavigationMenuLink>
+        </NavigationMenuItem>
+    </NavigationMenuList>
+
+    <NavigationMenuPortal>
+        <NavigationMenuPositioner class="@PositionerClass" SideOffset="10" CollisionPadding="@CollisionPadding" CollisionAvoidance="@KeepSide">
+            <NavigationMenuPopup class="@PopupClass">
+                <NavigationMenuArrow class="@ArrowClass" />
+                <NavigationMenuViewport class="relative h-full w-full overflow-hidden rounded-[calc(1rem-1px)] [corner-shape:squircle]" />
+            </NavigationMenuPopup>
+        </NavigationMenuPositioner>
+    </NavigationMenuPortal>
+</NavigationMenuRoot>
+
+@code {
+    // Fields, not expressions in the markup: a new object on every render would be a changed parameter.
+    private static readonly CollisionPaddingValue CollisionPadding = new PaddingSides(Top: 5, Right: 20, Bottom: 5, Left: 20);
+    private static readonly CollisionAvoidance KeepSide = new(Side: CollisionAvoidanceMode.None);
+
+    private const string ListClass = "relative m-0 flex list-none gap-0.5 rounded-[0.8125rem] [corner-shape:squircle] border border-ink-200 bg-white p-1 dark:border-ink-700 dark:bg-ink-850";
+
+    // The plain links in the bar share the triggers' look; a trigger's caret stands in for some of its right padding.
+    private const string LinkTriggerClass = "flex h-8 items-center justify-center gap-1 rounded-lg [corner-shape:squircle] border-0 bg-transparent px-3 text-sm leading-5 font-medium text-inherit no-underline outline-none select-none cursor-pointer transition-colors duration-150 ease-out max-[500px]:px-2 hover:bg-ink-100 data-pressed:bg-iodine-100 focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-1 focus-visible:outline-iodine-500 dark:hover:bg-ink-800 dark:data-pressed:bg-iodine-400/16";
+
+    private const string TriggerClass = LinkTriggerClass + " pr-2";
+
+    private const string IconClass = "flex items-center justify-center text-ink-500 transition-transform duration-200 ease-out data-popup-open:rotate-180 dark:text-ink-400";
+
+    // Slides in from the side of the newly active trigger while the outgoing content slides away.
+    private const string ContentMotion = "h-full w-[calc(100vw-40px)] p-0 [transition:opacity_calc(var(--duration)*0.6)_ease-out,translate_var(--duration)_var(--easing)] data-starting-style:opacity-0 data-ending-style:opacity-0 data-starting-style:data-[activation-direction=left]:-translate-x-8 data-starting-style:data-[activation-direction=right]:translate-x-8 data-ending-style:data-[activation-direction=left]:translate-x-8 data-ending-style:data-[activation-direction=right]:-translate-x-8";
+
+    private const string ProductContentClass = ContentMotion + " min-[700px]:w-[min(675px,calc(100vw-40px))]";
+
+    private const string GuidesContentClass = ContentMotion + " min-[700px]:w-[min(500px,calc(100vw-40px))]";
+
+    // The audiences above the content on a narrow screen, in a column beside it from 700px.
+    private const string SubmenuListClass = "m-0 flex list-none flex-col gap-0.5 p-1.5 min-[700px]:h-(--popup-height) min-[700px]:overflow-y-clip min-[700px]:border-r min-[700px]:border-r-iodine-700/14 min-[700px]:transition-[height] min-[700px]:duration-(--duration) min-[700px]:ease-(--easing) dark:min-[700px]:border-r-iodine-400/16";
+
+    private const string SubmenuTriggerClass = "flex w-full min-w-40 cursor-pointer flex-col items-start gap-1 rounded-[0.625rem] [corner-shape:squircle] border-0 bg-transparent px-2.5 py-2 text-left text-inherit outline-none transition-colors duration-150 ease-out hover:bg-ink-100 data-pressed:bg-iodine-100 focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-1 focus-visible:outline-iodine-500 dark:hover:bg-iodine-400/10 dark:data-pressed:bg-iodine-400/16";
+
+    // Slides in from above or below, the side of the newly active audience, while the outgoing content slides away.
+    private const string SubmenuContentClass = "flex h-full flex-col gap-4 p-4 [transition:opacity_calc(var(--duration)*0.6)_ease-out,translate_var(--duration)_var(--easing)] data-starting-style:opacity-0 data-ending-style:opacity-0 data-starting-style:data-[activation-direction=up]:-translate-y-6 data-starting-style:data-[activation-direction=down]:translate-y-6 data-ending-style:data-[activation-direction=up]:translate-y-6 data-ending-style:data-[activation-direction=down]:-translate-y-6";
+
+    private const string LinkCardClass = "relative block h-full w-full cursor-pointer rounded-[0.625rem] [corner-shape:squircle] border-0 bg-transparent px-3 py-2.5 text-left text-inherit no-underline outline-none transition-colors duration-150 ease-out hover:bg-iodine-100 focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-1 focus-visible:outline-iodine-500 dark:hover:bg-iodine-400/12";
+
+    // Glides between triggers; its ::before bridges the side offset for the pointer.
+    private const string PositionerClass = "[--duration:250ms] [--easing:var(--ease-out-expo)] h-(--positioner-height) w-(--positioner-width) max-w-(--available-width) transition-[top,left,right,bottom] duration-(--duration) ease-(--easing) before:absolute before:content-[''] data-instant:transition-none data-[side=bottom]:before:top-[-10px] data-[side=bottom]:before:right-0 data-[side=bottom]:before:left-0 data-[side=bottom]:before:h-2.5 data-[side=left]:before:top-0 data-[side=left]:before:right-[-10px] data-[side=left]:before:bottom-0 data-[side=left]:before:w-2.5 data-[side=right]:before:top-0 data-[side=right]:before:bottom-0 data-[side=right]:before:left-[-10px] data-[side=right]:before:w-2.5 data-[side=top]:before:right-0 data-[side=top]:before:bottom-[-10px] data-[side=top]:before:left-0 data-[side=top]:before:h-2.5";
+
+    // Grows out of the trigger, resizes to each content, and leaves faster than it came.
+    private const string PopupClass = "relative h-(--popup-height) w-(--popup-width) origin-(--transform-origin) rounded-2xl [corner-shape:squircle] border border-iodine-700/22 bg-white/88 bg-[radial-gradient(120%_80%_at_0%_0%,rgb(125_111_152/0.07),transparent_60%)] text-ink-900 outline-none backdrop-blur-md backdrop-saturate-150 shadow-[0_16px_36px_-14px_rgb(24_20_29/0.35),inset_0_1px_0_rgb(255_255_255/0.7)] [transition:opacity_150ms_ease-out,scale_200ms_var(--ease-spring),width_var(--duration)_var(--easing),height_var(--duration)_var(--easing)] data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:[transition:opacity_120ms_ease-in,scale_120ms_ease-in] dark:border-iodine-400/22 dark:bg-ink-850/88 dark:text-ink-100 dark:shadow-[0_16px_40px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.06)]";
+
+    private const string ArrowClass = "relative block h-[7px] w-3.5 overflow-clip transition-[left,right] duration-(--duration) ease-(--easing) data-[side=bottom]:top-[-7px] data-[side=left]:right-[-10.5px] data-[side=left]:rotate-90 data-[side=right]:left-[-10.5px] data-[side=right]:-rotate-90 data-[side=top]:bottom-[-7px] data-[side=top]:rotate-180 before:absolute before:bottom-0 before:left-1/2 before:size-[calc(7px*sqrt(2))] before:rounded-[2px] before:border before:border-iodine-700/22 before:bg-[#f9f8fb] before:[transform:translate(-50%,50%)_rotate(45deg)] dark:before:border-iodine-400/22 dark:before:bg-[#241e2c]";
+
+    private static readonly AudienceMenu[] AudienceMenus =
+    [
+        new(
+            "developers",
+            "Developers",
+            "Go from idea to UI faster.",
+            "Build product UI without giving up control",
+            "Start with accessible parts and shape them to your app instead of working around a preset design system.",
+            [
+                new("overview/quick-start", "Quick start", "Install the package and get your first interactive part on screen fast."),
+                new("overview/coming-from-base-ui", "Coming from Base UI", "See how Base UI’s React names and props map onto Razor."),
+            ]),
+        new(
+            "systems",
+            "Design Systems",
+            "Keep patterns aligned across teams.",
+            "Turn shared standards into working components",
+            "Connect tokens, states, and accessibility rules once, then give every product team the same solid starting point.",
+            [
+                new("handbook/styling", "Styling", "Map tokens and component states to your own CSS or utility setup."),
+                new("components/tooltip", "Tooltip", "Set one clear pattern for lightweight help, hints, and field guidance."),
+                new("components/popover", "Popover", "Handle richer anchored panels like menus, inspectors, and onboarding."),
+            ]),
+        new(
+            "managers",
+            "Engineering Leads",
+            "Roll out shared UI without drag.",
+            "Give squads clear defaults and room to move",
+            "Use the docs to align on quality bars and extension points while still leaving teams space to customize.",
+            [
+                new("components/field", "Field", "Give every input a label, a description and its validation messages."),
+                new("components/form", "Form", "Standardize validation and submission patterns teams reach for constantly."),
+            ]),
+        new(
+            "startups",
+            "Startups",
+            "Ship polished basics while things change.",
+            "Get sturdy UI foundations in place early",
+            "Cover the hard interaction details now so your team can spend more time on the product ideas that set you apart.",
+            [
+                new("overview/quick-start", "Quick start", "Get the package installed and your first component working in minutes."),
+                new("components/menu", "Menu", "Add action menus with keyboard support and focus handling already done."),
+                new("components/dialog", "Dialog", "Launch settings or upgrade flows without rebuilding focus management."),
+            ]),
+    ];
+
+    private static readonly LinkInfo[] GuideLinks =
+    [
+        new("overview/quick-start", "Quick start", "Install the package and assemble your first component."),
+        new("overview/coming-from-base-ui", "Coming from Base UI", "Learn how the React names, props and slots translate to Razor."),
+        new("handbook/styling", "Styling handbook", "Apply tokens and state styles without fighting the underlying markup."),
+    ];
+
+    private sealed record LinkInfo(string Href, string Title, string Description);
+
+    private sealed record AudienceMenu(string Value, string Label, string Hint, string Title, string Description, LinkInfo[] Links);
+}

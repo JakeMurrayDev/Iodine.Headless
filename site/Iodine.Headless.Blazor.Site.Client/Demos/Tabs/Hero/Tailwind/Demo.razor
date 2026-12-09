@@ -1,0 +1,33 @@
+<TabsRoot DefaultValue="@("overview")" class="w-full max-w-xs">
+    <TabsList class="@ListClass">
+        <TabsTab Value="@("overview")" class="@TabClass">Overview</TabsTab>
+        <TabsTab Value="@("projects")" class="@TabClass">Projects</TabsTab>
+        <TabsTab Value="@("account")" class="@TabClass">Account</TabsTab>
+        <TabsIndicator class="@IndicatorClass" />
+    </TabsList>
+    <div class="@ViewportClass">
+        <TabsPanel Value="@("overview")" class="@PanelClass">
+            <p>Workspace stats and activity.</p>
+        </TabsPanel>
+        <TabsPanel Value="@("projects")" class="@PanelClass">
+            <p>Milestones and deadlines.</p>
+        </TabsPanel>
+        <TabsPanel Value="@("account")" class="@PanelClass">
+            <p>Profile and preferences.</p>
+        </TabsPanel>
+    </div>
+</TabsRoot>
+
+@code {
+    // isolate keeps the indicator, at z-index -1, above the list's own fill.
+    private const string ListClass = "relative isolate flex rounded-[0.8125rem] [corner-shape:squircle] border border-ink-200 bg-ink-100 p-1 dark:border-ink-700 dark:bg-ink-850";
+
+    private const string TabClass = "flex h-8 flex-1 items-center justify-center rounded-lg [corner-shape:squircle] px-3 text-sm leading-5 font-medium whitespace-nowrap text-ink-500 outline-none select-none cursor-pointer transition-colors duration-150 ease-out hover:text-ink-900 data-active:text-ink-900 focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-1 focus-visible:outline-iodine-500 dark:text-ink-400 dark:hover:text-ink-100 dark:data-active:text-ink-100";
+
+    // Takes the active tab's box from the variables, so it lines up with the tab exactly.
+    private const string IndicatorClass = "absolute top-0 left-0 -z-1 h-(--active-tab-height) w-(--active-tab-width) translate-x-(--active-tab-left) translate-y-(--active-tab-top) rounded-lg [corner-shape:squircle] bg-white shadow-[0_1px_2px_rgb(24_20_29/0.18),0_2px_8px_-2px_rgb(24_20_29/0.18)] transition-[translate,width] duration-250 ease-spring dark:bg-ink-700 dark:shadow-[0_1px_2px_rgb(0_0_0/0.4),inset_0_1px_0_rgb(255_255_255/0.06)]";
+
+    private const string ViewportClass = "relative mt-2 grid min-h-32 w-full grid-cols-1 overflow-hidden rounded-xl [corner-shape:squircle] border border-ink-200 bg-white dark:border-ink-700 dark:bg-ink-850";
+
+    private const string PanelClass = "col-start-1 row-start-1 flex w-full items-center justify-center rounded-[calc(0.75rem-1px)] [corner-shape:squircle] p-4 text-center text-sm leading-5 text-ink-500 outline-none focus-visible:z-1 focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-iodine-500 dark:text-ink-400 [[hidden]]:hidden";
+}

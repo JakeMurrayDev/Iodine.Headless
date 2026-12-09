@@ -1,0 +1,42 @@
+<ToastProvider TData="NoPayload" Manager="@toasts">
+    <button type="button" class="Toast-Button" @onclick="SaveDraft">Save draft</button>
+    <ToastPortal>
+        <ToastViewport class="Toast-Viewport">
+            <ToastsContent Context="list">
+                @foreach (ToastObject<NoPayload> toast in list)
+                {
+                    <ToastRoot @key="toast.Id" Toast="toast" class="@RootClass(toast)">
+                        <ToastContent class="Toast-Content">
+                            <div class="Toast-Text">
+                                <ToastTitle class="Toast-Title" />
+                                <ToastDescription class="Toast-Description" />
+                            </div>
+                            <ToastClose class="Toast-Close">Dismiss</ToastClose>
+                        </ToastContent>
+                    </ToastRoot>
+                }
+            </ToastsContent>
+        </ToastViewport>
+    </ToastPortal>
+</ToastProvider>
+
+@code {
+    private readonly ToastManager toasts = new();
+
+    // The same id each time: while the toast is shown, adding it again updates it in place and increments its UpdateKey.
+    private void SaveDraft() => toasts.Add(new ToastObject
+    {
+        Id = "save-status",
+        Title = "Draft saved",
+        Description = "Click again while it is visible to replay the pulse.",
+    });
+
+    // A new toast starts with UpdateKey 0, so the first add does not pulse. Alternating the animation's name restarts it
+    // on every update while the same element stays mounted.
+    private static string RootClass(ToastObject<NoPayload> toast) => toast.UpdateKey switch
+    {
+        0 => "Toast-Root",
+        int key when key % 2 == 0 => "Toast-Root Toast-PulseEven",
+        _ => "Toast-Root Toast-PulseOdd",
+    };
+}

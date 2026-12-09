@@ -1,0 +1,83 @@
+/* A quiet outlined button that counts its clicks; its edge tints violet while the count is odd. */
+
+.RenderFunction-Counter {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  height: 2.25rem;
+  padding: 0 0.875rem;
+  margin: 0;
+  border: 1px solid #d3cbdd;
+  border-radius: 0.625rem;
+  corner-shape: squircle;
+  background-color: #fff;
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+  white-space: nowrap;
+  color: #1c1623;
+  box-shadow: 0 1px 2px rgb(24 20 29 / 18%);
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  transition:
+    background-color 150ms ease-out,
+    border-color 200ms ease-out,
+    transform 150ms ease-out;
+
+  [data-theme='dark'] & {
+    border-color: #3d3349;
+    background-color: #201a29;
+    color: #e6e3ea;
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      background-color: #f5f3f8;
+
+      [data-theme='dark'] & {
+        background-color: #2a2333;
+      }
+    }
+  }
+
+  &:active {
+    transform: scale(0.98);
+  }
+
+  &:focus-visible {
+    outline: 2px solid #7d6f98;
+    outline-offset: 2px;
+  }
+
+  /* The counter's state, projected as a data attribute. */
+  &[data-odd] {
+    border-color: #b9afca;
+
+    [data-theme='dark'] & {
+      border-color: #63577d;
+    }
+  }
+}
+
+.RenderFunction-Count {
+  display: inline-block;
+  min-width: 2ch;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Divided from the count by a hairline in the button's own colour. */
+.RenderFunction-Suffix {
+  margin-inline-start: 0.5rem;
+  padding-inline-start: 0.5rem;
+  border-inline-start: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1rem;
+  letter-spacing: 0.025em;
+  text-transform: uppercase;
+}

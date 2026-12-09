@@ -1,0 +1,148 @@
+/* A favourite toggle beside a lock button: the toggle tints violet while pressed, the button is a quiet outline. */
+
+.MergingAttributes-Container {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.MergingAttributes-Row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.MergingAttributes-Label {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  color: #1c1623;
+  -webkit-user-select: none;
+  user-select: none;
+
+  [data-theme='dark'] & {
+    color: #e6e3ea;
+  }
+}
+
+.MergingAttributes-Toggle {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* 1px border and no padding leave a 2.125rem square: the 1rem heart sits in its centre. */
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  margin: 0;
+  border: 1px solid #d3cbdd;
+  border-radius: 0.625rem;
+  corner-shape: squircle;
+  background-color: #fff;
+  color: #6b6377;
+  box-shadow: 0 1px 2px rgb(24 20 29 / 18%);
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  transition:
+    color 200ms ease-out,
+    background-color 200ms ease-out,
+    border-color 200ms ease-out,
+    transform 150ms ease-out;
+
+  [data-theme='dark'] & {
+    border-color: #3d3349;
+    background-color: #201a29;
+    color: #a39cae;
+  }
+
+  @media (hover: hover) {
+    &:hover:not([data-pressed]) {
+      background-color: #f5f3f8;
+      color: #3d3349;
+
+      [data-theme='dark'] & {
+        background-color: #2a2333;
+        color: #e6e3ea;
+      }
+    }
+  }
+
+  &:active {
+    transform: scale(0.96);
+  }
+
+  &[data-pressed] {
+    border-color: #b9afca;
+    background-color: #ebe7f1;
+    color: #63577d;
+
+    [data-theme='dark'] & {
+      border-color: #63577d;
+      background-color: #3a3249;
+      color: #d6cfe1;
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid #7d6f98;
+    outline-offset: 2px;
+  }
+}
+
+.MergingAttributes-Icon {
+  display: block;
+  flex-shrink: 0;
+}
+
+.MergingAttributes-Button {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.25rem;
+  padding: 0 0.875rem;
+  margin: 0;
+  border: 1px solid #d3cbdd;
+  border-radius: 0.625rem;
+  corner-shape: squircle;
+  background-color: #fff;
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  color: #1c1623;
+  box-shadow: 0 1px 2px rgb(24 20 29 / 18%);
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  transition:
+    background-color 150ms ease-out,
+    transform 150ms ease-out;
+
+  [data-theme='dark'] & {
+    border-color: #3d3349;
+    background-color: #201a29;
+    color: #e6e3ea;
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      background-color: #f5f3f8;
+
+      [data-theme='dark'] & {
+        background-color: #2a2333;
+      }
+    }
+  }
+
+  &:active {
+    transform: scale(0.98);
+  }
+
+  &:focus-visible {
+    outline: 2px solid #7d6f98;
+    outline-offset: 2px;
+  }
+}

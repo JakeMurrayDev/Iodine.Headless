@@ -1,0 +1,287 @@
+@using System.Globalization
+
+<div class="Forms-Demo">
+    @* OnFormSubmit runs only when every field is valid; the values arrive by field name. *@
+    <Form class="Forms-Form" aria-label="Launch new cloud server" OnFormSubmit="Submit">
+        <FieldRoot Name="serverName" class="Forms-Field">
+            <FieldLabel class="Forms-Label">Server name</FieldLabel>
+            <FieldControl DefaultValue=""
+                          placeholder="e.g. api-server-01"
+                          required
+                          minlength="3"
+                          pattern=".*[A-Za-z].*"
+                          class="Forms-Input" />
+            <FieldDescription class="Forms-Description">Must be 3 or more characters long</FieldDescription>
+            <FieldError class="Forms-Error" />
+        </FieldRoot>
+
+        <FieldRoot Name="region" class="Forms-Field">
+            <ComboboxRoot TValue="string" Items="@s_regions" Required="true">
+                <FieldLabel class="Forms-Label">Region</FieldLabel>
+                <ComboboxInputGroup class="Forms-InputGroup">
+                    <ComboboxInput placeholder="e.g. eu-central-1" class="Forms-GroupInput" />
+                    <div class="Forms-ActionButtons">
+                        <ComboboxClear class="Forms-IconButton Forms-Clear" aria-label="Clear selection">
+                            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="square" stroke-linejoin="round" style="display: block" aria-hidden="true"><path d="m4.5 4.5 7 7m-7 0 7-7" /></svg>
+                        </ComboboxClear>
+                        <ComboboxTrigger class="Forms-IconButton" aria-label="Open popup">
+                            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block" aria-hidden="true"><path d="M12 6H4l4 4.5z" /></svg>
+                        </ComboboxTrigger>
+                    </div>
+                </ComboboxInputGroup>
+                <ComboboxPortal>
+                    <ComboboxPositioner class="Forms-Positioner" SideOffset="4">
+                        <ComboboxPopup class="Forms-Popup">
+                            <ComboboxEmpty>
+                                <div class="Forms-Empty">No matches</div>
+                            </ComboboxEmpty>
+                            <ComboboxList class="Forms-List">
+                                <ItemContent Context="region">
+                                    <ComboboxItem @key="region.Value" Value="@region.Value" class="Forms-Item">
+                                        <ComboboxItemIndicator class="Forms-ItemIndicator">
+                                            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" style="display: block" aria-hidden="true"><path d="m2.5 8.5 4 4 7-9" /></svg>
+                                        </ComboboxItemIndicator>
+                                        <span class="Forms-ItemText">@region.Value</span>
+                                    </ComboboxItem>
+                                </ItemContent>
+                            </ComboboxList>
+                        </ComboboxPopup>
+                    </ComboboxPositioner>
+                </ComboboxPortal>
+            </ComboboxRoot>
+            <FieldError class="Forms-Error" />
+        </FieldRoot>
+
+        @* The items are records: ItemToStringValue gives the text the input takes when one is chosen. *@
+        <FieldRoot Name="containerImage" class="Forms-Field">
+            <AutocompleteRoot TValue="Image"
+                              Items="@s_images"
+                              Mode="AutocompleteMode.Both"
+                              ItemToStringValue="@(static image => image.Url)"
+                              Required="true">
+                <FieldLabel class="Forms-Label">Container image</FieldLabel>
+                <AutocompleteInput placeholder="e.g. docker.io/library/node:latest" class="Forms-Input" />
+                <FieldDescription class="Forms-Description">Enter a registry URL with optional tags</FieldDescription>
+                <AutocompletePortal>
+                    <AutocompletePositioner class="Forms-Positioner" SideOffset="4">
+                        <AutocompletePopup class="Forms-Popup">
+                            <AutocompleteList TValue="Image" class="Forms-List">
+                                <ItemContent Context="image">
+                                    <AutocompleteItem TValue="Image" @key="image.Value.Url" Value="@image.Value" class="Forms-Item Forms-ImageItem">
+                                        <span>@image.Value.Name</span>
+                                        <span class="Forms-ImageUrl">@image.Value.Url</span>
+                                    </AutocompleteItem>
+                                </ItemContent>
+                            </AutocompleteList>
+                        </AutocompletePopup>
+                    </AutocompletePositioner>
+                </AutocompletePortal>
+            </AutocompleteRoot>
+            <FieldError class="Forms-Error" />
+        </FieldRoot>
+
+        <FieldRoot Name="serverType" class="Forms-Field">
+            <SelectRoot TValue="string" Items="@s_serverTypes" Required="true">
+                <SelectLabel class="Forms-Label">Server type</SelectLabel>
+                <SelectTrigger class="Forms-SelectTrigger">
+                    <SelectValue class="Forms-SelectValue">
+                        <Placeholder>Select server type</Placeholder>
+                    </SelectValue>
+                    <SelectIcon class="Forms-SelectIcon">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block" aria-hidden="true"><path d="M11 10H5l3 3.5zm0-4H5l3-3.5z" /></svg>
+                    </SelectIcon>
+                </SelectTrigger>
+                <SelectPortal>
+                    <SelectPositioner class="Forms-Positioner" AlignItemWithTrigger="false" SideOffset="4">
+                        <SelectPopup class="Forms-Popup Forms-SelectPopup">
+                            <SelectList class="Forms-List">
+                                @foreach (LabeledValue<string> serverType in s_serverTypes)
+                                {
+                                    <SelectItem @key="serverType.Value" Value="@serverType.Value" class="Forms-Item">
+                                        <SelectItemIndicator class="Forms-ItemIndicator">
+                                            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" style="display: block" aria-hidden="true"><path d="m2.5 8.5 4 4 7-9" /></svg>
+                                        </SelectItemIndicator>
+                                        <SelectItemText class="Forms-ItemText">@serverType.Label</SelectItemText>
+                                    </SelectItem>
+                                }
+                            </SelectList>
+                        </SelectPopup>
+                    </SelectPositioner>
+                </SelectPortal>
+            </SelectRoot>
+            <FieldError class="Forms-Error" />
+        </FieldRoot>
+
+        <FieldRoot Name="numOfInstances" class="Forms-Field">
+            <NumberFieldRoot Min="1" Max="64" Required="true" class="Forms-Field">
+                <FieldLabel class="Forms-Label">Number of instances</FieldLabel>
+                <NumberFieldGroup class="Forms-NumberGroup">
+                    <NumberFieldDecrement class="Forms-Stepper">
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" style="display: block" aria-hidden="true"><path d="M2 8h12" /></svg>
+                    </NumberFieldDecrement>
+                    <NumberFieldInput class="Forms-NumberInput" />
+                    <NumberFieldIncrement class="Forms-Stepper">
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" style="display: block" aria-hidden="true"><path d="M2 8h12M8 14V2" /></svg>
+                    </NumberFieldIncrement>
+                </NumberFieldGroup>
+            </NumberFieldRoot>
+            <FieldError class="Forms-Error" />
+        </FieldRoot>
+
+        @* The fieldset renders as the slider, so its legend names both thumbs; each thumb still gets its own label. *@
+        <FieldRoot Name="scalingThreshold" class="Forms-Field">
+            <FieldsetRoot class="Forms-SliderFieldset">
+                <RenderFunction Context="props">
+                    <SliderRoot DefaultValues="s_scalingThreshold"
+                                ThumbAlignment="SliderThumbAlignment.Edge"
+                                Min="0"
+                                Max="1"
+                                Step="0.01"
+                                Format="0%"
+                                @attributes="props.Attributes">
+                        @props.ChildContent
+                    </SliderRoot>
+                </RenderFunction>
+                <ChildContent>
+                    <FieldsetLegend class="Forms-Legend">Scaling threshold</FieldsetLegend>
+                    <SliderValue class="Forms-SliderValue" />
+                    <SliderControl class="Forms-SliderControl">
+                        <SliderTrack class="Forms-SliderTrack">
+                            <SliderIndicator class="Forms-SliderIndicator" />
+                            <SliderThumb Index="0" aria-label="Minimum threshold" class="Forms-SliderThumb" />
+                            <SliderThumb Index="1" aria-label="Maximum threshold" class="Forms-SliderThumb" />
+                        </SliderTrack>
+                    </SliderControl>
+                </ChildContent>
+            </FieldsetRoot>
+        </FieldRoot>
+
+        @* The fieldset renders as the radio group; each option has its own label in a FieldItem. *@
+        <FieldRoot Name="storageType" class="Forms-Field">
+            <FieldsetRoot class="Forms-Group">
+                <RenderFunction Context="props">
+                    <RadioGroup TValue="string" DefaultValue="@("ssd")" @attributes="props.Attributes">
+                        @props.ChildContent
+                    </RadioGroup>
+                </RenderFunction>
+                <ChildContent>
+                    <FieldsetLegend class="Forms-Legend">Storage type</FieldsetLegend>
+                    <div class="Forms-Choices">
+                        <FieldItem>
+                            <FieldLabel class="Forms-ChoiceLabel">
+                                <RadioRoot TValue="string" Value="@("ssd")" class="Forms-Radio">
+                                    <RadioIndicator class="Forms-RadioIndicator" />
+                                </RadioRoot>
+                                SSD
+                            </FieldLabel>
+                        </FieldItem>
+                        <FieldItem>
+                            <FieldLabel class="Forms-ChoiceLabel">
+                                <RadioRoot TValue="string" Value="@("hdd")" class="Forms-Radio">
+                                    <RadioIndicator class="Forms-RadioIndicator" />
+                                </RadioRoot>
+                                HDD
+                            </FieldLabel>
+                        </FieldItem>
+                    </div>
+                </ChildContent>
+            </FieldsetRoot>
+        </FieldRoot>
+
+        @* A label that encloses the switch labels it. *@
+        <FieldRoot Name="restartOnFailure" class="Forms-Field">
+            <FieldLabel class="Forms-SwitchLabel">
+                Restart on failure
+                <SwitchRoot DefaultChecked="true" class="Forms-Switch">
+                    <SwitchThumb class="Forms-SwitchThumb" />
+                </SwitchRoot>
+            </FieldLabel>
+        </FieldRoot>
+
+        <FieldRoot Name="allowedNetworkProtocols" class="Forms-Field">
+            <FieldsetRoot class="Forms-Group">
+                <RenderFunction Context="props">
+                    <CheckboxGroup DefaultValue="s_noProtocols" @attributes="props.Attributes">
+                        @props.ChildContent
+                    </CheckboxGroup>
+                </RenderFunction>
+                <ChildContent>
+                    <FieldsetLegend class="Forms-Legend">Allowed network protocols</FieldsetLegend>
+                    <div class="Forms-Choices">
+                        @foreach (string protocol in s_protocols)
+                        {
+                            <FieldItem @key="protocol">
+                                <FieldLabel class="Forms-ChoiceLabel Forms-Uppercase">
+                                    <CheckboxRoot Value="@protocol" class="Forms-Checkbox">
+                                        <CheckboxIndicator class="Forms-CheckboxIndicator">
+                                            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="display: block" aria-hidden="true"><path d="m2.5 8.5 4 4 7-9" /></svg>
+                                        </CheckboxIndicator>
+                                    </CheckboxRoot>
+                                    @protocol
+                                </FieldLabel>
+                            </FieldItem>
+                        }
+                    </div>
+                </ChildContent>
+            </FieldsetRoot>
+        </FieldRoot>
+
+        <Button type="submit" class="Forms-Button">Launch server</Button>
+    </Form>
+
+    @if (submitted is not null)
+    {
+        <div class="Forms-Output" role="status">
+            <div class="Forms-OutputTitle">Form submitted</div>
+            <pre class="Forms-OutputValues">@Describe(submitted)</pre>
+        </div>
+    }
+</div>
+
+@code {
+    private static readonly string[] s_regions =
+    [
+        .. from area in new[] { "us", "eu", "ap" }
+           from direction in new[] { "central", "east", "west" }
+           from number in new[] { "1", "2", "3" }
+           select $"{area}-{direction}-{number}",
+    ];
+
+    private static readonly Image[] s_images =
+    [
+        .. new[] { "nginx:1.29-alpine", "node:22-slim", "postgres:18", "redis:8.2.2-alpine" }
+            .Select(static name => new Image($"docker.io/library/{name}", name)),
+    ];
+
+    private static readonly LabeledValue<string>[] s_serverTypes =
+    [
+        .. from family in new[] { "t", "m" }
+           from generation in new[] { "1", "2" }
+           from size in new[] { "small", "medium", "large" }
+           select new LabeledValue<string>($"{family}{generation}.{size}", $"{family}{generation}.{size}"),
+    ];
+
+    private static readonly double[] s_scalingThreshold = [0.2, 0.8];
+    private static readonly IReadOnlyList<string> s_noProtocols = [];
+    private static readonly string[] s_protocols = ["http", "https", "ssh"];
+
+    private FormValues? submitted;
+
+    private void Submit(FormSubmitEventArgs args) => submitted = args.Values;
+
+    // One line per field: its name and its value, as the field gives it (text, a number, a flag or a list).
+    private static string Describe(FormValues values) =>
+        string.Join("\n", values.Select(static pair => $"{pair.Key}: {Format(pair.Value)}"));
+
+    private static string Format(object? value) => value switch
+    {
+        null => "null",
+        string text => $"\"{text}\"",
+        bool flag => flag ? "true" : "false",
+        System.Collections.IEnumerable items => $"[{string.Join(", ", items.Cast<object?>().Select(Format))}]",
+        IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
+        _ => value.ToString() ?? string.Empty,
+    };
+
+    private sealed record Image(string Url, string Name);
+}

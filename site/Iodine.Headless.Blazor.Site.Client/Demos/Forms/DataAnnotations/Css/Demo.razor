@@ -1,0 +1,125 @@
+@using System.ComponentModel.DataAnnotations
+@using System.Globalization
+@using Microsoft.AspNetCore.Components.Forms
+
+<div class="Forms-Demo">
+    @* The EditForm owns the values and the validation. Each control bound with @bind-Value or @bind-Checked joins its
+       EditContext: the field turns invalid on the validator's messages, and FieldError shows them. *@
+    <EditForm Model="server" OnValidSubmit="Submit" class="Forms-Form" aria-label="Launch new cloud server">
+        <DataAnnotationsValidator />
+
+        <FieldRoot class="Forms-Field">
+            <FieldLabel class="Forms-Label">Server name</FieldLabel>
+            <FieldControl @bind-Value="server.ServerName" placeholder="e.g. api-server-01" class="Forms-Input" />
+            <FieldDescription class="Forms-Description">Must be 3 or more characters long</FieldDescription>
+            <FieldError class="Forms-Error" />
+        </FieldRoot>
+
+        <FieldRoot class="Forms-Field">
+            <SelectRoot TValue="string" Items="@s_serverTypes" @bind-Value="server.ServerType">
+                <SelectLabel class="Forms-Label">Server type</SelectLabel>
+                <SelectTrigger class="Forms-SelectTrigger">
+                    <SelectValue class="Forms-SelectValue">
+                        <Placeholder>Select server type</Placeholder>
+                    </SelectValue>
+                    <SelectIcon class="Forms-SelectIcon">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block" aria-hidden="true"><path d="M11 10H5l3 3.5zm0-4H5l3-3.5z" /></svg>
+                    </SelectIcon>
+                </SelectTrigger>
+                <SelectPortal>
+                    <SelectPositioner class="Forms-Positioner" AlignItemWithTrigger="false" SideOffset="4">
+                        <SelectPopup class="Forms-Popup Forms-SelectPopup">
+                            <SelectList class="Forms-List">
+                                @foreach (LabeledValue<string> serverType in s_serverTypes)
+                                {
+                                    <SelectItem @key="serverType.Value" Value="@serverType.Value" class="Forms-Item">
+                                        <SelectItemIndicator class="Forms-ItemIndicator">
+                                            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" style="display: block" aria-hidden="true"><path d="m2.5 8.5 4 4 7-9" /></svg>
+                                        </SelectItemIndicator>
+                                        <SelectItemText class="Forms-ItemText">@serverType.Label</SelectItemText>
+                                    </SelectItem>
+                                }
+                            </SelectList>
+                        </SelectPopup>
+                    </SelectPositioner>
+                </SelectPortal>
+            </SelectRoot>
+            <FieldError class="Forms-Error" />
+        </FieldRoot>
+
+        <FieldRoot class="Forms-Field">
+            <NumberFieldRoot @bind-Value="server.NumOfInstances" class="Forms-Field">
+                <FieldLabel class="Forms-Label">Number of instances</FieldLabel>
+                <NumberFieldGroup class="Forms-NumberGroup">
+                    <NumberFieldDecrement class="Forms-Stepper">
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" style="display: block" aria-hidden="true"><path d="M2 8h12" /></svg>
+                    </NumberFieldDecrement>
+                    <NumberFieldInput class="Forms-NumberInput" />
+                    <NumberFieldIncrement class="Forms-Stepper">
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" style="display: block" aria-hidden="true"><path d="M2 8h12M8 14V2" /></svg>
+                    </NumberFieldIncrement>
+                </NumberFieldGroup>
+            </NumberFieldRoot>
+            <FieldError class="Forms-Error" />
+        </FieldRoot>
+
+        <FieldRoot class="Forms-Field">
+            <FieldLabel class="Forms-SwitchLabel">
+                Restart on failure
+                <SwitchRoot @bind-Checked="server.RestartOnFailure" class="Forms-Switch">
+                    <SwitchThumb class="Forms-SwitchThumb" />
+                </SwitchRoot>
+            </FieldLabel>
+        </FieldRoot>
+
+        <Button type="submit" class="Forms-Button">Launch server</Button>
+    </EditForm>
+
+    @if (submitted is not null)
+    {
+        <div class="Forms-Output" role="status">
+            <div class="Forms-OutputTitle">Form submitted</div>
+            <pre class="Forms-OutputValues">@submitted</pre>
+        </div>
+    }
+</div>
+
+@code {
+    private static readonly LabeledValue<string>[] s_serverTypes =
+    [
+        .. from family in new[] { "t", "m" }
+           from generation in new[] { "1", "2" }
+           from size in new[] { "small", "medium", "large" }
+           select new LabeledValue<string>($"{family}{generation}.{size}", $"{family}{generation}.{size}"),
+    ];
+
+    private readonly Server server = new();
+    private string? submitted;
+
+    // OnValidSubmit runs only when the validator found no message; the values are the model's.
+    private void Submit() =>
+        submitted = string.Join(
+            "\n",
+            $"serverName: \"{server.ServerName}\"",
+            $"serverType: \"{server.ServerType}\"",
+            $"numOfInstances: {server.NumOfInstances?.ToString(CultureInfo.InvariantCulture)}",
+            $"restartOnFailure: {(server.RestartOnFailure ? "true" : "false")}");
+
+    // The schema: DataAnnotations attributes on the model, checked by the DataAnnotationsValidator on each change and on
+    // submission.
+    private sealed class Server
+    {
+        [Required(ErrorMessage = "This field is required.")]
+        [MinLength(3, ErrorMessage = "At least 3 characters.")]
+        public string? ServerName { get; set; }
+
+        [Required(ErrorMessage = "This field is required.")]
+        public string? ServerType { get; set; }
+
+        [Required(ErrorMessage = "This field is required.")]
+        [Range(1, 64, ErrorMessage = "Choose between 1 and 64 instances.")]
+        public double? NumOfInstances { get; set; }
+
+        public bool RestartOnFailure { get; set; } = true;
+    }
+}

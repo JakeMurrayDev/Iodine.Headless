@@ -1,0 +1,61 @@
+@using Iodine.Headless.Blazor.Rendering
+
+@* A button that counts its clicks. Its state says whether the count is odd: a data-odd attribute, and the State a render function receives. *@
+<RenderElement TState="CounterState" DefaultTagName="button" State="@state" Props="@props" Render="@Render" RenderFunction="@RenderFunction">
+    Counter: <span class="RenderFunction-Count">@count</span>
+</RenderElement>
+
+@code {
+    private EventCallback increment;
+    private CounterState state = new(Odd: false);
+    private IReadOnlyDictionary<string, object>? props;
+    private int count;
+
+    [Parameter]
+    public RenderFragment? Render { get; set; }
+
+    [Parameter]
+    public RenderFragment<RenderProps<CounterState>>? RenderFunction { get; set; }
+
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    protected override void OnInitialized() => increment = EventCallback.Factory.Create(this, Increment);
+
+    protected override void OnParametersSet() => Update();
+
+    private void Increment()
+    {
+        count++;
+        Update();
+    }
+
+    // The counter's defaults first, then the attributes written on Counter, which win.
+    private void Update()
+    {
+        state = new CounterState(Odd: count % 2 == 1);
+        props = MergeProps.MergeDictionaries(
+            new Dictionary<string, object>
+            {
+                ["class"] = "RenderFunction-Counter",
+                ["type"] = "button",
+                ["aria-label"] = $"Count is {count}, click to increase.",
+                ["onclick"] = increment,
+            },
+            AdditionalAttributes);
+    }
+
+    // In your own project, the generator that comes with the package writes this projection for
+    //     [PartState] public sealed partial record CounterState(bool Odd);
+    // The site's demos are compiled without it, so the record implements the interface itself.
+    public sealed record CounterState(bool Odd) : IPartState<CounterState>
+    {
+        public void ProjectStateAttributes(StateAttributesMapping<CounterState>? mapping, StateAttributeWriter writer)
+        {
+            if (Odd)
+            {
+                writer.Set("data-odd", "");
+            }
+        }
+    }
+}

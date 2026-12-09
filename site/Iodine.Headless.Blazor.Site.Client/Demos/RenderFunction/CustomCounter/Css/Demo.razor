@@ -1,0 +1,9 @@
+@* The render function receives the counter's attributes, its state and its content, and adds a suffix that reads the state. *@
+<Counter>
+    <RenderFunction Context="props">
+        <button @attributes="props.Attributes">
+            @props.ChildContent
+            <span class="RenderFunction-Suffix">@(props.State.Odd ? "Odd" : "Even")</span>
+        </button>
+    </RenderFunction>
+</Counter>

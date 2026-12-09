@@ -1,0 +1,20 @@
+@* A popup that stays in the page while closed: KeepMounted hides it instead of removing it, and the same element
+   transitions in and out each time. OnOpenChangeComplete reports when each transition has finished. *@
+<div class="Animation-Container">
+    <PopoverRoot TPayload="NoPayload" OnOpenChangeComplete="OnOpenChangeComplete">
+        <PopoverTrigger class="Animation-Button">Trigger</PopoverTrigger>
+        <PopoverPortal KeepMounted="true">
+            <PopoverPositioner SideOffset="8">
+                <PopoverPopup class="Animation-Popup">Popup</PopoverPopup>
+            </PopoverPositioner>
+        </PopoverPortal>
+    </PopoverRoot>
+    <p class="Animation-Status" aria-live="polite">@status</p>
+</div>
+
+@code {
+    private string status = "Closed, and already in the page.";
+
+    private void OnOpenChangeComplete(bool open) =>
+        status = open ? "Opened: the enter transition has finished." : "Closed: the exit transition has finished; the popup is hidden, not removed.";
+}

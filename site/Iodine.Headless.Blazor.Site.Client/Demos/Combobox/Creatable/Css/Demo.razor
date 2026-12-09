@@ -1,0 +1,214 @@
+@* The selection and the text are controlled: a press on the "Create" item opens the dialog instead of selecting it. *@
+<ComboboxRoot TValue="LabelItem"
+              Items="@itemsForView"
+              Multiple="true"
+              Values="@selected"
+              OnValuesChange="HandleValuesChange"
+              InputValue="@query"
+              OnInputValueChange="HandleInputValueChange"
+              OnItemHighlighted="HandleItemHighlighted"
+              ItemToStringLabel="@(static label => label.Value)">
+    <div class="Combobox-Container">
+        <label class="Combobox-Label" for="combobox-creatable-input">Labels</label>
+        <ComboboxInputGroup class="Combobox-ChipsGroup">
+            <ComboboxValue TValue="LabelItem">
+                <ValuesContent Context="value">
+                    <ComboboxChips class="Combobox-Chips" aria-label="@(value.Count > 0 ? "Selected labels" : null)">
+                        @foreach (LabelItem label in value)
+                        {
+                            <ComboboxChip @key="label.Id" class="Combobox-Chip" aria-label="@label.Value" aria-description="Press Backspace or Delete to remove">
+                                @label.Value
+                                <ComboboxChipRemove class="Combobox-ChipRemove" aria-label="@($"Remove {label.Value}")">
+                                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="square" stroke-linejoin="round" style="display: block"><path d="m4.5 4.5 7 7m-7 0 7-7" /></svg>
+                                </ComboboxChipRemove>
+                            </ComboboxChip>
+                        }
+                        <ComboboxInput id="combobox-creatable-input"
+                                       placeholder="@(value.Count > 0 ? "" : "e.g. bug")"
+                                       aria-description="@(value.Count > 0 ? $"{value.Count} selected. From the start of the input, press Left Arrow to focus the selected items" : null)"
+                                       class="Combobox-ChipsInput"
+                                       @onkeydown="HandleInputKeyDown" />
+                    </ComboboxChips>
+                </ValuesContent>
+            </ComboboxValue>
+        </ComboboxInputGroup>
+    </div>
+
+    <ComboboxPortal>
+        <ComboboxPositioner class="Combobox-Positioner" SideOffset="4">
+            <ComboboxPopup class="Combobox-Popup">
+                <ComboboxEmpty>
+                    <div class="Combobox-Empty">No labels found.</div>
+                </ComboboxEmpty>
+                <ComboboxList class="Combobox-List">
+                    <ItemContent Context="item">
+                        @if (item.Value.Creatable is { } creatable)
+                        {
+                            <ComboboxItem @key="item.Value.Id" Value="@item.Value" class="Combobox-Item">
+                                <span class="Combobox-ItemIndicator">
+                                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="square" stroke-linejoin="round" style="display: block"><path d="M1.5 8h13M8 14.5v-13" /></svg>
+                                </span>
+                                <span class="Combobox-ItemText">Create "@creatable"</span>
+                            </ComboboxItem>
+                        }
+                        else
+                        {
+                            <ComboboxItem @key="item.Value.Id" Value="@item.Value" class="Combobox-Item">
+                                <ComboboxItemIndicator class="Combobox-ItemIndicator">
+                                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" style="display: block"><path d="m2.5 8.5 4 4 7-9" /></svg>
+                                </ComboboxItemIndicator>
+                                <span class="Combobox-ItemText">@item.Value.Value</span>
+                            </ComboboxItem>
+                        }
+                    </ItemContent>
+                </ComboboxList>
+            </ComboboxPopup>
+        </ComboboxPositioner>
+    </ComboboxPortal>
+</ComboboxRoot>
+
+<DialogRoot TPayload="NoPayload" @bind-Open="dialogOpen">
+    <DialogPortal>
+        <DialogBackdrop class="Combobox-DialogBackdrop" />
+        <DialogPopup class="Combobox-DialogPopup" InitialFocus="@NewLabelInputId">
+            <DialogTitle class="Combobox-DialogTitle">Create new label</DialogTitle>
+            <DialogDescription class="Combobox-DialogDescription">Add a new label to select.</DialogDescription>
+            <form @onsubmit="HandleCreate">
+                <input id="@NewLabelInputId" class="Combobox-TextField" placeholder="Label name" @bind="newLabel" @bind:event="oninput" />
+                <div class="Combobox-DialogActions">
+                    <DialogClose class="Combobox-DialogButton">Cancel</DialogClose>
+                    <button type="submit" class="Combobox-DialogButton Combobox-DialogButton-primary">Create</button>
+                </div>
+            </form>
+        </DialogPopup>
+    </DialogPortal>
+</DialogRoot>
+
+@code {
+    private const string NewLabelInputId = "combobox-creatable-new-label";
+
+    private readonly List<LabelItem> labels =
+    [
+        new("bug", "bug"),
+        new("docs", "documentation"),
+        new("enhancement", "enhancement"),
+        new("help-wanted", "help wanted"),
+        new("good-first-issue", "good first issue"),
+    ];
+
+    private IReadOnlyList<LabelItem> itemsForView = [];
+    private IReadOnlyList<LabelItem> selected = [];
+    private LabelItem? highlighted;
+    private string query = string.Empty;
+    private string newLabel = string.Empty;
+    private bool dialogOpen;
+
+    protected override void OnInitialized() => UpdateView();
+
+    // While the text matches no label exactly, a "Create" item joins the list; it matches the text, so the filter keeps it.
+    private void UpdateView()
+    {
+        string trimmed = query.Trim();
+        itemsForView = trimmed.Length > 0 && FindLabel(trimmed) is null
+            ? [.. labels, new LabelItem($"create:{trimmed.ToLowerInvariant()}", $"Create \"{trimmed}\"", trimmed)]
+            : [.. labels];
+    }
+
+    private LabelItem? FindLabel(string name) =>
+        labels.FirstOrDefault(label => string.Equals(label.Value.Trim(), name, StringComparison.CurrentCultureIgnoreCase));
+
+    private void HandleValuesChange(ValueChangeEventArgs<IReadOnlyList<LabelItem>> args)
+    {
+        LabelItem? creatable = args.Value.FirstOrDefault(item => item.Creatable is not null && !selected.Any(current => current.Id == item.Id));
+        if (creatable?.Creatable is { } name)
+        {
+            OpenCreateDialog(name);
+            return;
+        }
+
+        selected = [.. args.Value.Where(item => item.Creatable is null)];
+        query = string.Empty;
+        UpdateView();
+    }
+
+    private void HandleInputValueChange(ValueChangeEventArgs<string> args)
+    {
+        query = args.Value;
+        UpdateView();
+    }
+
+    private void HandleItemHighlighted(ComboboxItemHighlightedEventArgs<LabelItem> args) => highlighted = args.Value;
+
+    // Enter with nothing highlighted selects the label the text names, or offers to create it.
+    private void HandleInputKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key != "Enter" || highlighted is not null)
+        {
+            return;
+        }
+
+        string trimmed = query.Trim();
+        if (trimmed.Length == 0)
+        {
+            return;
+        }
+
+        if (FindLabel(trimmed) is { } existing)
+        {
+            Select(existing);
+            return;
+        }
+
+        OpenCreateDialog(trimmed);
+    }
+
+    private void OpenCreateDialog(string name)
+    {
+        newLabel = name;
+        dialogOpen = true;
+    }
+
+    private void HandleCreate()
+    {
+        string value = newLabel.Trim();
+        if (value.Length == 0)
+        {
+            return;
+        }
+
+        if (FindLabel(value) is { } existing)
+        {
+            dialogOpen = false;
+            Select(existing);
+            return;
+        }
+
+        // An id that does not collide with an existing one (a new "docs" label next to the "docs" id).
+        string baseId = string.Join('-', value.ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        string id = baseId;
+        for (int i = 2; labels.Any(label => label.Id == id); i++)
+        {
+            id = $"{baseId}-{i}";
+        }
+
+        LabelItem created = new(id, value);
+        labels.Add(created);
+        selected = [.. selected, created];
+        dialogOpen = false;
+        query = string.Empty;
+        UpdateView();
+    }
+
+    private void Select(LabelItem label)
+    {
+        if (!selected.Any(item => item.Id == label.Id))
+        {
+            selected = [.. selected, label];
+        }
+
+        query = string.Empty;
+        UpdateView();
+    }
+
+    private sealed record LabelItem(string Id, string Value, string? Creatable = null);
+}

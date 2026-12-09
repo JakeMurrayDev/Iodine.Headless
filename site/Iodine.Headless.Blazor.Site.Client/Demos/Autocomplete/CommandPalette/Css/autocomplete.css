@@ -1,0 +1,376 @@
+/* A gradient-edged trigger opens a dialog whose popup is the palette: a search field, an inline list in a scroll
+   area with a thin thumb that shows while scrolling, and a footer of shortcuts. */
+
+.Autocomplete-PaletteTrigger {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.25rem;
+  padding: 0 1rem;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: 0.75rem;
+  corner-shape: squircle;
+  background:
+    linear-gradient(#fff, #fff) padding-box,
+    linear-gradient(120deg, #282231, #4d4363 60%, #7d6f98) border-box;
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  color: #1c1623;
+  box-shadow: 0 2px 6px -2px rgb(24 20 29 / 18%);
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  transition:
+    transform 150ms ease-out,
+    box-shadow 200ms ease-out;
+
+  [data-theme='dark'] & {
+    background:
+      linear-gradient(#201a29, #201a29) padding-box,
+      linear-gradient(120deg, #4d4363, #7d6f98 60%, #9b8fb3) border-box;
+    color: #e6e3ea;
+    box-shadow: 0 2px 8px -2px rgb(0 0 0 / 50%);
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      box-shadow: 0 8px 20px -8px rgb(24 20 29 / 30%);
+    }
+  }
+
+  &:active {
+    transform: scale(0.98);
+  }
+
+  &:focus-visible {
+    outline: 2px solid #7d6f98;
+    outline-offset: 3px;
+  }
+}
+
+.Autocomplete-PaletteBackdrop {
+  position: fixed;
+  inset: 0;
+  background-color: rgb(24 20 29 / 20%);
+  transition: opacity 200ms ease-out;
+
+  [data-theme='dark'] & {
+    background-color: rgb(0 0 0 / 50%);
+  }
+
+  &[data-starting-style],
+  &[data-ending-style] {
+    opacity: 0;
+  }
+}
+
+.Autocomplete-PaletteViewport {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 4.5rem 0.5rem 0.5rem;
+  overflow: hidden;
+}
+
+.Autocomplete-PalettePopup {
+  box-sizing: border-box;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: calc(100vw - 1rem);
+  max-width: 28rem;
+  max-height: min(36rem, calc(100dvh - 5rem));
+  overflow: hidden;
+  border: 1px solid rgb(77 67 99 / 22%);
+  border-radius: 1rem;
+  corner-shape: squircle;
+  background-color: #fff;
+  color: #1c1623;
+  box-shadow: 0 24px 48px -16px rgb(24 20 29 / 35%);
+  transition:
+    opacity 150ms ease-out,
+    transform 200ms cubic-bezier(0.3, 1.15, 0.5, 1);
+
+  [data-theme='dark'] & {
+    border-color: rgb(155 143 179 / 22%);
+    background-color: #201a29;
+    color: #e6e3ea;
+    box-shadow: 0 24px 48px -12px rgb(0 0 0 / 70%);
+  }
+
+  &[data-starting-style] {
+    opacity: 0;
+    transform: translateY(-0.5rem) scale(0.96);
+  }
+
+  &[data-ending-style] {
+    opacity: 0;
+    transform: scale(0.98);
+    transition-duration: 120ms;
+    transition-timing-function: ease-in;
+  }
+}
+
+.Autocomplete-PaletteInputGroup {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-left: 0.875rem;
+  cursor: text;
+}
+
+.Autocomplete-PaletteIcon {
+  display: block;
+  flex-shrink: 0;
+  color: #a39cae;
+  transition: color 150ms ease-out;
+
+  .Autocomplete-PaletteInputGroup:focus-within & {
+    color: #7d6f98;
+  }
+
+  [data-theme='dark'] & {
+    color: #6b6377;
+  }
+
+  [data-theme='dark'] .Autocomplete-PaletteInputGroup:focus-within & {
+    color: #9b8fb3;
+  }
+}
+
+.Autocomplete-PaletteInput {
+  box-sizing: border-box;
+  flex: 1;
+  width: 100%;
+  height: 3rem;
+  padding: 0 0.875rem 0 0;
+  margin: 0;
+  border: 0;
+  background-color: transparent;
+  font-family: inherit;
+  font-size: 0.875rem;
+  color: inherit;
+  outline: none;
+
+  @media (any-pointer: coarse) {
+    font-size: 1rem;
+  }
+
+  &::placeholder {
+    color: #a39cae;
+  }
+
+  [data-theme='dark'] &::placeholder {
+    color: #6b6377;
+  }
+}
+
+.Autocomplete-PaletteScrollArea {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: min(60dvh, 24rem);
+  overflow: hidden;
+  border-top: 1px solid #e9e4ef;
+
+  [data-theme='dark'] & {
+    border-top-color: #2a2333;
+  }
+}
+
+.Autocomplete-PaletteViewportScroll {
+  flex: 1;
+  min-height: 0;
+  overscroll-behavior: contain;
+  scroll-padding-block: 0.375rem;
+  outline: 0;
+
+  &:focus-visible {
+    outline: 2px solid #7d6f98;
+    outline-offset: -2px;
+  }
+}
+
+.Autocomplete-PaletteEmpty {
+  display: flex;
+  align-items: center;
+  min-height: 8rem;
+  padding: 1rem 0.875rem;
+  font-size: 0.875rem;
+  line-height: 1rem;
+  color: #6b6377;
+
+  [data-theme='dark'] & {
+    color: #a39cae;
+  }
+}
+
+.Autocomplete-PaletteList {
+  padding: 0.375rem;
+}
+
+.Autocomplete-PaletteGroup:not(:last-child) {
+  margin-bottom: 0.25rem;
+}
+
+.Autocomplete-PaletteGroupLabel {
+  display: flex;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1;
+  color: #6b6377;
+  -webkit-user-select: none;
+  user-select: none;
+
+  [data-theme='dark'] & {
+    color: #a39cae;
+  }
+}
+
+.Autocomplete-PaletteItem {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.25rem;
+  padding: 0 0.5rem;
+  border-radius: 0.5rem;
+  corner-shape: squircle;
+  font-size: 0.875rem;
+  line-height: 1.25;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+  outline: 0;
+  scroll-margin-block: 0.375rem;
+  transition: background-color 150ms ease-out;
+
+  &[data-highlighted] {
+    background-color: #ebe7f1;
+
+    [data-theme='dark'] & {
+      background-color: #3a3249;
+    }
+  }
+}
+
+.Autocomplete-PaletteItemLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.Autocomplete-PaletteItemKind {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-size: 0.8125rem;
+  color: #6b6377;
+
+  [data-theme='dark'] & {
+    color: #a39cae;
+  }
+
+  [data-highlighted] > & {
+    color: #4d4363;
+
+    [data-theme='dark'] & {
+      color: #d6cfe1;
+    }
+  }
+}
+
+/* The thumb fades in while the pointer is over the list or it scrolls; the library sizes it. */
+.Autocomplete-PaletteScrollbar {
+  display: flex;
+  justify-content: center;
+  width: 0.625rem;
+  padding: 0.25rem 0.1875rem;
+  box-sizing: border-box;
+  opacity: 0;
+  transition: opacity 200ms ease-out;
+
+  &[data-hovering],
+  &[data-scrolling] {
+    opacity: 1;
+  }
+}
+
+.Autocomplete-PaletteThumb {
+  width: 100%;
+  border-radius: 999px;
+  background-color: rgb(77 67 99 / 35%);
+
+  [data-theme='dark'] & {
+    background-color: rgb(185 175 202 / 35%);
+  }
+}
+
+.Autocomplete-PaletteFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.625rem 0.875rem;
+  border-top: 1px solid #e9e4ef;
+  font-size: 0.75rem;
+  color: #6b6377;
+
+  [data-theme='dark'] & {
+    border-top-color: #2a2333;
+    color: #a39cae;
+  }
+}
+
+.Autocomplete-PaletteShortcut {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.Autocomplete-PaletteKbd {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.3125rem;
+  border: 1px solid #d3cbdd;
+  border-radius: 0.375rem;
+  corner-shape: squircle;
+  background-color: #f2f0f5;
+  font-family: ui-monospace, monospace;
+  font-size: 0.625rem;
+  line-height: 1;
+  color: #3d3349;
+
+  [data-theme='dark'] & {
+    border-color: #3d3349;
+    background-color: #2a2333;
+    color: #d3cbdd;
+  }
+}
+
+.Autocomplete-SrOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}

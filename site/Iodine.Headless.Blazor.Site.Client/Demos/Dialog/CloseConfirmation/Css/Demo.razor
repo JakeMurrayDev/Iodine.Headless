@@ -1,0 +1,71 @@
+<DialogRoot TPayload="NoPayload" Open="@dialogOpen" OnOpenChange="OnDialogOpenChange">
+    <DialogTrigger class="Dialog-Button">Tweet</DialogTrigger>
+    <DialogPortal class="Dialog-Portal">
+        <DialogBackdrop class="Dialog-Backdrop" />
+        <DialogPopup class="Dialog-Popup">
+            <div class="Dialog-Intro">
+                <DialogTitle id="dialog-tweet-title" class="Dialog-Title">New tweet</DialogTitle>
+                <form class="Dialog-Form" @onsubmit="Submit" @onsubmit:preventDefault>
+                    <textarea aria-labelledby="dialog-tweet-title"
+                              required
+                              class="Dialog-Textarea"
+                              placeholder="What’s on your mind?"
+                              @bind="text"
+                              @bind:event="oninput"></textarea>
+                    <div class="Dialog-Actions">
+                        <DialogClose class="Dialog-Button">Cancel</DialogClose>
+                        <button type="submit" class="Dialog-Button">Tweet</button>
+                    </div>
+                </form>
+            </div>
+        </DialogPopup>
+    </DialogPortal>
+
+    @* The confirmation, nested in the dialog's root. *@
+    <AlertDialogRoot TPayload="NoPayload" @bind-Open="confirmationOpen">
+        <AlertDialogPortal class="Dialog-Portal">
+            <AlertDialogPopup class="Dialog-Popup">
+                <div class="Dialog-Intro">
+                    <AlertDialogTitle class="Dialog-Title">Discard tweet?</AlertDialogTitle>
+                    <AlertDialogDescription class="Dialog-Description">
+                        Your tweet will be lost.
+                    </AlertDialogDescription>
+                </div>
+                <div class="Dialog-Actions">
+                    <AlertDialogClose class="Dialog-Button">Go back</AlertDialogClose>
+                    <button type="button" class="Dialog-Button" @onclick="Discard">Discard</button>
+                </div>
+            </AlertDialogPopup>
+        </AlertDialogPortal>
+    </AlertDialogRoot>
+</DialogRoot>
+
+@code {
+    private bool dialogOpen;
+    private bool confirmationOpen;
+    private string text = string.Empty;
+
+    private void OnDialogOpenChange(ValueChangeEventArgs<bool> args)
+    {
+        // Show the confirmation instead of closing while the textarea holds text.
+        if (!args.Value && text.Length > 0)
+        {
+            args.Details.Cancel();
+            confirmationOpen = true;
+            return;
+        }
+
+        // Clear the textarea, then open or close the dialog as asked.
+        text = string.Empty;
+        dialogOpen = args.Value;
+    }
+
+    // Close the dialog when the tweet is submitted.
+    private void Submit() => dialogOpen = false;
+
+    private void Discard()
+    {
+        confirmationOpen = false;
+        dialogOpen = false;
+    }
+}

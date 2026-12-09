@@ -1,0 +1,40 @@
+/* Taller results, a title over its description, and the typed text picked out in the iodine ink. The overrides chain
+   the shared class, so they win whatever order the stylesheets load in. */
+
+.Autocomplete-List.Autocomplete-FuzzyList {
+  max-height: min(var(--available-height), 28rem);
+}
+
+.Autocomplete-Item.Autocomplete-FuzzyItem {
+  padding-block: 0.625rem;
+  line-height: 1.25rem;
+}
+
+.Autocomplete-FuzzyText {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  width: 100%;
+}
+
+.Autocomplete-FuzzyTitle {
+  font-weight: 500;
+}
+
+.Autocomplete-FuzzyDescription {
+  color: #6b6377;
+
+  [data-theme='dark'] & {
+    color: #a39cae;
+  }
+}
+
+.Autocomplete-Mark {
+  background-color: transparent;
+  font-weight: 600;
+  color: #4d4363;
+
+  [data-theme='dark'] & {
+    color: #d6cfe1;
+  }
+}

@@ -1,0 +1,9 @@
+/* Without a backdrop the page stays usable: the viewport lets presses through to it, and only the panel takes them. */
+
+.Drawer-PassThrough {
+  pointer-events: none;
+}
+
+.Drawer-Interactive {
+  pointer-events: auto;
+}

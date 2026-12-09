@@ -1,0 +1,19 @@
+<DrawerRoot TPayload="NoPayload" SwipeDirection="SwipeDirection.Right">
+    <DrawerTrigger class="Drawer-Button">Open drawer</DrawerTrigger>
+    <DrawerPortal>
+        <DrawerBackdrop class="Drawer-Backdrop" />
+        <DrawerViewport class="Drawer-SideViewport">
+            <DrawerPopup class="Drawer-SidePanel">
+                <DrawerContent class="Drawer-Content">
+                    <DrawerTitle class="Drawer-Title">Drawer</DrawerTitle>
+                    <DrawerDescription class="Drawer-Description">
+                        This is a drawer that slides in from the side. You can swipe to dismiss it.
+                    </DrawerDescription>
+                    <div class="Drawer-Actions">
+                        <DrawerClose class="Drawer-Button">Close</DrawerClose>
+                    </div>
+                </DrawerContent>
+            </DrawerPopup>
+        </DrawerViewport>
+    </DrawerPortal>
+</DrawerRoot>

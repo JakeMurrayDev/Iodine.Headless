@@ -1,0 +1,29 @@
+<AlertDialogRoot TPayload="NoPayload">
+    <AlertDialogTrigger data-color="red" class="@ButtonClass">Discard draft</AlertDialogTrigger>
+    <AlertDialogPortal class="relative z-60">
+        <AlertDialogBackdrop class="@BackdropClass" />
+        <AlertDialogPopup class="@PopupClass">
+            <div class="flex flex-col gap-1">
+                <AlertDialogTitle class="m-0 text-base leading-6 font-semibold text-ink-900 dark:text-ink-100">Discard draft?</AlertDialogTitle>
+                <AlertDialogDescription class="m-0 text-sm text-ink-500 dark:text-ink-400">
+                    You can't undo this action.
+                </AlertDialogDescription>
+            </div>
+            <div class="flex items-center justify-end gap-3">
+                <AlertDialogClose class="@ButtonClass">Cancel</AlertDialogClose>
+                <AlertDialogClose data-color="red" class="@ButtonClass">Discard</AlertDialogClose>
+            </div>
+        </AlertDialogPopup>
+    </AlertDialogPortal>
+</AlertDialogRoot>
+
+@code {
+    // A gradient edge: a white fill on the padding box over a graphite-to-violet gradient on the border box; red text for a
+    // destructive action (data-color="red").
+    private const string ButtonClass = "flex h-9 items-center justify-center gap-1.5 rounded-xl [corner-shape:squircle] border border-transparent px-4 text-sm leading-none font-medium whitespace-nowrap text-ink-900 select-none cursor-pointer [background:linear-gradient(#fff,#fff)_padding-box,linear-gradient(120deg,var(--color-iodine-900),var(--color-iodine-700)_60%,var(--color-iodine-500))_border-box] shadow-[0_2px_6px_-2px_rgb(24_20_29/0.18)] transition-[scale,box-shadow] duration-150 ease-out hover:shadow-[0_8px_20px_-8px_rgb(24_20_29/0.3)] active:scale-98 data-popup-open:shadow-[0_0_0_4px_rgb(77_67_99/0.14),0_8px_20px_-8px_rgb(24_20_29/0.3)] data-[color=red]:text-red-700 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-iodine-500 dark:text-ink-100 dark:data-[color=red]:text-red-400 dark:[background:linear-gradient(#201a29,#201a29)_padding-box,linear-gradient(120deg,var(--color-iodine-700),var(--color-iodine-500)_60%,var(--color-iodine-400))_border-box]";
+
+    private const string BackdropClass = "fixed inset-0 min-h-dvh bg-iodine-950/28 transition-opacity duration-200 ease-out data-starting-style:opacity-0 data-ending-style:opacity-0 supports-[-webkit-touch-callout:none]:absolute dark:bg-black/55";
+
+    // Grows in from the middle of the screen, and leaves faster than it came.
+    private const string PopupClass = "fixed top-1/2 left-1/2 -mt-8 flex w-96 max-w-[calc(100vw-3rem)] flex-col gap-4 rounded-2xl [corner-shape:squircle] border border-iodine-700/22 bg-white/94 bg-[radial-gradient(120%_80%_at_0%_0%,rgb(125_111_152/0.07),transparent_60%)] p-5 text-ink-900 outline-none backdrop-blur-md backdrop-saturate-150 shadow-[0_24px_48px_-16px_rgb(24_20_29/0.35),inset_0_1px_0_rgb(255_255_255/0.7)] [translate:-50%_-50%] transition-[opacity,scale] duration-200 ease-spring data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-in dark:border-iodine-400/22 dark:bg-ink-850/94 dark:text-ink-100 dark:shadow-[0_24px_48px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.06)]";
+}

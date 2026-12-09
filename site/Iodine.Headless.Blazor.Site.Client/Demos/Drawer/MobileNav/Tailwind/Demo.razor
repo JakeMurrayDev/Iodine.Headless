@@ -1,0 +1,114 @@
+<DrawerRoot TPayload="NoPayload">
+    <DrawerTrigger class="@ButtonClass">Open mobile menu</DrawerTrigger>
+    <DrawerPortal>
+        <DrawerBackdrop class="@BackdropClass" />
+        <DrawerViewport class="group fixed inset-0">
+            @* The sheet scrolls inside a scroll area that fills the screen; a flick down from the top dismisses it. *@
+            <ScrollAreaRoot class="h-full box-border overscroll-contain transition-transform duration-250 ease-out-expo group-data-starting-style:translate-y-[100dvh] group-data-ending-style:pointer-events-none">
+                <ScrollAreaViewport class="box-border h-full touch-auto overscroll-contain">
+                    <ScrollAreaContent class="flex min-h-full items-end justify-center pt-8 min-[42rem]:p-16">
+                        <DrawerPopup class="@PopupClass">
+                            <nav aria-label="Navigation" class="@PanelClass">
+                                <div class="grid grid-cols-[1fr_auto_1fr] items-start">
+                                    <div aria-hidden="true" class="size-8"></div>
+                                    <div class="h-1 w-10 justify-self-center rounded-full bg-ink-300 dark:bg-ink-700"></div>
+                                    <DrawerClose aria-label="Close menu" class="@CloseClass">
+                                        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+                                             stroke-linecap="round" stroke-linejoin="round" style="display: block">
+                                            <path d="m3 3 10 10m-10 0 10-10" />
+                                        </svg>
+                                    </DrawerClose>
+                                </div>
+
+                                <DrawerContent class="w-full">
+                                    <DrawerTitle class="mb-1 text-base leading-6 font-semibold text-ink-900 dark:text-ink-100">Menu</DrawerTitle>
+                                    <DrawerDescription class="mb-5 text-sm leading-5 text-ink-500 dark:text-ink-400">
+                                        Scroll the long list. Flick down from the top to dismiss.
+                                    </DrawerDescription>
+
+                                    <ul class="m-0 grid list-none gap-1 p-0">
+                                        @foreach (var (href, label) in Items)
+                                        {
+                                            <li class="flex">
+                                                <a class="@LinkClass" href="@href">@label</a>
+                                            </li>
+                                        }
+                                    </ul>
+
+                                    <ul class="m-0 mt-6 grid list-none gap-1 p-0" aria-label="Component links">
+                                        @foreach (var (href, label) in Components)
+                                        {
+                                            <li class="flex">
+                                                <a class="@LinkClass" href="@href">@label</a>
+                                            </li>
+                                        }
+                                    </ul>
+                                </DrawerContent>
+                            </nav>
+                        </DrawerPopup>
+                    </ScrollAreaContent>
+                </ScrollAreaViewport>
+                <ScrollAreaScrollbar class="@ScrollbarClass">
+                    <ScrollAreaThumb class="w-full rounded-[inherit] bg-ink-400 dark:bg-ink-500" />
+                </ScrollAreaScrollbar>
+            </ScrollAreaRoot>
+        </DrawerViewport>
+    </DrawerPortal>
+</DrawerRoot>
+
+@code {
+    // Links are relative to the site's base address.
+    private static readonly (string Href, string Label)[] Items =
+    [
+        ("overview/quick-start", "Quick start"),
+        ("overview/coming-from-base-ui", "Coming from Base UI"),
+        ("handbook/styling", "Styling"),
+    ];
+
+    private static readonly (string Href, string Label)[] Components =
+    [
+        ("components/alert-dialog", "Alert Dialog"),
+        ("components/autocomplete", "Autocomplete"),
+        ("components/button", "Button"),
+        ("components/checkbox", "Checkbox"),
+        ("components/checkbox-group", "Checkbox Group"),
+        ("components/combobox", "Combobox"),
+        ("components/context-menu", "Context Menu"),
+        ("components/dialog", "Dialog"),
+        ("components/drawer", "Drawer"),
+        ("components/field", "Field"),
+        ("components/fieldset", "Fieldset"),
+        ("components/form", "Form"),
+        ("components/input", "Input"),
+        ("components/menu", "Menu"),
+        ("components/menubar", "Menubar"),
+        ("components/number-field", "Number Field"),
+        ("components/otp-field", "OTP Field"),
+        ("components/popover", "Popover"),
+        ("components/preview-card", "Preview Card"),
+        ("components/radio-group", "Radio Group"),
+        ("components/select", "Select"),
+        ("components/slider", "Slider"),
+        ("components/switch", "Switch"),
+        ("components/toggle", "Toggle"),
+        ("components/toggle-group", "Toggle Group"),
+        ("components/tooltip", "Tooltip"),
+    ];
+
+    // A gradient edge: a white fill on the padding box over a graphite-to-violet gradient on the border box.
+    private const string ButtonClass = "flex h-9 items-center justify-center gap-2 rounded-xl [corner-shape:squircle] border border-transparent px-4 text-sm leading-none font-medium whitespace-nowrap text-ink-900 select-none cursor-pointer [background:linear-gradient(#fff,#fff)_padding-box,linear-gradient(120deg,var(--color-iodine-900),var(--color-iodine-700)_60%,var(--color-iodine-500))_border-box] shadow-[0_2px_6px_-2px_rgb(24_20_29/0.18)] transition-[scale,box-shadow] duration-150 ease-out hover:shadow-[0_8px_20px_-8px_rgb(24_20_29/0.3)] active:scale-98 data-popup-open:shadow-[0_0_0_4px_rgb(77_67_99/0.14),0_8px_20px_-8px_rgb(24_20_29/0.3)] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-iodine-500 dark:text-ink-100 dark:[background:linear-gradient(#201a29,#201a29)_padding-box,linear-gradient(120deg,var(--color-iodine-700),var(--color-iodine-500)_60%,var(--color-iodine-400))_border-box]";
+
+    private const string BackdropClass = "fixed inset-0 min-h-dvh [--backdrop-opacity:1] bg-[linear-gradient(to_bottom,rgb(24_20_29/0.08)_0,rgb(24_20_29/0.18)_50%)] opacity-[calc(var(--backdrop-opacity)*(1-var(--drawer-swipe-progress)))] transition-opacity duration-250 ease-out-expo data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-200 data-ending-style:ease-in supports-[-webkit-touch-callout:none]:absolute dark:bg-[linear-gradient(to_bottom,rgb(0_0_0/0.3)_0,rgb(0_0_0/0.55)_50%)]";
+
+    private const string PopupClass = "group/popup box-border mx-auto w-full max-w-[42rem] outline-none [transform:translateY(var(--drawer-swipe-movement-y))] transition-transform duration-250 ease-out-expo will-change-transform data-swiping:select-none data-ending-style:[transform:translateY(calc(max(100dvh,100%)+2px))] data-ending-style:duration-200 data-ending-style:ease-in";
+
+    // On a wide screen the sheet floats as a card.
+    private const string PanelClass = "relative flex flex-col rounded-t-[1.25rem] [corner-shape:squircle] border border-b-0 border-iodine-700/22 bg-white bg-[radial-gradient(120%_40%_at_50%_0%,rgb(125_111_152/0.07),transparent_60%)] px-6 pt-3 pb-6 text-ink-900 shadow-[0_-16px_40px_-20px_rgb(24_20_29/0.35)] transition-shadow duration-200 ease-in group-data-ending-style/popup:shadow-none min-[42rem]:rounded-[1.25rem] min-[42rem]:border-b dark:border-iodine-400/22 dark:bg-ink-850 dark:bg-[radial-gradient(120%_40%_at_50%_0%,rgb(155_143_179/0.07),transparent_60%)] dark:text-ink-100 dark:shadow-[0_-16px_40px_-20px_rgb(0_0_0/0.7)]";
+
+    private const string CloseClass = "box-border flex size-8 cursor-pointer items-center justify-center justify-self-end rounded-lg [corner-shape:squircle] border-0 bg-transparent p-0 text-ink-700 transition-colors duration-150 ease-out hover:bg-ink-100 active:bg-ink-200 focus-visible:outline-2 focus-visible:outline-iodine-500 dark:text-ink-300 dark:hover:bg-ink-800 dark:active:bg-ink-700";
+
+    private const string LinkClass = "box-border flex h-12 w-full items-center rounded-xl [corner-shape:squircle] border border-ink-200 bg-ink-50 px-4 text-sm leading-5 font-medium text-inherit no-underline transition-colors duration-150 ease-out hover:bg-ink-100 active:bg-ink-200 focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-iodine-500 dark:border-ink-800 dark:bg-ink-900 dark:hover:bg-ink-800 dark:active:bg-ink-700";
+
+    // A thin bar that shows while the list scrolls or under the pointer.
+    private const string ScrollbarClass = "pointer-events-none absolute m-1 flex w-2 justify-center rounded-full bg-iodine-950/8 opacity-0 transition-opacity duration-250 ease-out hover:pointer-events-auto hover:opacity-100 hover:duration-75 data-scrolling:pointer-events-auto data-scrolling:opacity-100 data-scrolling:duration-75 group-data-ending-style:opacity-0 group-data-ending-style:duration-250 dark:bg-white/10";
+}

@@ -1,0 +1,36 @@
+<DrawerRoot TPayload="NoPayload" SnapPoints="@snapPoints">
+    <DrawerTrigger class="Drawer-Button">Open snap drawer</DrawerTrigger>
+    <DrawerPortal>
+        <DrawerBackdrop class="Drawer-Backdrop" />
+        <DrawerViewport class="Drawer-SnapViewport">
+            <DrawerPopup class="Drawer-SnapPopup" style="--top-margin: 1rem">
+                <div class="Drawer-SnapDragArea">
+                    <div class="Drawer-Handle Drawer-SnapHandle"></div>
+                    <DrawerTitle class="Drawer-Title Drawer-SnapTitle">Snap points</DrawerTitle>
+                </div>
+                <DrawerContent class="Drawer-SnapScroll">
+                    <div class="Drawer-SnapContent">
+                        <DrawerDescription class="Drawer-Description Drawer-SnapDescription">
+                            Drag the sheet to snap between a compact peek and a near full-height view.
+                        </DrawerDescription>
+                        <div class="Drawer-SnapCards" aria-hidden="true">
+                            @for (var i = 0; i < 20; i++)
+                            {
+                                <div class="Drawer-SnapCard"></div>
+                            }
+                        </div>
+                        <div class="Drawer-Actions">
+                            <DrawerClose class="Drawer-Button">Close</DrawerClose>
+                        </div>
+                    </div>
+                </DrawerContent>
+            </DrawerPopup>
+        </DrawerViewport>
+    </DrawerPortal>
+</DrawerRoot>
+
+@code {
+    // A peek, then the full height. The peek is 30rem plus the 1rem gap the sheet keeps below the top of the screen
+    // (--top-margin).
+    private static readonly IReadOnlyList<SnapPointValue> snapPoints = [new SnapPointValue("31rem"), new SnapPointValue(1)];
+}

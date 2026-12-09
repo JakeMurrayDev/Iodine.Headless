@@ -1,0 +1,26 @@
+@* The trigger sits outside the root; the handle connects them. *@
+<AlertDialogTrigger TPayload="NoPayload" data-color="red" class="AlertDialog-Button" Handle="@demoAlertDialog">
+    Discard draft
+</AlertDialogTrigger>
+
+<AlertDialogRoot TPayload="NoPayload" Handle="@demoAlertDialog">
+    <AlertDialogPortal class="AlertDialog-Portal">
+        <AlertDialogBackdrop class="AlertDialog-Backdrop" />
+        <AlertDialogPopup class="AlertDialog-Popup">
+            <div class="AlertDialog-Intro">
+                <AlertDialogTitle class="AlertDialog-Title">Discard draft?</AlertDialogTitle>
+                <AlertDialogDescription class="AlertDialog-Description">
+                    This action cannot be undone.
+                </AlertDialogDescription>
+            </div>
+            <div class="AlertDialog-Actions">
+                <AlertDialogClose class="AlertDialog-Button">Cancel</AlertDialogClose>
+                <AlertDialogClose data-color="red" class="AlertDialog-Button">Discard</AlertDialogClose>
+            </div>
+        </AlertDialogPopup>
+    </AlertDialogPortal>
+</AlertDialogRoot>
+
+@code {
+    private readonly AlertDialogHandle<NoPayload> demoAlertDialog = new();
+}

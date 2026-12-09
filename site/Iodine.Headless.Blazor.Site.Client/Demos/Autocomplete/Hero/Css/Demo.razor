@@ -1,0 +1,38 @@
+<AutocompleteRoot TValue="string" Items="@s_tags">
+    <label class="Autocomplete-Label">
+        Search tags
+        <AutocompleteInput placeholder="e.g. feature" class="Autocomplete-Input" />
+    </label>
+
+    <AutocompletePortal>
+        <AutocompletePositioner SideOffset="4" class="Autocomplete-Positioner">
+            <AutocompletePopup class="Autocomplete-Popup">
+                <AutocompleteEmpty>
+                    <div class="Autocomplete-Empty">No tags found.</div>
+                </AutocompleteEmpty>
+                <AutocompleteList TValue="string" class="Autocomplete-List">
+                    <ItemContent Context="tag">
+                        <AutocompleteItem TValue="string" @key="tag.Value" Value="@tag.Value" class="Autocomplete-Item">
+                            @tag.Value
+                        </AutocompleteItem>
+                    </ItemContent>
+                </AutocompleteList>
+            </AutocompletePopup>
+        </AutocompletePositioner>
+    </AutocompletePortal>
+</AutocompleteRoot>
+
+@code {
+    private static readonly string[] s_tags =
+    [
+        "feature", "fix", "bug", "docs", "internal", "mobile",
+        "component: accordion", "component: alert dialog", "component: autocomplete", "component: avatar",
+        "component: checkbox", "component: checkbox group", "component: collapsible", "component: combobox",
+        "component: context menu", "component: dialog", "component: field", "component: fieldset",
+        "component: filterable menu", "component: form", "component: input", "component: menu", "component: menubar",
+        "component: meter", "component: navigation menu", "component: number field", "component: popover",
+        "component: preview card", "component: progress", "component: radio", "component: scroll area",
+        "component: select", "component: separator", "component: slider", "component: switch", "component: tabs",
+        "component: toast", "component: toggle", "component: toggle group", "component: toolbar", "component: tooltip",
+    ];
+}

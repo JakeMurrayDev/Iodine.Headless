@@ -1,0 +1,61 @@
+<DrawerRoot TPayload="NoPayload">
+    <DrawerTrigger class="Drawer-Button">Open keyboard-aware drawer</DrawerTrigger>
+    <DrawerVirtualKeyboardProvider>
+        <DrawerPortal>
+            <DrawerBackdrop class="Drawer-Backdrop" />
+            <DrawerViewport class="Drawer-KeyboardViewport">
+                <DrawerPopup class="Drawer-KeyboardPopup">
+                    <div class="Drawer-KeyboardHeader">
+                        <div class="Drawer-Handle Drawer-KeyboardHandle"></div>
+                        <div class="Drawer-KeyboardHeaderActions">
+                            <DrawerClose class="Drawer-Button Drawer-KeyboardHeaderButton">Cancel</DrawerClose>
+                            <DrawerTitle class="Drawer-Title Drawer-KeyboardTitle">Delivery details</DrawerTitle>
+                            <DrawerClose class="Drawer-Button Drawer-KeyboardHeaderButton">Save</DrawerClose>
+                        </div>
+                    </div>
+
+                    <DrawerContent class="Drawer-KeyboardScroll">
+                        <div class="Drawer-KeyboardForm">
+                            @foreach (var (label, placeholder) in Fields)
+                            {
+                                <label class="Drawer-KeyboardField">
+                                    <span class="Drawer-Label">@label</span>
+                                    <input class="Drawer-Input" placeholder="@placeholder" type="text" />
+                                </label>
+                            }
+
+                            <label class="Drawer-KeyboardField">
+                                <span class="Drawer-Label">Instructions</span>
+                                <textarea class="Drawer-Textarea"
+                                          placeholder="Gate code, drop-off spot, or anything else the driver should know"></textarea>
+                            </label>
+                        </div>
+                    </DrawerContent>
+
+                    <div class="Drawer-KeyboardFooterSlot">
+                        <div class="Drawer-KeyboardFooter">
+                            <label class="Drawer-KeyboardField Drawer-KeyboardComposer">
+                                <span class="Drawer-Label">Delivery note</span>
+                                <input class="Drawer-Input Drawer-KeyboardComposerInput" placeholder="Add a note for the driver" type="text" />
+                            </label>
+                        </div>
+                    </div>
+                </DrawerPopup>
+            </DrawerViewport>
+        </DrawerPortal>
+    </DrawerVirtualKeyboardProvider>
+</DrawerRoot>
+
+@code {
+    private static readonly (string Label, string Placeholder)[] Fields =
+    [
+        ("Name", "Ada Lovelace"),
+        ("Phone", "+1 (555) 123-4567"),
+        ("Street address", "12 Computing Way"),
+        ("Apartment", "Unit 4B"),
+        ("City", "San Francisco"),
+        ("Postal code", "94107"),
+        ("Delivery window", "After 6 PM"),
+        ("Backup contact", "Grace Hopper"),
+    ];
+}

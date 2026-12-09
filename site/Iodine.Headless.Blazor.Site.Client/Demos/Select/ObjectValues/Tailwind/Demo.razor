@@ -1,0 +1,66 @@
+<div class="flex flex-col items-start gap-1.5">
+    @* The values are the records themselves; ItemToStringValue gives the text a form submits. *@
+    <SelectRoot TValue="ShippingMethod" DefaultValue="@s_methods[0]" ItemToStringValue="@(static method => method.Id)">
+        <SelectLabel class="cursor-default text-sm leading-5 font-medium text-ink-900 dark:text-ink-100">Shipping method</SelectLabel>
+        <SelectTrigger class="@TriggerClass">
+            <SelectValue>
+                <ValueContent Context="selected">
+                    <span class="flex flex-col items-start gap-0.5">
+                        <span class="text-sm leading-5">@selected.Name</span>
+                        <span class="text-xs leading-4 text-ink-500 dark:text-ink-400">@selected.Duration (@selected.Price)</span>
+                    </span>
+                </ValueContent>
+            </SelectValue>
+            <SelectIcon class="flex text-ink-500 dark:text-ink-400">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block"><path d="M11 10H5l3 3.5zm0-4H5l3-3.5z" /></svg>
+            </SelectIcon>
+        </SelectTrigger>
+        <SelectPortal>
+            <SelectPositioner class="z-10 outline-none select-none" SideOffset="4">
+                <SelectPopup class="@PopupClass">
+                    <SelectScrollUpArrow class="@($"{ScrollArrowClass} top-0 rounded-t-[calc(0.75rem-1px)] data-[side=none]:before:top-[-100%]")">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block"><path d="M12 10H4l4-4.5z" /></svg>
+                    </SelectScrollUpArrow>
+                    <SelectList class="relative max-h-(--available-height) scroll-py-6 overflow-y-auto py-1">
+                        @foreach (ShippingMethod method in s_methods)
+                        {
+                            <SelectItem @key="method.Id" Value="@method" class="@ItemClass">
+                                @* A 1.25rem line and a 1rem icon: 0.125rem down centres the check mark on the first line. *@
+                                <SelectItemIndicator class="col-start-1 mt-0.5 flex text-iodine-600 dark:text-iodine-300">
+                                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" style="display: block"><path d="m2.5 8.5 4 4 7-9" /></svg>
+                                </SelectItemIndicator>
+                                <SelectItemText class="col-start-2 flex flex-col gap-0.5">
+                                    <span class="text-sm leading-5">@method.Name</span>
+                                    <span class="text-xs leading-4 text-ink-500 dark:text-ink-400">@method.Duration (@method.Price)</span>
+                                </SelectItemText>
+                            </SelectItem>
+                        }
+                    </SelectList>
+                    <SelectScrollDownArrow class="@($"{ScrollArrowClass} bottom-0 rounded-b-[calc(0.75rem-1px)] data-[side=none]:before:bottom-[-100%]")">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block"><path d="M12 6H4l4 4.5z" /></svg>
+                    </SelectScrollDownArrow>
+                </SelectPopup>
+            </SelectPositioner>
+        </SelectPortal>
+    </SelectRoot>
+</div>
+
+@code {
+    private const string TriggerClass = "flex min-h-9 min-w-64 items-center justify-between gap-3 rounded-lg [corner-shape:squircle] border border-ink-300 bg-white py-1.5 pr-2 pl-3 text-sm leading-none font-normal whitespace-nowrap text-ink-900 shadow-[0_1px_2px_rgb(24_20_29/0.06)] outline-none select-none cursor-default transition-[border-color] duration-150 ease-out hover:not-data-disabled:border-iodine-300 data-popup-open:border-iodine-400 focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-iodine-500 data-disabled:opacity-50 dark:border-ink-700 dark:bg-ink-850 dark:text-ink-100 dark:shadow-[0_1px_2px_rgb(0_0_0/0.3)] dark:hover:not-data-disabled:border-iodine-600 dark:data-popup-open:border-iodine-500";
+
+    // Grows out of the trigger; laid over it (data-side is "none") it appears in place, a little wider for the check mark column.
+    private const string PopupClass = "min-w-(--anchor-width) origin-(--transform-origin) rounded-xl [corner-shape:squircle] border border-iodine-700/22 bg-white/92 bg-clip-padding text-ink-900 outline-none backdrop-blur-md backdrop-saturate-150 shadow-[0_16px_36px_-14px_rgb(24_20_29/0.35),inset_0_1px_0_rgb(255_255_255/0.7)] transition-[opacity,scale] duration-200 ease-spring data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-in data-[side=none]:min-w-[calc(var(--anchor-width)+1.5rem)] data-[side=none]:data-starting-style:scale-100 data-[side=none]:data-starting-style:opacity-100 data-[side=none]:data-starting-style:transition-none data-[side=none]:data-ending-style:transition-none dark:border-iodine-400/22 dark:bg-ink-850/92 dark:text-ink-100 dark:shadow-[0_16px_40px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.06)]";
+
+    private const string ScrollArrowClass = "z-[1] flex h-4 w-full cursor-default items-center justify-center bg-[#fdfcfe] text-ink-500 [corner-shape:squircle] before:absolute before:left-0 before:h-full before:w-full before:content-[''] dark:bg-ink-850 dark:text-ink-400";
+
+    private const string ItemClass = "mx-1 grid cursor-default grid-cols-[1rem_1fr] items-start gap-2 rounded-lg [corner-shape:squircle] py-1.5 pr-4 pl-2 text-sm leading-5 outline-none select-none data-highlighted:bg-iodine-100 dark:data-highlighted:bg-iodine-500/22";
+
+    private static readonly ShippingMethod[] s_methods =
+    [
+        new("standard", "Standard", "Delivers in 4-6 business days", "$4.99"),
+        new("express", "Express", "Delivers in 2-3 business days", "$9.99"),
+        new("overnight", "Overnight", "Delivers next business day", "$19.99"),
+    ];
+
+    private sealed record ShippingMethod(string Id, string Name, string Duration, string Price);
+}

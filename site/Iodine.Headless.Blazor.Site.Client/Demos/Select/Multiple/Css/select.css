@@ -1,0 +1,12 @@
+/* Without a list part, the popup itself scrolls; the trigger is wider for "JavaScript (+1 more)". */
+
+.Select-Trigger.Select-MultipleTrigger {
+  min-width: 14rem;
+}
+
+.Select-Popup.Select-MultiplePopup {
+  padding-block: 0.25rem;
+  overflow-y: auto;
+  max-height: var(--available-height);
+  scroll-padding-block: 0.25rem;
+}

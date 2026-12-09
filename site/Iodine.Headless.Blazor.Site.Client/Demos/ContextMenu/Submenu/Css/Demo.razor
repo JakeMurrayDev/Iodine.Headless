@@ -1,0 +1,35 @@
+<ContextMenuRoot>
+    <ContextMenuTrigger class="ContextMenu-Trigger">Right click here</ContextMenuTrigger>
+    <ContextMenuPortal>
+        <ContextMenuPositioner class="ContextMenu-Positioner">
+            <ContextMenuPopup class="ContextMenu-Popup">
+                <ContextMenuItem class="ContextMenu-Item">Add to Library</ContextMenuItem>
+
+                <ContextMenuSubmenuRoot>
+                    <ContextMenuSubmenuTrigger class="ContextMenu-SubmenuTrigger">
+                        Add to Playlist
+                        <svg class="ContextMenu-Icon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M6 12V4l4.5 4z" /></svg>
+                    </ContextMenuSubmenuTrigger>
+                    <ContextMenuPortal>
+                        <ContextMenuPositioner class="ContextMenu-Positioner" SideOffset="-4" AlignOffset="-4">
+                            <ContextMenuPopup class="ContextMenu-Popup">
+                                <ContextMenuItem class="ContextMenu-Item">Get Up!</ContextMenuItem>
+                                <ContextMenuItem class="ContextMenu-Item">Inside Out</ContextMenuItem>
+                                <ContextMenuItem class="ContextMenu-Item">Night Beats</ContextMenuItem>
+                                <ContextMenuSeparator class="ContextMenu-Separator" />
+                                <ContextMenuItem class="ContextMenu-Item">New playlist…</ContextMenuItem>
+                            </ContextMenuPopup>
+                        </ContextMenuPositioner>
+                    </ContextMenuPortal>
+                </ContextMenuSubmenuRoot>
+
+                <ContextMenuSeparator class="ContextMenu-Separator" />
+                <ContextMenuItem class="ContextMenu-Item">Play Next</ContextMenuItem>
+                <ContextMenuItem class="ContextMenu-Item">Play Last</ContextMenuItem>
+                <ContextMenuSeparator class="ContextMenu-Separator" />
+                <ContextMenuItem class="ContextMenu-Item">Favorite</ContextMenuItem>
+                <ContextMenuItem class="ContextMenu-Item">Share</ContextMenuItem>
+            </ContextMenuPopup>
+        </ContextMenuPositioner>
+    </ContextMenuPortal>
+</ContextMenuRoot>

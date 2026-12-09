@@ -1,0 +1,18 @@
+<DialogRoot TPayload="NoPayload">
+    <DialogTrigger class="Dialog-Button">Open dialog</DialogTrigger>
+    <DialogPortal class="Dialog-Portal">
+        <DialogBackdrop class="Dialog-Backdrop" />
+        <DialogViewport class="Dialog-WideViewport">
+            @* The popup is a transparent frame that lets presses through to the backdrop. The close button outside the
+               panel stays inside it, so it keeps its place in the tab order and is announced with the dialog. *@
+            <DialogPopup class="Dialog-WideFrame">
+                <DialogClose class="Dialog-WideClose" aria-label="Close">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="square" stroke-linejoin="round" style="display: block" aria-hidden="true">
+                        <path d="m2.5 2.5 11 11m-11 0 11-11" />
+                    </svg>
+                </DialogClose>
+                <div class="Dialog-WidePanel"></div>
+            </DialogPopup>
+        </DialogViewport>
+    </DialogPortal>
+</DialogRoot>

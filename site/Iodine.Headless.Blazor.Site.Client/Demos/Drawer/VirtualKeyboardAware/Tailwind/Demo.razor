@@ -1,0 +1,89 @@
+<DrawerRoot TPayload="NoPayload">
+    <DrawerTrigger class="@ButtonClass">Open keyboard-aware drawer</DrawerTrigger>
+    <DrawerVirtualKeyboardProvider>
+        <DrawerPortal>
+            <DrawerBackdrop class="@BackdropClass" />
+            <DrawerViewport class="@ViewportClass">
+                <DrawerPopup class="@PopupClass">
+                    <div class="relative shrink-0 touch-none border-b border-ink-200 px-6 pt-5 pb-4 select-none dark:border-ink-800">
+                        <div class="absolute top-2 left-1/2 h-1 w-10 -translate-x-1/2 rounded-full bg-ink-300 dark:bg-ink-700"></div>
+                        <div class="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
+                            <DrawerClose class="@($"{ButtonClass} min-w-0 justify-self-start")">Cancel</DrawerClose>
+                            <DrawerTitle class="m-0 cursor-default text-center text-base leading-6 font-semibold text-ink-900 dark:text-ink-100">Delivery details</DrawerTitle>
+                            <DrawerClose class="@($"{ButtonClass} min-w-0 justify-self-end")">Save</DrawerClose>
+                        </div>
+                    </div>
+
+                    <DrawerContent class="min-h-0 flex-1 touch-auto overflow-y-auto overscroll-contain px-6 pt-4 pb-6">
+                        <div class="mx-auto grid w-full max-w-90 gap-3">
+                            @foreach (var (label, placeholder) in Fields)
+                            {
+                                <label class="flex w-full flex-col items-start gap-1">
+                                    <span class="@LabelClass">@label</span>
+                                    <input class="@InputClass" placeholder="@placeholder" type="text" />
+                                </label>
+                            }
+
+                            <label class="flex w-full flex-col items-start gap-1">
+                                <span class="@LabelClass">Instructions</span>
+                                <textarea class="@TextareaClass"
+                                          placeholder="Gate code, drop-off spot, or anything else the driver should know"></textarea>
+                            </label>
+                        </div>
+                    </DrawerContent>
+
+                    <div class="@FooterSlotClass">
+                        <div class="@FooterClass">
+                            <label class="mx-auto flex w-full max-w-90 flex-col items-start gap-1">
+                                <span class="@LabelClass">Delivery note</span>
+                                <input class="@($"{InputClass} h-10")" placeholder="Add a note for the driver" type="text" />
+                            </label>
+                        </div>
+                    </div>
+                </DrawerPopup>
+            </DrawerViewport>
+        </DrawerPortal>
+    </DrawerVirtualKeyboardProvider>
+</DrawerRoot>
+
+@code {
+    private static readonly (string Label, string Placeholder)[] Fields =
+    [
+        ("Name", "Ada Lovelace"),
+        ("Phone", "+1 (555) 123-4567"),
+        ("Street address", "12 Computing Way"),
+        ("Apartment", "Unit 4B"),
+        ("City", "San Francisco"),
+        ("Postal code", "94107"),
+        ("Delivery window", "After 6 PM"),
+        ("Backup contact", "Grace Hopper"),
+    ];
+
+    // A gradient edge: a white fill on the padding box over a graphite-to-violet gradient on the border box.
+    private const string ButtonClass = "flex h-9 items-center justify-center gap-2 rounded-xl [corner-shape:squircle] border border-transparent px-4 text-sm leading-none font-medium whitespace-nowrap text-ink-900 select-none cursor-pointer [background:linear-gradient(#fff,#fff)_padding-box,linear-gradient(120deg,var(--color-iodine-900),var(--color-iodine-700)_60%,var(--color-iodine-500))_border-box] shadow-[0_2px_6px_-2px_rgb(24_20_29/0.18)] transition-[scale,box-shadow] duration-150 ease-out hover:shadow-[0_8px_20px_-8px_rgb(24_20_29/0.3)] active:scale-98 data-popup-open:shadow-[0_0_0_4px_rgb(77_67_99/0.14),0_8px_20px_-8px_rgb(24_20_29/0.3)] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-iodine-500 dark:text-ink-100 dark:[background:linear-gradient(#201a29,#201a29)_padding-box,linear-gradient(120deg,var(--color-iodine-700),var(--color-iodine-500)_60%,var(--color-iodine-400))_border-box]";
+
+    // Fades with the swipe; a fast flick shortens the exit.
+    private const string BackdropClass = "fixed inset-0 min-h-dvh bg-iodine-950 [--backdrop-opacity:0.24] dark:[--backdrop-opacity:0.6] opacity-[calc(var(--backdrop-opacity)*(1-var(--drawer-swipe-progress)))] transition-opacity duration-250 ease-out-expo data-starting-style:opacity-0 data-ending-style:opacity-0 data-swiping:duration-0 data-ending-style:duration-[calc(var(--drawer-swipe-strength)*250ms)] supports-[-webkit-touch-callout:none]:absolute";
+
+    // Its ::after is a strip of the sheet's colour under the bottom edge, hidden while swiping, when the sheet's own
+    // strip covers the edge.
+    private const string ViewportClass = "[--bleed:3rem] fixed inset-0 flex touch-none items-end justify-center after:pointer-events-none after:fixed after:inset-x-0 after:bottom-0 after:h-(--bleed) after:bg-white after:content-[''] data-closed:after:opacity-0 has-[[data-swiping]]:after:opacity-0 dark:after:bg-ink-850";
+
+    // The header and the footer sit outside the scrolling body, so the sheet's frame stays still.
+    private const string PopupClass = "[--bleed:3rem] [--footer-reserved-height:calc(5.5rem+var(--bleed))] relative z-1 box-border flex h-[calc(100%-1rem+var(--bleed))] max-h-[calc(100%-1rem+var(--bleed))] w-full -mb-(--bleed) flex-col overflow-visible touch-none rounded-t-[1.25rem] [corner-shape:squircle] border border-b-0 border-iodine-700/22 bg-white text-ink-900 outline-none shadow-[0_-16px_40px_-20px_rgb(24_20_29/0.35)] [transform:translateY(var(--drawer-swipe-movement-y))] transition-[transform,box-shadow] duration-250 ease-out-expo will-change-transform data-swiping:select-none data-starting-style:[transform:translateY(calc(100%-var(--bleed)+2px))] data-ending-style:[transform:translateY(calc(100%-var(--bleed)+2px))] data-starting-style:shadow-none data-ending-style:shadow-none data-ending-style:duration-[calc(var(--drawer-swipe-strength)*250ms)] dark:border-iodine-400/22 dark:bg-ink-850 dark:text-ink-100 dark:shadow-[0_-16px_40px_-20px_rgb(0_0_0/0.7)]";
+
+    private const string LabelClass = "text-sm leading-5 font-medium text-ink-700 dark:text-ink-300";
+
+    // 16px text on touch screens stops iOS from zooming into a focused field.
+    private const string InputClass = "box-border h-9 w-full rounded-lg [corner-shape:squircle] border border-ink-300 bg-white px-2.5 text-sm leading-5 text-ink-900 placeholder:text-ink-400 focus:outline-2 focus:-outline-offset-1 focus:outline-iodine-500 pointer-coarse:text-base dark:border-ink-700 dark:bg-ink-850 dark:text-ink-100 dark:placeholder:text-ink-500";
+
+    private const string TextareaClass = "box-border min-h-24 w-full resize-y rounded-lg [corner-shape:squircle] border border-ink-300 bg-white px-2.5 py-2 text-sm leading-5 text-ink-900 placeholder:text-ink-400 focus:outline-2 focus:-outline-offset-1 focus:outline-iodine-500 pointer-coarse:text-base dark:border-ink-700 dark:bg-ink-850 dark:text-ink-100 dark:placeholder:text-ink-500";
+
+    // Reserves the footer's height, and grows by the keyboard's inset while the footer input has focus. The inset is
+    // declared only while the keyboard is aligned, so every use carries the 0px fallback.
+    private const string FooterSlotClass = "relative min-h-(--footer-reserved-height) shrink-0 transition-[min-height] duration-250 ease-out-expo focus-within:min-h-[calc(var(--footer-reserved-height)+var(--drawer-keyboard-inset,0px))]";
+
+    // Pinned to the slot's bottom; once focused it is fixed against the popup (whose transform contains fixed
+    // descendants) and its padding grows by the keyboard's inset.
+    private const string FooterClass = "absolute inset-x-0 bottom-0 z-1 border-t border-ink-200 bg-white px-6 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px)+var(--bleed))] transition-[bottom,padding-bottom] duration-250 ease-out-expo will-change-[bottom,padding-bottom] focus-within:fixed focus-within:bottom-0 focus-within:z-3 focus-within:pb-[calc(0.625rem+env(safe-area-inset-bottom,0px)+var(--bleed)+var(--drawer-keyboard-inset,0px))] focus-within:[transform:translate3d(0,0,0)] dark:border-ink-800 dark:bg-ink-850";
+}

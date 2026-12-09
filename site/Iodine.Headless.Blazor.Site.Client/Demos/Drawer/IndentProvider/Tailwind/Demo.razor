@@ -1,0 +1,45 @@
+<DrawerProvider>
+    <div id="drawer-indent-frame-tw" class="relative w-full overflow-hidden rounded-2xl [corner-shape:squircle]">
+        <DrawerIndentBackground class="absolute inset-0 bg-iodine-900 dark:bg-iodine-800" />
+        <DrawerIndent class="@IndentClass">
+            <div class="flex min-h-72 items-center justify-center">
+                <DrawerRoot TPayload="NoPayload" Modal="false">
+                    <DrawerTrigger class="@ButtonClass">Open drawer</DrawerTrigger>
+                    @* The drawer opens inside this frame rather than the page: the portal's container is the frame. *@
+                    <DrawerPortal Container="@("#drawer-indent-frame-tw")">
+                        <DrawerBackdrop class="@BackdropClass" />
+                        <DrawerViewport class="absolute inset-0 flex items-end justify-center">
+                            <DrawerPopup class="@PopupClass">
+                                <div class="mx-auto mb-4 h-1 w-10 rounded-full bg-ink-300 dark:bg-ink-700"></div>
+                                <DrawerContent class="mx-auto w-full max-w-lg text-center">
+                                    <DrawerTitle class="mb-1 text-base leading-6 font-semibold text-ink-900 dark:text-ink-100">Notifications</DrawerTitle>
+                                    <DrawerDescription class="mb-6 text-sm leading-5 text-ink-500 dark:text-ink-400">
+                                        You are all caught up. Good job!
+                                    </DrawerDescription>
+                                    <div class="flex justify-center gap-3">
+                                        <DrawerClose class="@ButtonClass">Close</DrawerClose>
+                                    </div>
+                                </DrawerContent>
+                            </DrawerPopup>
+                        </DrawerViewport>
+                    </DrawerPortal>
+                </DrawerRoot>
+            </div>
+        </DrawerIndent>
+    </div>
+</DrawerProvider>
+
+@code {
+    // The page behind the drawer steps back while it is open: it shrinks a little and rounds its top corners, and returns
+    // as the drawer is swiped away (--drawer-swipe-progress). While the drawer is dragged it follows without a transition.
+    private const string IndentClass = "[--indent-radius:calc(1rem*(1-var(--drawer-swipe-progress)))] [--indent-transition:calc(1-clamp(0,calc(var(--drawer-swipe-progress)*100000),1))] relative box-border min-h-80 rounded-2xl [corner-shape:squircle] border border-iodine-700/22 bg-ink-50 p-4 text-ink-900 [contain:layout] origin-top will-change-transform transition-[transform,border-radius] ease-out-expo duration-[calc(250ms*var(--indent-transition)),calc(200ms*var(--indent-transition))] data-active:[transform:scale(calc(0.97+(0.03*var(--drawer-swipe-progress))))_translateY(calc(0.5rem*(1-var(--drawer-swipe-progress))))] data-active:rounded-t-[calc(1rem+var(--indent-radius))] dark:border-iodine-400/22 dark:bg-ink-900 dark:text-ink-100";
+
+    // A gradient edge: a white fill on the padding box over a graphite-to-violet gradient on the border box.
+    private const string ButtonClass = "flex h-9 items-center justify-center gap-2 rounded-xl [corner-shape:squircle] border border-transparent px-4 text-sm leading-none font-medium whitespace-nowrap text-ink-900 select-none cursor-pointer [background:linear-gradient(#fff,#fff)_padding-box,linear-gradient(120deg,var(--color-iodine-900),var(--color-iodine-700)_60%,var(--color-iodine-500))_border-box] shadow-[0_2px_6px_-2px_rgb(24_20_29/0.18)] transition-[scale,box-shadow] duration-150 ease-out hover:shadow-[0_8px_20px_-8px_rgb(24_20_29/0.3)] active:scale-98 data-popup-open:shadow-[0_0_0_4px_rgb(77_67_99/0.14),0_8px_20px_-8px_rgb(24_20_29/0.3)] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-iodine-500 dark:text-ink-100 dark:[background:linear-gradient(#201a29,#201a29)_padding-box,linear-gradient(120deg,var(--color-iodine-700),var(--color-iodine-500)_60%,var(--color-iodine-400))_border-box]";
+
+    // Fades with the swipe; a fast flick shortens the exit.
+    private const string BackdropClass = "absolute inset-0 min-h-dvh bg-iodine-950 [--backdrop-opacity:0.24] dark:[--backdrop-opacity:0.6] opacity-[calc(var(--backdrop-opacity)*(1-var(--drawer-swipe-progress)))] transition-opacity duration-250 ease-out-expo data-starting-style:opacity-0 data-ending-style:opacity-0 data-swiping:duration-0 data-ending-style:duration-[calc(var(--drawer-swipe-strength)*250ms)]";
+
+    // A hidden strip (--bleed) runs past the bottom edge, so a drag upwards never shows a gap.
+    private const string PopupClass = "[--bleed:3rem] box-border w-full max-h-[calc(80vh+var(--bleed))] -mb-(--bleed) overflow-y-auto overscroll-contain touch-auto px-6 pt-3 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px)+var(--bleed))] rounded-t-[1.25rem] [corner-shape:squircle] border border-b-0 border-iodine-700/22 bg-white bg-[radial-gradient(120%_60%_at_50%_0%,rgb(125_111_152/0.07),transparent_60%)] text-ink-900 outline-none shadow-[0_-16px_40px_-20px_rgb(24_20_29/0.35)] [transform:translateY(var(--drawer-swipe-movement-y))] transition-[transform,box-shadow] duration-250 ease-out-expo will-change-transform data-swiping:select-none data-starting-style:[transform:translateY(calc(100%-var(--bleed)+2px))] data-ending-style:[transform:translateY(calc(100%-var(--bleed)+2px))] data-starting-style:shadow-none data-ending-style:shadow-none data-ending-style:duration-[calc(var(--drawer-swipe-strength)*250ms)] dark:border-iodine-400/22 dark:bg-ink-850 dark:bg-[radial-gradient(120%_60%_at_50%_0%,rgb(155_143_179/0.07),transparent_60%)] dark:text-ink-100 dark:shadow-[0_-16px_40px_-20px_rgb(0_0_0/0.7)]";
+}

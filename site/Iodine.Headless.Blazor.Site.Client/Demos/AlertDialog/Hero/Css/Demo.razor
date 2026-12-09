@@ -1,0 +1,18 @@
+<AlertDialogRoot TPayload="NoPayload">
+    <AlertDialogTrigger data-color="red" class="AlertDialog-Button">Discard draft</AlertDialogTrigger>
+    <AlertDialogPortal class="AlertDialog-Portal">
+        <AlertDialogBackdrop class="AlertDialog-Backdrop" />
+        <AlertDialogPopup class="AlertDialog-Popup">
+            <div class="AlertDialog-Intro">
+                <AlertDialogTitle class="AlertDialog-Title">Discard draft?</AlertDialogTitle>
+                <AlertDialogDescription class="AlertDialog-Description">
+                    You can't undo this action.
+                </AlertDialogDescription>
+            </div>
+            <div class="AlertDialog-Actions">
+                <AlertDialogClose class="AlertDialog-Button">Cancel</AlertDialogClose>
+                <AlertDialogClose data-color="red" class="AlertDialog-Button">Discard</AlertDialogClose>
+            </div>
+        </AlertDialogPopup>
+    </AlertDialogPortal>
+</AlertDialogRoot>

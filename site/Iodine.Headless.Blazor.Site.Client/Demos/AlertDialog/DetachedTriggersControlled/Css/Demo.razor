@@ -1,0 +1,58 @@
+<div class="AlertDialog-Container">
+    <AlertDialogTrigger TPayload="string" data-color="red" class="AlertDialog-Button" Handle="@demoAlertDialog"
+                        id="alert-trigger-1" Payload="@("Discard draft?")">
+        Discard
+    </AlertDialogTrigger>
+
+    <AlertDialogTrigger TPayload="string" data-color="red" class="AlertDialog-Button" Handle="@demoAlertDialog"
+                        id="alert-trigger-2" Payload="@("Delete project?")">
+        Delete
+    </AlertDialogTrigger>
+
+    <AlertDialogTrigger TPayload="string" class="AlertDialog-Button" Handle="@demoAlertDialog"
+                        id="alert-trigger-3" Payload="@("Sign out?")">
+        Sign out
+    </AlertDialogTrigger>
+
+    <button type="button" class="AlertDialog-Button" @onclick="OpenProgrammatically">Open programmatically</button>
+</div>
+
+@* The open state and the active trigger are both controlled; the payload is the question each trigger asks. *@
+<AlertDialogRoot TPayload="string" Handle="@demoAlertDialog" Open="@open" OnOpenChange="HandleOpenChange" TriggerId="@triggerId">
+    <PayloadContent Context="payload">
+        <AlertDialogPortal class="AlertDialog-Portal">
+            <AlertDialogBackdrop class="AlertDialog-Backdrop" />
+            <AlertDialogPopup class="AlertDialog-Popup">
+                <div class="AlertDialog-Intro">
+                    <AlertDialogTitle class="AlertDialog-Title">@(payload ?? "Are you sure?")</AlertDialogTitle>
+                    <AlertDialogDescription class="AlertDialog-Description">
+                        This action cannot be undone.
+                    </AlertDialogDescription>
+                </div>
+                <div class="AlertDialog-Actions">
+                    <AlertDialogClose class="AlertDialog-Button">Cancel</AlertDialogClose>
+                    <AlertDialogClose data-color="red" class="AlertDialog-Button">Confirm</AlertDialogClose>
+                </div>
+            </AlertDialogPopup>
+        </AlertDialogPortal>
+    </PayloadContent>
+</AlertDialogRoot>
+
+@code {
+    private readonly AlertDialogHandle<string> demoAlertDialog = new();
+    private bool open;
+    private string? triggerId;
+
+    // The event details carry the trigger that started the change.
+    private void HandleOpenChange(ValueChangeEventArgs<bool> args)
+    {
+        open = args.Value;
+        triggerId = args.Details.Trigger?.Id;
+    }
+
+    private void OpenProgrammatically()
+    {
+        triggerId = "alert-trigger-2";
+        open = true;
+    }
+}

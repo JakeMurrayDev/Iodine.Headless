@@ -1,0 +1,73 @@
+<ComboboxRoot TValue="Produce" ItemGroups="@s_groups" ItemToStringLabel="@(static produce => produce.Label)">
+    <div class="Combobox-Field">
+        <label class="Combobox-Label" for="combobox-grouped-input">Select produce</label>
+        <ComboboxInputGroup class="Combobox-InputGroup">
+            <ComboboxInput placeholder="e.g. Mango" id="combobox-grouped-input" class="Combobox-Input" />
+            <div class="Combobox-ActionButtons">
+                <ComboboxClear class="Combobox-Clear" aria-label="Clear selection">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="square" stroke-linejoin="round" style="display: block"><path d="m4.5 4.5 7 7m-7 0 7-7" /></svg>
+                </ComboboxClear>
+                <ComboboxTrigger class="Combobox-Trigger" aria-label="Open popup">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block"><path d="M12 6H4l4 4.5z" /></svg>
+                </ComboboxTrigger>
+            </div>
+        </ComboboxInputGroup>
+    </div>
+
+    <ComboboxPortal>
+        <ComboboxPositioner class="Combobox-Positioner" SideOffset="4">
+            <ComboboxPopup class="Combobox-Popup">
+                <ComboboxEmpty>
+                    <div class="Combobox-Empty">No produce found.</div>
+                </ComboboxEmpty>
+                <ComboboxList class="Combobox-List">
+                    <GroupContent Context="group">
+                        <ComboboxGroup @key="group.Value" Items="@group.Items" class="Combobox-Group">
+                            <ComboboxGroupLabel class="Combobox-GroupLabel">@group.Value</ComboboxGroupLabel>
+                            <ComboboxCollection>
+                                <ItemContent Context="item">
+                                    <ComboboxItem @key="item.Value.Id" Value="@item.Value" class="Combobox-Item">
+                                        <ComboboxItemIndicator class="Combobox-ItemIndicator">
+                                            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" style="display: block"><path d="m2.5 8.5 4 4 7-9" /></svg>
+                                        </ComboboxItemIndicator>
+                                        <span class="Combobox-ItemText">@item.Value.Label</span>
+                                    </ComboboxItem>
+                                </ItemContent>
+                            </ComboboxCollection>
+                        </ComboboxGroup>
+                    </GroupContent>
+                </ComboboxList>
+            </ComboboxPopup>
+        </ComboboxPositioner>
+    </ComboboxPortal>
+</ComboboxRoot>
+
+@code {
+    private static readonly Produce[] s_produce =
+    [
+        new("fruit-apple", "Apple", "Fruits"),
+        new("fruit-banana", "Banana", "Fruits"),
+        new("fruit-mango", "Mango", "Fruits"),
+        new("fruit-kiwi", "Kiwi", "Fruits"),
+        new("fruit-grape", "Grape", "Fruits"),
+        new("fruit-orange", "Orange", "Fruits"),
+        new("fruit-strawberry", "Strawberry", "Fruits"),
+        new("fruit-watermelon", "Watermelon", "Fruits"),
+        new("veg-broccoli", "Broccoli", "Vegetables"),
+        new("veg-carrot", "Carrot", "Vegetables"),
+        new("veg-cauliflower", "Cauliflower", "Vegetables"),
+        new("veg-cucumber", "Cucumber", "Vegetables"),
+        new("veg-kale", "Kale", "Vegetables"),
+        new("veg-pepper", "Bell pepper", "Vegetables"),
+        new("veg-spinach", "Spinach", "Vegetables"),
+        new("veg-zucchini", "Zucchini", "Vegetables"),
+    ];
+
+    // Each group's Value is its heading; the list filters inside the groups and hides a group left empty.
+    private static readonly ComboboxItemGroup<Produce>[] s_groups =
+    [
+        .. new[] { "Fruits", "Vegetables" }.Select(group => new ComboboxItemGroup<Produce>(group, [.. s_produce.Where(item => item.Group == group)])),
+    ];
+
+    private sealed record Produce(string Id, string Label, string Group);
+}

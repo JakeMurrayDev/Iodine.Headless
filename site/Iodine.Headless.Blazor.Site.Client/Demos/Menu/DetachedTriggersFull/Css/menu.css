@@ -1,0 +1,68 @@
+/* One menu moving between three triggers: the positioner glides, the popup resizes, and the content slides the way the pointer went.
+   Two classes on the positioner and the popup, so these rules win over the shared ones whatever the stylesheet order. */
+
+.Menu-Positioner.Menu-AnimatedPositioner {
+  --menu-easing: cubic-bezier(0.22, 1, 0.36, 1);
+  --menu-duration: 250ms;
+
+  width: var(--positioner-width);
+  height: var(--positioner-height);
+  max-width: var(--available-width);
+  transition-property: top, left, right, bottom, transform;
+  transition-timing-function: var(--menu-easing);
+  transition-duration: var(--menu-duration);
+
+  &[data-instant] {
+    transition: none;
+  }
+}
+
+.Menu-Popup.Menu-AnimatedPopup {
+  width: var(--popup-width, auto);
+  height: var(--popup-height, auto);
+  transition-property: width, height, opacity, transform;
+  transition-timing-function: var(--menu-easing);
+  transition-duration: var(--menu-duration);
+
+  &[data-instant] {
+    transition: none;
+  }
+}
+
+.Menu-Viewport {
+  box-sizing: border-box;
+  position: relative;
+  overflow: clip;
+  width: 100%;
+  height: 100%;
+
+  [data-previous],
+  [data-current] {
+    width: calc(var(--popup-width) - 0.5rem - 2px);
+    transform: translateX(0);
+    opacity: 1;
+    transition:
+      transform var(--menu-duration) var(--menu-easing),
+      opacity calc(var(--menu-duration) / 2) var(--menu-easing);
+  }
+
+  &[data-activation-direction~='right'] [data-previous][data-ending-style] {
+    transform: translateX(-30%);
+    opacity: 0;
+  }
+
+  &[data-activation-direction~='right'] [data-current][data-starting-style] {
+    transform: translateX(30%);
+    opacity: 0;
+  }
+
+  &[data-activation-direction~='left'] [data-previous][data-ending-style] {
+    transform: translateX(30%);
+    opacity: 0;
+  }
+
+  &[data-activation-direction~='left'] [data-current][data-starting-style] {
+    transform: translateX(-30%);
+    opacity: 0;
+  }
+}

@@ -1,0 +1,83 @@
+<DrawerRoot TPayload="NoPayload" SwipeDirection="SwipeDirection.Right" Open="@drawerOpen" OnOpenChange="OnDrawerOpenChange">
+    <DrawerTrigger class="Drawer-Button">Tweet</DrawerTrigger>
+    <DrawerPortal>
+        <DrawerBackdrop class="Drawer-Backdrop" />
+        <DrawerViewport class="Drawer-SideViewport">
+            <DrawerPopup class="@(confirmationOpen ? "Drawer-SidePanel Drawer-ConfirmPanel Drawer-ConfirmPanel--dimmed" : "Drawer-SidePanel Drawer-ConfirmPanel")">
+                <DrawerContent class="Drawer-Content Drawer-ConfirmContent">
+                    <DrawerTitle id="@TitleId" class="Drawer-Title Drawer-ConfirmTitle">New tweet</DrawerTitle>
+                    <form class="Drawer-ConfirmForm" @onsubmit="Submit">
+                        <textarea aria-labelledby="@TitleId"
+                                  required
+                                  class="Drawer-Textarea Drawer-ConfirmTextarea"
+                                  placeholder="What’s on your mind?"
+                                  @bind="text"
+                                  @bind:event="oninput"></textarea>
+                        <div class="Drawer-Actions">
+                            <DrawerClose class="Drawer-Button">Cancel</DrawerClose>
+                            <button type="submit" class="Drawer-Button">Tweet</button>
+                        </div>
+                    </form>
+                </DrawerContent>
+            </DrawerPopup>
+        </DrawerViewport>
+    </DrawerPortal>
+
+    @* The confirmation is a dialog nested in the drawer. *@
+    <AlertDialogRoot TPayload="NoPayload" @bind-Open="confirmationOpen">
+        <AlertDialogPortal>
+            <AlertDialogPopup class="Drawer-AlertPopup">
+                <div class="Drawer-AlertIntro">
+                    <AlertDialogTitle class="Drawer-Title Drawer-ConfirmTitle">Discard tweet?</AlertDialogTitle>
+                    <AlertDialogDescription class="Drawer-Description Drawer-ConfirmDescription">
+                        Your tweet will be lost.
+                    </AlertDialogDescription>
+                </div>
+                <div class="Drawer-Actions">
+                    <AlertDialogClose class="Drawer-Button">Go back</AlertDialogClose>
+                    <button type="button" class="Drawer-Button" @onclick="Discard">Discard</button>
+                </div>
+            </AlertDialogPopup>
+        </AlertDialogPortal>
+    </AlertDialogRoot>
+</DrawerRoot>
+
+@code {
+    private const string TitleId = "drawer-tweet-title";
+
+    private bool drawerOpen;
+    private bool confirmationOpen;
+    private string text = string.Empty;
+
+    // Every way of closing the drawer (the backdrop, Esc, the close button, a swipe) asks here first. With text in the
+    // box, the request is canceled and the confirmation opens instead.
+    private void OnDrawerOpenChange(ValueChangeEventArgs<bool> args)
+    {
+        if (!args.Value && text.Length > 0)
+        {
+            args.Details.Cancel();
+            confirmationOpen = true;
+            return;
+        }
+
+        if (!args.Value)
+        {
+            text = string.Empty;
+        }
+
+        drawerOpen = args.Value;
+    }
+
+    private void Submit()
+    {
+        text = string.Empty;
+        drawerOpen = false;
+    }
+
+    private void Discard()
+    {
+        confirmationOpen = false;
+        text = string.Empty;
+        drawerOpen = false;
+    }
+}

@@ -1,0 +1,111 @@
+<DrawerRoot TPayload="NoPayload">
+    <DrawerTrigger class="@ButtonClass">Open drawer stack</DrawerTrigger>
+    <DrawerPortal>
+        <DrawerBackdrop class="@BackdropClass" />
+        <DrawerViewport class="fixed inset-0 flex items-end justify-center">
+            <DrawerPopup class="@PopupClass">
+                <div class="@HandleClass"></div>
+                <DrawerContent class="@ContentClass">
+                    <DrawerTitle class="@TitleClass">Account</DrawerTitle>
+                    <DrawerDescription class="@DescriptionClass">
+                        Nested drawers can be styled to stack, while each drawer remains independently focus managed.
+                    </DrawerDescription>
+
+                    <div class="flex items-center justify-end gap-4">
+                        <div class="mr-auto">
+                            <DrawerRoot TPayload="NoPayload">
+                                <DrawerTrigger class="@ButtonClass">Security settings</DrawerTrigger>
+                                <DrawerPortal>
+                                    <DrawerViewport class="fixed inset-0 flex items-end justify-center">
+                                        <DrawerPopup class="@PopupClass">
+                                            <div class="@HandleClass"></div>
+                                            <DrawerContent class="@ContentClass">
+                                                <DrawerTitle class="@TitleClass">Security</DrawerTitle>
+                                                <DrawerDescription class="@DescriptionClass">
+                                                    Review sign-in activity and update your security preferences.
+                                                </DrawerDescription>
+
+                                                <ul class="mb-6 list-disc pl-5 text-left text-sm leading-6 text-ink-700 dark:text-ink-300">
+                                                    <li>Passkeys enabled</li>
+                                                    <li>2FA via authenticator app</li>
+                                                    <li>3 signed-in devices</li>
+                                                </ul>
+
+                                                <div class="flex items-center justify-end gap-4">
+                                                    <div class="mr-auto">
+                                                        <DrawerRoot TPayload="NoPayload">
+                                                            <DrawerTrigger class="@ButtonClass">Advanced options</DrawerTrigger>
+                                                            <DrawerPortal>
+                                                                <DrawerViewport class="fixed inset-0 flex items-end justify-center">
+                                                                    <DrawerPopup class="@PopupClass">
+                                                                        <div class="@HandleClass"></div>
+                                                                        <DrawerContent class="@ContentClass">
+                                                                            <DrawerTitle class="@TitleClass">Advanced</DrawerTitle>
+                                                                            <DrawerDescription class="@DescriptionClass">
+                                                                                This drawer is taller to demonstrate variable-height stacking.
+                                                                            </DrawerDescription>
+
+                                                                            <div class="mb-4 grid gap-1.5 text-left">
+                                                                                <label class="@LabelClass" for="drawer-device-name-tw">Device name</label>
+                                                                                <input id="drawer-device-name-tw" class="@InputClass" value="Personal laptop" />
+                                                                            </div>
+
+                                                                            <div class="mb-4 grid gap-1.5 text-left">
+                                                                                <label class="@LabelClass" for="drawer-notes-tw">Notes</label>
+                                                                                <textarea id="drawer-notes-tw" class="@TextareaClass" rows="3">Rotate recovery codes and revoke older sessions.</textarea>
+                                                                            </div>
+
+                                                                            <div class="flex items-center justify-end gap-4">
+                                                                                <DrawerClose class="@ButtonClass">Done</DrawerClose>
+                                                                            </div>
+                                                                        </DrawerContent>
+                                                                    </DrawerPopup>
+                                                                </DrawerViewport>
+                                                            </DrawerPortal>
+                                                        </DrawerRoot>
+                                                    </div>
+
+                                                    <DrawerClose class="@ButtonClass">Close</DrawerClose>
+                                                </div>
+                                            </DrawerContent>
+                                        </DrawerPopup>
+                                    </DrawerViewport>
+                                </DrawerPortal>
+                            </DrawerRoot>
+                        </div>
+
+                        <DrawerClose class="@ButtonClass">Close</DrawerClose>
+                    </div>
+                </DrawerContent>
+            </DrawerPopup>
+        </DrawerViewport>
+    </DrawerPortal>
+</DrawerRoot>
+
+@code {
+    // A gradient edge: a white fill on the padding box over a graphite-to-violet gradient on the border box.
+    private const string ButtonClass = "flex h-9 items-center justify-center gap-2 rounded-xl [corner-shape:squircle] border border-transparent px-4 text-sm leading-none font-medium whitespace-nowrap text-ink-900 select-none cursor-pointer [background:linear-gradient(#fff,#fff)_padding-box,linear-gradient(120deg,var(--color-iodine-900),var(--color-iodine-700)_60%,var(--color-iodine-500))_border-box] shadow-[0_2px_6px_-2px_rgb(24_20_29/0.18)] transition-[scale,box-shadow] duration-150 ease-out hover:shadow-[0_8px_20px_-8px_rgb(24_20_29/0.3)] active:scale-98 data-popup-open:shadow-[0_0_0_4px_rgb(77_67_99/0.14),0_8px_20px_-8px_rgb(24_20_29/0.3)] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-iodine-500 dark:text-ink-100 dark:[background:linear-gradient(#201a29,#201a29)_padding-box,linear-gradient(120deg,var(--color-iodine-700),var(--color-iodine-500)_60%,var(--color-iodine-400))_border-box]";
+
+    // Fades with the swipe; a fast flick shortens the exit.
+    private const string BackdropClass = "fixed inset-0 min-h-dvh bg-iodine-950 [--backdrop-opacity:0.24] dark:[--backdrop-opacity:0.6] opacity-[calc(var(--backdrop-opacity)*(1-var(--drawer-swipe-progress)))] transition-opacity duration-250 ease-out-expo data-starting-style:opacity-0 data-ending-style:opacity-0 data-swiping:duration-0 data-ending-style:duration-[calc(var(--drawer-swipe-strength)*250ms)] supports-[-webkit-touch-callout:none]:absolute";
+
+    // Each drawer behind the frontmost is scaled down and lifted by a constant peek, and shrinks to the frontmost drawer's
+    // height (--drawer-frontmost-height), so drawers of different heights stay aligned. Its ::after darkens it once covered.
+    private const string PopupClass = "group/popup [--bleed:3rem] [--peek:1rem] [--stack-progress:clamp(0,var(--drawer-swipe-progress),1)] [--stack-step:0.05] [--stack-peek-offset:max(0px,calc((var(--nested-drawers)-var(--stack-progress))*var(--peek)))] [--stack-scale-base:max(0,calc(1-(var(--nested-drawers)*var(--stack-step))))] [--stack-scale:calc(var(--stack-scale-base)+(var(--stack-step)*var(--stack-progress)))] [--stack-shrink:calc(1-var(--stack-scale))] [--stack-height:max(0px,calc(var(--drawer-frontmost-height,var(--drawer-height))-var(--bleed)))] relative box-border w-full max-h-[calc(80vh+var(--bleed))] h-(--drawer-height,auto) -mb-(--bleed) overflow-y-auto overscroll-contain px-6 pt-3 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px)+var(--bleed))] rounded-t-[1.25rem] [corner-shape:squircle] border border-b-0 border-iodine-700/22 bg-white bg-[radial-gradient(120%_60%_at_50%_0%,rgb(125_111_152/0.07),transparent_60%)] text-ink-900 outline-none shadow-[0_-16px_40px_-20px_rgb(24_20_29/0.35)] origin-[50%_calc(100%-var(--bleed))] [transform:translateY(calc(var(--drawer-swipe-movement-y)-var(--stack-peek-offset)-(var(--stack-shrink)*var(--stack-height))))_scale(var(--stack-scale))] [transition:transform_250ms_cubic-bezier(0.22,1,0.36,1),height_250ms_cubic-bezier(0.22,1,0.36,1),opacity_250ms_cubic-bezier(0.22,1,0.36,1)] will-change-transform after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:bg-transparent after:content-[''] after:transition-[background-color] after:duration-250 after:ease-out data-swiping:select-none data-swiping:duration-0 data-nested-drawer-swiping:duration-0 data-nested-drawer-open:h-[calc(var(--stack-height)+var(--bleed))] data-nested-drawer-open:overflow-hidden data-nested-drawer-open:after:bg-iodine-950/5 dark:data-nested-drawer-open:after:bg-black/25 data-starting-style:[transform:translateY(calc(100%-var(--bleed)+2px))] data-ending-style:[transform:translateY(calc(100%-var(--bleed)+2px))] data-ending-style:opacity-[0.9999] data-ending-style:duration-[calc(var(--drawer-swipe-strength)*250ms)] data-ending-style:data-swiping:duration-[calc(var(--drawer-swipe-strength)*250ms)] data-ending-style:data-nested-drawer-swiping:duration-[calc(var(--drawer-swipe-strength)*250ms)] dark:border-iodine-400/22 dark:bg-ink-850 dark:bg-[radial-gradient(120%_60%_at_50%_0%,rgb(155_143_179/0.07),transparent_60%)] dark:text-ink-100 dark:shadow-[0_-16px_40px_-20px_rgb(0_0_0/0.7)]";
+
+    // A covered drawer's content fades out, and back in while the drawer above it is dragged away.
+    private const string ContentClass = "mx-auto w-full max-w-lg text-center transition-opacity duration-200 ease-out group-data-nested-drawer-open/popup:opacity-0 group-data-nested-drawer-swiping/popup:opacity-100";
+
+    private const string HandleClass = "mx-auto mb-4 h-1 w-10 rounded-full bg-ink-300 transition-opacity duration-200 ease-out group-data-nested-drawer-open/popup:opacity-0 group-data-nested-drawer-swiping/popup:opacity-100 dark:bg-ink-700";
+
+    private const string TitleClass = "mb-1 text-base leading-6 font-semibold text-ink-900 dark:text-ink-100";
+
+    private const string DescriptionClass = "mb-6 text-sm leading-5 text-ink-500 dark:text-ink-400";
+
+    private const string LabelClass = "text-sm leading-5 font-medium text-ink-700 dark:text-ink-300";
+
+    // 16px text on touch screens stops iOS from zooming into a focused field.
+    private const string InputClass = "box-border h-9 w-full rounded-lg [corner-shape:squircle] border border-ink-300 bg-white px-2.5 text-sm leading-5 text-ink-900 placeholder:text-ink-400 focus:outline-2 focus:-outline-offset-1 focus:outline-iodine-500 pointer-coarse:text-base dark:border-ink-700 dark:bg-ink-850 dark:text-ink-100 dark:placeholder:text-ink-500";
+
+    private const string TextareaClass = "box-border min-h-24 w-full resize-y rounded-lg [corner-shape:squircle] border border-ink-300 bg-white px-2.5 py-2 text-sm leading-5 text-ink-900 placeholder:text-ink-400 focus:outline-2 focus:-outline-offset-1 focus:outline-iodine-500 pointer-coarse:text-base dark:border-ink-700 dark:bg-ink-850 dark:text-ink-100 dark:placeholder:text-ink-500";
+}

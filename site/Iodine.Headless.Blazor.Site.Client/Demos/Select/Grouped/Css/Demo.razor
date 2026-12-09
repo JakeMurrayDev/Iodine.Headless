@@ -1,0 +1,79 @@
+@* The field's label is a div, not a <label>: a press on it focuses the trigger without opening the list. *@
+<FieldRoot class="Select-Field">
+    <FieldLabel class="Select-Label" NativeLabel="false">
+        <Render><div></div></Render>
+        <ChildContent>Produce</ChildContent>
+    </FieldLabel>
+    <SelectRoot TValue="string" ItemGroups="@s_produce">
+        <SelectTrigger class="Select-Trigger Select-GroupedTrigger">
+            <SelectValue class="Select-Value">
+                <Placeholder>Select produce</Placeholder>
+            </SelectValue>
+            <SelectIcon class="Select-Icon">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block"><path d="M11 10H5l3 3.5zm0-4H5l3-3.5z" /></svg>
+            </SelectIcon>
+        </SelectTrigger>
+        <SelectPortal>
+            <SelectPositioner class="Select-Positioner" SideOffset="4">
+                <SelectPopup class="Select-Popup">
+                    <SelectScrollUpArrow class="Select-ScrollArrow">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block"><path d="M12 10H4l4-4.5z" /></svg>
+                    </SelectScrollUpArrow>
+                    <SelectList class="Select-List">
+                        @for (int i = 0; i < s_produce.Length; i++)
+                        {
+                            LabeledValueGroup<string> group = s_produce[i];
+                            <SelectGroup @key="group.Label" class="Select-Group">
+                                <SelectGroupLabel class="Select-GroupLabel">@group.Label</SelectGroupLabel>
+                                @foreach (LabeledValue<string> item in group.Items)
+                                {
+                                    <SelectItem @key="item.Value" Value="@item.Value" class="Select-Item">
+                                        <SelectItemIndicator class="Select-ItemIndicator">
+                                            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" style="display: block"><path d="m2.5 8.5 4 4 7-9" /></svg>
+                                        </SelectItemIndicator>
+                                        <SelectItemText class="Select-ItemText">@item.Label</SelectItemText>
+                                    </SelectItem>
+                                }
+                            </SelectGroup>
+                            @if (i < s_produce.Length - 1)
+                            {
+                                <SelectSeparator @key="@($"{group.Label}-separator")" class="Select-Separator" />
+                            }
+                        }
+                    </SelectList>
+                    <SelectScrollDownArrow class="Select-ScrollArrow">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block"><path d="M12 6H4l4 4.5z" /></svg>
+                    </SelectScrollDownArrow>
+                </SelectPopup>
+            </SelectPositioner>
+        </SelectPortal>
+    </SelectRoot>
+</FieldRoot>
+
+@code {
+    private static readonly LabeledValueGroup<string>[] s_produce =
+    [
+        new("Fruits",
+        [
+            new("apple", "Apple"),
+            new("banana", "Banana"),
+            new("mango", "Mango"),
+            new("kiwi", "Kiwi"),
+            new("grape", "Grape"),
+            new("orange", "Orange"),
+            new("strawberry", "Strawberry"),
+            new("watermelon", "Watermelon"),
+        ]),
+        new("Vegetables",
+        [
+            new("broccoli", "Broccoli"),
+            new("carrot", "Carrot"),
+            new("cauliflower", "Cauliflower"),
+            new("cucumber", "Cucumber"),
+            new("kale", "Kale"),
+            new("pepper", "Bell pepper"),
+            new("spinach", "Spinach"),
+            new("zucchini", "Zucchini"),
+        ]),
+    ];
+}

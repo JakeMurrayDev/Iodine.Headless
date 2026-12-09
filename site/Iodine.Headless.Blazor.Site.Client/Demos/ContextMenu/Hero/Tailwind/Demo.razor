@@ -1,0 +1,29 @@
+<ContextMenuRoot>
+    <ContextMenuTrigger class="@TriggerClass">Right click here</ContextMenuTrigger>
+    <ContextMenuPortal>
+        <ContextMenuPositioner class="outline-none">
+            <ContextMenuPopup class="@PopupClass">
+                <ContextMenuItem class="@ItemClass">Add to Library</ContextMenuItem>
+                <ContextMenuItem class="@ItemClass">Add to Playlist</ContextMenuItem>
+                <ContextMenuSeparator class="@SeparatorClass" />
+                <ContextMenuItem class="@ItemClass">Play Next</ContextMenuItem>
+                <ContextMenuItem class="@ItemClass">Play Last</ContextMenuItem>
+                <ContextMenuSeparator class="@SeparatorClass" />
+                <ContextMenuItem class="@ItemClass">Favorite</ContextMenuItem>
+                <ContextMenuItem class="@ItemClass">Share</ContextMenuItem>
+            </ContextMenuPopup>
+        </ContextMenuPositioner>
+    </ContextMenuPortal>
+</ContextMenuRoot>
+
+@code {
+    // A quiet surface to right-click: the menu appears at the pointer.
+    private const string TriggerClass = "flex aspect-5/3 w-full max-w-64 items-center justify-center rounded-2xl [corner-shape:squircle] border border-dashed border-iodine-300 bg-ink-50 text-sm leading-5 font-medium text-ink-500 select-none transition-[border-color] duration-150 ease-out data-popup-open:border-iodine-500 dark:border-iodine-700 dark:bg-ink-850 dark:text-ink-400";
+
+    // Grows out of the pointer, and leaves faster than it came.
+    private const string PopupClass = "relative origin-(--transform-origin) rounded-[0.8125rem] [corner-shape:squircle] border border-iodine-700/22 bg-white/88 bg-[radial-gradient(120%_80%_at_0%_0%,rgb(125_111_152/0.07),transparent_60%)] p-1 text-ink-900 outline-none backdrop-blur-md backdrop-saturate-150 shadow-[0_16px_36px_-14px_rgb(24_20_29/0.35),inset_0_1px_0_rgb(255_255_255/0.7)] transition-[opacity,scale] duration-200 ease-spring data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-in dark:border-iodine-400/22 dark:bg-ink-850/88 dark:text-ink-100 dark:shadow-[0_16px_40px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.06)]";
+
+    private const string ItemClass = "flex items-center rounded-lg [corner-shape:squircle] py-2 pr-8 pl-3 text-sm leading-4 outline-none select-none cursor-default data-highlighted:bg-iodine-100 data-disabled:text-ink-500 dark:data-highlighted:bg-iodine-400/16 dark:data-disabled:text-ink-400";
+
+    private const string SeparatorClass = "mx-2 my-1 h-px bg-iodine-700/14 dark:bg-iodine-400/16";
+}

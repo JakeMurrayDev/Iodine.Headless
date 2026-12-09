@@ -1,0 +1,38 @@
+<DrawerRoot TPayload="NoPayload" @bind-Open="open">
+    <DrawerTrigger class="Drawer-Button">Open action sheet</DrawerTrigger>
+    <DrawerPortal>
+        <DrawerBackdrop class="Drawer-Backdrop Drawer-ActionBackdrop" />
+        <DrawerViewport class="Drawer-Viewport">
+            <DrawerPopup class="Drawer-ActionPopup">
+                <DrawerContent class="Drawer-ActionSurface">
+                    <DrawerTitle class="Drawer-VisuallyHidden">Profile actions</DrawerTitle>
+                    <DrawerDescription class="Drawer-VisuallyHidden">Choose an action for this user.</DrawerDescription>
+
+                    <ul class="Drawer-ActionList" aria-label="Profile actions">
+                        @for (var i = 0; i < Actions.Length; i++)
+                        {
+                            <li class="Drawer-ActionItem">
+                                @if (i == 0)
+                                {
+                                    <DrawerClose class="Drawer-VisuallyHidden">Close action sheet</DrawerClose>
+                                }
+                                <button type="button" class="Drawer-ActionButton" @onclick="CloseSheet">@(Actions[i])</button>
+                            </li>
+                        }
+                    </ul>
+                </DrawerContent>
+                <div class="Drawer-ActionSurface">
+                    <button type="button" class="Drawer-ActionButton Drawer-ActionDanger" @onclick="CloseSheet">Block User</button>
+                </div>
+            </DrawerPopup>
+        </DrawerViewport>
+    </DrawerPortal>
+</DrawerRoot>
+
+@code {
+    private static readonly string[] Actions = ["Unfollow", "Mute", "Add to Favourites", "Add to Close Friends", "Restrict"];
+
+    private bool open;
+
+    private void CloseSheet() => open = false;
+}

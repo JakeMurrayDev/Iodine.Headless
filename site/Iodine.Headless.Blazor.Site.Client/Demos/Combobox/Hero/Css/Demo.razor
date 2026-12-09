@@ -1,0 +1,70 @@
+@* The items are records; ItemToStringLabel gives the text the list filters by and the input shows once one is chosen. *@
+<ComboboxRoot TValue="Fruit" Items="@s_fruits" ItemToStringLabel="@(static fruit => fruit.Label)">
+    <div class="Combobox-Field">
+        <label class="Combobox-Label" for="combobox-hero-input">Choose a fruit</label>
+        <ComboboxInputGroup class="Combobox-InputGroup">
+            <ComboboxInput placeholder="e.g. Apple" id="combobox-hero-input" class="Combobox-Input" />
+            <div class="Combobox-ActionButtons">
+                <ComboboxClear class="Combobox-Clear" aria-label="Clear selection">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="square" stroke-linejoin="round" style="display: block"><path d="m4.5 4.5 7 7m-7 0 7-7" /></svg>
+                </ComboboxClear>
+                <ComboboxTrigger class="Combobox-Trigger" aria-label="Open popup">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block"><path d="M12 6H4l4 4.5z" /></svg>
+                </ComboboxTrigger>
+            </div>
+        </ComboboxInputGroup>
+    </div>
+
+    <ComboboxPortal>
+        <ComboboxPositioner class="Combobox-Positioner" SideOffset="4">
+            <ComboboxPopup class="Combobox-Popup">
+                <ComboboxEmpty>
+                    <div class="Combobox-Empty">No fruits found.</div>
+                </ComboboxEmpty>
+                <ComboboxList class="Combobox-List">
+                    <ItemContent Context="item">
+                        <ComboboxItem @key="item.Value.Value" Value="@item.Value" class="Combobox-Item">
+                            <ComboboxItemIndicator class="Combobox-ItemIndicator">
+                                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" style="display: block"><path d="m2.5 8.5 4 4 7-9" /></svg>
+                            </ComboboxItemIndicator>
+                            <span class="Combobox-ItemText">@item.Value.Label</span>
+                        </ComboboxItem>
+                    </ItemContent>
+                </ComboboxList>
+            </ComboboxPopup>
+        </ComboboxPositioner>
+    </ComboboxPortal>
+</ComboboxRoot>
+
+@code {
+    private static readonly Fruit[] s_fruits =
+    [
+        new("Apple", "apple"),
+        new("Banana", "banana"),
+        new("Orange", "orange"),
+        new("Pineapple", "pineapple"),
+        new("Grape", "grape"),
+        new("Mango", "mango"),
+        new("Strawberry", "strawberry"),
+        new("Blueberry", "blueberry"),
+        new("Raspberry", "raspberry"),
+        new("Blackberry", "blackberry"),
+        new("Cherry", "cherry"),
+        new("Peach", "peach"),
+        new("Pear", "pear"),
+        new("Plum", "plum"),
+        new("Kiwi", "kiwi"),
+        new("Watermelon", "watermelon"),
+        new("Cantaloupe", "cantaloupe"),
+        new("Honeydew", "honeydew"),
+        new("Papaya", "papaya"),
+        new("Guava", "guava"),
+        new("Lychee", "lychee"),
+        new("Pomegranate", "pomegranate"),
+        new("Apricot", "apricot"),
+        new("Grapefruit", "grapefruit"),
+        new("Passionfruit", "passionfruit"),
+    ];
+
+    private sealed record Fruit(string Label, string Value);
+}

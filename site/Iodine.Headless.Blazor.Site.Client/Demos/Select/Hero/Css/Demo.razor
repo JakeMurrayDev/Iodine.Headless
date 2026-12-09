@@ -1,0 +1,48 @@
+<div class="Select-Field">
+    @* Items gives the value its label: the trigger shows "Granny Smith", not "granny-smith". *@
+    <SelectRoot TValue="string" Items="@s_apples">
+        <SelectLabel class="Select-Label">Apple</SelectLabel>
+        <SelectTrigger class="Select-Trigger">
+            <SelectValue class="Select-Value">
+                <Placeholder>Select apple</Placeholder>
+            </SelectValue>
+            <SelectIcon class="Select-Icon">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block"><path d="M11 10H5l3 3.5zm0-4H5l3-3.5z" /></svg>
+            </SelectIcon>
+        </SelectTrigger>
+        <SelectPortal>
+            <SelectPositioner class="Select-Positioner" SideOffset="4">
+                <SelectPopup class="Select-Popup">
+                    <SelectScrollUpArrow class="Select-ScrollArrow">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block"><path d="M12 10H4l4-4.5z" /></svg>
+                    </SelectScrollUpArrow>
+                    <SelectList class="Select-List">
+                        @foreach (LabeledValue<string> apple in s_apples)
+                        {
+                            <SelectItem @key="apple.Value" Value="@apple.Value" class="Select-Item">
+                                <SelectItemIndicator class="Select-ItemIndicator">
+                                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" style="display: block"><path d="m2.5 8.5 4 4 7-9" /></svg>
+                                </SelectItemIndicator>
+                                <SelectItemText class="Select-ItemText">@apple.Label</SelectItemText>
+                            </SelectItem>
+                        }
+                    </SelectList>
+                    <SelectScrollDownArrow class="Select-ScrollArrow">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block"><path d="M12 6H4l4 4.5z" /></svg>
+                    </SelectScrollDownArrow>
+                </SelectPopup>
+            </SelectPositioner>
+        </SelectPortal>
+    </SelectRoot>
+</div>
+
+@code {
+    private static readonly LabeledValue<string>[] s_apples =
+    [
+        new("gala", "Gala"),
+        new("fuji", "Fuji"),
+        new("honeycrisp", "Honeycrisp"),
+        new("granny-smith", "Granny Smith"),
+        new("pink-lady", "Pink Lady"),
+    ];
+}

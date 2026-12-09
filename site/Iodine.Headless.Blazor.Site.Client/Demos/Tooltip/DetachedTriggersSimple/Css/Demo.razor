@@ -1,0 +1,25 @@
+<TooltipProvider>
+    <TooltipTrigger TPayload="NoPayload" Handle="@demoTooltip" aria-label="Delete" class="Tooltip-IconButton">
+        <svg class="Tooltip-Icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linejoin="round" aria-hidden="true">
+            <path stroke-linecap="square" d="M2.5 4h11" />
+            <path stroke-linecap="round" d="M6.5 4V3c0-.82843.67157-1.5 1.5-1.5s1.5.67157 1.5 1.5v1" />
+            <path stroke-linecap="square" d="m3.5 4 .87069 9.1422c.07332.7699.7199 1.3578 1.49324 1.3578h4.27217c.7733 0 1.4199-.5879 1.4932-1.3578L12.5 4" />
+        </svg>
+    </TooltipTrigger>
+
+    <TooltipRoot TPayload="NoPayload" Handle="@demoTooltip">
+        <TooltipPortal>
+            <TooltipPositioner SideOffset="10">
+                <TooltipPopup class="Tooltip-Popup">
+                    <TooltipArrow class="Tooltip-Arrow" />
+                    Delete
+                </TooltipPopup>
+            </TooltipPositioner>
+        </TooltipPortal>
+    </TooltipRoot>
+</TooltipProvider>
+
+@code {
+    // The handle links the trigger to a root rendered elsewhere.
+    private readonly TooltipHandle<NoPayload> demoTooltip = new();
+}

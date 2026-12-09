@@ -1,0 +1,61 @@
+/* The page behind the drawer steps back while it is open: the indent shrinks a little and rounds its top corners over a
+   darker background, and returns as the drawer is swiped away (--drawer-swipe-progress). */
+
+.Drawer-IndentFrame {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 1rem;
+  corner-shape: squircle;
+}
+
+.Drawer-IndentBackground {
+  position: absolute;
+  inset: 0;
+  background-color: #282231;
+
+  [data-theme='dark'] & {
+    background-color: #3a3249;
+  }
+}
+
+.Drawer-Indent {
+  /* While the drawer is dragged, the indent follows the finger without a transition. */
+  --indent-radius: calc(1rem * (1 - var(--drawer-swipe-progress)));
+  --indent-transition: calc(1 - clamp(0, calc(var(--drawer-swipe-progress) * 100000), 1));
+  box-sizing: border-box;
+  position: relative;
+  min-height: 20rem;
+  padding: 1rem;
+  border: 1px solid rgb(77 67 99 / 22%);
+  border-radius: 1rem;
+  corner-shape: squircle;
+  background-color: #faf9fb;
+  color: #1c1623;
+  contain: layout;
+  transform-origin: center top;
+  transition-property: transform, border-radius;
+  transition-duration: calc(250ms * var(--indent-transition)), calc(200ms * var(--indent-transition));
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+
+  [data-theme='dark'] & {
+    border-color: rgb(155 143 179 / 22%);
+    background-color: #1c1623;
+    color: #e6e3ea;
+  }
+
+  &[data-active] {
+    transform: scale(calc(0.97 + (0.03 * var(--drawer-swipe-progress))))
+      translateY(calc(0.5rem * (1 - var(--drawer-swipe-progress))));
+    border-top-left-radius: calc(1rem + var(--indent-radius));
+    border-top-right-radius: calc(1rem + var(--indent-radius));
+  }
+}
+
+.Drawer-IndentCenter {
+  min-height: 18rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}

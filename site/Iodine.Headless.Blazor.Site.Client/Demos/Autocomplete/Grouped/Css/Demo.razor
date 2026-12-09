@@ -1,0 +1,49 @@
+<AutocompleteRoot TValue="string" ItemGroups="@s_groups">
+    <label class="Autocomplete-Label">
+        Select a tag
+        <AutocompleteInput placeholder="e.g. feature" class="Autocomplete-Input" />
+    </label>
+
+    <AutocompletePortal>
+        <AutocompletePositioner SideOffset="4" class="Autocomplete-Positioner">
+            <AutocompletePopup class="Autocomplete-Popup">
+                <AutocompleteEmpty>
+                    <div class="Autocomplete-Empty">No tags found.</div>
+                </AutocompleteEmpty>
+                <AutocompleteList TValue="string" class="Autocomplete-List">
+                    <GroupContent Context="group">
+                        <AutocompleteGroup TValue="string" @key="group.Value" Items="@group.Items" class="Autocomplete-Group">
+                            <AutocompleteGroupLabel class="Autocomplete-GroupLabel">@group.Value</AutocompleteGroupLabel>
+                            <AutocompleteCollection TValue="string">
+                                <ItemContent Context="tag">
+                                    <AutocompleteItem TValue="string" @key="tag.Value" Value="@tag.Value" class="Autocomplete-Item">
+                                        @tag.Value
+                                    </AutocompleteItem>
+                                </ItemContent>
+                            </AutocompleteCollection>
+                        </AutocompleteGroup>
+                    </GroupContent>
+                </AutocompleteList>
+            </AutocompletePopup>
+        </AutocompletePositioner>
+    </AutocompletePortal>
+</AutocompleteRoot>
+
+@code {
+    // Each group carries its heading in Value and its tags in Items.
+    private static readonly ComboboxItemGroup<string>[] s_groups =
+    [
+        new("Type", ["feature", "fix", "bug", "docs", "internal", "mobile"]),
+        new("Component",
+        [
+            "component: accordion", "component: alert dialog", "component: autocomplete", "component: avatar",
+            "component: checkbox", "component: checkbox group", "component: collapsible", "component: combobox",
+            "component: context menu", "component: dialog", "component: field", "component: fieldset",
+            "component: filterable menu", "component: form", "component: input", "component: menu", "component: menubar",
+            "component: meter", "component: navigation menu", "component: number field", "component: popover",
+            "component: preview card", "component: progress", "component: radio", "component: scroll area",
+            "component: select", "component: separator", "component: slider", "component: switch", "component: tabs",
+            "component: toast", "component: toggle", "component: toggle group", "component: toolbar", "component: tooltip",
+        ]),
+    ];
+}

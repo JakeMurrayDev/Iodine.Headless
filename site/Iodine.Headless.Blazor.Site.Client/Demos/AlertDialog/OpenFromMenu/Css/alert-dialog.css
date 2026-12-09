@@ -1,0 +1,80 @@
+/* The menu that opens the alert dialog: a frosted popup whose highlighted item takes a soft violet tint. */
+
+.AlertDialog-MenuPositioner {
+  outline: 0;
+  z-index: 60;
+}
+
+.AlertDialog-MenuPopup {
+  box-sizing: border-box;
+  min-width: 9rem;
+  padding: 0.25rem;
+  outline: 0;
+  border: 1px solid rgb(77 67 99 / 22%);
+  border-radius: 0.75rem;
+  corner-shape: squircle;
+  background-color: rgb(255 255 255 / 92%);
+  backdrop-filter: blur(14px) saturate(1.5);
+  color: #1c1623;
+  box-shadow:
+    0 16px 36px -14px rgb(24 20 29 / 35%),
+    inset 0 1px 0 rgb(255 255 255 / 70%);
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity 150ms ease-out,
+    transform 200ms cubic-bezier(0.3, 1.15, 0.5, 1);
+
+  [data-theme='dark'] & {
+    border-color: rgb(155 143 179 / 22%);
+    background-color: rgb(32 26 41 / 92%);
+    color: #e6e3ea;
+    box-shadow:
+      0 16px 40px -12px rgb(0 0 0 / 70%),
+      inset 0 1px 0 rgb(255 255 255 / 6%);
+  }
+
+  &[data-starting-style] {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+
+  &[data-ending-style] {
+    opacity: 0;
+    transform: scale(0.98);
+    transition-duration: 120ms;
+    transition-timing-function: ease-in;
+  }
+}
+
+.AlertDialog-MenuItem {
+  display: flex;
+  align-items: center;
+  height: 2rem;
+  padding: 0 2rem 0 0.75rem;
+  border-radius: 0.5rem;
+  corner-shape: squircle;
+  outline: 0;
+  font-size: 0.875rem;
+  line-height: 1rem;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+
+  &[data-highlighted] {
+    background-color: #ebe7f1;
+
+    [data-theme='dark'] & {
+      background-color: #3a3249;
+    }
+  }
+}
+
+.AlertDialog-MenuSeparator {
+  height: 1px;
+  margin: 0.25rem 0.5rem;
+  background-color: #e9e4ef;
+
+  [data-theme='dark'] & {
+    background-color: #3d3349;
+  }
+}

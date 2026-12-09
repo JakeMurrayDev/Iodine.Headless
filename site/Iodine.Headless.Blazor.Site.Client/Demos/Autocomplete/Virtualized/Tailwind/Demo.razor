@@ -1,0 +1,68 @@
+@using Microsoft.AspNetCore.Components.Web.Virtualization
+
+<AutocompleteRoot TValue="string" Items="@s_items" FilteredItems="@filtered" Virtualized="true" OpenOnInputClick="true"
+                  OnValueChange="FilterItems" OnItemHighlighted="RevealAsync">
+    <label class="flex flex-col items-start gap-1.5 text-sm font-medium text-ink-900 dark:text-ink-100">
+        Search 10,000 items
+        <AutocompleteInput class="@InputClass" />
+    </label>
+
+    <AutocompletePortal>
+        <AutocompletePositioner SideOffset="4" class="outline-0">
+            <AutocompletePopup class="@PopupClass">
+                <AutocompleteEmpty>
+                    <div class="px-3.5 py-3 text-sm leading-4 text-ink-500 dark:text-ink-400">No items found.</div>
+                </AutocompleteEmpty>
+                <AutocompleteList TValue="string" class="@ListClass">
+                    @* Each item is 2rem tall (32px), the size Virtualize is told. *@
+                    <Virtualize @ref="virtualize" Items="@filtered" ItemSize="32" OverscanCount="20" Context="item">
+                        <AutocompleteItem TValue="string" @key="item" Value="@item" class="@ItemClass">@item</AutocompleteItem>
+                    </Virtualize>
+                </AutocompleteList>
+            </AutocompletePopup>
+        </AutocompletePositioner>
+    </AutocompletePortal>
+</AutocompleteRoot>
+
+@code {
+    // A white squircle field; 16px text on touch screens keeps mobile browsers from zooming in.
+    private const string InputClass = "h-9 w-64 rounded-lg [corner-shape:squircle] border border-ink-300 bg-white px-3 text-sm any-pointer-coarse:text-base font-normal text-ink-900 shadow-[inset_0_1px_2px_rgb(24_20_29/0.06)] transition-[border-color] duration-150 ease-out placeholder:text-ink-400 hover:not-focus:border-iodine-300 focus:outline-2 focus:-outline-offset-1 focus:outline-iodine-500 dark:border-ink-700 dark:bg-ink-850 dark:text-ink-100 dark:shadow-[inset_0_1px_2px_rgb(0_0_0/0.3)] dark:placeholder:text-ink-500 dark:hover:not-focus:border-iodine-600";
+
+    // A frosted surface as wide as the input, which grows out of it and leaves faster than it came.
+    private const string PopupClass = "w-(--anchor-width) max-w-(--available-width) origin-(--transform-origin) rounded-xl [corner-shape:squircle] border border-iodine-700/22 bg-white/88 bg-[radial-gradient(120%_80%_at_0%_0%,rgb(125_111_152/0.07),transparent_60%)] text-ink-900 backdrop-blur-md backdrop-saturate-150 shadow-[0_16px_36px_-14px_rgb(24_20_29/0.35),inset_0_1px_0_rgb(255_255_255/0.7)] transition-[opacity,scale] duration-200 ease-spring data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-in dark:border-iodine-400/22 dark:bg-ink-850/88 dark:text-ink-100 dark:shadow-[0_16px_40px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.06)]";
+
+    // The list's 0.25rem padding leaves the items' 0.5rem corners inside the popup's 0.75rem.
+    private const string ListClass = "max-h-[min(22.5rem,var(--available-height))] overflow-y-auto overscroll-contain scroll-py-1 p-1 outline-0 data-empty:p-0";
+
+    private const string ItemClass = "flex cursor-default items-center gap-2 rounded-lg [corner-shape:squircle] px-2.5 py-2 text-sm leading-4 outline-0 select-none transition-colors duration-150 ease-out data-highlighted:bg-iodine-100 dark:data-highlighted:bg-iodine-800";
+
+    private static readonly string[] s_items =
+        [.. Enumerable.Range(1, 10_000).Select(i => "Item " + i.ToString("D4", System.Globalization.CultureInfo.InvariantCulture))];
+
+    private static readonly AutocompleteFilter<string> s_filter = AutocompleteFilter.Create<string>();
+
+    private Virtualize<string>? virtualize;
+    private string[] filtered = s_items;
+
+    // The root is told the list is virtualized and given the filtered items, which Virtualize renders a window of.
+    private void FilterItems(ValueChangeEventArgs<string> args)
+    {
+        string query = args.Value.Trim();
+        filtered = query.Length == 0 ? s_items : [.. s_items.Where(item => s_filter.Contains(item, query))];
+    }
+
+    // An item outside the rendered window has no element to scroll to, so a keyboard highlight is revealed through
+    // Virtualize instead.
+    private async Task RevealAsync(AutocompleteItemHighlightedEventArgs<string> args)
+    {
+        if (virtualize is null || args.Value is null || args.Details.Index < 0)
+        {
+            return;
+        }
+
+        if (args.Details.Reason is EventReason.Keyboard or EventReason.None)
+        {
+            await virtualize.ScrollToItemAsync(args.Details.Index);
+        }
+    }
+}

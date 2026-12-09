@@ -1,0 +1,43 @@
+<MenuRoot TPayload="NoPayload">
+    <MenuTrigger class="Dialog-Button">
+        Playlist
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block" aria-hidden="true">
+            <path d="M12 6H4l4 4.5z" />
+        </svg>
+    </MenuTrigger>
+    <MenuPortal>
+        <MenuPositioner class="Dialog-MenuPositioner" SideOffset="8" Align="Align.Start">
+            <MenuPopup class="Dialog-MenuPopup">
+                <MenuItem class="Dialog-MenuItem">Play</MenuItem>
+                <MenuItem class="Dialog-MenuItem">Share</MenuItem>
+                <MenuSeparator class="Dialog-MenuSeparator" />
+                @* Open the dialog when the menu item is clicked. *@
+                <MenuItem class="Dialog-MenuItem" @onclick="OpenDialog">Details…</MenuItem>
+            </MenuPopup>
+        </MenuPositioner>
+    </MenuPortal>
+</MenuRoot>
+
+@* The dialog's open state is controlled, so the menu item can open it. *@
+<DialogRoot TPayload="NoPayload" @bind-Open="dialogOpen">
+    <DialogPortal class="Dialog-Portal">
+        <DialogBackdrop class="Dialog-Backdrop" />
+        <DialogPopup class="Dialog-Popup">
+            <div class="Dialog-Intro">
+                <DialogTitle class="Dialog-Title">Playlist details</DialogTitle>
+                <DialogDescription class="Dialog-Description">
+                    This playlist contains 24 songs and was last updated today.
+                </DialogDescription>
+            </div>
+            <div class="Dialog-Actions">
+                <DialogClose class="Dialog-Button">Close</DialogClose>
+            </div>
+        </DialogPopup>
+    </DialogPortal>
+</DialogRoot>
+
+@code {
+    private bool dialogOpen;
+
+    private void OpenDialog() => dialogOpen = true;
+}

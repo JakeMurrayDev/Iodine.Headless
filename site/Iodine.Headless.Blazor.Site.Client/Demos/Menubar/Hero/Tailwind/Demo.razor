@@ -1,0 +1,100 @@
+<Menubar class="@MenubarClass">
+    <MenuRoot TPayload="NoPayload">
+        <MenuTrigger class="@TriggerClass">File</MenuTrigger>
+        <MenuPortal>
+            <MenuPositioner class="outline-none" SideOffset="4">
+                <MenuPopup class="@PopupClass">
+                    <MenuItem class="@ItemClass">New</MenuItem>
+                    <MenuItem class="@ItemClass">Open</MenuItem>
+                    <MenuItem class="@ItemClass">Save</MenuItem>
+
+                    <MenuSubmenuRoot>
+                        <MenuSubmenuTrigger class="@SubmenuTriggerClass">
+                            Export
+                            @s_caretRightIcon
+                        </MenuSubmenuTrigger>
+                        <MenuPortal>
+                            <MenuPositioner class="outline-none" SideOffset="-4" AlignOffset="-4">
+                                <MenuPopup class="@PopupClass">
+                                    <MenuItem class="@ItemClass">PDF</MenuItem>
+                                    <MenuItem class="@ItemClass">PNG</MenuItem>
+                                    <MenuItem class="@ItemClass">SVG</MenuItem>
+                                </MenuPopup>
+                            </MenuPositioner>
+                        </MenuPortal>
+                    </MenuSubmenuRoot>
+
+                    <MenuSeparator class="@SeparatorClass" />
+                    <MenuItem class="@ItemClass">Print</MenuItem>
+                </MenuPopup>
+            </MenuPositioner>
+        </MenuPortal>
+    </MenuRoot>
+
+    <MenuRoot TPayload="NoPayload">
+        <MenuTrigger class="@TriggerClass">Edit</MenuTrigger>
+        <MenuPortal>
+            <MenuPositioner class="outline-none" SideOffset="4">
+                <MenuPopup class="@PopupClass">
+                    <MenuItem class="@ItemClass">Cut</MenuItem>
+                    <MenuItem class="@ItemClass">Copy</MenuItem>
+                    <MenuItem class="@ItemClass">Paste</MenuItem>
+                </MenuPopup>
+            </MenuPositioner>
+        </MenuPortal>
+    </MenuRoot>
+
+    <MenuRoot TPayload="NoPayload">
+        <MenuTrigger class="@TriggerClass">View</MenuTrigger>
+        <MenuPortal>
+            <MenuPositioner class="outline-none" SideOffset="4">
+                <MenuPopup class="@PopupClass">
+                    <MenuItem class="@ItemClass">Zoom In</MenuItem>
+                    <MenuItem class="@ItemClass">Zoom Out</MenuItem>
+
+                    <MenuSubmenuRoot>
+                        <MenuSubmenuTrigger class="@SubmenuTriggerClass">
+                            Layout
+                            @s_caretRightIcon
+                        </MenuSubmenuTrigger>
+                        <MenuPortal>
+                            <MenuPositioner class="outline-none" SideOffset="-4" AlignOffset="-4">
+                                <MenuPopup class="@PopupClass">
+                                    <MenuItem class="@ItemClass">Single Page</MenuItem>
+                                    <MenuItem class="@ItemClass">Two Pages</MenuItem>
+                                    <MenuItem class="@ItemClass">Continuous</MenuItem>
+                                </MenuPopup>
+                            </MenuPositioner>
+                        </MenuPortal>
+                    </MenuSubmenuRoot>
+
+                    <MenuSeparator class="@SeparatorClass" />
+                    <MenuItem class="@ItemClass">Full Screen</MenuItem>
+                </MenuPopup>
+            </MenuPositioner>
+        </MenuPortal>
+    </MenuRoot>
+
+    <MenuRoot TPayload="NoPayload" Disabled="true">
+        <MenuTrigger class="@TriggerClass">Help</MenuTrigger>
+    </MenuRoot>
+</Menubar>
+
+@code {
+    // The triggers' 0.625rem corners, plus the bar's padding and border, give its corners.
+    private const string MenubarClass = "flex gap-0.5 rounded-[0.9375rem] [corner-shape:squircle] border border-ink-300 bg-white p-1 shadow-[0_2px_6px_-2px_rgb(24_20_29/0.18)] dark:border-ink-700 dark:bg-ink-850 dark:shadow-[0_2px_8px_-2px_rgb(0_0_0/0.5)]";
+
+    private const string TriggerClass = "flex h-8 items-center justify-center rounded-[0.625rem] [corner-shape:squircle] border-0 bg-transparent px-3 text-sm leading-none font-medium text-ink-900 select-none cursor-pointer transition-[background-color] duration-150 ease-out hover:not-data-disabled:not-data-popup-open:bg-ink-100 data-popup-open:bg-iodine-100 data-disabled:opacity-50 data-disabled:cursor-default focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-iodine-500 dark:text-ink-100 dark:hover:not-data-disabled:not-data-popup-open:bg-iodine-400/10 dark:data-popup-open:bg-iodine-400/16";
+
+    // Grows out of the trigger, and leaves faster than it came.
+    private const string PopupClass = "relative origin-(--transform-origin) rounded-[0.8125rem] [corner-shape:squircle] border border-iodine-700/22 bg-white/88 bg-[radial-gradient(120%_80%_at_0%_0%,rgb(125_111_152/0.07),transparent_60%)] p-1 text-ink-900 outline-none backdrop-blur-md backdrop-saturate-150 shadow-[0_16px_36px_-14px_rgb(24_20_29/0.35),inset_0_1px_0_rgb(255_255_255/0.7)] transition-[opacity,scale] duration-200 ease-spring data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-in dark:border-iodine-400/22 dark:bg-ink-850/88 dark:text-ink-100 dark:shadow-[0_16px_40px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.06)]";
+
+    private const string ItemClass = "flex items-center rounded-lg [corner-shape:squircle] py-2 pr-8 pl-3 text-sm leading-4 outline-none select-none cursor-default data-highlighted:bg-iodine-100 data-disabled:text-ink-500 dark:data-highlighted:bg-iodine-400/16 dark:data-disabled:text-ink-400";
+
+    private const string SubmenuTriggerClass = "flex items-center justify-between gap-4 rounded-lg [corner-shape:squircle] py-2 pr-2 pl-3 text-sm leading-4 outline-none select-none cursor-default data-highlighted:bg-iodine-100 data-popup-open:not-data-highlighted:bg-ink-100 dark:data-highlighted:bg-iodine-400/16 dark:data-popup-open:not-data-highlighted:bg-iodine-400/9";
+
+    private const string SeparatorClass = "mx-2 my-1 h-px bg-iodine-700/14 dark:bg-iodine-400/16";
+
+    private static readonly RenderFragment s_caretRightIcon =
+        @<svg class="block shrink-0" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M6 12V4l4.5 4z" /></svg>;
+}

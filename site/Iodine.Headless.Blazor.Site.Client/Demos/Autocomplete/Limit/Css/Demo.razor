@@ -1,0 +1,66 @@
+<AutocompleteRoot TValue="string" Items="@s_tags" @bind-Value="value" Limit="@Limit">
+    <label class="Autocomplete-Label">
+        Limit results to 8
+        <AutocompleteInput placeholder="e.g. component" class="Autocomplete-Input" />
+    </label>
+
+    <AutocompletePortal>
+        <AutocompletePositioner SideOffset="4" class="Autocomplete-Positioner">
+            <AutocompletePopup class="Autocomplete-Popup Autocomplete-LimitPopup">
+                <AutocompleteEmpty>
+                    <div class="Autocomplete-Empty">No results found for "@value"</div>
+                </AutocompleteEmpty>
+                <AutocompleteList TValue="string" class="Autocomplete-LimitList">
+                    <ItemContent Context="tag">
+                        <AutocompleteItem TValue="string" @key="tag.Value" Value="@tag.Value" class="Autocomplete-Item">
+                            @tag.Value
+                        </AutocompleteItem>
+                    </ItemContent>
+                </AutocompleteList>
+                <AutocompleteStatus>
+                    @if (MoreCount > 0)
+                    {
+                        <div class="Autocomplete-Status">
+                            Hiding @MoreCount results (type a more specific query to narrow results)
+                        </div>
+                    }
+                </AutocompleteStatus>
+            </AutocompletePopup>
+        </AutocompletePositioner>
+    </AutocompletePortal>
+</AutocompleteRoot>
+
+@code {
+    private const int Limit = 8;
+
+    // The filter the root uses by default: the text anywhere in a tag, ignoring case and accents.
+    private static readonly AutocompleteFilter<string> s_filter = AutocompleteFilter.Create<string>();
+
+    private string value = string.Empty;
+
+    // How many matches the limit hides, counted with the same filter.
+    private int MoreCount
+    {
+        get
+        {
+            string query = value.Trim();
+            int matches = query.Length == 0 ? s_tags.Length : s_tags.Count(tag => s_filter.Contains(tag, query));
+            return Math.Max(0, matches - Limit);
+        }
+    }
+
+    // A larger set of tags, so that the limit shows.
+    private static readonly string[] s_tags =
+    [
+        "feature", "fix", "bug", "docs", "internal", "mobile", "frontend", "backend", "performance", "accessibility",
+        "design", "research", "testing", "infrastructure", "documentation",
+        "component: accordion", "component: alert dialog", "component: autocomplete", "component: avatar",
+        "component: checkbox", "component: checkbox group", "component: collapsible", "component: combobox",
+        "component: context menu", "component: dialog", "component: field", "component: fieldset",
+        "component: filterable menu", "component: form", "component: input", "component: menu", "component: menubar",
+        "component: meter", "component: navigation menu", "component: number field", "component: popover",
+        "component: preview card", "component: progress", "component: radio", "component: scroll area",
+        "component: select", "component: separator", "component: slider", "component: switch", "component: tabs",
+        "component: toast", "component: toggle", "component: toggle group", "component: toolbar", "component: tooltip",
+    ];
+}

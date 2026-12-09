@@ -1,0 +1,148 @@
+<AutocompleteRoot TValue="FuzzyItem" Items="@s_items" Filter="@s_fuzzyFilter" ItemToStringValue="@s_itemTitle">
+    <label class="flex flex-col items-start gap-1.5 text-sm font-medium text-ink-900 dark:text-ink-100">
+        Fuzzy search documentation
+        <AutocompleteInput placeholder="e.g. React" class="@InputClass" />
+    </label>
+
+    <AutocompletePortal>
+        <AutocompletePositioner SideOffset="4" class="outline-0">
+            <AutocompletePopup class="@PopupClass">
+                <AutocompleteEmpty>
+                    <div class="px-3.5 py-3 text-sm leading-4 text-ink-500 dark:text-ink-400">No results found for "<AutocompleteValue />"</div>
+                </AutocompleteEmpty>
+                <AutocompleteList TValue="FuzzyItem" class="@ListClass">
+                    <ItemContent Context="item">
+                        <AutocompleteItem TValue="FuzzyItem" @key="item.Value.Title" Value="@item.Value" class="@ItemClass">
+                            <AutocompleteValue>
+                                <TextContent Context="query">
+                                    <span class="flex w-full flex-col gap-1">
+                                        <span class="leading-5 font-medium">
+                                            @foreach (var part in Highlight(item.Value.Title, query))
+                                            {
+                                                if (part.Match)
+                                                {
+                                                    <mark class="@MarkClass">@part.Text</mark>
+                                                }
+                                                else
+                                                {
+                                                    @part.Text
+                                                }
+                                            }
+                                        </span>
+                                        <span class="leading-5 text-ink-500 dark:text-ink-400">
+                                            @foreach (var part in Highlight(item.Value.Description, query))
+                                            {
+                                                if (part.Match)
+                                                {
+                                                    <mark class="@MarkClass">@part.Text</mark>
+                                                }
+                                                else
+                                                {
+                                                    @part.Text
+                                                }
+                                            }
+                                        </span>
+                                    </span>
+                                </TextContent>
+                            </AutocompleteValue>
+                        </AutocompleteItem>
+                    </ItemContent>
+                </AutocompleteList>
+            </AutocompletePopup>
+        </AutocompletePositioner>
+    </AutocompletePortal>
+</AutocompleteRoot>
+
+@code {
+    // A white squircle field; 16px text on touch screens keeps mobile browsers from zooming in.
+    private const string InputClass = "h-9 w-64 rounded-lg [corner-shape:squircle] border border-ink-300 bg-white px-3 text-sm any-pointer-coarse:text-base font-normal text-ink-900 shadow-[inset_0_1px_2px_rgb(24_20_29/0.06)] transition-[border-color] duration-150 ease-out placeholder:text-ink-400 hover:not-focus:border-iodine-300 focus:outline-2 focus:-outline-offset-1 focus:outline-iodine-500 dark:border-ink-700 dark:bg-ink-850 dark:text-ink-100 dark:shadow-[inset_0_1px_2px_rgb(0_0_0/0.3)] dark:placeholder:text-ink-500 dark:hover:not-focus:border-iodine-600";
+
+    // A frosted surface as wide as the input, which grows out of it and leaves faster than it came.
+    private const string PopupClass = "w-(--anchor-width) max-w-(--available-width) origin-(--transform-origin) rounded-xl [corner-shape:squircle] border border-iodine-700/22 bg-white/88 bg-[radial-gradient(120%_80%_at_0%_0%,rgb(125_111_152/0.07),transparent_60%)] text-ink-900 backdrop-blur-md backdrop-saturate-150 shadow-[0_16px_36px_-14px_rgb(24_20_29/0.35),inset_0_1px_0_rgb(255_255_255/0.7)] transition-[opacity,scale] duration-200 ease-spring data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-in dark:border-iodine-400/22 dark:bg-ink-850/88 dark:text-ink-100 dark:shadow-[0_16px_40px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.06)]";
+
+    // The list's 0.25rem padding leaves the items' 0.5rem corners inside the popup's 0.75rem.
+    private const string ListClass = "max-h-[min(var(--available-height),28rem)] overflow-y-auto overscroll-contain scroll-py-1 p-1 outline-0 data-empty:p-0";
+
+    private const string ItemClass = "flex cursor-default items-center gap-2 rounded-lg [corner-shape:squircle] px-2.5 py-2.5 text-sm leading-5 outline-0 select-none transition-colors duration-150 ease-out data-highlighted:bg-iodine-100 dark:data-highlighted:bg-iodine-800";
+
+    private const string MarkClass = "bg-transparent font-semibold text-iodine-700 dark:text-iodine-200";
+
+    private static readonly Func<FuzzyItem, string> s_itemTitle = item => item.Title;
+
+    // A fuzzy match: the query's characters appear in order, not necessarily side by side, in the title, the
+    // description or the category. "rct hks" finds "React Hooks Guide".
+    private static readonly Func<FuzzyItem, string, Func<FuzzyItem, string>?, bool> s_fuzzyFilter =
+        (item, query, _) => query.Length == 0
+            || IsSubsequence(query, item.Title)
+            || IsSubsequence(query, item.Description)
+            || IsSubsequence(query, item.Category);
+
+    private static bool IsSubsequence(string query, string text)
+    {
+        int next = 0;
+        foreach (char c in text)
+        {
+            if (next < query.Length && char.ToLowerInvariant(c) == char.ToLowerInvariant(query[next]))
+            {
+                next++;
+            }
+        }
+
+        return next == query.Length;
+    }
+
+    // Splits a text around each occurrence of the typed query, so the matches can be marked.
+    private static IEnumerable<(string Text, bool Match)> Highlight(string text, string query)
+    {
+        string trimmed = query.Trim();
+        if (trimmed.Length == 0)
+        {
+            yield return (text, false);
+            yield break;
+        }
+
+        int start = 0;
+        while (start < text.Length)
+        {
+            int found = text.IndexOf(trimmed, start, StringComparison.OrdinalIgnoreCase);
+            if (found < 0)
+            {
+                break;
+            }
+
+            if (found > start)
+            {
+                yield return (text[start..found], false);
+            }
+
+            yield return (text.Substring(found, trimmed.Length), true);
+            start = found + trimmed.Length;
+        }
+
+        if (start < text.Length)
+        {
+            yield return (text[start..], false);
+        }
+    }
+
+    public sealed record FuzzyItem(string Title, string Description, string Category);
+
+    private static readonly FuzzyItem[] s_items =
+    [
+        new("React Hooks Guide", "Learn how to use React Hooks like useState, useEffect, and custom hooks", "React"),
+        new("JavaScript Array Methods", "Master array methods like map, filter, reduce, and forEach in JavaScript", "JavaScript"),
+        new("CSS Flexbox Layout", "Complete guide to CSS Flexbox for responsive web design", "CSS"),
+        new("TypeScript Interfaces", "Understanding TypeScript interfaces and type definitions", "TypeScript"),
+        new("React Performance Optimization", "Tips and techniques for optimizing React application performance", "React"),
+        new("HTML Semantic Elements", "Using semantic HTML elements for better accessibility and SEO", "HTML"),
+        new("Node.js Express Server", "Building RESTful APIs with Node.js and Express framework", "Node.js"),
+        new("Vue Composition API", "Modern Vue.js development using the Composition API", "Vue.js"),
+        new("Angular Components", "Creating reusable Angular components with TypeScript", "Angular"),
+        new("Python Django Framework", "Web development with Python Django framework", "Python"),
+        new("CSS Grid Layout", "Advanced CSS Grid techniques for complex layouts", "CSS"),
+        new("React Testing Library", "Testing React components with React Testing Library", "React"),
+        new("MongoDB Queries", "Advanced MongoDB queries and aggregation pipelines", "Database"),
+        new("Webpack Configuration", "Optimizing webpack configuration for production builds", "Build Tools"),
+        new("SASS/SCSS Guide", "Writing maintainable CSS with SASS and SCSS", "CSS"),
+    ];
+}

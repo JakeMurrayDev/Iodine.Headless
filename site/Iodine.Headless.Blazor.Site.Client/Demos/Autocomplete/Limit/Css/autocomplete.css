@@ -1,0 +1,13 @@
+/* The popup scrolls as a whole here, so the hint about hidden results stays below the last item. */
+
+.Autocomplete-LimitPopup {
+  max-height: min(var(--available-height), 22.5rem);
+  padding: 0.25rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 0.25rem;
+}
+
+.Autocomplete-LimitList {
+  outline: 0;
+}

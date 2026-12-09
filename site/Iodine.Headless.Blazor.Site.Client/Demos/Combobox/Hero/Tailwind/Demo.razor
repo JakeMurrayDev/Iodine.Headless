@@ -1,0 +1,83 @@
+@* The items are records; ItemToStringLabel gives the text the list filters by and the input shows once one is chosen. *@
+<ComboboxRoot TValue="Fruit" Items="@s_fruits" ItemToStringLabel="@(static fruit => fruit.Label)">
+    <div class="relative flex flex-col gap-1.5">
+        <label class="text-sm leading-5 font-medium text-ink-900 dark:text-ink-100" for="combobox-hero-input-tw">Choose a fruit</label>
+        <ComboboxInputGroup class="@InputGroupClass">
+            <ComboboxInput placeholder="e.g. Apple" id="combobox-hero-input-tw" class="@InputClass" />
+            <div class="absolute top-0 right-1 bottom-0 flex items-center">
+                <ComboboxClear class="@($"combobox-clear {ActionButtonClass}")" aria-label="Clear selection">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="square" stroke-linejoin="round" style="display: block"><path d="m4.5 4.5 7 7m-7 0 7-7" /></svg>
+                </ComboboxClear>
+                <ComboboxTrigger class="@($"group {ActionButtonClass}")" aria-label="Open popup">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" class="transition-[rotate] duration-200 ease-out group-data-popup-open:rotate-180" style="display: block"><path d="M12 6H4l4 4.5z" /></svg>
+                </ComboboxTrigger>
+            </div>
+        </ComboboxInputGroup>
+    </div>
+
+    <ComboboxPortal>
+        <ComboboxPositioner class="z-10 outline-none" SideOffset="4">
+            <ComboboxPopup class="@PopupClass">
+                <ComboboxEmpty>
+                    <div class="py-4 pr-4 pl-3 text-sm leading-4 text-ink-500 dark:text-ink-400">No fruits found.</div>
+                </ComboboxEmpty>
+                <ComboboxList class="max-h-[min(22.5rem,var(--available-height))] scroll-py-1 overflow-y-auto overscroll-contain py-1 outline-none data-empty:p-0">
+                    <ItemContent Context="item">
+                        <ComboboxItem @key="item.Value.Value" Value="@item.Value" class="@ItemClass">
+                            <ComboboxItemIndicator class="col-start-1 flex text-iodine-600 dark:text-iodine-300">
+                                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" style="display: block"><path d="m2.5 8.5 4 4 7-9" /></svg>
+                            </ComboboxItemIndicator>
+                            <span class="col-start-2">@item.Value.Label</span>
+                        </ComboboxItem>
+                    </ItemContent>
+                </ComboboxList>
+            </ComboboxPopup>
+        </ComboboxPositioner>
+    </ComboboxPortal>
+</ComboboxRoot>
+
+@code {
+    // The clear button is mounted only while there is a value; the text then stops before two buttons, not one.
+    private const string InputGroupClass = "relative h-9 w-56 rounded-lg [corner-shape:squircle] border border-ink-300 bg-white shadow-[0_1px_2px_rgb(24_20_29/0.06)] transition-[border-color] duration-150 ease-out hover:not-focus-within:border-iodine-300 focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-iodine-500 dark:border-ink-700 dark:bg-ink-850 dark:shadow-[0_1px_2px_rgb(0_0_0/0.3)] dark:hover:not-focus-within:border-iodine-600 [&>input]:pr-[calc(0.25rem+1.75rem)] has-[.combobox-clear]:[&>input]:pr-[calc(0.25rem+1.75rem*2)]";
+
+    // 16px text on touch screens keeps mobile browsers from zooming in on focus.
+    private const string InputClass = "h-full w-full rounded-[inherit] border-0 bg-transparent pl-3 text-sm leading-5 font-normal text-ink-900 outline-none any-pointer-coarse:text-base placeholder:text-ink-400 dark:text-ink-100 dark:placeholder:text-ink-500";
+
+    // 1.75rem buttons in a 2.25rem box with a 1px border: 0.25rem of air above and below.
+    private const string ActionButtonClass = "flex size-7 cursor-pointer items-center justify-center rounded-md [corner-shape:squircle] border-0 bg-transparent p-0 text-ink-500 transition-colors duration-150 ease-out hover:bg-ink-100 hover:text-ink-900 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-iodine-500 dark:text-ink-400 dark:hover:bg-ink-800 dark:hover:text-ink-100";
+
+    private const string PopupClass = "w-(--anchor-width) max-w-(--available-width) origin-(--transform-origin) rounded-xl [corner-shape:squircle] border border-iodine-700/22 bg-white/92 bg-clip-padding text-ink-900 backdrop-blur-md backdrop-saturate-150 shadow-[0_16px_36px_-14px_rgb(24_20_29/0.35),inset_0_1px_0_rgb(255_255_255/0.7)] transition-[opacity,scale] duration-200 ease-spring data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-in dark:border-iodine-400/22 dark:bg-ink-850/92 dark:text-ink-100 dark:shadow-[0_16px_40px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.06)]";
+
+    private const string ItemClass = "mx-1 grid cursor-default grid-cols-[1rem_1fr] items-center gap-2 rounded-lg [corner-shape:squircle] p-2 text-sm leading-4 outline-none select-none data-highlighted:bg-iodine-100 dark:data-highlighted:bg-iodine-500/22";
+
+    private static readonly Fruit[] s_fruits =
+    [
+        new("Apple", "apple"),
+        new("Banana", "banana"),
+        new("Orange", "orange"),
+        new("Pineapple", "pineapple"),
+        new("Grape", "grape"),
+        new("Mango", "mango"),
+        new("Strawberry", "strawberry"),
+        new("Blueberry", "blueberry"),
+        new("Raspberry", "raspberry"),
+        new("Blackberry", "blackberry"),
+        new("Cherry", "cherry"),
+        new("Peach", "peach"),
+        new("Pear", "pear"),
+        new("Plum", "plum"),
+        new("Kiwi", "kiwi"),
+        new("Watermelon", "watermelon"),
+        new("Cantaloupe", "cantaloupe"),
+        new("Honeydew", "honeydew"),
+        new("Papaya", "papaya"),
+        new("Guava", "guava"),
+        new("Lychee", "lychee"),
+        new("Pomegranate", "pomegranate"),
+        new("Apricot", "apricot"),
+        new("Grapefruit", "grapefruit"),
+        new("Passionfruit", "passionfruit"),
+    ];
+
+    private sealed record Fruit(string Label, string Value);
+}

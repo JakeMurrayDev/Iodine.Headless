@@ -1,0 +1,56 @@
+<div class="Select-Field">
+    @* The values are the records themselves; ItemToStringValue gives the text a form submits. *@
+    <SelectRoot TValue="ShippingMethod" DefaultValue="@s_methods[0]" ItemToStringValue="@(static method => method.Id)">
+        <SelectLabel class="Select-Label">Shipping method</SelectLabel>
+        <SelectTrigger class="Select-Trigger Select-MethodTrigger">
+            <SelectValue>
+                <ValueContent Context="selected">
+                    <span class="Select-ValueText">
+                        <span class="Select-ValuePrimary">@selected.Name</span>
+                        <span class="Select-ValueSecondary">@selected.Duration (@selected.Price)</span>
+                    </span>
+                </ValueContent>
+            </SelectValue>
+            <SelectIcon class="Select-Icon">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block"><path d="M11 10H5l3 3.5zm0-4H5l3-3.5z" /></svg>
+            </SelectIcon>
+        </SelectTrigger>
+        <SelectPortal>
+            <SelectPositioner class="Select-Positioner" SideOffset="4">
+                <SelectPopup class="Select-Popup">
+                    <SelectScrollUpArrow class="Select-ScrollArrow">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block"><path d="M12 10H4l4-4.5z" /></svg>
+                    </SelectScrollUpArrow>
+                    <SelectList class="Select-List">
+                        @foreach (ShippingMethod method in s_methods)
+                        {
+                            <SelectItem @key="method.Id" Value="@method" class="Select-Item Select-MethodItem">
+                                <SelectItemIndicator class="Select-ItemIndicator Select-MethodIndicator">
+                                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" style="display: block"><path d="m2.5 8.5 4 4 7-9" /></svg>
+                                </SelectItemIndicator>
+                                <SelectItemText class="Select-ItemText Select-MethodText">
+                                    <span class="Select-MethodLabel">@method.Name</span>
+                                    <span class="Select-MethodDescription">@method.Duration (@method.Price)</span>
+                                </SelectItemText>
+                            </SelectItem>
+                        }
+                    </SelectList>
+                    <SelectScrollDownArrow class="Select-ScrollArrow">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block"><path d="M12 6H4l4 4.5z" /></svg>
+                    </SelectScrollDownArrow>
+                </SelectPopup>
+            </SelectPositioner>
+        </SelectPortal>
+    </SelectRoot>
+</div>
+
+@code {
+    private static readonly ShippingMethod[] s_methods =
+    [
+        new("standard", "Standard", "Delivers in 4-6 business days", "$4.99"),
+        new("express", "Express", "Delivers in 2-3 business days", "$9.99"),
+        new("overnight", "Overnight", "Delivers next business day", "$19.99"),
+    ];
+
+    private sealed record ShippingMethod(string Id, string Name, string Duration, string Price);
+}

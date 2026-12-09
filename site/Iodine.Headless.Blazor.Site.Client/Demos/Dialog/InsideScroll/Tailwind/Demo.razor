@@ -1,0 +1,76 @@
+<DialogRoot TPayload="NoPayload">
+    <DialogTrigger class="@ButtonClass">Open dialog</DialogTrigger>
+    <DialogPortal class="relative z-60">
+        <DialogBackdrop class="@BackdropClass" />
+        @* The viewport centres the popup and keeps it on screen; the popup's body scrolls inside it. *@
+        <DialogViewport class="@ViewportClass">
+            <DialogPopup class="@PopupClass">
+                <div class="flex flex-col gap-1 border-b border-ink-200 px-5 pt-5 pb-4 dark:border-ink-700">
+                    <DialogTitle class="m-0 text-base leading-6 font-semibold text-ink-900 dark:text-ink-100">Dialog</DialogTitle>
+                    <DialogDescription class="m-0 text-sm text-ink-500 dark:text-ink-400">
+                        This layout keeps the popup fully on screen while allowing its content to scroll.
+                    </DialogDescription>
+                </div>
+                <ScrollAreaRoot class="relative flex min-h-0 flex-auto overflow-hidden has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-iodine-500">
+                    <ScrollAreaViewport class="box-border min-h-0 flex-auto overscroll-contain outline-none">
+                        <ScrollAreaContent class="flex flex-col">
+                            @foreach (var section in s_sections)
+                            {
+                                <section class="flex flex-col gap-1 px-5 py-3">
+                                    <h3 class="m-0 text-sm font-semibold">@section.Title</h3>
+                                    <p class="m-0 text-sm text-ink-500 dark:text-ink-400">@section.Body</p>
+                                </section>
+                            }
+                        </ScrollAreaContent>
+                    </ScrollAreaViewport>
+                    <ScrollAreaScrollbar class="@ScrollbarClass">
+                        <ScrollAreaThumb class="w-full rounded-full bg-iodine-300 dark:bg-iodine-600" />
+                    </ScrollAreaScrollbar>
+                </ScrollAreaRoot>
+                <div class="flex justify-end gap-3 border-t border-ink-200 px-5 py-4 dark:border-ink-700">
+                    <DialogClose class="@ButtonClass">Close</DialogClose>
+                </div>
+            </DialogPopup>
+        </DialogViewport>
+    </DialogPortal>
+</DialogRoot>
+
+@code {
+    private const string ViewportClass = "fixed inset-0 flex items-center justify-center overflow-hidden py-6 [@media(min-height:600px)]:pt-8 [@media(min-height:600px)]:pb-12";
+
+    // A gradient edge: a white fill on the padding box over a graphite-to-violet gradient on the border box.
+    private const string ButtonClass = "flex h-9 items-center justify-center gap-1.5 rounded-xl [corner-shape:squircle] border border-transparent px-4 text-sm leading-none font-medium whitespace-nowrap text-ink-900 select-none cursor-pointer [background:linear-gradient(#fff,#fff)_padding-box,linear-gradient(120deg,var(--color-iodine-900),var(--color-iodine-700)_60%,var(--color-iodine-500))_border-box] shadow-[0_2px_6px_-2px_rgb(24_20_29/0.18)] transition-[scale,box-shadow] duration-150 ease-out hover:shadow-[0_8px_20px_-8px_rgb(24_20_29/0.3)] active:scale-98 data-popup-open:shadow-[0_0_0_4px_rgb(77_67_99/0.14),0_8px_20px_-8px_rgb(24_20_29/0.3)] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-iodine-500 dark:text-ink-100 dark:[background:linear-gradient(#201a29,#201a29)_padding-box,linear-gradient(120deg,var(--color-iodine-700),var(--color-iodine-500)_60%,var(--color-iodine-400))_border-box]";
+
+    private const string BackdropClass = "fixed inset-0 min-h-dvh bg-iodine-950/28 transition-opacity duration-200 ease-out data-starting-style:opacity-0 data-ending-style:opacity-0 supports-[-webkit-touch-callout:none]:absolute dark:bg-black/55";
+
+    // A fixed header and footer around a body that scrolls; grows in, and leaves faster than it came.
+    private const string PopupClass = "relative box-border flex max-h-full min-h-0 w-[min(40rem,calc(100vw-2rem))] max-w-full flex-col overflow-hidden rounded-[1.25rem] [corner-shape:squircle] border border-iodine-700/22 bg-white text-ink-900 outline-none shadow-[0_24px_48px_-16px_rgb(24_20_29/0.35)] transition-[opacity,scale] duration-200 ease-spring data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-in dark:border-iodine-400/22 dark:bg-ink-850 dark:text-ink-100 dark:shadow-[0_24px_48px_-12px_rgb(0_0_0/0.7)]";
+
+    // A slim scrollbar that shows while you scroll or hover the body.
+    private const string ScrollbarClass = "box-border flex w-3 justify-center p-1 opacity-0 pointer-events-none transition-opacity duration-150 ease-out data-hovering:pointer-events-auto data-hovering:opacity-100 data-scrolling:pointer-events-auto data-scrolling:opacity-100 data-scrolling:duration-0";
+
+    private static readonly (string Title, string Body)[] s_sections =
+    [
+        ("What a dialog is for", "Use a dialog when you need the user to complete a focused task or read something important without navigating away. It opens on top of the page and returns focus back where it started when closed."),
+        ("Anatomy at a glance", "Root, Trigger, Portal, Backdrop, Viewport, Popup, Title, Description, Close. Keep the title short and the first paragraph specific so screen readers announce something meaningful."),
+        ("Opening and closing", "Control it from your own state with @bind-Open, or let it manage its state internally."),
+        ("Keyboard and focus behavior", "Focus moves inside the dialog when it opens. Tab and Shift+Tab loop within, and Esc requests close."),
+        ("Accessible labeling", "Set an explicit title and description with the DialogTitle and DialogDescription parts."),
+        ("Backdrop and page scrolling", "The backdrop visually separates layers while background content is inert. Don’t rely on dimness alone: keep copy clear and buttons obvious so actions are easy to choose."),
+        ("Portals and stacking", "Dialogs render in a portal at the end of the page, so they sit above the page’s content and avoid local z-index wars."),
+        ("Viewport overflow", "Let long content overflow the bottom edge and reveal as you scroll the page container. Keep generous padding at the top and bottom so the dialog doesn’t feel jammed against the edges."),
+        ("Nested dialogs and confirmations", "If closing a dialog needs confirmation, open a child alert dialog rather than changing the current one. The parent stays visible behind it; only the topmost layer should feel interactive."),
+        ("Transitions that respect motion settings", "Use small, fast transitions (opacity plus a few pixels of Y translation or scale). Subtle motion helps people notice what changed without slowing them down."),
+        ("Controlled vs. uncontrolled", "Controlled state is best when other parts of the page need to react to open/close. Uncontrolled is fine for local cases where only the dialog matters."),
+        ("Close affordances", "Always offer a visible close button in the corner. Don’t rely only on Esc or the backdrop for pointer outside presses. Touch screen readers and accessibility users benefit from a clear, targetable control to click to close the dialog."),
+        ("Forms inside dialogs", "Keep forms short; longer flows usually deserve a full page. Validate inline, keep button text specific (“Create project”), and disable destructive actions until the input is valid."),
+        ("Content guidelines", "Lead with the outcome (“Rename project?”) and follow with one or two short, concrete sentences. Avoid long prose; link out for details instead."),
+        ("Prerendering notes", "Because dialogs render in a portal, make sure a portal container you name exists in the browser."),
+        ("Mobile ergonomics", "Use larger touch targets and keep the close button reachable with the thumb. Avoid full-screen modals unless the task truly needs a whole screen."),
+        ("Theming and density", "Match spacing and corner radius to your system. Use a slightly denser layout than pages so the dialog feels purpose-built, not like a mini web page."),
+        ("Internationalization", "Plan for longer text. Buttons can grow to two lines; titles should wrap gracefully. Keep destructive terms consistent across locales."),
+        ("Performance", "The content is rendered when the dialog opens. If the dialog reopens often, consider KeepMounted on the portal sparingly, to do the work once rather than rebuilding complex components on each open."),
+        ("When a popover is better", "If the content is a small hint or a few quick actions anchored to a control, use a popover or menu instead of a dialog. Dialogs interrupt on purpose, so use them sparingly."),
+        ("Follow-up and cleanup", "After a successful action, close the dialog and show confirmation in context (toast, inline message, or updated UI) so people can see the result of what they just did."),
+    ];
+}

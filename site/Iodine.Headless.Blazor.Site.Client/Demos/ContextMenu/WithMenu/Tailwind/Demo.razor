@@ -1,0 +1,69 @@
+<div class="@CardClass">
+    <ContextMenuRoot>
+        <ContextMenuTrigger class="block select-none">
+            <div class="flex h-36 items-center justify-center bg-iodine-100 text-iodine-400 dark:bg-iodine-900 dark:text-iodine-600">
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="16" rx="3" />
+                    <circle cx="9" cy="10" r="1.75" />
+                    <path d="m21 16-5-5-9 9" />
+                </svg>
+            </div>
+            <div class="px-3 pt-2.5 pb-3">
+                <p class="m-0 text-sm leading-5 font-medium">Station Hofplein</p>
+                <p class="m-0 text-xs text-ink-500 dark:text-ink-400">JPG, 2.4 MB</p>
+            </div>
+        </ContextMenuTrigger>
+
+        <ContextMenuPortal>
+            <ContextMenuPositioner class="outline-none">
+                <ContextMenuPopup class="@PopupClass">
+                    @foreach (string action in s_actions)
+                    {
+                        <ContextMenuItem class="@ItemClass">@action</ContextMenuItem>
+                    }
+                    <ContextMenuSeparator class="@SeparatorClass" />
+                    <ContextMenuItem class="@DestructiveItemClass">Delete</ContextMenuItem>
+                </ContextMenuPopup>
+            </ContextMenuPositioner>
+        </ContextMenuPortal>
+    </ContextMenuRoot>
+
+    @* The same actions behind a visible button, for those who never right-click. *@
+    <MenuRoot TPayload="NoPayload">
+        <MenuTrigger class="@MenuTriggerClass" aria-label="Image actions">
+            <svg class="block shrink-0" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <path d="M9.5 13c0 .8284-.67157 1.5-1.5 1.5s-1.5-.6716-1.5-1.5.67157-1.5 1.5-1.5 1.5.6716 1.5 1.5m0-5c0 .82843-.67157 1.5-1.5 1.5S6.5 8.82843 6.5 8 7.17157 6.5 8 6.5s1.5.67157 1.5 1.5m0-5c0 .82843-.67157 1.5-1.5 1.5S6.5 3.82843 6.5 3 7.17157 1.5 8 1.5s1.5.67157 1.5 1.5" />
+            </svg>
+        </MenuTrigger>
+        <MenuPortal>
+            <MenuPositioner class="outline-none" Align="Align.End" SideOffset="8">
+                <MenuPopup class="@PopupClass">
+                    @foreach (string action in s_actions)
+                    {
+                        <MenuItem class="@ItemClass">@action</MenuItem>
+                    }
+                    <MenuSeparator class="@SeparatorClass" />
+                    <MenuItem class="@DestructiveItemClass">Delete</MenuItem>
+                </MenuPopup>
+            </MenuPositioner>
+        </MenuPortal>
+    </MenuRoot>
+</div>
+
+@code {
+    private const string CardClass = "relative w-full max-w-64 overflow-hidden rounded-2xl [corner-shape:squircle] border border-ink-300 bg-white text-ink-900 shadow-[0_2px_6px_-2px_rgb(24_20_29/0.18)] dark:border-ink-700 dark:bg-ink-850 dark:text-ink-100 dark:shadow-[0_2px_8px_-2px_rgb(0_0_0/0.5)]";
+
+    // 2rem square in the corner of the image; the 16px icon is centred in it.
+    private const string MenuTriggerClass = "absolute top-2 right-2 flex size-8 items-center justify-center rounded-lg [corner-shape:squircle] border border-iodine-700/22 bg-white/85 p-0 text-ink-900 cursor-pointer transition-[scale] duration-150 ease-out active:scale-96 data-popup-open:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-iodine-500 dark:border-iodine-400/22 dark:bg-ink-850/85 dark:text-ink-100 dark:data-popup-open:bg-ink-850";
+
+    // Grows out of the pointer, and leaves faster than it came.
+    private const string PopupClass = "relative origin-(--transform-origin) rounded-[0.8125rem] [corner-shape:squircle] border border-iodine-700/22 bg-white/88 bg-[radial-gradient(120%_80%_at_0%_0%,rgb(125_111_152/0.07),transparent_60%)] p-1 text-ink-900 outline-none backdrop-blur-md backdrop-saturate-150 shadow-[0_16px_36px_-14px_rgb(24_20_29/0.35),inset_0_1px_0_rgb(255_255_255/0.7)] transition-[opacity,scale] duration-200 ease-spring data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-in dark:border-iodine-400/22 dark:bg-ink-850/88 dark:text-ink-100 dark:shadow-[0_16px_40px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.06)]";
+
+    private const string ItemClass = "flex items-center rounded-lg [corner-shape:squircle] py-2 pr-8 pl-3 text-sm leading-4 outline-none select-none cursor-default data-highlighted:bg-iodine-100 data-disabled:text-ink-500 dark:data-highlighted:bg-iodine-400/16 dark:data-disabled:text-ink-400";
+
+    private const string DestructiveItemClass = "flex items-center rounded-lg [corner-shape:squircle] py-2 pr-8 pl-3 text-sm leading-4 outline-none select-none cursor-default text-red-700 data-highlighted:bg-red-700/10 data-disabled:text-ink-500 dark:text-red-400 dark:data-highlighted:bg-red-400/14 dark:data-disabled:text-ink-400";
+
+    private const string SeparatorClass = "mx-2 my-1 h-px bg-iodine-700/14 dark:bg-iodine-400/16";
+
+    private static readonly string[] s_actions = ["Preview", "Download", "Copy link", "Rename"];
+}

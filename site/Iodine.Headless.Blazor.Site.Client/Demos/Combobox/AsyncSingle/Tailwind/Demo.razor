@@ -1,0 +1,229 @@
+@* Filter="null" turns the combobox's own filtering off: the list shows whatever the search returned. *@
+<ComboboxRoot TValue="DirectoryUser"
+              Items="@items"
+              ItemToStringLabel="@(static user => user.Name)"
+              IsItemEqualToValue="@(static (item, value) => item.Id == value.Id)"
+              Filter="null"
+              OnOpenChangeComplete="HandleOpenChangeComplete"
+              OnValueChange="HandleValueChange"
+              OnInputValueChange="HandleInputValueChangeAsync">
+    <div class="relative flex flex-col gap-1.5">
+        <label class="text-sm leading-5 font-medium text-ink-900 dark:text-ink-100" for="combobox-async-single-input-tw">Assign reviewer</label>
+        <ComboboxInputGroup class="@InputGroupClass">
+            <ComboboxInput id="combobox-async-single-input-tw" placeholder="e.g. Michael" class="@InputClass" />
+            <div class="absolute top-0 right-1 bottom-0 flex items-center">
+                <ComboboxClear class="@($"combobox-clear {ActionButtonClass}")" aria-label="Clear selection">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="square" stroke-linejoin="round" style="display: block"><path d="m4.5 4.5 7 7m-7 0 7-7" /></svg>
+                </ComboboxClear>
+                <ComboboxTrigger class="@($"group {ActionButtonClass}")" aria-label="Open popup">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" class="transition-[rotate] duration-200 ease-out group-data-popup-open:rotate-180" style="display: block"><path d="M12 6H4l4 4.5z" /></svg>
+                </ComboboxTrigger>
+            </div>
+        </ComboboxInputGroup>
+    </div>
+
+    <ComboboxPortal>
+        <ComboboxPositioner class="z-10 outline-none" SideOffset="4">
+            <ComboboxPopup class="@PopupClass" aria-busy="@(isPending ? "true" : null)">
+                <div class="max-h-[min(22.5rem,var(--available-height))] scroll-py-1 overflow-y-auto overscroll-contain py-1">
+                    <ComboboxStatus>
+                        @if (isPending)
+                        {
+                            <div class="flex items-center gap-2 py-1 pr-5 pl-3 text-sm leading-5 text-ink-500 dark:text-ink-400">
+                                <span class="box-border size-3 animate-spin rounded-full border border-current border-r-transparent motion-reduce:animate-none" aria-hidden="true"></span>
+                                Searching…
+                            </div>
+                        }
+                        else if (StatusText is { } status)
+                        {
+                            <div class="flex items-center gap-2 py-1 pr-5 pl-3 text-sm leading-5 text-ink-500 dark:text-ink-400">@status</div>
+                        }
+                    </ComboboxStatus>
+                    <ComboboxEmpty>
+                        @if (EmptyText is { } empty)
+                        {
+                            <div class="py-2 pr-4 pl-3 text-sm leading-4 text-ink-500 dark:text-ink-400">@empty</div>
+                        }
+                    </ComboboxEmpty>
+                    <ComboboxList>
+                        <ItemContent Context="item">
+                            <ComboboxItem @key="item.Value.Id" Value="@item.Value" class="@ItemClass">
+                                <ComboboxItemIndicator class="col-start-1 mt-0.5 flex text-iodine-600 dark:text-iodine-300">
+                                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" style="display: block"><path d="m2.5 8.5 4 4 7-9" /></svg>
+                                </ComboboxItemIndicator>
+                                <span class="col-start-2 flex flex-col gap-1">
+                                    <span class="text-sm leading-5 font-medium">@item.Value.Name</span>
+                                    <span class="text-xs">@item.Value.Email</span>
+                                    <span class="flex flex-wrap gap-2 text-xs text-ink-500 dark:text-ink-400">
+                                        <span>@("@" + item.Value.Username)</span>
+                                        <span>@item.Value.Title</span>
+                                    </span>
+                                </span>
+                            </ComboboxItem>
+                        </ItemContent>
+                    </ComboboxList>
+                </div>
+            </ComboboxPopup>
+        </ComboboxPositioner>
+    </ComboboxPortal>
+</ComboboxRoot>
+
+@code {
+    // The clear button is mounted only while there is a value; the text then stops before two buttons, not one.
+    private const string InputGroupClass = "relative h-9 w-56 rounded-lg [corner-shape:squircle] border border-ink-300 bg-white shadow-[0_1px_2px_rgb(24_20_29/0.06)] transition-[border-color] duration-150 ease-out hover:not-focus-within:border-iodine-300 focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-iodine-500 dark:border-ink-700 dark:bg-ink-850 dark:shadow-[0_1px_2px_rgb(0_0_0/0.3)] dark:hover:not-focus-within:border-iodine-600 [&>input]:pr-[calc(0.25rem+1.75rem)] has-[.combobox-clear]:[&>input]:pr-[calc(0.25rem+1.75rem*2)]";
+
+    // 16px text on touch screens keeps mobile browsers from zooming in on focus.
+    private const string InputClass = "h-full w-full rounded-[inherit] border-0 bg-transparent pl-3 text-sm leading-5 font-normal text-ink-900 outline-none any-pointer-coarse:text-base placeholder:text-ink-400 dark:text-ink-100 dark:placeholder:text-ink-500";
+
+    // 1.75rem buttons in a 2.25rem box with a 1px border: 0.25rem of air above and below.
+    private const string ActionButtonClass = "flex size-7 cursor-pointer items-center justify-center rounded-md [corner-shape:squircle] border-0 bg-transparent p-0 text-ink-500 transition-colors duration-150 ease-out hover:bg-ink-100 hover:text-ink-900 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-iodine-500 dark:text-ink-400 dark:hover:bg-ink-800 dark:hover:text-ink-100";
+
+    private const string PopupClass = "w-(--anchor-width) max-w-(--available-width) origin-(--transform-origin) rounded-xl [corner-shape:squircle] border border-iodine-700/22 bg-white/92 bg-clip-padding text-ink-900 backdrop-blur-md backdrop-saturate-150 shadow-[0_16px_36px_-14px_rgb(24_20_29/0.35),inset_0_1px_0_rgb(255_255_255/0.7)] transition-[opacity,scale] duration-200 ease-spring data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-in dark:border-iodine-400/22 dark:bg-ink-850/92 dark:text-ink-100 dark:shadow-[0_16px_40px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.06)]";
+
+    // A 1.25rem name line and a 1rem icon: mt-0.5 centres the check mark on it.
+    private const string ItemClass = "mx-1 grid cursor-default grid-cols-[1rem_1fr] items-start gap-2 rounded-lg [corner-shape:squircle] p-2 text-sm leading-4 outline-none select-none data-highlighted:bg-iodine-100 dark:data-highlighted:bg-iodine-500/22";
+
+    private static readonly ComboboxFilter<string> s_filter = ComboboxFilter.Create<string>();
+
+    private IReadOnlyList<DirectoryUser> searchResults = [];
+    private IReadOnlyList<DirectoryUser> items = [];
+    private DirectoryUser? selectedValue;
+    private string searchValue = string.Empty;
+    private string? error;
+    private bool isPending;
+    private CancellationTokenSource? pendingSearch;
+
+    private string? StatusText
+    {
+        get
+        {
+            string trimmed = searchValue.Trim();
+            if (error is not null)
+            {
+                return error;
+            }
+
+            if (trimmed.Length == 0)
+            {
+                return selectedValue is null ? "Start typing to search people…" : null;
+            }
+
+            return searchResults.Count == 0 ? $"No matches for \"{trimmed}\"." : null;
+        }
+    }
+
+    private string? EmptyText =>
+        searchValue.Trim().Length == 0 || isPending || searchResults.Count > 0 || error is not null
+            ? null
+            : "Try a different search term.";
+
+    // The selected person stays in the items while new results come in, so the input keeps showing their name.
+    private void UpdateItems()
+    {
+        items = selectedValue is null || searchResults.Any(user => user.Id == selectedValue.Id)
+            ? searchResults
+            : [.. searchResults, selectedValue];
+    }
+
+    private void HandleOpenChangeComplete(bool open)
+    {
+        if (!open && selectedValue is not null)
+        {
+            searchResults = [selectedValue];
+            UpdateItems();
+        }
+    }
+
+    private void HandleValueChange(ValueChangeEventArgs<DirectoryUser> args)
+    {
+        selectedValue = args.Value;
+        searchValue = string.Empty;
+        error = null;
+        UpdateItems();
+    }
+
+    private async Task HandleInputValueChangeAsync(ValueChangeEventArgs<string> args)
+    {
+        searchValue = args.Value;
+
+        // A newer query supersedes the one in flight.
+        pendingSearch?.Cancel();
+        CancellationTokenSource search = new();
+        pendingSearch = search;
+
+        if (args.Value.Length == 0)
+        {
+            searchResults = [];
+            error = null;
+            isPending = false;
+            UpdateItems();
+            return;
+        }
+
+        // Choosing an item writes its name into the input; that is not a new search.
+        if (args.Details.Reason == EventReason.ItemPress)
+        {
+            isPending = false;
+            return;
+        }
+
+        isPending = true;
+        error = null;
+        SearchResult result;
+        try
+        {
+            result = await SearchUsersAsync(args.Value, search.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        isPending = false;
+        searchResults = result.Users;
+        error = result.Error;
+        UpdateItems();
+    }
+
+    // Stands in for a request to the server: a short delay, and now and then a failure.
+    private static async Task<SearchResult> SearchUsersAsync(string query, CancellationToken cancellationToken)
+    {
+        await Task.Delay(Random.Shared.Next(100, 600), cancellationToken);
+
+        if (Random.Shared.NextDouble() < 0.01 || query == "will_error")
+        {
+            return new SearchResult([], "Failed to fetch people. Please try again.");
+        }
+
+        DirectoryUser[] users =
+        [
+            .. s_allUsers.Where(user =>
+                s_filter.Contains(user.Name, query)
+                || s_filter.Contains(user.Username, query)
+                || s_filter.Contains(user.Email, query)
+                || s_filter.Contains(user.Title, query)),
+        ];
+
+        return new SearchResult(users, null);
+    }
+
+    private static readonly DirectoryUser[] s_allUsers =
+    [
+        new("leslie-alexander", "Leslie Alexander", "leslie", "leslie.alexander@example.com", "Product Manager"),
+        new("kathryn-murphy", "Kathryn Murphy", "kathryn", "kathryn.murphy@example.com", "Marketing Lead"),
+        new("courtney-henry", "Courtney Henry", "courtney", "courtney.henry@example.com", "Design Systems"),
+        new("michael-foster", "Michael Foster", "michael", "michael.foster@example.com", "Engineering Manager"),
+        new("lindsay-walton", "Lindsay Walton", "lindsay", "lindsay.walton@example.com", "Product Designer"),
+        new("tom-cook", "Tom Cook", "tom", "tom.cook@example.com", "Frontend Engineer"),
+        new("whitney-francis", "Whitney Francis", "whitney", "whitney.francis@example.com", "Customer Success"),
+        new("jacob-jones", "Jacob Jones", "jacob", "jacob.jones@example.com", "Security Engineer"),
+        new("arlene-mccoy", "Arlene McCoy", "arlene", "arlene.mccoy@example.com", "Data Analyst"),
+        new("marvin-mckinney", "Marvin McKinney", "marvin", "marvin.mckinney@example.com", "QA Specialist"),
+        new("eleanor-pena", "Eleanor Pena", "eleanor", "eleanor.pena@example.com", "Operations"),
+        new("jerome-bell", "Jerome Bell", "jerome", "jerome.bell@example.com", "DevOps Engineer"),
+    ];
+
+    private sealed record DirectoryUser(string Id, string Name, string Username, string Email, string Title);
+
+    private sealed record SearchResult(IReadOnlyList<DirectoryUser> Users, string? Error);
+}

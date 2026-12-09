@@ -1,0 +1,49 @@
+<div class="Dialog-Container">
+    <DialogTrigger TPayload="int" class="Dialog-Button" Handle="@demoDialog" id="dialog-trigger-1" Payload="1">
+        Open 1
+    </DialogTrigger>
+
+    <DialogTrigger TPayload="int" class="Dialog-Button" Handle="@demoDialog" id="dialog-trigger-2" Payload="2">
+        Open 2
+    </DialogTrigger>
+
+    <DialogTrigger TPayload="int" class="Dialog-Button" Handle="@demoDialog" id="dialog-trigger-3" Payload="3">
+        Open 3
+    </DialogTrigger>
+
+    <button type="button" class="Dialog-Button" @onclick="OpenProgrammatically">Open programmatically</button>
+</div>
+
+@* The open state and the active trigger are both controlled. *@
+<DialogRoot TPayload="int" Handle="@demoDialog" Open="@open" OnOpenChange="HandleOpenChange" TriggerId="@triggerId">
+    <PayloadContent Context="payload">
+        <DialogPortal class="Dialog-Portal">
+            <DialogBackdrop class="Dialog-Backdrop" />
+            <DialogPopup class="Dialog-Popup">
+                <DialogTitle class="Dialog-Title">Dialog @payload</DialogTitle>
+                <div class="Dialog-Actions">
+                    <DialogClose class="Dialog-Button">Close</DialogClose>
+                </div>
+            </DialogPopup>
+        </DialogPortal>
+    </PayloadContent>
+</DialogRoot>
+
+@code {
+    private readonly DialogHandle<int> demoDialog = new();
+    private bool open;
+    private string? triggerId;
+
+    // The event details carry the trigger that started the change.
+    private void HandleOpenChange(ValueChangeEventArgs<bool> args)
+    {
+        open = args.Value;
+        triggerId = args.Details.Trigger?.Id;
+    }
+
+    private void OpenProgrammatically()
+    {
+        triggerId = "dialog-trigger-2";
+        open = true;
+    }
+}

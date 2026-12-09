@@ -1,0 +1,5 @@
+/* With nothing to suggest, the popup steps aside instead of showing an empty message. */
+
+.Autocomplete-InlinePositioner[data-empty] {
+  display: none;
+}

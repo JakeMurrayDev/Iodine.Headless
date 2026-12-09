@@ -1,0 +1,38 @@
+<div class="Dialog-Container">
+    <DialogRoot TPayload="NoPayload">
+        <DialogTrigger class="Dialog-Button">Open feedback</DialogTrigger>
+        <DialogPortal class="Dialog-Portal">
+            <DialogBackdrop class="Dialog-Backdrop" />
+            @* Focus moves to the feedback input on open, and to the "Final focus" button on close. Both are named by id:
+               the input is created by the popup's own render, so a reference to it does not exist yet when the popup's
+               parameters are set. *@
+            <DialogPopup class="Dialog-Popup" InitialFocus="@InitialFocusId" FinalFocus="@FinalFocusId">
+                <div class="Dialog-Intro">
+                    <DialogTitle class="Dialog-Title">Feedback form</DialogTitle>
+                    <DialogDescription class="Dialog-Description">
+                        Your feedback means a lot to us.
+                    </DialogDescription>
+                </div>
+                <FieldsetRoot class="Dialog-Fieldset">
+                    <FieldRoot class="Dialog-Field">
+                        <FieldLabel class="Dialog-Label">Full name</FieldLabel>
+                        <FieldControl placeholder="Enter your name" class="Dialog-Input" />
+                    </FieldRoot>
+                    <FieldRoot class="Dialog-Field">
+                        <FieldLabel class="Dialog-Label">Feedback</FieldLabel>
+                        <FieldControl id="@InitialFocusId" required placeholder="Enter your feedback" class="Dialog-Input" />
+                    </FieldRoot>
+                </FieldsetRoot>
+                <div class="Dialog-Actions">
+                    <DialogClose class="Dialog-Button">Close</DialogClose>
+                </div>
+            </DialogPopup>
+        </DialogPortal>
+    </DialogRoot>
+    <button id="@FinalFocusId" type="button" class="Dialog-Button">Final focus</button>
+</div>
+
+@code {
+    private const string InitialFocusId = "dialog-feedback";
+    private const string FinalFocusId = "dialog-final-focus";
+}

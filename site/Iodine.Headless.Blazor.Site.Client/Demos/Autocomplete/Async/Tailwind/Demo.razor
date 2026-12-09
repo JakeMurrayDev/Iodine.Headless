@@ -1,0 +1,232 @@
+@implements IDisposable
+
+@* Filter="null": the root does not filter, as the search below has already chosen the results. *@
+<AutocompleteRoot TValue="Movie" Items="@searchResults" Value="@searchValue" OnValueChange="SearchAsync"
+                  ItemToStringValue="@s_movieTitle" Filter="null">
+    <label class="flex flex-col items-start gap-1.5 text-sm font-medium text-ink-900 dark:text-ink-100">
+        Search movies by name or year
+        <AutocompleteInput placeholder="e.g. Pulp Fiction or 1994" class="@InputClass" />
+    </label>
+
+    <AutocompletePortal hidden="@PortalHidden">
+        <AutocompletePositioner SideOffset="4" Align="Align.Start" class="outline-0">
+            <AutocompletePopup class="@PopupClass" aria-busy="@(isPending ? "true" : null)">
+                <div class="max-h-[min(var(--available-height),22.5rem)] overflow-y-auto overscroll-contain scroll-py-1 p-1">
+                    <AutocompleteStatus>
+                        @if (isPending)
+                        {
+                            <div class="flex items-center gap-2 px-2.5 py-2 text-sm text-ink-500 dark:text-ink-400">
+                                <span class="inline-block size-3 animate-spin motion-reduce:animate-none rounded-full border border-current border-r-transparent rtl:border-r-current rtl:border-l-transparent" aria-hidden="true"></span>
+                                Searching…
+                            </div>
+                        }
+                        else if (StatusText is not null)
+                        {
+                            <div class="flex items-center gap-2 px-2.5 py-2 text-sm text-ink-500 dark:text-ink-400">@StatusText</div>
+                        }
+                    </AutocompleteStatus>
+                    <AutocompleteList TValue="Movie" class="outline-0">
+                        <ItemContent Context="movie">
+                            <AutocompleteItem TValue="Movie" @key="movie.Value.Id" Value="@movie.Value" class="@ItemClass">
+                                <span class="flex w-full flex-col gap-1">
+                                    <span class="leading-5 font-medium">@movie.Value.Title</span>
+                                    <span class="text-[0.8125rem] leading-4 text-ink-500 dark:text-ink-400">@movie.Value.Year</span>
+                                </span>
+                            </AutocompleteItem>
+                        </ItemContent>
+                    </AutocompleteList>
+                </div>
+            </AutocompletePopup>
+        </AutocompletePositioner>
+    </AutocompletePortal>
+</AutocompleteRoot>
+
+@code {
+    // A white squircle field; 16px text on touch screens keeps mobile browsers from zooming in.
+    private const string InputClass = "h-9 w-64 rounded-lg [corner-shape:squircle] border border-ink-300 bg-white px-3 text-sm any-pointer-coarse:text-base font-normal text-ink-900 shadow-[inset_0_1px_2px_rgb(24_20_29/0.06)] transition-[border-color] duration-150 ease-out placeholder:text-ink-400 hover:not-focus:border-iodine-300 focus:outline-2 focus:-outline-offset-1 focus:outline-iodine-500 dark:border-ink-700 dark:bg-ink-850 dark:text-ink-100 dark:shadow-[inset_0_1px_2px_rgb(0_0_0/0.3)] dark:placeholder:text-ink-500 dark:hover:not-focus:border-iodine-600";
+
+    // A frosted surface as wide as the input, which grows out of it and leaves faster than it came.
+    private const string PopupClass = "w-(--anchor-width) max-w-(--available-width) origin-(--transform-origin) rounded-xl [corner-shape:squircle] border border-iodine-700/22 bg-white/88 bg-[radial-gradient(120%_80%_at_0%_0%,rgb(125_111_152/0.07),transparent_60%)] text-ink-900 backdrop-blur-md backdrop-saturate-150 shadow-[0_16px_36px_-14px_rgb(24_20_29/0.35),inset_0_1px_0_rgb(255_255_255/0.7)] transition-[opacity,scale] duration-200 ease-spring data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-in dark:border-iodine-400/22 dark:bg-ink-850/88 dark:text-ink-100 dark:shadow-[0_16px_40px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.06)]";
+
+    private const string ItemClass = "flex cursor-default items-center gap-2 rounded-lg [corner-shape:squircle] px-2.5 py-2 text-sm leading-4 outline-0 select-none transition-colors duration-150 ease-out data-highlighted:bg-iodine-100 dark:data-highlighted:bg-iodine-800";
+
+    // A chosen movie's title fills the input.
+    private static readonly Func<Movie, string> s_movieTitle = movie => movie.Title;
+
+    private static readonly AutocompleteFilter<string> s_filter = AutocompleteFilter.Create<string>();
+
+    private string searchValue = string.Empty;
+    private IReadOnlyList<Movie> searchResults = [];
+    private string? error;
+    private bool isPending;
+    private CancellationTokenSource? search;
+
+    private bool HasStatus => isPending || error is not null || searchValue.Length != 0;
+
+    // A null value leaves the attribute out, so the popup shows only while there is something to say.
+    private string? PortalHidden => HasStatus ? null : "hidden";
+
+    private string? StatusText =>
+        error ?? (searchValue.Length == 0 ? null
+            : searchResults.Count == 0 ? $"Movie or year \"{searchValue}\" does not exist in the Top 100 IMDb movies"
+            : $"{searchResults.Count} result{(searchResults.Count == 1 ? "" : "s")} found");
+
+    private async Task SearchAsync(ValueChangeEventArgs<string> args)
+    {
+        searchValue = args.Value;
+
+        // A newer query cancels the one in flight, so a slow answer never replaces a fresher one.
+        search?.Cancel();
+        var current = search = new CancellationTokenSource();
+
+        if (searchValue.Length == 0)
+        {
+            searchResults = [];
+            error = null;
+            isPending = false;
+            return;
+        }
+
+        isPending = true;
+        error = null;
+        var result = await SearchMoviesAsync(searchValue, current.Token);
+        if (current.IsCancellationRequested)
+        {
+            return;
+        }
+
+        (searchResults, error) = result;
+        isPending = false;
+    }
+
+    private static async Task<(IReadOnlyList<Movie> Movies, string? Error)> SearchMoviesAsync(string query, CancellationToken token)
+    {
+        // Simulate network delay.
+        try
+        {
+            await Task.Delay(Random.Shared.Next(100, 600), token);
+        }
+        catch (OperationCanceledException)
+        {
+            return (Array.Empty<Movie>(), null);
+        }
+
+        // Simulate occasional network errors (1% chance).
+        if (Random.Shared.NextDouble() < 0.01 || query == "will_error")
+        {
+            return (Array.Empty<Movie>(), "Failed to fetch movies. Please try again.");
+        }
+
+        var movies = s_topMovies.Where(movie => s_filter.Contains(movie.Title, query)
+            || s_filter.Contains(movie.Year.ToString(System.Globalization.CultureInfo.InvariantCulture), query));
+        return (movies.ToArray(), null);
+    }
+
+    public void Dispose() => search?.Cancel();
+
+    public sealed record Movie(string Id, string Title, int Year);
+
+    private static readonly Movie[] s_topMovies =
+    [
+        new("1", "The Shawshank Redemption", 1994),
+        new("2", "The Godfather", 1972),
+        new("3", "The Dark Knight", 2008),
+        new("4", "The Godfather Part II", 1974),
+        new("5", "12 Angry Men", 1957),
+        new("6", "The Lord of the Rings: The Return of the King", 2003),
+        new("7", "Schindler's List", 1993),
+        new("8", "Pulp Fiction", 1994),
+        new("9", "The Lord of the Rings: The Fellowship of the Ring", 2001),
+        new("10", "The Good, the Bad and the Ugly", 1966),
+        new("11", "Forrest Gump", 1994),
+        new("12", "The Lord of the Rings: The Two Towers", 2002),
+        new("13", "Fight Club", 1999),
+        new("14", "Inception", 2010),
+        new("15", "Star Wars: Episode V – The Empire Strikes Back", 1980),
+        new("16", "The Matrix", 1999),
+        new("17", "Goodfellas", 1990),
+        new("18", "Interstellar", 2014),
+        new("19", "One Flew Over the Cuckoo's Nest", 1975),
+        new("20", "Se7en", 1995),
+        new("21", "It's a Wonderful Life", 1946),
+        new("22", "The Silence of the Lambs", 1991),
+        new("23", "Seven Samurai", 1954),
+        new("24", "Saving Private Ryan", 1998),
+        new("25", "City of God", 2002),
+        new("26", "Life Is Beautiful", 1997),
+        new("27", "The Green Mile", 1999),
+        new("28", "Star Wars: Episode IV – A New Hope", 1977),
+        new("29", "Terminator 2: Judgment Day", 1991),
+        new("30", "Back to the Future", 1985),
+        new("31", "Spirited Away", 2001),
+        new("32", "The Pianist", 2002),
+        new("33", "Psycho", 1960),
+        new("34", "Parasite", 2019),
+        new("35", "Gladiator", 2000),
+        new("36", "Léon: The Professional", 1994),
+        new("37", "American History X", 1998),
+        new("38", "The Departed", 2006),
+        new("39", "Whiplash", 2014),
+        new("40", "The Prestige", 2006),
+        new("41", "Grave of the Fireflies", 1988),
+        new("42", "The Usual Suspects", 1995),
+        new("43", "Casablanca", 1942),
+        new("44", "Harakiri", 1962),
+        new("45", "The Lion King", 1994),
+        new("46", "The Intouchables", 2011),
+        new("47", "Modern Times", 1936),
+        new("48", "The Lives of Others", 2006),
+        new("49", "Once Upon a Time in the West", 1968),
+        new("50", "Rear Window", 1954),
+        new("51", "Alien", 1979),
+        new("52", "City Lights", 1931),
+        new("53", "The Shining", 1980),
+        new("54", "Cinema Paradiso", 1988),
+        new("55", "Avengers: Infinity War", 2018),
+        new("56", "Paths of Glory", 1957),
+        new("57", "Django Unchained", 2012),
+        new("58", "WALL·E", 2008),
+        new("59", "Sunset Boulevard", 1950),
+        new("60", "The Great Dictator", 1940),
+        new("61", "The Dark Knight Rises", 2012),
+        new("62", "Princess Mononoke", 1997),
+        new("63", "Witness for the Prosecution", 1957),
+        new("64", "Oldboy", 2003),
+        new("65", "Aliens", 1986),
+        new("66", "Once Upon a Time in America", 1984),
+        new("67", "Coco", 2017),
+        new("68", "Your Name.", 2016),
+        new("69", "American Beauty", 1999),
+        new("70", "Braveheart", 1995),
+        new("71", "Das Boot", 1981),
+        new("72", "3 Idiots", 2009),
+        new("73", "Toy Story", 1995),
+        new("74", "Inglourious Basterds", 2009),
+        new("75", "High and Low", 1963),
+        new("76", "Amadeus", 1984),
+        new("77", "Good Will Hunting", 1997),
+        new("78", "Star Wars: Episode VI – Return of the Jedi", 1983),
+        new("79", "The Hunt", 2012),
+        new("80", "Capharnaüm", 2018),
+        new("81", "Reservoir Dogs", 1992),
+        new("82", "Eternal Sunshine of the Spotless Mind", 2004),
+        new("83", "Requiem for a Dream", 2000),
+        new("84", "Come and See", 1985),
+        new("85", "Ikiru", 1952),
+        new("86", "Vertigo", 1958),
+        new("87", "Lawrence of Arabia", 1962),
+        new("88", "Citizen Kane", 1941),
+        new("89", "Memento", 2000),
+        new("90", "North by Northwest", 1959),
+        new("91", "Star Wars: Episode III – Revenge of the Sith", 2005),
+        new("92", "2001: A Space Odyssey", 1968),
+        new("93", "Amélie", 2001),
+        new("94", "Singin' in the Rain", 1952),
+        new("95", "Apocalypse Now", 1979),
+        new("96", "Taxi Driver", 1976),
+        new("97", "Downfall", 2004),
+        new("98", "The Wolf of Wall Street", 2013),
+        new("99", "A Clockwork Orange", 1971),
+        new("100", "Double Indemnity", 1944),
+    ];
+}

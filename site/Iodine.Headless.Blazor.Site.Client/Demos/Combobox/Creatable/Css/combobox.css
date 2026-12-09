@@ -1,0 +1,181 @@
+/* The creation dialog: a dimmed page, a centred squircle panel that grows in, a field and two buttons, the primary one
+   filled with graphite and violet. */
+
+.Combobox-DialogBackdrop {
+  position: fixed;
+  inset: 0;
+  min-height: 100dvh;
+  background-color: rgb(24 20 29 / 24%);
+  transition: opacity 200ms ease-out;
+
+  [data-theme='dark'] & {
+    background-color: rgb(0 0 0 / 50%);
+  }
+
+  &[data-starting-style],
+  &[data-ending-style] {
+    opacity: 0;
+  }
+}
+
+.Combobox-DialogPopup {
+  box-sizing: border-box;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 24rem;
+  max-width: calc(100vw - 3rem);
+  margin-top: -2rem;
+  padding: 1.5rem;
+  border: 1px solid rgb(77 67 99 / 22%);
+  border-radius: 1rem;
+  corner-shape: squircle;
+  background-color: #fff;
+  color: #1c1623;
+  box-shadow: 0 24px 48px -16px rgb(24 20 29 / 35%);
+  transform: translate(-50%, -50%);
+  transition:
+    opacity 150ms ease-out,
+    transform 200ms cubic-bezier(0.3, 1.15, 0.5, 1);
+
+  [data-theme='dark'] & {
+    border-color: rgb(155 143 179 / 22%);
+    background-color: #201a29;
+    color: #e6e3ea;
+    box-shadow: 0 24px 48px -12px rgb(0 0 0 / 70%);
+  }
+
+  &[data-starting-style],
+  &[data-ending-style] {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.96);
+  }
+}
+
+.Combobox-DialogTitle {
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+}
+
+.Combobox-DialogDescription {
+  margin: 0.25rem 0 1rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: #6b6377;
+
+  [data-theme='dark'] & {
+    color: #a39cae;
+  }
+}
+
+.Combobox-TextField {
+  box-sizing: border-box;
+  width: 100%;
+  height: 2.25rem;
+  padding: 0 0.75rem;
+  margin: 0;
+  border: 1px solid #d3cbdd;
+  border-radius: 0.5rem;
+  corner-shape: squircle;
+  background-color: #fff;
+  font-family: inherit;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 400;
+  color: #1c1623;
+
+  [data-theme='dark'] & {
+    border-color: #3d3349;
+    background-color: #1c1623;
+    color: #e6e3ea;
+  }
+
+  @media (any-pointer: coarse) {
+    font-size: 1rem;
+    line-height: 1.5rem;
+  }
+
+  &::placeholder {
+    color: #a39cae;
+  }
+
+  [data-theme='dark'] &::placeholder {
+    color: #6b6377;
+  }
+
+  &:focus {
+    outline: 2px solid #7d6f98;
+    outline-offset: -1px;
+  }
+}
+
+.Combobox-DialogActions {
+  display: flex;
+  justify-content: end;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.Combobox-DialogButton {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.25rem;
+  padding: 0 1rem;
+  margin: 0;
+  border: 1px solid #d3cbdd;
+  border-radius: 0.75rem;
+  corner-shape: squircle;
+  background-color: #fff;
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  color: #1c1623;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  transition:
+    transform 150ms ease-out,
+    background-color 150ms ease-out;
+
+  [data-theme='dark'] & {
+    border-color: #3d3349;
+    background-color: #201a29;
+    color: #e6e3ea;
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      background-color: #f2f0f5;
+
+      [data-theme='dark'] & {
+        background-color: #2a2333;
+      }
+    }
+  }
+
+  &:active {
+    transform: scale(0.98);
+  }
+
+  &:focus-visible {
+    outline: 2px solid #7d6f98;
+    outline-offset: 2px;
+  }
+}
+
+.Combobox-DialogButton.Combobox-DialogButton-primary {
+  border-color: transparent;
+  background: linear-gradient(120deg, #282231, #4d4363 60%, #7d6f98);
+  color: #faf9fb;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%);
+
+  [data-theme='dark'] & {
+    background: linear-gradient(120deg, #4d4363, #7d6f98);
+  }
+}

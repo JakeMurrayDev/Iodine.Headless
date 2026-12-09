@@ -1,0 +1,27 @@
+<div id="drawer-swipe-frame" class="Drawer-SwipeFrame">
+    <DrawerRoot TPayload="NoPayload" SwipeDirection="SwipeDirection.Right" Modal="false">
+        <DrawerSwipeArea class="Drawer-SwipeArea">
+            <span class="Drawer-SwipeLabel">Swipe here</span>
+        </DrawerSwipeArea>
+        <div class="Drawer-SwipeCenter">
+            <p class="Drawer-SwipeHint">Swipe from the right edge to open the drawer.</p>
+        </div>
+        @* The drawer opens inside this frame rather than the page: the portal's container is the frame. *@
+        <DrawerPortal Container="@("#drawer-swipe-frame")">
+            <DrawerBackdrop class="Drawer-Backdrop Drawer-Contained" />
+            <DrawerViewport class="Drawer-SideViewport Drawer-Contained Drawer-SwipeViewport">
+                <DrawerPopup class="Drawer-SidePanel Drawer-SwipePanel">
+                    <DrawerContent class="Drawer-Content">
+                        <DrawerTitle class="Drawer-Title">Library</DrawerTitle>
+                        <DrawerDescription class="Drawer-Description">
+                            Swipe from the edge whenever you want to jump back into your playlists.
+                        </DrawerDescription>
+                        <div class="Drawer-Actions">
+                            <DrawerClose class="Drawer-Button">Close</DrawerClose>
+                        </div>
+                    </DrawerContent>
+                </DrawerPopup>
+            </DrawerViewport>
+        </DrawerPortal>
+    </DrawerRoot>
+</div>

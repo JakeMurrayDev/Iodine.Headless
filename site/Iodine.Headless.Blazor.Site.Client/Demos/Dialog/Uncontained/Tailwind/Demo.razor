@@ -1,0 +1,31 @@
+<DialogRoot TPayload="NoPayload">
+    <DialogTrigger class="@ButtonClass">Open dialog</DialogTrigger>
+    <DialogPortal class="relative z-60">
+        <DialogBackdrop class="@BackdropClass" />
+        <DialogViewport class="fixed inset-0 grid place-items-center px-4 py-12 xl:py-6">
+            @* The popup is a transparent frame that lets presses through to the backdrop. The close button outside the
+               panel stays inside it, so it keeps its place in the tab order and is announced with the dialog. *@
+            <DialogPopup class="group/popup pointer-events-none relative flex h-full w-full max-w-[70rem] justify-center outline-none transition-opacity duration-200 ease-out data-starting-style:opacity-0 data-ending-style:opacity-0 xl:max-w-none">
+                <DialogClose class="@CloseClass" aria-label="Close">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="square" stroke-linejoin="round" class="block" aria-hidden="true">
+                        <path d="m2.5 2.5 11 11m-11 0 11-11" />
+                    </svg>
+                </DialogClose>
+                <div class="@PanelClass"></div>
+            </DialogPopup>
+        </DialogViewport>
+    </DialogPortal>
+</DialogRoot>
+
+@code {
+    // A gradient edge: a white fill on the padding box over a graphite-to-violet gradient on the border box.
+    private const string ButtonClass = "flex h-9 items-center justify-center gap-1.5 rounded-xl [corner-shape:squircle] border border-transparent px-4 text-sm leading-none font-medium whitespace-nowrap text-ink-900 select-none cursor-pointer [background:linear-gradient(#fff,#fff)_padding-box,linear-gradient(120deg,var(--color-iodine-900),var(--color-iodine-700)_60%,var(--color-iodine-500))_border-box] shadow-[0_2px_6px_-2px_rgb(24_20_29/0.18)] transition-[scale,box-shadow] duration-150 ease-out hover:shadow-[0_8px_20px_-8px_rgb(24_20_29/0.3)] active:scale-98 data-popup-open:shadow-[0_0_0_4px_rgb(77_67_99/0.14),0_8px_20px_-8px_rgb(24_20_29/0.3)] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-iodine-500 dark:text-ink-100 dark:[background:linear-gradient(#201a29,#201a29)_padding-box,linear-gradient(120deg,var(--color-iodine-700),var(--color-iodine-500)_60%,var(--color-iodine-400))_border-box]";
+
+    private const string BackdropClass = "fixed inset-0 min-h-dvh bg-iodine-950/28 transition-opacity duration-200 ease-out data-starting-style:opacity-0 data-ending-style:opacity-0 supports-[-webkit-touch-callout:none]:absolute dark:bg-black/55";
+
+    // The close button sits above the panel's corner, beside it on wide screens; it takes pointer events back.
+    private const string CloseClass = "pointer-events-auto absolute -top-11 right-0 flex size-9 cursor-pointer items-center justify-center rounded-xl [corner-shape:squircle] border border-iodine-700/22 bg-white p-0 text-ink-900 shadow-[0_2px_6px_-2px_rgb(24_20_29/0.18)] transition-[scale,background-color] duration-150 ease-out hover:bg-ink-100 active:scale-96 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-iodine-500 xl:top-0 dark:border-iodine-400/22 dark:bg-ink-850 dark:text-ink-100 dark:hover:bg-ink-800";
+
+    // The panel takes pointer events back, and settles into place from a touch larger.
+    private const string PanelClass = "pointer-events-auto box-border h-full w-full max-w-[70rem] rounded-[1.25rem] [corner-shape:squircle] border border-iodine-700/22 bg-white bg-[radial-gradient(120%_60%_at_0%_0%,rgb(125_111_152/0.08),transparent_60%)] shadow-[0_24px_48px_-16px_rgb(24_20_29/0.35)] transition-[scale] duration-250 ease-out-expo group-data-starting-style/popup:scale-102 dark:border-iodine-400/22 dark:bg-ink-850 dark:bg-[radial-gradient(120%_60%_at_0%_0%,rgb(155_143_179/0.08),transparent_60%)] dark:shadow-[0_24px_48px_-12px_rgb(0_0_0/0.7)]";
+}

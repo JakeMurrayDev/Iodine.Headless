@@ -1,0 +1,29 @@
+<MenuRoot TPayload="NoPayload">
+    <MenuTrigger class="Menu-Button">
+        Song
+        <svg class="Menu-Icon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M12 6H4l4 4.5z" /></svg>
+    </MenuTrigger>
+    <MenuPortal>
+        <MenuPositioner class="Menu-Positioner" SideOffset="@s_arrowOffset">
+            <MenuPopup class="Menu-Popup">
+                <MenuArrow class="Menu-Arrow" />
+                <MenuItem class="Menu-Item">Add to Library</MenuItem>
+                <MenuItem class="Menu-Item">Add to Playlist</MenuItem>
+                <MenuSeparator class="Menu-Separator" />
+                <MenuItem class="Menu-Item">Play Next</MenuItem>
+                <MenuItem class="Menu-Item">Play Last</MenuItem>
+                <MenuSeparator class="Menu-Separator" />
+                <MenuItem class="Menu-Item">Favorite</MenuItem>
+                <MenuItem class="Menu-Item">Share</MenuItem>
+            </MenuPopup>
+        </MenuPositioner>
+    </MenuPortal>
+</MenuRoot>
+
+@code {
+    // 8px below the trigger; 12px when the menu flips above it.
+    private static readonly Offset s_arrowOffset = new(8)
+    {
+        Overrides = [new OffsetOverride(Side.Top, null, 12)],
+    };
+}

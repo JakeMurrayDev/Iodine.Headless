@@ -1,0 +1,15 @@
+@* One demo as a WebAssembly island: the page passes the demo's key, which serializes; the type is resolved here. *@
+@if (DemoRegistry.Demos.TryGetValue(Name, out var type))
+{
+    <DynamicComponent Type="type" />
+}
+else
+{
+    <p>Unknown demo: @Name</p>
+}
+
+@code {
+    /// <summary>Gets or sets the demo's key, for example <c>switch/hero/css</c>.</summary>
+    [Parameter, EditorRequired]
+    public string Name { get; set; } = "";
+}

@@ -8,6 +8,10 @@
     <Project Path="samples/Iodine.Headless.Blazor.Demo.Client/Iodine.Headless.Blazor.Demo.Client.csproj" />
     <Project Path="samples/Iodine.Headless.Blazor.Demo/Iodine.Headless.Blazor.Demo.csproj" />
   </Folder>
+  <Folder Name="/site/">
+    <Project Path="site/Iodine.Headless.Blazor.Site.Client/Iodine.Headless.Blazor.Site.Client.csproj" />
+    <Project Path="site/Iodine.Headless.Blazor.Site/Iodine.Headless.Blazor.Site.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Iodine.Headless.Blazor.Fixtures.Client/Iodine.Headless.Blazor.Fixtures.Client.csproj" />
     <Project Path="tests/Iodine.Headless.Blazor.Fixtures/Iodine.Headless.Blazor.Fixtures.csproj" />

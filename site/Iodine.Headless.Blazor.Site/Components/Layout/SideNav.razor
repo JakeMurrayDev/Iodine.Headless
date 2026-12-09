@@ -1,0 +1,26 @@
+<nav aria-label="Documentation">
+    @foreach (var section in Sections)
+    {
+        <div class="side-nav-section">
+            <h2 class="side-nav-heading">@section.Title</h2>
+            <ul>
+                @foreach (var item in section.Items)
+                {
+                    <li>
+                        <a href="@item.Slug" aria-current="@(item.Slug == Current ? "page" : null)">@item.Title</a>
+                    </li>
+                }
+            </ul>
+        </div>
+    }
+</nav>
+
+@code {
+    /// <summary>Gets or sets the navigation sections.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<NavSection> Sections { get; set; } = [];
+
+    /// <summary>Gets or sets the current page's route.</summary>
+    [Parameter]
+    public string Current { get; set; } = "";
+}

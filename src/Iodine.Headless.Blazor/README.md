@@ -57,7 +57,7 @@ Base UI's documentation applies to behaviour, anatomy and styling. The translati
 - `className` is `class`, or `ClassValue` for the function form; `render` is the `Render` or `RenderFunction` parameter.
 - Popup Roots and Triggers take a `TPayload` type parameter: write `TPayload="NoPayload"` when you pass no payload.
 
-The full guide, with every mapping and examples, is in this package at `docs/base-ui-to-iodine.md` and online: [From Base UI to Iodine.Headless.Blazor](https://github.com/JakeMurrayDev/Iodine.Headless/blob/main/docs/guides/base-ui-to-iodine.md).
+The full guide, with every mapping and examples, is in this package at `docs/base-ui-to-iodine.md` and online: [From Base UI to Iodine.Headless.Blazor](https://github.com/JakeMurrayDev/Iodine.Headless.Blazor/blob/main/docs/guides/base-ui-to-iodine.md).
 
 ## Components
 
@@ -65,8 +65,8 @@ Accordion, Alert Dialog, Autocomplete, Avatar, Button, Checkbox, Checkbox Group,
 
 ## Links
 
-- [Repository and sample application](https://github.com/JakeMurrayDev/Iodine.Headless)
-- [Component behaviour contracts](https://github.com/JakeMurrayDev/Iodine.Headless/tree/main/docs/components)
+- [Repository and sample application](https://github.com/JakeMurrayDev/Iodine.Headless.Blazor)
+- [Component behaviour contracts](https://github.com/JakeMurrayDev/Iodine.Headless.Blazor/tree/main/docs/components)
 - Licence: MIT. Third-party notices are in `THIRD-PARTY-NOTICES.md` in this package.
 
 This project is not affiliated with or endorsed by MUI.

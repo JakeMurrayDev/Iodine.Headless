@@ -1,0 +1,54 @@
+<div class="Menu-Container">
+    <MenuTrigger TPayload="string" class="Menu-Button" Handle="@demoMenu" id="menu-trigger-1" Payload="@("library")">Library</MenuTrigger>
+    <MenuTrigger TPayload="string" class="Menu-Button" Handle="@demoMenu" id="menu-trigger-2" Payload="@("playback")">Playback</MenuTrigger>
+    <MenuTrigger TPayload="string" class="Menu-Button" Handle="@demoMenu" id="menu-trigger-3" Payload="@("share")">Share</MenuTrigger>
+
+    <button type="button" class="Menu-Button" @onclick="OpenPlayback">Open playback (controlled)</button>
+</div>
+
+<MenuRoot TPayload="string" Handle="@demoMenu" Open="@open" TriggerId="@activeTrigger" OnOpenChange="HandleOpenChange">
+    <PayloadContent Context="payload">
+        <MenuPortal>
+            <MenuPositioner class="Menu-Positioner" SideOffset="8" Align="Align.Start">
+                <MenuPopup class="Menu-Popup">
+                    @if (payload is not null)
+                    {
+                        @foreach (string item in s_itemGroups[payload])
+                        {
+                            <MenuItem class="Menu-Item">@item</MenuItem>
+                        }
+                    }
+                </MenuPopup>
+            </MenuPositioner>
+        </MenuPortal>
+    </PayloadContent>
+</MenuRoot>
+
+@code {
+    private static readonly Dictionary<string, string[]> s_itemGroups = new()
+    {
+        ["library"] = ["Add to library", "Add to favorites"],
+        ["playback"] = ["Play", "Add to queue"],
+        ["share"] = ["Share", "Copy link"],
+    };
+
+    private readonly MenuHandle<string> demoMenu = new();
+    private bool open;
+    private string? activeTrigger;
+
+    // The details name the trigger that opened the menu, so the active trigger follows the user.
+    private void HandleOpenChange(ValueChangeEventArgs<bool> args)
+    {
+        open = args.Value;
+        if (args.Value)
+        {
+            activeTrigger = args.Details.Trigger?.Id;
+        }
+    }
+
+    private void OpenPlayback()
+    {
+        activeTrigger = "menu-trigger-2";
+        open = true;
+    }
+}

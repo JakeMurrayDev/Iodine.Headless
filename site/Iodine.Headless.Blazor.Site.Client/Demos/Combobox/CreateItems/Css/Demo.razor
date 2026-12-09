@@ -1,0 +1,74 @@
+@* The values are the fruits' ids: DefaultValue is "banana", and the input shows "Banana". *@
+<ComboboxRoot TValue="string" Items="@s_items" DefaultValue="@("banana")">
+    <div class="Combobox-Field">
+        <label class="Combobox-Label" for="combobox-create-items-input">Choose a fruit</label>
+        <ComboboxInputGroup class="Combobox-InputGroup">
+            <ComboboxInput placeholder="e.g. Apple" id="combobox-create-items-input" class="Combobox-Input" />
+            <div class="Combobox-ActionButtons">
+                <ComboboxClear class="Combobox-Clear" aria-label="Clear selection">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="square" stroke-linejoin="round" style="display: block"><path d="m4.5 4.5 7 7m-7 0 7-7" /></svg>
+                </ComboboxClear>
+                <ComboboxTrigger class="Combobox-Trigger" aria-label="Open popup">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block"><path d="M12 6H4l4 4.5z" /></svg>
+                </ComboboxTrigger>
+            </div>
+        </ComboboxInputGroup>
+    </div>
+
+    <ComboboxPortal>
+        <ComboboxPositioner class="Combobox-Positioner" SideOffset="4">
+            <ComboboxPopup class="Combobox-Popup">
+                <ComboboxEmpty>
+                    <div class="Combobox-Empty">No fruits found.</div>
+                </ComboboxEmpty>
+                <ComboboxList class="Combobox-List">
+                    <ItemContent Context="item">
+                        <ComboboxItem @key="item.Value" Value="@item.Value" class="Combobox-Item">
+                            <ComboboxItemIndicator class="Combobox-ItemIndicator">
+                                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" style="display: block"><path d="m2.5 8.5 4 4 7-9" /></svg>
+                            </ComboboxItemIndicator>
+                            <span class="Combobox-ItemText">@s_items.Get(item.Value).Name</span>
+                        </ComboboxItem>
+                    </ItemContent>
+                </ComboboxList>
+            </ComboboxPopup>
+        </ComboboxPositioner>
+    </ComboboxPortal>
+</ComboboxRoot>
+
+@code {
+    private static readonly Fruit[] s_fruits =
+    [
+        new("apple", "Apple"),
+        new("banana", "Banana"),
+        new("orange", "Orange"),
+        new("pineapple", "Pineapple"),
+        new("grape", "Grape"),
+        new("mango", "Mango"),
+        new("strawberry", "Strawberry"),
+        new("blueberry", "Blueberry"),
+        new("raspberry", "Raspberry"),
+        new("blackberry", "Blackberry"),
+        new("cherry", "Cherry"),
+        new("peach", "Peach"),
+        new("pear", "Pear"),
+        new("plum", "Plum"),
+        new("kiwi", "Kiwi"),
+        new("watermelon", "Watermelon"),
+        new("cantaloupe", "Cantaloupe"),
+        new("honeydew", "Honeydew"),
+        new("papaya", "Papaya"),
+        new("guava", "Guava"),
+        new("lychee", "Lychee"),
+        new("pomegranate", "Pomegranate"),
+        new("apricot", "Apricot"),
+        new("grapefruit", "Grapefruit"),
+        new("passionfruit", "Passionfruit"),
+    ];
+
+    // The combobox selects each fruit's id; the list still renders, and filters by, its name.
+    private static readonly ComboboxItemCollection<Fruit, string> s_items =
+        ComboboxItems.Create(s_fruits, static fruit => fruit.Id, static fruit => fruit.Name);
+
+    private sealed record Fruit(string Id, string Name);
+}

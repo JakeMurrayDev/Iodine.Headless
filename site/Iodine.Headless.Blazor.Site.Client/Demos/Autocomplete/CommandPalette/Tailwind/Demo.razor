@@ -1,0 +1,124 @@
+<DialogRoot TPayload="NoPayload" @bind-Open="open">
+    <DialogTrigger class="@TriggerClass">Open command palette</DialogTrigger>
+    <DialogPortal>
+        <DialogBackdrop class="@BackdropClass" />
+        <DialogViewport class="fixed inset-0 flex items-start justify-center overflow-hidden px-2 pt-18 pb-2">
+            <DialogPopup class="@PopupClass" aria-label="Command palette">
+                @* The list is inline and always open: the dialog is its popup. *@
+                <AutocompleteRoot TValue="Command" ItemGroups="@s_groups" ItemToStringValue="@s_commandLabel" Open="true" Inline="true"
+                                  AutoHighlight="@AutoHighlightValue.Always" KeepHighlight="true">
+                    <AutocompleteInputGroup class="group flex cursor-text items-center gap-2 pl-3.5">
+                        <svg class="block shrink-0 text-ink-400 transition-colors duration-150 ease-out group-focus-within:text-iodine-500 dark:text-ink-500 dark:group-focus-within:text-iodine-400" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+                             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="m11 11 3.5 3.5" />
+                            <circle cx="7" cy="7" r="5.5" />
+                        </svg>
+                        <AutocompleteInput class="@InputClass" aria-label="Search commands"
+                                           aria-describedby="command-palette-shortcuts-tw" placeholder="Search for apps and commands…" />
+                    </AutocompleteInputGroup>
+                    <DialogClose class="sr-only">Close command palette</DialogClose>
+
+                    <ScrollAreaRoot class="relative flex max-h-[min(60dvh,24rem)] min-h-0 flex-[0_1_auto] overflow-hidden border-t border-ink-200 dark:border-ink-800">
+                        <ScrollAreaViewport class="min-h-0 flex-1 overscroll-contain outline-0 [scroll-padding-block:0.375rem] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-iodine-500">
+                            <ScrollAreaContent style="min-width: 100%">
+                                <AutocompleteEmpty>
+                                    <div class="flex min-h-32 items-center px-3.5 py-4 text-sm leading-4 text-ink-500 dark:text-ink-400">No results found.</div>
+                                </AutocompleteEmpty>
+
+                                <AutocompleteList TValue="Command" class="p-1.5">
+                                    <GroupContent Context="group">
+                                        <AutocompleteGroup TValue="Command" @key="group.Value" Items="@group.Items" class="not-last:mb-1">
+                                            <AutocompleteGroupLabel class="flex min-h-8 items-center px-2 text-xs leading-none font-medium text-ink-500 select-none dark:text-ink-400">@group.Value</AutocompleteGroupLabel>
+                                            <AutocompleteCollection TValue="Command">
+                                                <ItemContent Context="item">
+                                                    <AutocompleteItem TValue="Command" @key="item.Value.Value" Value="@item.Value"
+                                                                      @onclick="closePalette" class="@ItemClass">
+                                                        <span class="min-w-0 truncate">@item.Value.Label</span>
+                                                        <span class="shrink-0 text-[0.8125rem] whitespace-nowrap text-ink-500 group-data-highlighted:text-iodine-700 dark:text-ink-400 dark:group-data-highlighted:text-iodine-200">@(group.Value == "Suggestions" ? "Application" : "Command")</span>
+                                                    </AutocompleteItem>
+                                                </ItemContent>
+                                            </AutocompleteCollection>
+                                        </AutocompleteGroup>
+                                    </GroupContent>
+                                </AutocompleteList>
+                            </ScrollAreaContent>
+                        </ScrollAreaViewport>
+                        <ScrollAreaScrollbar class="box-border flex w-2.5 justify-center px-[0.1875rem] py-1 opacity-0 transition-opacity duration-200 ease-out data-hovering:opacity-100 data-scrolling:opacity-100">
+                            <ScrollAreaThumb class="w-full rounded-full bg-iodine-700/35 dark:bg-iodine-300/35" />
+                        </ScrollAreaScrollbar>
+                    </ScrollAreaRoot>
+
+                    <div class="flex items-center justify-between border-t border-ink-200 px-3.5 py-2.5 text-xs text-ink-500 dark:border-ink-800 dark:text-ink-400">
+                        <span id="command-palette-shortcuts-tw" class="sr-only">Use Enter to activate the highlighted item.</span>
+                        <div class="flex items-center gap-1.5">
+                            <span>Activate</span>
+                            <kbd class="inline-flex h-5 min-w-5 items-center justify-center rounded-md [corner-shape:squircle] border border-ink-300 bg-ink-100 px-[0.3125rem] font-mono text-[0.625rem] leading-none text-ink-700 dark:border-ink-700 dark:bg-ink-800 dark:text-ink-300">Enter</kbd>
+                        </div>
+                    </div>
+                </AutocompleteRoot>
+            </DialogPopup>
+        </DialogViewport>
+    </DialogPortal>
+</DialogRoot>
+
+@code {
+    // The trigger's gradient edge: a white fill on the padding box over a graphite-to-violet gradient on the border box.
+    private const string TriggerClass = "flex h-9 items-center justify-center rounded-xl [corner-shape:squircle] border border-transparent px-4 text-sm font-medium whitespace-nowrap text-ink-900 select-none cursor-pointer [background:linear-gradient(#fff,#fff)_padding-box,linear-gradient(120deg,var(--color-iodine-900),var(--color-iodine-700)_60%,var(--color-iodine-500))_border-box] shadow-[0_2px_6px_-2px_rgb(24_20_29/0.18)] transition-[scale,box-shadow] duration-150 ease-out hover:shadow-[0_8px_20px_-8px_rgb(24_20_29/0.3)] active:scale-98 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-iodine-500 dark:text-ink-100 dark:[background:linear-gradient(#201a29,#201a29)_padding-box,linear-gradient(120deg,var(--color-iodine-700),var(--color-iodine-500)_60%,var(--color-iodine-400))_border-box]";
+
+    private const string BackdropClass = "fixed inset-0 bg-ink-900/20 transition-opacity duration-200 ease-out data-starting-style:opacity-0 data-ending-style:opacity-0 dark:bg-black/50";
+
+    // Drops in a little from above as it grows, and leaves faster than it came.
+    private const string PopupClass = "relative flex max-h-[min(36rem,calc(100dvh-5rem))] w-[calc(100vw-1rem)] max-w-md flex-col overflow-hidden rounded-2xl [corner-shape:squircle] border border-iodine-700/22 bg-white text-ink-900 shadow-[0_24px_48px_-16px_rgb(24_20_29/0.35)] transition-[opacity,translate,scale] duration-200 ease-spring data-starting-style:-translate-y-2 data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-in dark:border-iodine-400/22 dark:bg-ink-850 dark:text-ink-100 dark:shadow-[0_24px_48px_-12px_rgb(0_0_0/0.7)]";
+
+    private const string InputClass = "h-12 w-full flex-1 border-0 bg-transparent pr-3.5 text-sm any-pointer-coarse:text-base text-ink-900 outline-none placeholder:text-ink-400 dark:text-ink-100 dark:placeholder:text-ink-500";
+
+    private const string ItemClass = "group grid min-h-9 cursor-default grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-lg [corner-shape:squircle] px-2 text-sm leading-[1.25] outline-0 select-none [scroll-margin-block:0.375rem] transition-colors duration-150 ease-out data-highlighted:bg-iodine-100 dark:data-highlighted:bg-iodine-800";
+
+    private bool open;
+
+    // One delegate for every item, made once: a lambda written in the loop would be a new parameter at each render.
+    private readonly Action closePalette;
+
+    public Demo() => closePalette = ClosePalette;
+
+    private void ClosePalette() => open = false;
+
+    private static readonly Func<Command, string> s_commandLabel = command => command.Label;
+
+    public sealed record Command(string Value, string Label);
+
+    private static readonly ComboboxItemGroup<Command>[] s_groups =
+    [
+        new("Suggestions",
+        [
+            new("linear", "Linear"),
+            new("figma", "Figma"),
+            new("slack", "Slack"),
+            new("youtube", "YouTube"),
+            new("raycast", "Raycast"),
+            new("notion", "Notion"),
+            new("github", "GitHub"),
+            new("jira", "Jira"),
+            new("calendar", "Google Calendar"),
+            new("chrome", "Google Chrome"),
+            new("mail", "Apple Mail"),
+            new("terminal", "Terminal"),
+        ]),
+        new("Commands",
+        [
+            new("clipboard-history", "Clipboard History"),
+            new("import-extension", "Import Extension"),
+            new("create-snippet", "Create Snippet"),
+            new("system-preferences", "System Preferences"),
+            new("window-management", "Window Management"),
+            new("toggle-dark-mode", "Toggle Dark Mode"),
+            new("new-window", "New Window"),
+            new("new-tab", "New Tab"),
+            new("search-docs", "Search Documentation"),
+            new("capture-screen", "Capture Screenshot"),
+            new("close-sidebar", "Toggle Sidebar"),
+            new("toggle-terminal", "Toggle Integrated Terminal"),
+            new("run-script", "Run Script"),
+        ]),
+    ];
+}

@@ -1,0 +1,44 @@
+<MenuRoot TPayload="NoPayload">
+    <MenuTrigger class="AlertDialog-Button">
+        Playlist
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block" aria-hidden="true">
+            <path d="M12 6H4l4 4.5z" />
+        </svg>
+    </MenuTrigger>
+    <MenuPortal>
+        <MenuPositioner class="AlertDialog-MenuPositioner" SideOffset="8" Align="Align.Start">
+            <MenuPopup class="AlertDialog-MenuPopup">
+                <MenuItem class="AlertDialog-MenuItem">Play</MenuItem>
+                <MenuItem class="AlertDialog-MenuItem">Share</MenuItem>
+                <MenuSeparator class="AlertDialog-MenuSeparator" />
+                @* Open the alert dialog when the menu item is clicked. *@
+                <MenuItem class="AlertDialog-MenuItem" @onclick="OpenDialog">Delete…</MenuItem>
+            </MenuPopup>
+        </MenuPositioner>
+    </MenuPortal>
+</MenuRoot>
+
+@* The alert dialog's open state is controlled, so the menu item can open it. *@
+<AlertDialogRoot TPayload="NoPayload" @bind-Open="dialogOpen">
+    <AlertDialogPortal class="AlertDialog-Portal">
+        <AlertDialogBackdrop class="AlertDialog-Backdrop" />
+        <AlertDialogPopup class="AlertDialog-Popup">
+            <div class="AlertDialog-Intro">
+                <AlertDialogTitle class="AlertDialog-Title">Delete playlist?</AlertDialogTitle>
+                <AlertDialogDescription class="AlertDialog-Description">
+                    You can't undo this action.
+                </AlertDialogDescription>
+            </div>
+            <div class="AlertDialog-Actions">
+                <AlertDialogClose class="AlertDialog-Button">Cancel</AlertDialogClose>
+                <AlertDialogClose data-color="red" class="AlertDialog-Button">Delete</AlertDialogClose>
+            </div>
+        </AlertDialogPopup>
+    </AlertDialogPortal>
+</AlertDialogRoot>
+
+@code {
+    private bool dialogOpen;
+
+    private void OpenDialog() => dialogOpen = true;
+}

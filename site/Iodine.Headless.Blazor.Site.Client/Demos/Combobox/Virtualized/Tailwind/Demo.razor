@@ -1,0 +1,73 @@
+@using Microsoft.AspNetCore.Components.Web.Virtualization
+
+@* Virtualized="true" tells the root that only a window of the items is rendered. Blazor's Virtualize renders that window
+   from the filtered list, which this component keeps and passes back as FilteredItems. *@
+<ComboboxRoot TValue="string"
+              Items="@s_items"
+              FilteredItems="@filtered"
+              Virtualized="true"
+              OnInputValueChange="HandleInputValueChange"
+              OnItemHighlighted="RevealAsync">
+    <label class="flex flex-col gap-1.5 text-sm leading-5 font-medium text-ink-900 dark:text-ink-100">
+        Search 10,000 items
+        <ComboboxInput class="@InputClass" />
+    </label>
+
+    <ComboboxPortal>
+        <ComboboxPositioner class="z-10 outline-none" SideOffset="4">
+            <ComboboxPopup class="@PopupClass">
+                <ComboboxEmpty>
+                    <div class="py-4 pr-4 pl-3 text-sm leading-4 text-ink-500 dark:text-ink-400">No items found.</div>
+                </ComboboxEmpty>
+                <ComboboxList TValue="string" class="max-h-[min(22.5rem,var(--available-height))] scroll-py-1 overflow-y-auto overscroll-contain py-1 outline-none data-empty:p-0">
+                    @* 32px rows: 0.5rem padding above and below a 1rem line. *@
+                    <Virtualize @ref="virtualize" Items="@filtered" ItemSize="32" OverscanCount="20" Context="value">
+                        <ComboboxItem TValue="string" @key="value" Value="@value" class="@ItemClass">
+                            <ComboboxItemIndicator class="col-start-1 flex text-iodine-600 dark:text-iodine-300">
+                                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" style="display: block"><path d="m2.5 8.5 4 4 7-9" /></svg>
+                            </ComboboxItemIndicator>
+                            <span class="col-start-2">@value</span>
+                        </ComboboxItem>
+                    </Virtualize>
+                </ComboboxList>
+            </ComboboxPopup>
+        </ComboboxPositioner>
+    </ComboboxPortal>
+</ComboboxRoot>
+
+@code {
+    private const string InputClass = "h-9 w-64 rounded-lg [corner-shape:squircle] border border-ink-300 bg-white px-3 text-sm leading-5 font-normal text-ink-900 shadow-[0_1px_2px_rgb(24_20_29/0.06)] transition-[border-color] duration-150 ease-out any-pointer-coarse:text-base hover:not-focus:border-iodine-300 focus:outline-2 focus:-outline-offset-1 focus:outline-iodine-500 dark:border-ink-700 dark:bg-ink-850 dark:text-ink-100 dark:shadow-[0_1px_2px_rgb(0_0_0/0.3)] dark:hover:not-focus:border-iodine-600";
+
+    private const string PopupClass = "w-(--anchor-width) max-w-(--available-width) origin-(--transform-origin) rounded-xl [corner-shape:squircle] border border-iodine-700/22 bg-white/92 bg-clip-padding text-ink-900 backdrop-blur-md backdrop-saturate-150 shadow-[0_16px_36px_-14px_rgb(24_20_29/0.35),inset_0_1px_0_rgb(255_255_255/0.7)] transition-[opacity,scale] duration-200 ease-spring data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-in dark:border-iodine-400/22 dark:bg-ink-850/92 dark:text-ink-100 dark:shadow-[0_16px_40px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.06)]";
+
+    private const string ItemClass = "mx-1 grid cursor-default grid-cols-[1rem_1fr] items-center gap-2 rounded-lg [corner-shape:squircle] p-2 text-sm leading-4 outline-none select-none data-highlighted:bg-iodine-100 dark:data-highlighted:bg-iodine-500/22";
+
+    private static readonly string[] s_items =
+        [.. Enumerable.Range(1, 10_000).Select(static i => $"Item {i.ToString("D4", System.Globalization.CultureInfo.InvariantCulture)}")];
+
+    private static readonly ComboboxFilter<string> s_filter = ComboboxFilter.Create<string>();
+
+    private Virtualize<string>? virtualize;
+    private List<string> filtered = [.. s_items];
+
+    private void HandleInputValueChange(ValueChangeEventArgs<string> args)
+    {
+        // Choosing an item writes its label into the input; the whole list stays available, as with the built-in filter.
+        string query = args.Details.Reason == EventReason.ItemPress ? string.Empty : args.Value.Trim();
+        filtered = query.Length == 0 ? [.. s_items] : [.. s_items.Where(item => s_filter.Contains(item, query))];
+    }
+
+    // A highlight the keyboard moves past the rendered window is scrolled into view through Virtualize.
+    private async Task RevealAsync(ComboboxItemHighlightedEventArgs<string> args)
+    {
+        if (virtualize is null || args.Value is null || args.Details.Index < 0)
+        {
+            return;
+        }
+
+        if (args.Details.Reason is EventReason.Keyboard or EventReason.None)
+        {
+            await virtualize.ScrollToItemAsync(args.Details.Index);
+        }
+    }
+}

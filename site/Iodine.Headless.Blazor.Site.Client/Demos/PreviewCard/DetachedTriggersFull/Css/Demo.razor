@@ -1,0 +1,44 @@
+<div>
+    <p class="PreviewCard-Paragraph">
+        Discover <PreviewCardTrigger TPayload="RenderFragment" Handle="@demoPreviewCard" Payload="@typography" class="PreviewCard-Link" href="https://en.wikipedia.org/wiki/Typography">typography</PreviewCardTrigger>, <PreviewCardTrigger TPayload="RenderFragment" Handle="@demoPreviewCard" Payload="@design" class="PreviewCard-Link" href="https://en.wikipedia.org/wiki/Design">design</PreviewCardTrigger>, or <PreviewCardTrigger TPayload="RenderFragment" Handle="@demoPreviewCard" Payload="@art" class="PreviewCard-Link" href="https://en.wikipedia.org/wiki/Art">art</PreviewCardTrigger>.
+    </p>
+
+    <PreviewCardRoot TPayload="RenderFragment" Handle="@demoPreviewCard">
+        <PayloadContent Context="payload">
+            <PreviewCardPortal>
+                <PreviewCardPositioner SideOffset="8" class="PreviewCard-MorphingPositioner">
+                    <PreviewCardPopup class="PreviewCard-MorphingPopup">
+                        <PreviewCardArrow class="PreviewCard-Arrow PreviewCard-GlidingArrow" />
+                        <PreviewCardViewport class="PreviewCard-Viewport">@payload</PreviewCardViewport>
+                    </PreviewCardPopup>
+                </PreviewCardPositioner>
+            </PreviewCardPortal>
+        </PayloadContent>
+    </PreviewCardRoot>
+</div>
+
+@code {
+    // Each link carries its card's content as the payload; the root renders the active link's.
+    private readonly PreviewCardHandle<RenderFragment> demoPreviewCard = new();
+
+    private readonly RenderFragment typography = @<div class="PreviewCard-PopupContent">
+        <img width="224" height="150" class="PreviewCard-Image"
+             src="https://images.unsplash.com/photo-1619615391095-dfa29e1672ef?q=80&w=448&h=300"
+             alt="Station Hofplein signage in Rotterdam, Netherlands" />
+        <p class="PreviewCard-Summary"><strong>Typography</strong> is the art and science of arranging type.</p>
+    </div>;
+
+    private readonly RenderFragment design = @<div class="PreviewCard-PopupContent">
+        <img width="250" height="249" class="PreviewCard-Image"
+             src="https://upload.wikimedia.org/wikipedia/commons/thumb/b/b7/Braun_ABW30_%28schwarz%29.jpg/250px-Braun_ABW30_%28schwarz%29.jpg"
+             alt="Braun ABW30" />
+        <p class="PreviewCard-Summary">A <strong>design</strong> is the concept or proposal for an object, process, or system.</p>
+    </div>;
+
+    private readonly RenderFragment art = @<div class="PreviewCard-PopupContent">
+        <img width="250" height="290" class="PreviewCard-Image"
+             src="https://upload.wikimedia.org/wikipedia/commons/thumb/5/5f/MonaLisa_sfumato.jpeg/250px-MonaLisa_sfumato.jpeg"
+             alt="Mona Lisa" />
+        <p class="PreviewCard-Summary"><strong>Art</strong> is a diverse range of cultural activity centered around works utilizing creative or imaginative talents, which are expected to evoke a worthwhile experience, generally through an expression of emotional power, conceptual ideas, technical proficiency, or beauty.</p>
+    </div>;
+}

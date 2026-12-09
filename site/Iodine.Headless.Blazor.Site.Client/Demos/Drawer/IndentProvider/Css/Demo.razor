@@ -1,0 +1,30 @@
+<DrawerProvider>
+    <div id="drawer-indent-frame" class="Drawer-IndentFrame">
+        <DrawerIndentBackground class="Drawer-IndentBackground" />
+        <DrawerIndent class="Drawer-Indent">
+            <div class="Drawer-IndentCenter">
+                <DrawerRoot TPayload="NoPayload" Modal="false">
+                    <DrawerTrigger class="Drawer-Button">Open drawer</DrawerTrigger>
+                    @* The drawer opens inside this frame rather than the page: the portal's container is the frame. *@
+                    <DrawerPortal Container="@("#drawer-indent-frame")">
+                        <DrawerBackdrop class="Drawer-Backdrop Drawer-Contained" />
+                        <DrawerViewport class="Drawer-Viewport Drawer-Contained">
+                            <DrawerPopup class="Drawer-Sheet">
+                                <div class="Drawer-Handle"></div>
+                                <DrawerContent class="Drawer-Content Drawer-Centered">
+                                    <DrawerTitle class="Drawer-Title">Notifications</DrawerTitle>
+                                    <DrawerDescription class="Drawer-Description">
+                                        You are all caught up. Good job!
+                                    </DrawerDescription>
+                                    <div class="Drawer-Actions">
+                                        <DrawerClose class="Drawer-Button">Close</DrawerClose>
+                                    </div>
+                                </DrawerContent>
+                            </DrawerPopup>
+                        </DrawerViewport>
+                    </DrawerPortal>
+                </DrawerRoot>
+            </div>
+        </DrawerIndent>
+    </div>
+</DrawerProvider>

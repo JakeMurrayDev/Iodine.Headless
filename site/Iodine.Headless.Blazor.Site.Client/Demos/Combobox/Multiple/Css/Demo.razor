@@ -1,0 +1,66 @@
+<ComboboxRoot TValue="Language" Items="@s_languages" Multiple="true" ItemToStringLabel="@(static language => language.Value)">
+    <div class="Combobox-Container">
+        <label class="Combobox-Label" for="combobox-multiple-input">Programming languages</label>
+        <ComboboxInputGroup class="Combobox-ChipsGroup">
+            @* The chips and the input are rendered from the selection, so the input's hints follow how many are chosen. *@
+            <ComboboxValue TValue="Language">
+                <ValuesContent Context="value">
+                    <ComboboxChips class="Combobox-Chips" aria-label="@(value.Count > 0 ? "Selected languages" : null)">
+                        @foreach (Language language in value)
+                        {
+                            <ComboboxChip @key="language.Id" class="Combobox-Chip" aria-label="@language.Value" aria-description="Press Backspace or Delete to remove">
+                                @language.Value
+                                <ComboboxChipRemove class="Combobox-ChipRemove" aria-label="@($"Remove {language.Value}")">
+                                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="square" stroke-linejoin="round" style="display: block"><path d="m4.5 4.5 7 7m-7 0 7-7" /></svg>
+                                </ComboboxChipRemove>
+                            </ComboboxChip>
+                        }
+                        <ComboboxInput id="combobox-multiple-input"
+                                       placeholder="@(value.Count > 0 ? "" : "e.g. TypeScript")"
+                                       aria-description="@(value.Count > 0 ? $"{value.Count} selected. From the start of the input, press Left Arrow to focus the selected items" : null)"
+                                       class="Combobox-ChipsInput" />
+                    </ComboboxChips>
+                </ValuesContent>
+            </ComboboxValue>
+        </ComboboxInputGroup>
+    </div>
+
+    <ComboboxPortal>
+        <ComboboxPositioner class="Combobox-Positioner" SideOffset="4">
+            <ComboboxPopup class="Combobox-Popup">
+                <ComboboxEmpty>
+                    <div class="Combobox-Empty">No languages found.</div>
+                </ComboboxEmpty>
+                <ComboboxList class="Combobox-List">
+                    <ItemContent Context="item">
+                        <ComboboxItem @key="item.Value.Id" Value="@item.Value" class="Combobox-Item">
+                            <ComboboxItemIndicator class="Combobox-ItemIndicator">
+                                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" style="display: block"><path d="m2.5 8.5 4 4 7-9" /></svg>
+                            </ComboboxItemIndicator>
+                            <span class="Combobox-ItemText">@item.Value.Value</span>
+                        </ComboboxItem>
+                    </ItemContent>
+                </ComboboxList>
+            </ComboboxPopup>
+        </ComboboxPositioner>
+    </ComboboxPortal>
+</ComboboxRoot>
+
+@code {
+    private static readonly Language[] s_languages =
+    [
+        new("js", "JavaScript"),
+        new("ts", "TypeScript"),
+        new("py", "Python"),
+        new("java", "Java"),
+        new("cpp", "C++"),
+        new("cs", "C#"),
+        new("php", "PHP"),
+        new("ruby", "Ruby"),
+        new("go", "Go"),
+        new("rust", "Rust"),
+        new("swift", "Swift"),
+    ];
+
+    private sealed record Language(string Id, string Value);
+}

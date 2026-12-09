@@ -1,0 +1,93 @@
+/* A side panel with a form, dimmed while the discard confirmation is open over it, and the confirmation itself: a small
+   frosted card in the middle of the screen. */
+
+.Drawer-SidePanel.Drawer-ConfirmPanel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-color: rgb(24 20 29 / 6%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease-out;
+}
+
+[data-theme='dark'] .Drawer-SidePanel.Drawer-ConfirmPanel::after {
+  background-color: rgb(0 0 0 / 25%);
+}
+
+.Drawer-SidePanel.Drawer-ConfirmPanel--dimmed::after {
+  opacity: 1;
+}
+
+.Drawer-Content.Drawer-ConfirmContent,
+.Drawer-ConfirmForm,
+.Drawer-AlertPopup {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.Drawer-Title.Drawer-ConfirmTitle,
+.Drawer-Description.Drawer-ConfirmDescription {
+  margin: 0;
+}
+
+.Drawer-Textarea.Drawer-ConfirmTextarea {
+  min-height: 8rem;
+}
+
+.Drawer-AlertIntro {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.Drawer-AlertPopup {
+  box-sizing: border-box;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 24rem;
+  max-width: calc(100vw - 3rem);
+  margin-top: -2rem;
+  padding: 1.25rem;
+  border: 1px solid rgb(77 67 99 / 22%);
+  border-radius: 1rem;
+  corner-shape: squircle;
+  background:
+    radial-gradient(120% 80% at 0% 0%, rgb(125 111 152 / 7%), transparent 60%),
+    rgb(255 255 255 / 92%);
+  backdrop-filter: blur(14px) saturate(1.5);
+  color: #1c1623;
+  outline: 0;
+  box-shadow:
+    0 16px 36px -14px rgb(24 20 29 / 35%),
+    inset 0 1px 0 rgb(255 255 255 / 70%);
+  translate: -50% -50%;
+  transition:
+    opacity 150ms ease-out,
+    scale 200ms cubic-bezier(0.3, 1.15, 0.5, 1);
+
+  [data-theme='dark'] & {
+    border-color: rgb(155 143 179 / 22%);
+    background:
+      radial-gradient(120% 80% at 0% 0%, rgb(155 143 179 / 7%), transparent 60%),
+      rgb(32 26 41 / 92%);
+    color: #e6e3ea;
+    box-shadow:
+      0 16px 40px -12px rgb(0 0 0 / 70%),
+      inset 0 1px 0 rgb(255 255 255 / 6%);
+  }
+
+  &[data-starting-style],
+  &[data-ending-style] {
+    opacity: 0;
+    scale: 0.96;
+  }
+
+  &[data-ending-style] {
+    transition-duration: 120ms;
+    transition-timing-function: ease-in;
+  }
+}

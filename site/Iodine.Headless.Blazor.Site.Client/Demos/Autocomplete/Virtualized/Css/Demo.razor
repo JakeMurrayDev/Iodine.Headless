@@ -1,0 +1,57 @@
+@using Microsoft.AspNetCore.Components.Web.Virtualization
+
+<AutocompleteRoot TValue="string" Items="@s_items" FilteredItems="@filtered" Virtualized="true" OpenOnInputClick="true"
+                  OnValueChange="FilterItems" OnItemHighlighted="RevealAsync">
+    <label class="Autocomplete-Label">
+        Search 10,000 items
+        <AutocompleteInput class="Autocomplete-Input" />
+    </label>
+
+    <AutocompletePortal>
+        <AutocompletePositioner SideOffset="4" class="Autocomplete-Positioner">
+            <AutocompletePopup class="Autocomplete-Popup">
+                <AutocompleteEmpty>
+                    <div class="Autocomplete-Empty">No items found.</div>
+                </AutocompleteEmpty>
+                <AutocompleteList TValue="string" class="Autocomplete-List">
+                    @* Each item is 2rem tall (32px), the size Virtualize is told. *@
+                    <Virtualize @ref="virtualize" Items="@filtered" ItemSize="32" OverscanCount="20" Context="item">
+                        <AutocompleteItem TValue="string" @key="item" Value="@item" class="Autocomplete-Item">@item</AutocompleteItem>
+                    </Virtualize>
+                </AutocompleteList>
+            </AutocompletePopup>
+        </AutocompletePositioner>
+    </AutocompletePortal>
+</AutocompleteRoot>
+
+@code {
+    private static readonly string[] s_items =
+        [.. Enumerable.Range(1, 10_000).Select(i => "Item " + i.ToString("D4", System.Globalization.CultureInfo.InvariantCulture))];
+
+    private static readonly AutocompleteFilter<string> s_filter = AutocompleteFilter.Create<string>();
+
+    private Virtualize<string>? virtualize;
+    private string[] filtered = s_items;
+
+    // The root is told the list is virtualized and given the filtered items, which Virtualize renders a window of.
+    private void FilterItems(ValueChangeEventArgs<string> args)
+    {
+        string query = args.Value.Trim();
+        filtered = query.Length == 0 ? s_items : [.. s_items.Where(item => s_filter.Contains(item, query))];
+    }
+
+    // An item outside the rendered window has no element to scroll to, so a keyboard highlight is revealed through
+    // Virtualize instead.
+    private async Task RevealAsync(AutocompleteItemHighlightedEventArgs<string> args)
+    {
+        if (virtualize is null || args.Value is null || args.Details.Index < 0)
+        {
+            return;
+        }
+
+        if (args.Details.Reason is EventReason.Keyboard or EventReason.None)
+        {
+            await virtualize.ScrollToItemAsync(args.Details.Index);
+        }
+    }
+}

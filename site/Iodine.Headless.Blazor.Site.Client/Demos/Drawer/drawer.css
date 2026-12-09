@@ -1,0 +1,366 @@
+/* Shared by the drawer demos: a trigger edged in graphite and violet, an ink-tinted backdrop that fades with the swipe,
+   and two panels that slide in from an edge, a side panel and a bottom sheet, each with a hidden strip (--bleed) beyond
+   the screen's edge so a drag against the dismiss direction never shows a gap. */
+
+.Drawer-Button {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  height: 2.25rem;
+  padding: 0 1rem;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: 0.75rem;
+  corner-shape: squircle;
+  background:
+    linear-gradient(#fff, #fff) padding-box,
+    linear-gradient(120deg, #282231, #4d4363 60%, #7d6f98) border-box;
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  color: #1c1623;
+  box-shadow: 0 2px 6px -2px rgb(24 20 29 / 18%);
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  transition:
+    transform 150ms ease-out,
+    box-shadow 200ms ease-out;
+
+  [data-theme='dark'] & {
+    background:
+      linear-gradient(#201a29, #201a29) padding-box,
+      linear-gradient(120deg, #4d4363, #7d6f98 60%, #9b8fb3) border-box;
+    color: #e6e3ea;
+    box-shadow: 0 2px 8px -2px rgb(0 0 0 / 50%);
+  }
+
+  @media (hover: hover) {
+    &:hover:not([data-disabled], :disabled) {
+      box-shadow: 0 8px 20px -8px rgb(24 20 29 / 30%);
+    }
+  }
+
+  &:active:not([data-disabled], :disabled) {
+    transform: scale(0.98);
+  }
+
+  &[data-popup-open] {
+    box-shadow:
+      0 0 0 4px rgb(77 67 99 / 14%),
+      0 8px 20px -8px rgb(24 20 29 / 30%);
+  }
+
+  &[data-disabled],
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  &:focus-visible {
+    outline: 2px solid #7d6f98;
+    outline-offset: 3px;
+  }
+}
+
+/* Fades out as the drawer is swiped away; the release shortens the exit for a fast flick. */
+.Drawer-Backdrop {
+  --backdrop-opacity: 0.24;
+  position: fixed;
+  inset: 0;
+  min-height: 100dvh;
+  background-color: #18141d;
+  opacity: calc(var(--backdrop-opacity) * (1 - var(--drawer-swipe-progress)));
+  transition: opacity 250ms cubic-bezier(0.22, 1, 0.36, 1);
+
+  [data-theme='dark'] & {
+    --backdrop-opacity: 0.6;
+  }
+
+  /* iOS 26+: cover the whole visible viewport. */
+  @supports (-webkit-touch-callout: none) {
+    position: absolute;
+  }
+
+  &[data-starting-style],
+  &[data-ending-style] {
+    opacity: 0;
+  }
+
+  &[data-swiping] {
+    transition-duration: 0ms;
+  }
+
+  &[data-ending-style] {
+    transition-duration: calc(var(--drawer-swipe-strength) * 250ms);
+  }
+}
+
+/* A bottom sheet's viewport. */
+.Drawer-Viewport {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+/* A side panel's viewport; on iOS the panel floats clear of the screen's rounded corners. */
+.Drawer-SideViewport {
+  --viewport-padding: 0px;
+  position: fixed;
+  inset: 0;
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--viewport-padding);
+
+  @supports (-webkit-touch-callout: none) {
+    --viewport-padding: 0.625rem;
+  }
+}
+
+/* A drawer kept inside its demo's frame, the portal's container, instead of the page. */
+.Drawer-Backdrop.Drawer-Contained,
+.Drawer-Viewport.Drawer-Contained,
+.Drawer-SideViewport.Drawer-Contained {
+  position: absolute;
+}
+
+/* A panel from the right edge, following the finger through --drawer-swipe-movement-x. */
+.Drawer-SidePanel {
+  --bleed: 3rem;
+  box-sizing: border-box;
+  position: relative;
+  width: calc(20rem + var(--bleed));
+  max-width: calc(100vw - 3rem + var(--bleed));
+  height: 100%;
+  padding: 1.5rem;
+  padding-right: calc(1.5rem + var(--bleed));
+  margin-right: calc(-1 * var(--bleed));
+  border: 1px solid rgb(77 67 99 / 22%);
+  border-right: 0;
+  border-radius: 1.25rem 0 0 1.25rem;
+  corner-shape: squircle;
+  background:
+    radial-gradient(120% 60% at 0% 0%, rgb(125 111 152 / 7%), transparent 60%),
+    #fff;
+  color: #1c1623;
+  outline: 0;
+  box-shadow: -16px 0 40px -20px rgb(24 20 29 / 35%);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: auto;
+  transform: translateX(var(--drawer-swipe-movement-x));
+  transition:
+    transform 250ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 250ms ease-out;
+  will-change: transform;
+
+  [data-theme='dark'] & {
+    border-color: rgb(155 143 179 / 22%);
+    background:
+      radial-gradient(120% 60% at 0% 0%, rgb(155 143 179 / 7%), transparent 60%),
+      #201a29;
+    color: #e6e3ea;
+    box-shadow: -16px 0 40px -20px rgb(0 0 0 / 70%);
+  }
+
+  &[data-swiping] {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  &[data-starting-style],
+  &[data-ending-style] {
+    transform: translateX(calc(100% - var(--bleed) + var(--viewport-padding) + 2px));
+    box-shadow: none;
+  }
+
+  &[data-ending-style] {
+    transition-duration: calc(var(--drawer-swipe-strength) * 250ms);
+  }
+
+  @supports (-webkit-touch-callout: none) {
+    --bleed: 0px;
+    margin-right: 0;
+    border-right: 1px solid rgb(77 67 99 / 22%);
+    border-radius: 1.25rem;
+  }
+}
+
+/* A sheet from the bottom edge, following the finger through --drawer-swipe-movement-y. */
+.Drawer-Sheet {
+  --bleed: 3rem;
+  box-sizing: border-box;
+  width: 100%;
+  max-height: calc(80vh + var(--bleed));
+  margin-bottom: calc(-1 * var(--bleed));
+  padding: 0.75rem 1.5rem calc(1.5rem + env(safe-area-inset-bottom, 0px) + var(--bleed));
+  border: 1px solid rgb(77 67 99 / 22%);
+  border-bottom: 0;
+  border-radius: 1.25rem 1.25rem 0 0;
+  corner-shape: squircle;
+  background:
+    radial-gradient(120% 60% at 50% 0%, rgb(125 111 152 / 7%), transparent 60%),
+    #fff;
+  color: #1c1623;
+  outline: 0;
+  box-shadow: 0 -16px 40px -20px rgb(24 20 29 / 35%);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: auto;
+  transform: translateY(var(--drawer-swipe-movement-y));
+  transition:
+    transform 250ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 250ms ease-out;
+  will-change: transform;
+
+  [data-theme='dark'] & {
+    border-color: rgb(155 143 179 / 22%);
+    background:
+      radial-gradient(120% 60% at 50% 0%, rgb(155 143 179 / 7%), transparent 60%),
+      #201a29;
+    color: #e6e3ea;
+    box-shadow: 0 -16px 40px -20px rgb(0 0 0 / 70%);
+  }
+
+  &[data-swiping] {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  &[data-starting-style],
+  &[data-ending-style] {
+    transform: translateY(calc(100% - var(--bleed) + 2px));
+    box-shadow: none;
+  }
+
+  &[data-ending-style] {
+    transition-duration: calc(var(--drawer-swipe-strength) * 250ms);
+  }
+}
+
+/* The grip at the top of a sheet. */
+.Drawer-Handle {
+  width: 2.5rem;
+  height: 0.25rem;
+  margin: 0 auto 1rem;
+  border-radius: 999px;
+  background-color: #d3cbdd;
+
+  [data-theme='dark'] & {
+    background-color: #3d3349;
+  }
+}
+
+.Drawer-Content {
+  width: 100%;
+  max-width: 32rem;
+  margin: 0 auto;
+}
+
+.Drawer-Title {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+  color: #1c1623;
+
+  [data-theme='dark'] & {
+    color: #f2f0f5;
+  }
+}
+
+.Drawer-Description {
+  margin: 0 0 1.5rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: #6b6377;
+
+  [data-theme='dark'] & {
+    color: #a39cae;
+  }
+}
+
+.Drawer-Actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.75rem;
+}
+
+/* A sheet's text and buttons sit in the middle. */
+.Drawer-Centered {
+  text-align: center;
+
+  .Drawer-Actions {
+    justify-content: center;
+  }
+}
+
+.Drawer-Label {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  color: #3d3349;
+
+  [data-theme='dark'] & {
+    color: #d3cbdd;
+  }
+}
+
+.Drawer-Input,
+.Drawer-Textarea {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  border: 1px solid #d3cbdd;
+  border-radius: 0.5rem;
+  corner-shape: squircle;
+  background-color: #fff;
+  font-family: inherit;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 400;
+  color: #1c1623;
+
+  /* 16px text stops iOS from zooming into a focused field. */
+  @media (any-pointer: coarse) {
+    font-size: 1rem;
+    line-height: 1.5rem;
+  }
+
+  [data-theme='dark'] & {
+    border-color: #3d3349;
+    background-color: #201a29;
+    color: #e6e3ea;
+  }
+
+  &::placeholder {
+    color: #a39cae;
+  }
+
+  [data-theme='dark'] &::placeholder {
+    color: #6b6377;
+  }
+
+  &:focus {
+    outline: 2px solid #7d6f98;
+    outline-offset: -1px;
+  }
+}
+
+.Drawer-Input {
+  height: 2.25rem;
+  padding: 0 0.625rem;
+}
+
+.Drawer-Textarea {
+  min-height: 6rem;
+  padding: 0.5rem 0.625rem;
+  resize: vertical;
+}

@@ -1,0 +1,135 @@
+<AutocompleteRoot TValue="FuzzyItem" Items="@s_items" Filter="@s_fuzzyFilter" ItemToStringValue="@s_itemTitle">
+    <label class="Autocomplete-Label">
+        Fuzzy search documentation
+        <AutocompleteInput placeholder="e.g. React" class="Autocomplete-Input" />
+    </label>
+
+    <AutocompletePortal>
+        <AutocompletePositioner SideOffset="4" class="Autocomplete-Positioner">
+            <AutocompletePopup class="Autocomplete-Popup">
+                <AutocompleteEmpty>
+                    <div class="Autocomplete-Empty">No results found for "<AutocompleteValue />"</div>
+                </AutocompleteEmpty>
+                <AutocompleteList TValue="FuzzyItem" class="Autocomplete-List Autocomplete-FuzzyList">
+                    <ItemContent Context="item">
+                        <AutocompleteItem TValue="FuzzyItem" @key="item.Value.Title" Value="@item.Value" class="Autocomplete-Item Autocomplete-FuzzyItem">
+                            <AutocompleteValue>
+                                <TextContent Context="query">
+                                    <span class="Autocomplete-FuzzyText">
+                                        <span class="Autocomplete-FuzzyTitle">
+                                            @foreach (var part in Highlight(item.Value.Title, query))
+                                            {
+                                                if (part.Match)
+                                                {
+                                                    <mark class="Autocomplete-Mark">@part.Text</mark>
+                                                }
+                                                else
+                                                {
+                                                    @part.Text
+                                                }
+                                            }
+                                        </span>
+                                        <span class="Autocomplete-FuzzyDescription">
+                                            @foreach (var part in Highlight(item.Value.Description, query))
+                                            {
+                                                if (part.Match)
+                                                {
+                                                    <mark class="Autocomplete-Mark">@part.Text</mark>
+                                                }
+                                                else
+                                                {
+                                                    @part.Text
+                                                }
+                                            }
+                                        </span>
+                                    </span>
+                                </TextContent>
+                            </AutocompleteValue>
+                        </AutocompleteItem>
+                    </ItemContent>
+                </AutocompleteList>
+            </AutocompletePopup>
+        </AutocompletePositioner>
+    </AutocompletePortal>
+</AutocompleteRoot>
+
+@code {
+    private static readonly Func<FuzzyItem, string> s_itemTitle = item => item.Title;
+
+    // A fuzzy match: the query's characters appear in order, not necessarily side by side, in the title, the
+    // description or the category. "rct hks" finds "React Hooks Guide".
+    private static readonly Func<FuzzyItem, string, Func<FuzzyItem, string>?, bool> s_fuzzyFilter =
+        (item, query, _) => query.Length == 0
+            || IsSubsequence(query, item.Title)
+            || IsSubsequence(query, item.Description)
+            || IsSubsequence(query, item.Category);
+
+    private static bool IsSubsequence(string query, string text)
+    {
+        int next = 0;
+        foreach (char c in text)
+        {
+            if (next < query.Length && char.ToLowerInvariant(c) == char.ToLowerInvariant(query[next]))
+            {
+                next++;
+            }
+        }
+
+        return next == query.Length;
+    }
+
+    // Splits a text around each occurrence of the typed query, so the matches can be marked.
+    private static IEnumerable<(string Text, bool Match)> Highlight(string text, string query)
+    {
+        string trimmed = query.Trim();
+        if (trimmed.Length == 0)
+        {
+            yield return (text, false);
+            yield break;
+        }
+
+        int start = 0;
+        while (start < text.Length)
+        {
+            int found = text.IndexOf(trimmed, start, StringComparison.OrdinalIgnoreCase);
+            if (found < 0)
+            {
+                break;
+            }
+
+            if (found > start)
+            {
+                yield return (text[start..found], false);
+            }
+
+            yield return (text.Substring(found, trimmed.Length), true);
+            start = found + trimmed.Length;
+        }
+
+        if (start < text.Length)
+        {
+            yield return (text[start..], false);
+        }
+    }
+
+    public sealed record FuzzyItem(string Title, string Description, string Category);
+
+    private static readonly FuzzyItem[] s_items =
+    [
+        new("React Hooks Guide", "Learn how to use React Hooks like useState, useEffect, and custom hooks", "React"),
+        new("JavaScript Array Methods", "Master array methods like map, filter, reduce, and forEach in JavaScript", "JavaScript"),
+        new("CSS Flexbox Layout", "Complete guide to CSS Flexbox for responsive web design", "CSS"),
+        new("TypeScript Interfaces", "Understanding TypeScript interfaces and type definitions", "TypeScript"),
+        new("React Performance Optimization", "Tips and techniques for optimizing React application performance", "React"),
+        new("HTML Semantic Elements", "Using semantic HTML elements for better accessibility and SEO", "HTML"),
+        new("Node.js Express Server", "Building RESTful APIs with Node.js and Express framework", "Node.js"),
+        new("Vue Composition API", "Modern Vue.js development using the Composition API", "Vue.js"),
+        new("Angular Components", "Creating reusable Angular components with TypeScript", "Angular"),
+        new("Python Django Framework", "Web development with Python Django framework", "Python"),
+        new("CSS Grid Layout", "Advanced CSS Grid techniques for complex layouts", "CSS"),
+        new("React Testing Library", "Testing React components with React Testing Library", "React"),
+        new("MongoDB Queries", "Advanced MongoDB queries and aggregation pipelines", "Database"),
+        new("Webpack Configuration", "Optimizing webpack configuration for production builds", "Build Tools"),
+        new("SASS/SCSS Guide", "Writing maintainable CSS with SASS and SCSS", "CSS"),
+    ];
+}

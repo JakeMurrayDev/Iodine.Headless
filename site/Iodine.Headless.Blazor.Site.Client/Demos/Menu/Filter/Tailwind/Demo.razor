@@ -1,0 +1,168 @@
+<MenuFilterProvider>
+    <MenuRoot TPayload="NoPayload">
+        <MenuTrigger class="@ButtonClass">
+            Actions
+            <svg class="block shrink-0" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M12 6H4l4 4.5z" /></svg>
+        </MenuTrigger>
+        <MenuPortal>
+            <MenuPositioner class="outline-none" SideOffset="8" Align="Align.Start">
+                <MenuPopup class="@PopupClass">
+                    <div class="@InputContainerClass">
+                        <MenuInput class="@InputClass" aria-label="Filter actions" placeholder="e.g. Save" />
+                        <MenuClear class="@ClearClass" aria-label="Clear filter">@s_clearIcon</MenuClear>
+                    </div>
+                    <MenuEmpty class="@EmptyClass">No actions found.</MenuEmpty>
+                    <MenuList class="@ListClass">
+                        <MenuGroup data-filter-section="">
+                            <MenuGroupLabel class="@GroupLabelClass">File</MenuGroupLabel>
+                            <MenuItem class="@ItemClass">New file</MenuItem>
+                            <MenuItem class="@ItemClass">Open file</MenuItem>
+                            <MenuItem class="@ItemClass">Save</MenuItem>
+                            <MenuItem class="@ItemClass">Save as</MenuItem>
+                            <MenuItem class="@ItemClass">Duplicate</MenuItem>
+                            <MenuItem class="@ItemClass">Rename</MenuItem>
+                        </MenuGroup>
+                        <MenuGroup data-filter-section="">
+                            <MenuSeparator data-filter-separator="" class="@SectionSeparatorClass" />
+                            <MenuGroupLabel class="@GroupLabelClass">Organize</MenuGroupLabel>
+                            @(FilterableSubmenu("Move to folder", "Filter folders", "e.g. Projects", "No folders found.", s_folderOptions))
+                            <MenuSubmenuRoot>
+                                <MenuSubmenuTrigger class="@SubmenuTriggerClass">
+                                    Share
+                                    @s_caretRightIcon
+                                </MenuSubmenuTrigger>
+                                <MenuPortal>
+                                    <MenuPositioner class="outline-none" SideOffset="@s_submenuOffset" AlignOffset="@s_submenuOffset">
+                                        <MenuPopup class="@PopupClass">
+                                            <MenuList class="@SubmenuListClass">
+                                                @foreach (string option in s_sharingOptions)
+                                                {
+                                                    <MenuItem class="@ItemClass">@option</MenuItem>
+                                                }
+                                            </MenuList>
+                                        </MenuPopup>
+                                    </MenuPositioner>
+                                </MenuPortal>
+                            </MenuSubmenuRoot>
+                            @(FilterableSubmenu("Export", "Filter export formats", "e.g. PDF", "No export formats found.", s_exportOptions))
+                            <MenuItem class="@ItemClass">Download a copy</MenuItem>
+                            <MenuItem class="@ItemClass">Delete</MenuItem>
+                        </MenuGroup>
+
+                        <MenuRadioGroup TValue="string" data-filter-section="" DefaultValue="@("date")">
+                            <MenuSeparator data-filter-separator="" class="@SectionSeparatorClass" />
+                            <MenuGroupLabel class="@GroupLabelClass">Sort by</MenuGroupLabel>
+                            @foreach ((string value, string label) in s_sortOptions)
+                            {
+                                <MenuRadioItem TValue="string" class="@ChoiceItemClass" Value="@value">
+                                    <MenuRadioItemIndicator class="@IndicatorClass">@s_checkIcon</MenuRadioItemIndicator>
+                                    <span class="col-start-2 min-w-0">@label</span>
+                                </MenuRadioItem>
+                            }
+                        </MenuRadioGroup>
+
+                        <MenuGroup data-filter-section="">
+                            <MenuSeparator data-filter-separator="" class="@SectionSeparatorClass" />
+                            <MenuGroupLabel class="@GroupLabelClass">View</MenuGroupLabel>
+                            <MenuCheckboxItem class="@ChoiceItemClass" DefaultChecked="true">
+                                <MenuCheckboxItemIndicator class="@IndicatorClass">@s_checkIcon</MenuCheckboxItemIndicator>
+                                <span class="col-start-2 min-w-0">Show details</span>
+                            </MenuCheckboxItem>
+                            <MenuCheckboxItem class="@ChoiceItemClass">
+                                <MenuCheckboxItemIndicator class="@IndicatorClass">@s_checkIcon</MenuCheckboxItemIndicator>
+                                <span class="col-start-2 min-w-0">Show sidebar</span>
+                            </MenuCheckboxItem>
+                            <MenuCheckboxItem class="@ChoiceItemClass">
+                                <MenuCheckboxItemIndicator class="@IndicatorClass">@s_checkIcon</MenuCheckboxItemIndicator>
+                                <span class="col-start-2 min-w-0">Keep available offline</span>
+                            </MenuCheckboxItem>
+                        </MenuGroup>
+                    </MenuList>
+                </MenuPopup>
+            </MenuPositioner>
+        </MenuPortal>
+    </MenuRoot>
+</MenuFilterProvider>
+
+@code {
+    // A gradient edge: a white fill on the padding box over a graphite-to-violet gradient on the border box.
+    private const string ButtonClass = "flex h-9 items-center justify-center gap-1.5 rounded-xl [corner-shape:squircle] border border-transparent pr-2.5 pl-3.5 text-sm font-medium whitespace-nowrap text-ink-900 select-none cursor-pointer [background:linear-gradient(#fff,#fff)_padding-box,linear-gradient(120deg,var(--color-iodine-900),var(--color-iodine-700)_60%,var(--color-iodine-500))_border-box] shadow-[0_2px_6px_-2px_rgb(24_20_29/0.18)] transition-[scale,box-shadow] duration-150 ease-out hover:shadow-[0_8px_20px_-8px_rgb(24_20_29/0.3)] active:scale-98 data-popup-open:shadow-[0_0_0_4px_rgb(77_67_99/0.14),0_8px_20px_-8px_rgb(24_20_29/0.3)] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-iodine-500 dark:text-ink-100 dark:[background:linear-gradient(#201a29,#201a29)_padding-box,linear-gradient(120deg,var(--color-iodine-700),var(--color-iodine-500)_60%,var(--color-iodine-400))_border-box]";
+
+    // Grows out of the trigger, and leaves faster than it came. The list scrolls inside it, under the search field.
+    private const string PopupClass = "relative min-w-[max(15rem,var(--anchor-width))] overflow-hidden origin-(--transform-origin) rounded-[0.8125rem] [corner-shape:squircle] border border-iodine-700/22 bg-white/88 bg-[radial-gradient(120%_80%_at_0%_0%,rgb(125_111_152/0.07),transparent_60%)] text-ink-900 outline-none backdrop-blur-md backdrop-saturate-150 shadow-[0_16px_36px_-14px_rgb(24_20_29/0.35),inset_0_1px_0_rgb(255_255_255/0.7)] transition-[opacity,scale] duration-200 ease-spring data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-in dark:border-iodine-400/22 dark:bg-ink-850/88 dark:text-ink-100 dark:shadow-[0_16px_40px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.06)]";
+
+    // The input is highlighted while no item is: the arrow keys move from it into the list.
+    private const string InputContainerClass = "mx-1.5 mt-1.5 flex items-center rounded-lg [corner-shape:squircle] border border-ink-300 bg-white has-data-highlighted:outline-2 has-data-highlighted:-outline-offset-1 has-data-highlighted:outline-iodine-500 dark:border-ink-700 dark:bg-ink-850";
+
+    private const string InputClass = "h-8 w-0 flex-1 border-0 bg-transparent px-2.5 text-sm leading-none outline-none any-pointer-coarse:text-base placeholder:text-ink-400 dark:placeholder:text-ink-500";
+
+    // 1.5rem square, centred in the 2rem row.
+    private const string ClearClass = "mr-1 flex size-6 shrink-0 items-center justify-center rounded-md [corner-shape:squircle] border-0 bg-transparent p-0 text-ink-500 cursor-pointer hover:bg-ink-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-iodine-500 dark:text-ink-400 dark:hover:bg-iodine-400/12";
+
+    private const string EmptyClass = "px-3.5 py-3 text-sm text-ink-500 dark:text-ink-400";
+
+    // Filtered groups stay mounted with the hidden attribute; a section's separator shows only after a visible section.
+    private const string ListClass = "overflow-y-auto p-1 outline-none scroll-py-1 not-has-[>:not([hidden])]:py-0 max-h-[min(22rem,var(--available-height))] [&>[data-filter-section]:not([hidden])~[data-filter-section]:not([hidden])>[data-filter-separator]]:block";
+
+    private const string SubmenuListClass = "overflow-y-auto p-1 outline-none scroll-py-1 not-has-[>:not([hidden])]:py-0 max-h-[min(28rem,var(--available-height))]";
+
+    private const string GroupLabelClass = "pt-2 pr-8 pb-1 pl-3 text-xs leading-4 font-medium text-ink-500 select-none cursor-default dark:text-ink-400";
+
+    private const string ItemClass = "flex items-center rounded-lg [corner-shape:squircle] py-2 pr-8 pl-3 text-sm leading-4 outline-none select-none cursor-default data-highlighted:bg-iodine-100 data-disabled:text-ink-500 dark:data-highlighted:bg-iodine-400/16 dark:data-disabled:text-ink-400";
+
+    private const string SubmenuTriggerClass = "flex items-center justify-between gap-4 rounded-lg [corner-shape:squircle] py-2 pr-2 pl-3 text-sm leading-4 outline-none select-none cursor-default data-highlighted:bg-iodine-100 data-popup-open:not-data-highlighted:bg-ink-100 dark:data-highlighted:bg-iodine-400/16 dark:data-popup-open:not-data-highlighted:bg-iodine-400/9";
+
+    private const string ChoiceItemClass = "grid grid-cols-[1rem_1fr] items-center gap-2 rounded-lg [corner-shape:squircle] py-2 pr-8 pl-2.5 text-sm leading-4 outline-none select-none cursor-default data-highlighted:bg-iodine-100 dark:data-highlighted:bg-iodine-400/16";
+
+    private const string IndicatorClass = "col-start-1 flex text-iodine-600 dark:text-iodine-300";
+
+    private const string SectionSeparatorClass = "hidden mx-2 my-1 h-px bg-iodine-700/14 dark:bg-iodine-400/16";
+
+    private static readonly string[] s_sharingOptions = ["Email", "Messages", "AirDrop", "Copy link", "Invite collaborators", "Publish to web", "Send a copy"];
+    private static readonly string[] s_folderOptions = ["Desktop", "Documents", "Downloads", "Projects", "Archive", "Shared", "Trash"];
+    private static readonly string[] s_exportOptions = ["PDF document", "Word document", "Plain text", "Rich text", "Markdown", "HTML page", "Image"];
+    private static readonly (string Value, string Label)[] s_sortOptions = [("date", "Date modified"), ("name", "Name"), ("size", "Size")];
+
+    // Beside the parent, the submenu moves 4px back so its first item lines up with the trigger; flipped above or below, 4px away.
+    private static readonly Offset s_submenuOffset = new(-4)
+    {
+        Overrides = [new OffsetOverride(Side.Top, null, 4), new OffsetOverride(Side.Bottom, null, 4)],
+    };
+
+    private static readonly RenderFragment s_checkIcon =
+        @<svg class="block shrink-0" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m2.5 8.5 4 4 7-9" /></svg>;
+
+    private static readonly RenderFragment s_clearIcon =
+        @<svg class="block shrink-0" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m3.5 3.5 9 9m0-9-9 9" /></svg>;
+
+    private static readonly RenderFragment s_caretRightIcon =
+        @<svg class="block shrink-0" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M6 12V4l4.5 4z" /></svg>;
+
+    // A searchable submenu has a provider of its own; a submenu without one stays unfiltered.
+    private RenderFragment FilterableSubmenu(string label, string inputLabel, string placeholder, string emptyText, string[] options) =>
+        @<MenuFilterProvider>
+            <MenuSubmenuRoot>
+                <MenuSubmenuTrigger class="@SubmenuTriggerClass">
+                    @label
+                    @s_caretRightIcon
+                </MenuSubmenuTrigger>
+                <MenuPortal>
+                    <MenuPositioner class="outline-none" SideOffset="@s_submenuOffset" AlignOffset="@s_submenuOffset">
+                        <MenuPopup class="@PopupClass">
+                            <div class="@InputContainerClass">
+                                <MenuInput class="@InputClass" aria-label="@inputLabel" placeholder="@placeholder" />
+                                <MenuClear class="@ClearClass" aria-label="Clear filter">@s_clearIcon</MenuClear>
+                            </div>
+                            <MenuEmpty class="@EmptyClass">@emptyText</MenuEmpty>
+                            <MenuList class="@SubmenuListClass">
+                                @foreach (string option in options)
+                                {
+                                    <MenuItem class="@ItemClass">@option</MenuItem>
+                                }
+                            </MenuList>
+                        </MenuPopup>
+                    </MenuPositioner>
+                </MenuPortal>
+            </MenuSubmenuRoot>
+        </MenuFilterProvider>;
+}

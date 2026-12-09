@@ -192,6 +192,12 @@ a:hover {
   top: 0.5rem;
 }
 
+/* Portaled popups (dialogs, drawers, menus) go to the end of <body>; lift them above the sticky header. */
+[data-base-ui-portal] {
+  position: relative;
+  z-index: 60;
+}
+
 /* Header */
 
 .site-header {

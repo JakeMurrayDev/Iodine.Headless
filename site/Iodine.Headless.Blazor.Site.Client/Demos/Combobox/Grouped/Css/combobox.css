@@ -1,0 +1,26 @@
+/* Group headings line up with the item text: 0.25rem margin + 0.5rem padding + 1rem check column + 0.5rem gap. */
+
+.Combobox-Group {
+  display: block;
+  padding-bottom: 0.25rem;
+
+  &:last-child {
+    padding-bottom: 0;
+  }
+}
+
+.Combobox-GroupLabel {
+  box-sizing: border-box;
+  padding: 0.5rem 0.5rem 0.25rem 2.25rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 500;
+  color: #6b6377;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+
+  [data-theme='dark'] & {
+    color: #a39cae;
+  }
+}

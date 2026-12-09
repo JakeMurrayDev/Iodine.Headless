@@ -1,0 +1,185 @@
+/*
+ * A long dialog that scrolls with its viewport: the popup rises into place, the page behind stays still, and a slim
+ * scrollbar shows while you scroll or hover it.
+ */
+
+.Dialog-OuterViewport {
+  position: fixed;
+  inset: 0;
+}
+
+.Dialog-OuterScroll {
+  box-sizing: border-box;
+  height: 100%;
+  overscroll-behavior: contain;
+
+  /* Let presses reach the page as soon as the dialog starts closing. */
+  [data-ending-style] & {
+    pointer-events: none;
+  }
+}
+
+.Dialog-OuterContent {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100%;
+}
+
+.Dialog-OuterScrollbar {
+  display: flex;
+  justify-content: center;
+  width: 0.75rem;
+  padding: 0.25rem;
+  box-sizing: border-box;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 250ms ease-out;
+
+  &:hover,
+  &[data-scrolling] {
+    opacity: 1;
+    pointer-events: auto;
+    transition-duration: 100ms;
+  }
+
+  [data-ending-style] & {
+    opacity: 0;
+    transition-duration: 250ms;
+  }
+}
+
+.Dialog-OuterThumb {
+  width: 100%;
+  border-radius: 999px;
+  background-color: rgb(255 255 255 / 70%);
+
+  [data-theme='dark'] & {
+    background-color: rgb(155 143 179 / 70%);
+  }
+}
+
+.Dialog-OuterPopup {
+  box-sizing: border-box;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: min(40rem, calc(100vw - 2rem));
+  padding: 1.5rem;
+  margin: 4rem auto;
+  outline: 0;
+  border: 1px solid rgb(77 67 99 / 22%);
+  border-radius: 1.25rem;
+  corner-shape: squircle;
+  background:
+    radial-gradient(120% 40rem at 0% 0%, rgb(125 111 152 / 7%), transparent 60%),
+    #fff;
+  color: #1c1623;
+  box-shadow: 0 24px 48px -16px rgb(24 20 29 / 35%);
+  transition:
+    opacity 200ms ease-out,
+    transform 250ms cubic-bezier(0.22, 1, 0.36, 1);
+
+  [data-theme='dark'] & {
+    border-color: rgb(155 143 179 / 22%);
+    background:
+      radial-gradient(120% 40rem at 0% 0%, rgb(155 143 179 / 7%), transparent 60%),
+      #201a29;
+    color: #e6e3ea;
+    box-shadow: 0 24px 48px -12px rgb(0 0 0 / 70%);
+  }
+
+  &[data-starting-style] {
+    opacity: 0;
+    transform: translateY(2rem);
+  }
+
+  &[data-ending-style] {
+    opacity: 0;
+    transform: translateY(1rem);
+    transition-duration: 150ms;
+    transition-timing-function: ease-in;
+  }
+}
+
+.Dialog-OuterHeader {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-right: 2.5rem;
+}
+
+.Dialog-OuterClose {
+  box-sizing: border-box;
+  position: absolute;
+  top: -0.25rem;
+  right: -0.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 0.5rem;
+  corner-shape: squircle;
+  background-color: transparent;
+  color: #6b6377;
+  cursor: pointer;
+  transition: background-color 150ms ease-out;
+
+  [data-theme='dark'] & {
+    color: #a39cae;
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      background-color: #f2f0f5;
+      color: #1c1623;
+
+      [data-theme='dark'] & {
+        background-color: #2a2333;
+        color: #e6e3ea;
+      }
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid #7d6f98;
+    outline-offset: -1px;
+  }
+}
+
+.Dialog-OuterBody {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.Dialog-OuterSection {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.Dialog-OuterSectionTitle {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 600;
+}
+
+.Dialog-OuterSectionBody,
+.Dialog-OuterFooter {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: #6b6377;
+
+  [data-theme='dark'] & {
+    color: #a39cae;
+  }
+}

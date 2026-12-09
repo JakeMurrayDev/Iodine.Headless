@@ -1,0 +1,46 @@
+<MenuRoot TPayload="NoPayload">
+    <MenuTrigger class="Menu-Button">
+        Song
+        <svg class="Menu-Icon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M12 6H4l4 4.5z" /></svg>
+    </MenuTrigger>
+    <MenuPortal>
+        <MenuPositioner class="Menu-Positioner" SideOffset="8" Align="Align.Start">
+            <MenuPopup class="Menu-Popup">
+                <MenuItem class="Menu-Item">Add to Library</MenuItem>
+
+                <MenuSubmenuRoot>
+                    <MenuSubmenuTrigger class="Menu-SubmenuTrigger">
+                        Add to Playlist
+                        <svg class="Menu-Icon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M6 12V4l4.5 4z" /></svg>
+                    </MenuSubmenuTrigger>
+                    <MenuPortal>
+                        <MenuPositioner class="Menu-Positioner" SideOffset="@s_submenuOffset" AlignOffset="@s_submenuOffset">
+                            <MenuPopup class="Menu-Popup">
+                                <MenuItem class="Menu-Item">Get Up!</MenuItem>
+                                <MenuItem class="Menu-Item">Inside Out</MenuItem>
+                                <MenuItem class="Menu-Item">Night Beats</MenuItem>
+                                <MenuSeparator class="Menu-Separator" />
+                                <MenuItem class="Menu-Item">New playlist…</MenuItem>
+                            </MenuPopup>
+                        </MenuPositioner>
+                    </MenuPortal>
+                </MenuSubmenuRoot>
+
+                <MenuSeparator class="Menu-Separator" />
+                <MenuItem class="Menu-Item">Play Next</MenuItem>
+                <MenuItem class="Menu-Item">Play Last</MenuItem>
+                <MenuSeparator class="Menu-Separator" />
+                <MenuItem class="Menu-Item">Favorite</MenuItem>
+                <MenuItem class="Menu-Item">Share</MenuItem>
+            </MenuPopup>
+        </MenuPositioner>
+    </MenuPortal>
+</MenuRoot>
+
+@code {
+    // Beside the parent, the submenu moves 4px back so its first item lines up with the trigger; flipped above or below, 4px away.
+    private static readonly Offset s_submenuOffset = new(-4)
+    {
+        Overrides = [new OffsetOverride(Side.Top, null, 4), new OffsetOverride(Side.Bottom, null, 4)],
+    };
+}

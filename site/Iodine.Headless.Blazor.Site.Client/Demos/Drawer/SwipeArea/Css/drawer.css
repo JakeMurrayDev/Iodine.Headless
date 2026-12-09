@@ -1,0 +1,93 @@
+/* A frame with a dashed strip along its right edge: a swipe that starts on the strip pulls the drawer in. */
+
+.Drawer-SwipeFrame {
+  box-sizing: border-box;
+  position: relative;
+  width: 100%;
+  min-height: 20rem;
+  overflow: hidden;
+  border: 1px solid rgb(77 67 99 / 22%);
+  border-radius: 1rem;
+  corner-shape: squircle;
+  background-color: #faf9fb;
+  color: #1c1623;
+
+  [data-theme='dark'] & {
+    border-color: rgb(155 143 179 / 22%);
+    background-color: #1c1623;
+    color: #e6e3ea;
+  }
+}
+
+.Drawer-SwipeArea {
+  box-sizing: border-box;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  width: 2.5rem;
+  border-left: 2px dashed #9b8fb3;
+  background-color: rgb(125 111 152 / 8%);
+  transition: background-color 150ms ease-out;
+
+  [data-theme='dark'] & {
+    border-left-color: #63577d;
+    background-color: rgb(155 143 179 / 8%);
+  }
+
+  &[data-swiping] {
+    background-color: rgb(125 111 152 / 16%);
+  }
+}
+
+.Drawer-SwipeLabel {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  margin-right: 0.5rem;
+  transform: translateY(-50%) rotate(-90deg);
+  transform-origin: center;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #63577d;
+  pointer-events: none;
+
+  [data-theme='dark'] & {
+    color: #b9afca;
+  }
+}
+
+.Drawer-SwipeCenter {
+  box-sizing: border-box;
+  min-height: 20rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem 4rem 1rem 1rem;
+}
+
+.Drawer-SwipeHint {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  text-align: center;
+  color: #6b6377;
+
+  [data-theme='dark'] & {
+    color: #a39cae;
+  }
+}
+
+/* Above the strip, which stays in the frame while the drawer is open. */
+.Drawer-SwipeViewport {
+  z-index: 2;
+}
+
+/* The frame is narrower than a screen: the panel leaves a margin on the left. */
+.Drawer-SidePanel.Drawer-SwipePanel {
+  max-width: calc(100% - 3rem + var(--bleed));
+}

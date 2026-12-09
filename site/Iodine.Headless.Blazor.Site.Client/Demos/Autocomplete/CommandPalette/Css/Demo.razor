@@ -1,0 +1,112 @@
+<DialogRoot TPayload="NoPayload" @bind-Open="open">
+    <DialogTrigger class="Autocomplete-PaletteTrigger">Open command palette</DialogTrigger>
+    <DialogPortal>
+        <DialogBackdrop class="Autocomplete-PaletteBackdrop" />
+        <DialogViewport class="Autocomplete-PaletteViewport">
+            <DialogPopup class="Autocomplete-PalettePopup" aria-label="Command palette">
+                @* The list is inline and always open: the dialog is its popup. *@
+                <AutocompleteRoot TValue="Command" ItemGroups="@s_groups" ItemToStringValue="@s_commandLabel" Open="true" Inline="true"
+                                  AutoHighlight="@AutoHighlightValue.Always" KeepHighlight="true">
+                    <AutocompleteInputGroup class="Autocomplete-PaletteInputGroup">
+                        <svg class="Autocomplete-PaletteIcon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+                             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="m11 11 3.5 3.5" />
+                            <circle cx="7" cy="7" r="5.5" />
+                        </svg>
+                        <AutocompleteInput class="Autocomplete-PaletteInput" aria-label="Search commands"
+                                           aria-describedby="command-palette-shortcuts" placeholder="Search for apps and commands…" />
+                    </AutocompleteInputGroup>
+                    <DialogClose class="Autocomplete-SrOnly">Close command palette</DialogClose>
+
+                    <ScrollAreaRoot class="Autocomplete-PaletteScrollArea">
+                        <ScrollAreaViewport class="Autocomplete-PaletteViewportScroll">
+                            <ScrollAreaContent style="min-width: 100%">
+                                <AutocompleteEmpty>
+                                    <div class="Autocomplete-PaletteEmpty">No results found.</div>
+                                </AutocompleteEmpty>
+
+                                <AutocompleteList TValue="Command" class="Autocomplete-PaletteList">
+                                    <GroupContent Context="group">
+                                        <AutocompleteGroup TValue="Command" @key="group.Value" Items="@group.Items" class="Autocomplete-PaletteGroup">
+                                            <AutocompleteGroupLabel class="Autocomplete-PaletteGroupLabel">@group.Value</AutocompleteGroupLabel>
+                                            <AutocompleteCollection TValue="Command">
+                                                <ItemContent Context="item">
+                                                    <AutocompleteItem TValue="Command" @key="item.Value.Value" Value="@item.Value"
+                                                                      @onclick="closePalette" class="Autocomplete-PaletteItem">
+                                                        <span class="Autocomplete-PaletteItemLabel">@item.Value.Label</span>
+                                                        <span class="Autocomplete-PaletteItemKind">@(group.Value == "Suggestions" ? "Application" : "Command")</span>
+                                                    </AutocompleteItem>
+                                                </ItemContent>
+                                            </AutocompleteCollection>
+                                        </AutocompleteGroup>
+                                    </GroupContent>
+                                </AutocompleteList>
+                            </ScrollAreaContent>
+                        </ScrollAreaViewport>
+                        <ScrollAreaScrollbar class="Autocomplete-PaletteScrollbar">
+                            <ScrollAreaThumb class="Autocomplete-PaletteThumb" />
+                        </ScrollAreaScrollbar>
+                    </ScrollAreaRoot>
+
+                    <div class="Autocomplete-PaletteFooter">
+                        <span id="command-palette-shortcuts" class="Autocomplete-SrOnly">Use Enter to activate the highlighted item.</span>
+                        <div class="Autocomplete-PaletteShortcut">
+                            <span>Activate</span>
+                            <kbd class="Autocomplete-PaletteKbd">Enter</kbd>
+                        </div>
+                    </div>
+                </AutocompleteRoot>
+            </DialogPopup>
+        </DialogViewport>
+    </DialogPortal>
+</DialogRoot>
+
+@code {
+    private bool open;
+
+    // One delegate for every item, made once: a lambda written in the loop would be a new parameter at each render.
+    private readonly Action closePalette;
+
+    public Demo() => closePalette = ClosePalette;
+
+    private void ClosePalette() => open = false;
+
+    private static readonly Func<Command, string> s_commandLabel = command => command.Label;
+
+    public sealed record Command(string Value, string Label);
+
+    private static readonly ComboboxItemGroup<Command>[] s_groups =
+    [
+        new("Suggestions",
+        [
+            new("linear", "Linear"),
+            new("figma", "Figma"),
+            new("slack", "Slack"),
+            new("youtube", "YouTube"),
+            new("raycast", "Raycast"),
+            new("notion", "Notion"),
+            new("github", "GitHub"),
+            new("jira", "Jira"),
+            new("calendar", "Google Calendar"),
+            new("chrome", "Google Chrome"),
+            new("mail", "Apple Mail"),
+            new("terminal", "Terminal"),
+        ]),
+        new("Commands",
+        [
+            new("clipboard-history", "Clipboard History"),
+            new("import-extension", "Import Extension"),
+            new("create-snippet", "Create Snippet"),
+            new("system-preferences", "System Preferences"),
+            new("window-management", "Window Management"),
+            new("toggle-dark-mode", "Toggle Dark Mode"),
+            new("new-window", "New Window"),
+            new("new-tab", "New Tab"),
+            new("search-docs", "Search Documentation"),
+            new("capture-screen", "Capture Screenshot"),
+            new("close-sidebar", "Toggle Sidebar"),
+            new("toggle-terminal", "Toggle Integrated Terminal"),
+            new("run-script", "Run Script"),
+        ]),
+    ];
+}

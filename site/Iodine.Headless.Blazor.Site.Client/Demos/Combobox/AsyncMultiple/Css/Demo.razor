@@ -1,0 +1,253 @@
+@* Filter="null" turns the combobox's own filtering off: the list shows whatever the search returned. *@
+<ComboboxRoot TValue="DirectoryUser"
+              Items="@items"
+              ItemToStringLabel="@(static user => user.Name)"
+              IsItemEqualToValue="@(static (item, value) => item.Id == value.Id)"
+              Multiple="true"
+              Filter="null"
+              OnOpenChangeComplete="HandleOpenChangeComplete"
+              OnValuesChange="HandleValuesChange"
+              OnInputValueChange="HandleInputValueChangeAsync">
+    <div class="Combobox-Container">
+        <label class="Combobox-Label" for="combobox-async-multiple-input">Assign reviewers</label>
+        <ComboboxInputGroup class="Combobox-ChipsGroup">
+            <ComboboxValue TValue="DirectoryUser">
+                <ValuesContent Context="value">
+                    <ComboboxChips class="Combobox-Chips" aria-label="@(value.Count > 0 ? "Selected reviewers" : null)">
+                        @foreach (DirectoryUser user in value)
+                        {
+                            <ComboboxChip @key="user.Id" class="Combobox-Chip" aria-label="@user.Name" aria-description="Press Backspace or Delete to remove">
+                                @user.Name
+                                <ComboboxChipRemove class="Combobox-ChipRemove" aria-label="@($"Remove {user.Name}")">
+                                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="square" stroke-linejoin="round" style="display: block"><path d="m4.5 4.5 7 7m-7 0 7-7" /></svg>
+                                </ComboboxChipRemove>
+                            </ComboboxChip>
+                        }
+                        <ComboboxInput id="combobox-async-multiple-input"
+                                       placeholder="@(value.Count > 0 ? "" : "e.g. Michael")"
+                                       aria-description="@(value.Count > 0 ? $"{value.Count} selected. From the start of the input, press Left Arrow to focus the selected items" : null)"
+                                       class="Combobox-ChipsInput" />
+                    </ComboboxChips>
+                </ValuesContent>
+            </ComboboxValue>
+        </ComboboxInputGroup>
+    </div>
+
+    <ComboboxPortal>
+        <ComboboxPositioner class="Combobox-Positioner" SideOffset="4">
+            <ComboboxPopup class="Combobox-Popup" aria-busy="@(isPending ? "true" : null)">
+                <div class="Combobox-Viewport">
+                    <ComboboxStatus>
+                        @if (isPending)
+                        {
+                            <div class="Combobox-Status">
+                                <span class="Combobox-Spinner" aria-hidden="true"></span>
+                                Searching…
+                            </div>
+                        }
+                        else if (StatusText is { } status)
+                        {
+                            <div class="Combobox-Status">@status</div>
+                        }
+                    </ComboboxStatus>
+                    <ComboboxEmpty>
+                        @if (EmptyText is { } empty)
+                        {
+                            <div class="Combobox-Empty">@empty</div>
+                        }
+                    </ComboboxEmpty>
+                    <ComboboxList>
+                        <ItemContent Context="item">
+                            <ComboboxItem @key="item.Value.Id" Value="@item.Value" class="Combobox-Item Combobox-PersonItem">
+                                <ComboboxItemIndicator class="Combobox-ItemIndicator Combobox-PersonIndicator">
+                                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" style="display: block"><path d="m2.5 8.5 4 4 7-9" /></svg>
+                                </ComboboxItemIndicator>
+                                <span class="Combobox-PersonText">
+                                    <span class="Combobox-PersonName">@item.Value.Name</span>
+                                    <span class="Combobox-PersonEmail">@item.Value.Email</span>
+                                    <span class="Combobox-PersonMeta">
+                                        <span>@("@" + item.Value.Username)</span>
+                                        <span>@item.Value.Title</span>
+                                    </span>
+                                </span>
+                            </ComboboxItem>
+                        </ItemContent>
+                    </ComboboxList>
+                </div>
+            </ComboboxPopup>
+        </ComboboxPositioner>
+    </ComboboxPortal>
+</ComboboxRoot>
+
+@code {
+    private static readonly ComboboxFilter<string> s_filter = ComboboxFilter.Create<string>();
+
+    private IReadOnlyList<DirectoryUser> searchResults = [];
+    private IReadOnlyList<DirectoryUser> selectedValues = [];
+    private IReadOnlyList<DirectoryUser> items = [];
+    private string searchValue = string.Empty;
+    private string? error;
+    private bool isPending;
+    private bool blockStartStatus;
+    private CancellationTokenSource? pendingSearch;
+
+    private string? StatusText
+    {
+        get
+        {
+            string trimmed = searchValue.Trim();
+            if (error is not null)
+            {
+                return error;
+            }
+
+            if (trimmed.Length == 0 && !blockStartStatus)
+            {
+                return selectedValues.Count > 0 ? null : "Start typing to search people…";
+            }
+
+            return searchResults.Count == 0 && !blockStartStatus ? $"No matches for \"{trimmed}\"." : null;
+        }
+    }
+
+    private string? EmptyText =>
+        searchValue.Trim().Length == 0 || isPending || searchResults.Count > 0 || error is not null
+            ? null
+            : "Try a different search term.";
+
+    // The chosen people stay in the items while new results come in, so their chips keep their names.
+    private void UpdateItems()
+    {
+        if (selectedValues.Count == 0)
+        {
+            items = searchResults;
+            return;
+        }
+
+        List<DirectoryUser> merged = [.. searchResults];
+        foreach (DirectoryUser user in selectedValues)
+        {
+            if (!searchResults.Any(result => result.Id == user.Id))
+            {
+                merged.Add(user);
+            }
+        }
+
+        items = merged;
+    }
+
+    private void HandleOpenChangeComplete(bool open)
+    {
+        if (!open)
+        {
+            searchResults = selectedValues;
+            blockStartStatus = false;
+            UpdateItems();
+        }
+    }
+
+    private void HandleValuesChange(ValueChangeEventArgs<IReadOnlyList<DirectoryUser>> args)
+    {
+        selectedValues = args.Value;
+        searchValue = string.Empty;
+        error = null;
+
+        if (args.Value.Count == 0)
+        {
+            searchResults = [];
+            blockStartStatus = false;
+        }
+        else
+        {
+            blockStartStatus = true;
+        }
+
+        UpdateItems();
+    }
+
+    private async Task HandleInputValueChangeAsync(ValueChangeEventArgs<string> args)
+    {
+        searchValue = args.Value;
+
+        // A newer query supersedes the one in flight.
+        pendingSearch?.Cancel();
+        CancellationTokenSource search = new();
+        pendingSearch = search;
+
+        if (args.Value.Length == 0)
+        {
+            searchResults = selectedValues;
+            error = null;
+            isPending = false;
+            blockStartStatus = false;
+            UpdateItems();
+            return;
+        }
+
+        // Choosing an item clears the input; that is not a new search.
+        if (args.Details.Reason == EventReason.ItemPress)
+        {
+            isPending = false;
+            return;
+        }
+
+        isPending = true;
+        error = null;
+        SearchResult result;
+        try
+        {
+            result = await SearchUsersAsync(args.Value, search.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        isPending = false;
+        searchResults = result.Users;
+        error = result.Error;
+        UpdateItems();
+    }
+
+    // Stands in for a request to the server: a short delay, and now and then a failure.
+    private static async Task<SearchResult> SearchUsersAsync(string query, CancellationToken cancellationToken)
+    {
+        await Task.Delay(Random.Shared.Next(100, 600), cancellationToken);
+
+        if (Random.Shared.NextDouble() < 0.01 || query == "will_error")
+        {
+            return new SearchResult([], "Failed to fetch people. Please try again.");
+        }
+
+        DirectoryUser[] users =
+        [
+            .. s_allUsers.Where(user =>
+                s_filter.Contains(user.Name, query)
+                || s_filter.Contains(user.Username, query)
+                || s_filter.Contains(user.Email, query)
+                || s_filter.Contains(user.Title, query)),
+        ];
+
+        return new SearchResult(users, null);
+    }
+
+    private static readonly DirectoryUser[] s_allUsers =
+    [
+        new("leslie-alexander", "Leslie Alexander", "leslie", "leslie.alexander@example.com", "Product Manager"),
+        new("kathryn-murphy", "Kathryn Murphy", "kathryn", "kathryn.murphy@example.com", "Marketing Lead"),
+        new("courtney-henry", "Courtney Henry", "courtney", "courtney.henry@example.com", "Design Systems"),
+        new("michael-foster", "Michael Foster", "michael", "michael.foster@example.com", "Engineering Manager"),
+        new("lindsay-walton", "Lindsay Walton", "lindsay", "lindsay.walton@example.com", "Product Designer"),
+        new("tom-cook", "Tom Cook", "tom", "tom.cook@example.com", "Frontend Engineer"),
+        new("whitney-francis", "Whitney Francis", "whitney", "whitney.francis@example.com", "Customer Success"),
+        new("jacob-jones", "Jacob Jones", "jacob", "jacob.jones@example.com", "Security Engineer"),
+        new("arlene-mccoy", "Arlene McCoy", "arlene", "arlene.mccoy@example.com", "Data Analyst"),
+        new("marvin-mckinney", "Marvin McKinney", "marvin", "marvin.mckinney@example.com", "QA Specialist"),
+        new("eleanor-pena", "Eleanor Pena", "eleanor", "eleanor.pena@example.com", "Operations"),
+        new("jerome-bell", "Jerome Bell", "jerome", "jerome.bell@example.com", "DevOps Engineer"),
+    ];
+
+    private sealed record DirectoryUser(string Id, string Name, string Username, string Email, string Title);
+
+    private sealed record SearchResult(IReadOnlyList<DirectoryUser> Users, string? Error);
+}

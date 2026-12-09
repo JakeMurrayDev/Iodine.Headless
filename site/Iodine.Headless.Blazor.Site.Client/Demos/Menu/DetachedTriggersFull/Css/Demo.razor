@@ -1,0 +1,53 @@
+<div class="Menu-Container">
+    <MenuTrigger TPayload="string" class="Menu-Button" Handle="@demoMenu" Payload="@("library")">Library</MenuTrigger>
+    <MenuTrigger TPayload="string" class="Menu-Button" Handle="@demoMenu" Payload="@("playback")">Playback</MenuTrigger>
+    <MenuTrigger TPayload="string" class="Menu-Button" Handle="@demoMenu" Payload="@("share")">Share</MenuTrigger>
+
+    <MenuRoot TPayload="string" Handle="@demoMenu" Modal="false">
+        <PayloadContent Context="payload">
+            <MenuPortal>
+                <MenuPositioner class="Menu-Positioner Menu-AnimatedPositioner" SideOffset="8" Align="Align.Start">
+                    <MenuPopup class="Menu-Popup Menu-AnimatedPopup">
+                        <MenuViewport class="Menu-Viewport">
+                            @if (payload is not null)
+                            {
+                                MenuContent menu = s_menus[payload];
+                                @for (int index = 0; index < menu.Groups.Length; index++)
+                                {
+                                    int groupIndex = index;
+                                    <MenuGroup>
+                                        @if (groupIndex == 0)
+                                        {
+                                            <MenuGroupLabel class="Menu-GroupLabel">@menu.Heading</MenuGroupLabel>
+                                        }
+                                        @foreach (string item in menu.Groups[groupIndex])
+                                        {
+                                            <MenuItem class="Menu-Item">@item</MenuItem>
+                                        }
+                                    </MenuGroup>
+                                    @if (groupIndex < menu.Groups.Length - 1)
+                                    {
+                                        <MenuSeparator class="Menu-Separator" />
+                                    }
+                                }
+                            }
+                        </MenuViewport>
+                    </MenuPopup>
+                </MenuPositioner>
+            </MenuPortal>
+        </PayloadContent>
+    </MenuRoot>
+</div>
+
+@code {
+    private static readonly Dictionary<string, MenuContent> s_menus = new()
+    {
+        ["library"] = new("Library", [["Add to library", "Add to favorites"], ["Create playlist", "Create station"]]),
+        ["playback"] = new("Playback", [["Play now", "Add to queue"], ["Play next", "Play last", "Sleep timer"]]),
+        ["share"] = new("Share", [["Copy link", "Copy embed code"], ["Share to contacts", "Share to social"]]),
+    };
+
+    private readonly MenuHandle<string> demoMenu = new();
+
+    private sealed record MenuContent(string Heading, string[][] Groups);
+}

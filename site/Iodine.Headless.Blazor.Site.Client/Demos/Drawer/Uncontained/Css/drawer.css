@@ -1,0 +1,130 @@
+/* An action sheet: two floating cards, a grouped list of actions and a separate destructive action. The popup itself is
+   transparent and lets presses through; only the cards take them. */
+
+.Drawer-Backdrop.Drawer-ActionBackdrop {
+  --backdrop-opacity: 0.32;
+
+  [data-theme='dark'] & {
+    --backdrop-opacity: 0.6;
+  }
+}
+
+.Drawer-ActionPopup {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: 100%;
+  max-width: 20rem;
+  padding: 0 1rem calc(1rem + env(safe-area-inset-bottom, 0px));
+  outline: 0;
+  pointer-events: none;
+  transform: translateY(var(--drawer-swipe-movement-y));
+  transition: transform 250ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+
+  &[data-starting-style],
+  &[data-ending-style] {
+    transform: translateY(calc(100% + 1rem + 2px));
+  }
+
+  &[data-ending-style] {
+    transition-duration: calc(var(--drawer-swipe-strength) * 250ms);
+  }
+}
+
+.Drawer-ActionSurface {
+  overflow: hidden;
+  border: 1px solid rgb(77 67 99 / 22%);
+  border-radius: 1rem;
+  corner-shape: squircle;
+  background-color: rgb(255 255 255 / 92%);
+  backdrop-filter: blur(14px) saturate(1.5);
+  color: #1c1623;
+  box-shadow: 0 16px 36px -14px rgb(24 20 29 / 35%);
+  pointer-events: auto;
+
+  [data-theme='dark'] & {
+    border-color: rgb(155 143 179 / 22%);
+    background-color: rgb(32 26 41 / 92%);
+    color: #e6e3ea;
+    box-shadow: 0 16px 40px -12px rgb(0 0 0 / 70%);
+  }
+}
+
+.Drawer-ActionList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.Drawer-ActionItem:not(:first-child) {
+  border-top: 1px solid #e9e4ef;
+
+  [data-theme='dark'] & {
+    border-top-color: #2a2333;
+  }
+}
+
+.Drawer-ActionButton {
+  box-sizing: border-box;
+  width: 100%;
+  height: 2.75rem;
+  margin: 0;
+  padding: 0 1.25rem;
+  border: 0;
+  background-color: transparent;
+  font-family: inherit;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  text-align: center;
+  color: inherit;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: background-color 150ms ease-out;
+
+  @media (hover: hover) {
+    &:hover {
+      background-color: #f2f0f5;
+
+      [data-theme='dark'] & {
+        background-color: #2a2333;
+      }
+    }
+  }
+
+  &:active {
+    background-color: #e9e4ef;
+
+    [data-theme='dark'] & {
+      background-color: #3d3349;
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid #7d6f98;
+    outline-offset: -2px;
+  }
+}
+
+.Drawer-ActionDanger {
+  color: oklch(50.5% 0.213 27.518deg);
+
+  [data-theme='dark'] & {
+    color: oklch(70.4% 0.191 22.216deg);
+  }
+}
+
+.Drawer-VisuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}

@@ -1,0 +1,188 @@
+/* A bar of quiet buttons, each opening a frosted menu below it. */
+
+/* The triggers' 0.625rem corners, plus the bar's padding and border, give its corners. */
+.Menubar-Root {
+  box-sizing: border-box;
+  display: flex;
+  gap: 0.125rem;
+  padding: 0.25rem;
+  border: 1px solid #d3cbdd;
+  border-radius: 0.9375rem;
+  corner-shape: squircle;
+  background-color: #fff;
+  box-shadow: 0 2px 6px -2px rgb(24 20 29 / 18%);
+
+  [data-theme='dark'] & {
+    border-color: #3d3349;
+    background-color: #201a29;
+    box-shadow: 0 2px 8px -2px rgb(0 0 0 / 50%);
+  }
+}
+
+.Menubar-Trigger {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 2rem;
+  padding: 0 0.75rem;
+  margin: 0;
+  border: 0;
+  border-radius: 0.625rem;
+  corner-shape: squircle;
+  background-color: transparent;
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1;
+  color: #1c1623;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: background-color 150ms ease-out;
+
+  [data-theme='dark'] & {
+    color: #e6e3ea;
+  }
+
+  @media (hover: hover) {
+    &:hover:not([data-disabled], :disabled, [data-popup-open]) {
+      background-color: #f2f0f5;
+
+      [data-theme='dark'] & {
+        background-color: rgb(155 143 179 / 10%);
+      }
+    }
+  }
+
+  &[data-popup-open] {
+    background-color: #ebe7f1;
+
+    [data-theme='dark'] & {
+      background-color: rgb(155 143 179 / 16%);
+    }
+  }
+
+  &[data-disabled],
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  &:focus-visible {
+    outline: 2px solid #7d6f98;
+    outline-offset: -2px;
+  }
+}
+
+.Menubar-Icon {
+  display: block;
+  flex-shrink: 0;
+}
+
+.Menubar-Positioner {
+  outline: 0;
+}
+
+.Menubar-Popup {
+  box-sizing: border-box;
+  position: relative;
+  padding: 0.25rem;
+  outline: 0;
+  border: 1px solid rgb(77 67 99 / 22%);
+  /* Concentric with the items: their 0.5rem, plus the padding and the border. */
+  border-radius: 0.8125rem;
+  corner-shape: squircle;
+  background:
+    radial-gradient(120% 80% at 0% 0%, rgb(125 111 152 / 7%), transparent 60%),
+    rgb(255 255 255 / 88%);
+  backdrop-filter: blur(14px) saturate(1.5);
+  color: #1c1623;
+  box-shadow:
+    0 16px 36px -14px rgb(24 20 29 / 35%),
+    inset 0 1px 0 rgb(255 255 255 / 70%);
+  transform-origin: var(--transform-origin);
+  transition:
+    opacity 150ms ease-out,
+    transform 200ms cubic-bezier(0.3, 1.15, 0.5, 1);
+
+  [data-theme='dark'] & {
+    border-color: rgb(155 143 179 / 22%);
+    background:
+      radial-gradient(120% 80% at 0% 0%, rgb(155 143 179 / 7%), transparent 60%),
+      rgb(32 26 41 / 88%);
+    color: #e6e3ea;
+    box-shadow:
+      0 16px 40px -12px rgb(0 0 0 / 70%),
+      inset 0 1px 0 rgb(255 255 255 / 6%);
+  }
+
+  &[data-starting-style] {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+
+  &[data-ending-style] {
+    opacity: 0;
+    transform: scale(0.98);
+    transition-duration: 120ms;
+    transition-timing-function: ease-in;
+  }
+}
+
+.Menubar-Item,
+.Menubar-SubmenuTrigger {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  padding: 0.5rem 2rem 0.5rem 0.75rem;
+  outline: 0;
+  border-radius: 0.5rem;
+  corner-shape: squircle;
+  font-size: 0.875rem;
+  line-height: 1rem;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+
+  &[data-highlighted] {
+    background-color: #ebe7f1;
+
+    [data-theme='dark'] & {
+      background-color: rgb(155 143 179 / 16%);
+    }
+  }
+
+  &[data-disabled] {
+    color: #6b6377;
+
+    [data-theme='dark'] & {
+      color: #a39cae;
+    }
+  }
+}
+
+.Menubar-SubmenuTrigger {
+  justify-content: space-between;
+  gap: 1rem;
+  padding-right: 0.5rem;
+
+  /* The open submenu keeps a softer tint on its trigger while the pointer is in the submenu. */
+  &[data-popup-open]:not([data-highlighted]) {
+    background-color: #f2f0f5;
+
+    [data-theme='dark'] & {
+      background-color: rgb(155 143 179 / 9%);
+    }
+  }
+}
+
+.Menubar-Separator {
+  height: 1px;
+  margin: 0.25rem 0.5rem;
+  background-color: rgb(77 67 99 / 14%);
+
+  [data-theme='dark'] & {
+    background-color: rgb(155 143 179 / 16%);
+  }
+}

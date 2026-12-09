@@ -1,0 +1,19 @@
+<DrawerRoot TPayload="NoPayload" SwipeDirection="SwipeDirection.Right" Modal="false" DisablePointerDismissal="true">
+    <DrawerTrigger class="Drawer-Button">Open non-modal drawer</DrawerTrigger>
+    <DrawerPortal>
+        <DrawerViewport class="Drawer-SideViewport Drawer-PassThrough">
+            <DrawerPopup class="Drawer-SidePanel Drawer-Interactive">
+                <DrawerContent class="Drawer-Content">
+                    <DrawerTitle class="Drawer-Title">Non-modal drawer</DrawerTitle>
+                    <DrawerDescription class="Drawer-Description">
+                        This drawer does not trap focus and ignores outside clicks. Use the close button or swipe to
+                        dismiss it.
+                    </DrawerDescription>
+                    <div class="Drawer-Actions">
+                        <DrawerClose class="Drawer-Button">Close</DrawerClose>
+                    </div>
+                </DrawerContent>
+            </DrawerPopup>
+        </DrawerViewport>
+    </DrawerPortal>
+</DrawerRoot>

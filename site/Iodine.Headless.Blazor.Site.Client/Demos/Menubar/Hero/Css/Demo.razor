@@ -1,0 +1,86 @@
+<Menubar class="Menubar-Root">
+    <MenuRoot TPayload="NoPayload">
+        <MenuTrigger class="Menubar-Trigger">File</MenuTrigger>
+        <MenuPortal>
+            <MenuPositioner class="Menubar-Positioner" SideOffset="4">
+                <MenuPopup class="Menubar-Popup">
+                    <MenuItem class="Menubar-Item">New</MenuItem>
+                    <MenuItem class="Menubar-Item">Open</MenuItem>
+                    <MenuItem class="Menubar-Item">Save</MenuItem>
+
+                    <MenuSubmenuRoot>
+                        <MenuSubmenuTrigger class="Menubar-SubmenuTrigger">
+                            Export
+                            @s_caretRightIcon
+                        </MenuSubmenuTrigger>
+                        <MenuPortal>
+                            <MenuPositioner class="Menubar-Positioner" SideOffset="-4" AlignOffset="-4">
+                                <MenuPopup class="Menubar-Popup">
+                                    <MenuItem class="Menubar-Item">PDF</MenuItem>
+                                    <MenuItem class="Menubar-Item">PNG</MenuItem>
+                                    <MenuItem class="Menubar-Item">SVG</MenuItem>
+                                </MenuPopup>
+                            </MenuPositioner>
+                        </MenuPortal>
+                    </MenuSubmenuRoot>
+
+                    <MenuSeparator class="Menubar-Separator" />
+                    <MenuItem class="Menubar-Item">Print</MenuItem>
+                </MenuPopup>
+            </MenuPositioner>
+        </MenuPortal>
+    </MenuRoot>
+
+    <MenuRoot TPayload="NoPayload">
+        <MenuTrigger class="Menubar-Trigger">Edit</MenuTrigger>
+        <MenuPortal>
+            <MenuPositioner class="Menubar-Positioner" SideOffset="4">
+                <MenuPopup class="Menubar-Popup">
+                    <MenuItem class="Menubar-Item">Cut</MenuItem>
+                    <MenuItem class="Menubar-Item">Copy</MenuItem>
+                    <MenuItem class="Menubar-Item">Paste</MenuItem>
+                </MenuPopup>
+            </MenuPositioner>
+        </MenuPortal>
+    </MenuRoot>
+
+    <MenuRoot TPayload="NoPayload">
+        <MenuTrigger class="Menubar-Trigger">View</MenuTrigger>
+        <MenuPortal>
+            <MenuPositioner class="Menubar-Positioner" SideOffset="4">
+                <MenuPopup class="Menubar-Popup">
+                    <MenuItem class="Menubar-Item">Zoom In</MenuItem>
+                    <MenuItem class="Menubar-Item">Zoom Out</MenuItem>
+
+                    <MenuSubmenuRoot>
+                        <MenuSubmenuTrigger class="Menubar-SubmenuTrigger">
+                            Layout
+                            @s_caretRightIcon
+                        </MenuSubmenuTrigger>
+                        <MenuPortal>
+                            <MenuPositioner class="Menubar-Positioner" SideOffset="-4" AlignOffset="-4">
+                                <MenuPopup class="Menubar-Popup">
+                                    <MenuItem class="Menubar-Item">Single Page</MenuItem>
+                                    <MenuItem class="Menubar-Item">Two Pages</MenuItem>
+                                    <MenuItem class="Menubar-Item">Continuous</MenuItem>
+                                </MenuPopup>
+                            </MenuPositioner>
+                        </MenuPortal>
+                    </MenuSubmenuRoot>
+
+                    <MenuSeparator class="Menubar-Separator" />
+                    <MenuItem class="Menubar-Item">Full Screen</MenuItem>
+                </MenuPopup>
+            </MenuPositioner>
+        </MenuPortal>
+    </MenuRoot>
+
+    <MenuRoot TPayload="NoPayload" Disabled="true">
+        <MenuTrigger class="Menubar-Trigger">Help</MenuTrigger>
+    </MenuRoot>
+</Menubar>
+
+@code {
+    private static readonly RenderFragment s_caretRightIcon =
+        @<svg class="Menubar-Icon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M6 12V4l4.5 4z" /></svg>;
+}

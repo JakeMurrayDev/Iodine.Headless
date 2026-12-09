@@ -1,0 +1,198 @@
+<div class="flex w-64 items-center gap-2">
+    <input type="text" aria-label="Message" placeholder="iMessage" class="@($"{InputClass} min-w-0 flex-1")"
+           @bind="message" @bind:event="oninput" />
+
+    <AutocompleteRoot TValue="Emoji" ItemGroups="@s_groups" ItemToStringValue="@s_emojiName" Grid="true"
+                      @bind-Open="pickerOpen" OnOpenChangeComplete="ClearSearch"
+                      Value="@searchValue" OnValueChange="HandleValueChange">
+        <AutocompleteTrigger class="@TriggerClass" aria-label="Choose emoji">😀</AutocompleteTrigger>
+        <AutocompletePortal>
+            <AutocompletePositioner SideOffset="4" Align="Align.End" class="outline-0">
+                <AutocompletePopup class="@PopupClass" aria-label="Select emoji">
+                    <AutocompleteInput aria-label="Search emojis" placeholder="Search emojis…" class="@($"{InputClass} w-64 max-w-full")" />
+                    <AutocompleteEmpty>
+                        <div class="px-2.5 py-3 text-sm leading-4 text-ink-500 dark:text-ink-400">No emojis found</div>
+                    </AutocompleteEmpty>
+                    <AutocompleteList TValue="Emoji" aria-label="Emoji results" class="mt-1 max-h-[min(16rem,calc(var(--available-height)-4rem))] overflow-y-auto overscroll-contain scroll-py-1 outline-0">
+                        <GroupContent Context="group">
+                            <AutocompleteGroup TValue="Emoji" @key="group.Value" Items="@group.Items" class="block pb-2 last:pb-0">
+                                <AutocompleteGroupLabel class="px-2.5 py-2 text-xs leading-4 font-medium text-ink-500 select-none dark:text-ink-400">@group.Value</AutocompleteGroupLabel>
+                                <div role="presentation">
+                                    @* Rows of five: the arrow keys move across a row and between rows. *@
+                                    @foreach (var row in group.Items.Chunk(Columns))
+                                    {
+                                        <AutocompleteRow @key="row[0].Name" class="grid grid-cols-5">
+                                            @foreach (var emoji in row)
+                                            {
+                                                <AutocompleteItem TValue="Emoji" @key="emoji.Name" Value="@emoji" class="@ItemClass">
+                                                    <span class="text-2xl leading-none">@emoji.Symbol</span>
+                                                </AutocompleteItem>
+                                            }
+                                        </AutocompleteRow>
+                                    }
+                                </div>
+                            </AutocompleteGroup>
+                        </GroupContent>
+                    </AutocompleteList>
+                </AutocompletePopup>
+            </AutocompletePositioner>
+        </AutocompletePortal>
+    </AutocompleteRoot>
+</div>
+
+@code {
+    // A white squircle field without a width, which each use sets; 16px text on touch screens keeps mobile browsers from
+    // zooming in.
+    private const string InputClass = "h-9 rounded-lg [corner-shape:squircle] border border-ink-300 bg-white px-3 text-sm any-pointer-coarse:text-base font-normal text-ink-900 shadow-[inset_0_1px_2px_rgb(24_20_29/0.06)] transition-[border-color] duration-150 ease-out placeholder:text-ink-400 hover:not-focus:border-iodine-300 focus:outline-2 focus:-outline-offset-1 focus:outline-iodine-500 dark:border-ink-700 dark:bg-ink-850 dark:text-ink-100 dark:shadow-[inset_0_1px_2px_rgb(0_0_0/0.3)] dark:placeholder:text-ink-500 dark:hover:not-focus:border-iodine-600";
+
+    private const string TriggerClass = "flex size-9 shrink-0 items-center justify-center rounded-lg [corner-shape:squircle] border border-ink-300 bg-white text-lg leading-none cursor-pointer transition-[border-color,background-color,scale] duration-150 ease-out hover:border-iodine-300 active:scale-96 data-popup-open:bg-ink-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-iodine-500 dark:border-ink-700 dark:bg-ink-850 dark:hover:border-iodine-600 dark:data-popup-open:bg-ink-800";
+
+    // A frosted surface that grows out of the button, as wide as its search field.
+    private const string PopupClass = "max-w-(--available-width) origin-(--transform-origin) rounded-xl [corner-shape:squircle] border border-iodine-700/22 bg-white/88 bg-[radial-gradient(120%_80%_at_0%_0%,rgb(125_111_152/0.07),transparent_60%)] p-2 text-ink-900 backdrop-blur-md backdrop-saturate-150 shadow-[0_16px_36px_-14px_rgb(24_20_29/0.35),inset_0_1px_0_rgb(255_255_255/0.7)] transition-[opacity,scale] duration-200 ease-spring data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-in dark:border-iodine-400/22 dark:bg-ink-850/88 dark:text-ink-100 dark:shadow-[0_16px_40px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.06)]";
+
+    private const string ItemClass = "flex h-10 cursor-default items-center justify-center rounded-lg [corner-shape:squircle] outline-0 select-none transition-colors duration-150 ease-out data-highlighted:bg-iodine-100 dark:data-highlighted:bg-iodine-800";
+
+    private const int Columns = 5;
+
+    // An emoji's text is its name, which the search matches and which an item press reports.
+    private static readonly Func<Emoji, string> s_emojiName = emoji => emoji.Name;
+
+    private string message = string.Empty;
+    private string searchValue = string.Empty;
+    private bool pickerOpen;
+
+    // A press on an emoji adds it to the message instead of filling the search field.
+    private void HandleValueChange(ValueChangeEventArgs<string> args)
+    {
+        if (args.Details.Reason == EventReason.ItemPress)
+        {
+            if (s_symbols.TryGetValue(args.Value, out string? symbol))
+            {
+                message += symbol;
+            }
+
+            pickerOpen = false;
+            return;
+        }
+
+        searchValue = args.Value;
+    }
+
+    // The search starts empty the next time, once the closing animation has finished.
+    private void ClearSearch(bool open)
+    {
+        if (!open)
+        {
+            searchValue = string.Empty;
+        }
+    }
+
+    public sealed record Emoji(string Symbol, string Name);
+
+    private static readonly ComboboxItemGroup<Emoji>[] s_groups =
+    [
+        new("Smileys & Emotion",
+        [
+            new("😀", "grinning face"),
+            new("😃", "grinning face with big eyes"),
+            new("😄", "grinning face with smiling eyes"),
+            new("😁", "beaming face with smiling eyes"),
+            new("😆", "grinning squinting face"),
+            new("😅", "grinning face with sweat"),
+            new("🤣", "rolling on the floor laughing"),
+            new("😂", "face with tears of joy"),
+            new("🙂", "slightly smiling face"),
+            new("🙃", "upside-down face"),
+            new("😉", "winking face"),
+            new("😊", "smiling face with smiling eyes"),
+            new("😇", "smiling face with halo"),
+            new("🥰", "smiling face with hearts"),
+            new("😍", "smiling face with heart-eyes"),
+            new("🤩", "star-struck"),
+            new("😘", "face blowing a kiss"),
+            new("😗", "kissing face"),
+            new("☺️", "smiling face"),
+            new("😚", "kissing face with closed eyes"),
+            new("😙", "kissing face with smiling eyes"),
+            new("🥲", "smiling face with tear"),
+            new("😋", "face savoring food"),
+            new("😛", "face with tongue"),
+            new("😜", "winking face with tongue"),
+            new("🤪", "zany face"),
+            new("😝", "squinting face with tongue"),
+            new("🤑", "money-mouth face"),
+            new("🤗", "hugging face"),
+            new("🤭", "face with hand over mouth"),
+        ]),
+        new("Animals & Nature",
+        [
+            new("🐶", "dog face"),
+            new("🐱", "cat face"),
+            new("🐭", "mouse face"),
+            new("🐹", "hamster"),
+            new("🐰", "rabbit face"),
+            new("🦊", "fox"),
+            new("🐻", "bear"),
+            new("🐼", "panda"),
+            new("🐨", "koala"),
+            new("🐯", "tiger face"),
+            new("🦁", "lion"),
+            new("🐮", "cow face"),
+            new("🐷", "pig face"),
+            new("🐽", "pig nose"),
+            new("🐸", "frog"),
+            new("🐵", "monkey face"),
+            new("🙈", "see-no-evil monkey"),
+            new("🙉", "hear-no-evil monkey"),
+            new("🙊", "speak-no-evil monkey"),
+            new("🐒", "monkey"),
+            new("🐔", "chicken"),
+            new("🐧", "penguin"),
+            new("🐦", "bird"),
+            new("🐤", "baby chick"),
+            new("🐣", "hatching chick"),
+            new("🐥", "front-facing baby chick"),
+            new("🦆", "duck"),
+            new("🦅", "eagle"),
+            new("🦉", "owl"),
+            new("🦇", "bat"),
+        ]),
+        new("Food & Drink",
+        [
+            new("🍎", "red apple"),
+            new("🍏", "green apple"),
+            new("🍊", "tangerine"),
+            new("🍋", "lemon"),
+            new("🍌", "banana"),
+            new("🍉", "watermelon"),
+            new("🍇", "grapes"),
+            new("🍓", "strawberry"),
+            new("🫐", "blueberries"),
+            new("🍈", "melon"),
+            new("🍒", "cherries"),
+            new("🍑", "peach"),
+            new("🥭", "mango"),
+            new("🍍", "pineapple"),
+            new("🥥", "coconut"),
+            new("🥝", "kiwi fruit"),
+            new("🍅", "tomato"),
+            new("🍆", "eggplant"),
+            new("🥑", "avocado"),
+            new("🥦", "broccoli"),
+            new("🥬", "leafy greens"),
+            new("🥒", "cucumber"),
+            new("🌶️", "hot pepper"),
+            new("🫑", "bell pepper"),
+            new("🌽", "ear of corn"),
+            new("🥕", "carrot"),
+            new("🫒", "olive"),
+            new("🧄", "garlic"),
+            new("🧅", "onion"),
+            new("🥔", "potato"),
+        ]),
+    ];
+
+    // Declared after the groups: static fields are initialised in the order they are written.
+    private static readonly Dictionary<string, string> s_symbols =
+        s_groups.SelectMany(group => group.Items).ToDictionary(emoji => emoji.Name, emoji => emoji.Symbol);
+}

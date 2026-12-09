@@ -1,0 +1,58 @@
+<div class="flex flex-col items-start gap-1.5">
+    @* Items gives the value its label: the trigger shows "Granny Smith", not "granny-smith". *@
+    <SelectRoot TValue="string" Items="@s_apples">
+        <SelectLabel class="cursor-default text-sm leading-5 font-medium text-ink-900 dark:text-ink-100">Apple</SelectLabel>
+        <SelectTrigger class="@TriggerClass">
+            <SelectValue class="data-placeholder:text-ink-400 dark:data-placeholder:text-ink-500">
+                <Placeholder>Select apple</Placeholder>
+            </SelectValue>
+            <SelectIcon class="flex text-ink-500 dark:text-ink-400">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block"><path d="M11 10H5l3 3.5zm0-4H5l3-3.5z" /></svg>
+            </SelectIcon>
+        </SelectTrigger>
+        <SelectPortal>
+            <SelectPositioner class="z-10 outline-none select-none" SideOffset="4">
+                <SelectPopup class="@PopupClass">
+                    <SelectScrollUpArrow class="@($"{ScrollArrowClass} top-0 rounded-t-[calc(0.75rem-1px)] data-[side=none]:before:top-[-100%]")">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block"><path d="M12 10H4l4-4.5z" /></svg>
+                    </SelectScrollUpArrow>
+                    <SelectList class="relative max-h-(--available-height) scroll-py-6 overflow-y-auto py-1">
+                        @foreach (LabeledValue<string> apple in s_apples)
+                        {
+                            <SelectItem @key="apple.Value" Value="@apple.Value" class="@ItemClass">
+                                <SelectItemIndicator class="col-start-1 flex text-iodine-600 dark:text-iodine-300">
+                                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" style="display: block"><path d="m2.5 8.5 4 4 7-9" /></svg>
+                                </SelectItemIndicator>
+                                <SelectItemText class="col-start-2">@apple.Label</SelectItemText>
+                            </SelectItem>
+                        }
+                    </SelectList>
+                    <SelectScrollDownArrow class="@($"{ScrollArrowClass} bottom-0 rounded-b-[calc(0.75rem-1px)] data-[side=none]:before:bottom-[-100%]")">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block"><path d="M12 6H4l4 4.5z" /></svg>
+                    </SelectScrollDownArrow>
+                </SelectPopup>
+            </SelectPositioner>
+        </SelectPortal>
+    </SelectRoot>
+</div>
+
+@code {
+    private const string TriggerClass = "flex h-9 min-w-40 items-center justify-between gap-3 rounded-lg [corner-shape:squircle] border border-ink-300 bg-white pr-2 pl-3 text-sm leading-none font-normal whitespace-nowrap text-ink-900 shadow-[0_1px_2px_rgb(24_20_29/0.06)] outline-none select-none cursor-default transition-[border-color] duration-150 ease-out hover:not-data-disabled:border-iodine-300 data-popup-open:border-iodine-400 focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-iodine-500 data-disabled:opacity-50 dark:border-ink-700 dark:bg-ink-850 dark:text-ink-100 dark:shadow-[0_1px_2px_rgb(0_0_0/0.3)] dark:hover:not-data-disabled:border-iodine-600 dark:data-popup-open:border-iodine-500";
+
+    // Grows out of the trigger; laid over it (data-side is "none") it appears in place, a little wider for the check mark column.
+    private const string PopupClass = "min-w-(--anchor-width) origin-(--transform-origin) rounded-xl [corner-shape:squircle] border border-iodine-700/22 bg-white/92 bg-clip-padding text-ink-900 outline-none backdrop-blur-md backdrop-saturate-150 shadow-[0_16px_36px_-14px_rgb(24_20_29/0.35),inset_0_1px_0_rgb(255_255_255/0.7)] transition-[opacity,scale] duration-200 ease-spring data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-in data-[side=none]:min-w-[calc(var(--anchor-width)+1.5rem)] data-[side=none]:data-starting-style:scale-100 data-[side=none]:data-starting-style:opacity-100 data-[side=none]:data-starting-style:transition-none data-[side=none]:data-ending-style:transition-none dark:border-iodine-400/22 dark:bg-ink-850/92 dark:text-ink-100 dark:shadow-[0_16px_40px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.06)]";
+
+    // The arrows sit over the list's ends; their ::before reaches past the popup's edge while it is laid over the trigger.
+    private const string ScrollArrowClass = "z-[1] flex h-4 w-full cursor-default items-center justify-center bg-[#fdfcfe] text-ink-500 [corner-shape:squircle] before:absolute before:left-0 before:h-full before:w-full before:content-[''] dark:bg-ink-850 dark:text-ink-400";
+
+    private const string ItemClass = "mx-1 grid cursor-default grid-cols-[1rem_1fr] items-center gap-2 rounded-lg [corner-shape:squircle] py-1.5 pr-4 pl-2 text-sm leading-5 outline-none select-none data-highlighted:bg-iodine-100 data-disabled:text-ink-400 dark:data-highlighted:bg-iodine-500/22 dark:data-disabled:text-ink-500";
+
+    private static readonly LabeledValue<string>[] s_apples =
+    [
+        new("gala", "Gala"),
+        new("fuji", "Fuji"),
+        new("honeycrisp", "Honeycrisp"),
+        new("granny-smith", "Granny Smith"),
+        new("pink-lady", "Pink Lady"),
+    ];
+}

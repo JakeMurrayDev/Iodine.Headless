@@ -1,0 +1,62 @@
+<div class="flex flex-wrap items-center gap-2">
+    <MenuTrigger TPayload="string" class="@ButtonClass" Handle="@demoMenu" id="menu-trigger-1-tw" Payload="@("library")">Library</MenuTrigger>
+    <MenuTrigger TPayload="string" class="@ButtonClass" Handle="@demoMenu" id="menu-trigger-2-tw" Payload="@("playback")">Playback</MenuTrigger>
+    <MenuTrigger TPayload="string" class="@ButtonClass" Handle="@demoMenu" id="menu-trigger-3-tw" Payload="@("share")">Share</MenuTrigger>
+
+    <button type="button" class="@ButtonClass" @onclick="OpenPlayback">Open playback (controlled)</button>
+</div>
+
+<MenuRoot TPayload="string" Handle="@demoMenu" Open="@open" TriggerId="@activeTrigger" OnOpenChange="HandleOpenChange">
+    <PayloadContent Context="payload">
+        <MenuPortal>
+            <MenuPositioner class="outline-none" SideOffset="8" Align="Align.Start">
+                <MenuPopup class="@PopupClass">
+                    @if (payload is not null)
+                    {
+                        @foreach (string item in s_itemGroups[payload])
+                        {
+                            <MenuItem class="@ItemClass">@item</MenuItem>
+                        }
+                    }
+                </MenuPopup>
+            </MenuPositioner>
+        </MenuPortal>
+    </PayloadContent>
+</MenuRoot>
+
+@code {
+    // A gradient edge: a white fill on the padding box over a graphite-to-violet gradient on the border box.
+    private const string ButtonClass = "flex h-9 items-center justify-center gap-1.5 rounded-xl [corner-shape:squircle] border border-transparent px-3.5 text-sm font-medium whitespace-nowrap text-ink-900 select-none cursor-pointer [background:linear-gradient(#fff,#fff)_padding-box,linear-gradient(120deg,var(--color-iodine-900),var(--color-iodine-700)_60%,var(--color-iodine-500))_border-box] shadow-[0_2px_6px_-2px_rgb(24_20_29/0.18)] transition-[scale,box-shadow] duration-150 ease-out hover:shadow-[0_8px_20px_-8px_rgb(24_20_29/0.3)] active:scale-98 data-popup-open:shadow-[0_0_0_4px_rgb(77_67_99/0.14),0_8px_20px_-8px_rgb(24_20_29/0.3)] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-iodine-500 dark:text-ink-100 dark:[background:linear-gradient(#201a29,#201a29)_padding-box,linear-gradient(120deg,var(--color-iodine-700),var(--color-iodine-500)_60%,var(--color-iodine-400))_border-box]";
+
+    // Grows out of the trigger, and leaves faster than it came.
+    private const string PopupClass = "relative origin-(--transform-origin) rounded-[0.8125rem] [corner-shape:squircle] border border-iodine-700/22 bg-white/88 bg-[radial-gradient(120%_80%_at_0%_0%,rgb(125_111_152/0.07),transparent_60%)] p-1 text-ink-900 outline-none backdrop-blur-md backdrop-saturate-150 shadow-[0_16px_36px_-14px_rgb(24_20_29/0.35),inset_0_1px_0_rgb(255_255_255/0.7)] transition-[opacity,scale] duration-200 ease-spring data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-in dark:border-iodine-400/22 dark:bg-ink-850/88 dark:text-ink-100 dark:shadow-[0_16px_40px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.06)]";
+
+    private const string ItemClass = "flex items-center rounded-lg [corner-shape:squircle] py-2 pr-8 pl-3 text-sm leading-4 outline-none select-none cursor-default data-highlighted:bg-iodine-100 data-disabled:text-ink-500 dark:data-highlighted:bg-iodine-400/16 dark:data-disabled:text-ink-400";
+
+    private static readonly Dictionary<string, string[]> s_itemGroups = new()
+    {
+        ["library"] = ["Add to library", "Add to favorites"],
+        ["playback"] = ["Play", "Add to queue"],
+        ["share"] = ["Share", "Copy link"],
+    };
+
+    private readonly MenuHandle<string> demoMenu = new();
+    private bool open;
+    private string? activeTrigger;
+
+    // The details name the trigger that opened the menu, so the active trigger follows the user.
+    private void HandleOpenChange(ValueChangeEventArgs<bool> args)
+    {
+        open = args.Value;
+        if (args.Value)
+        {
+            activeTrigger = args.Details.Trigger?.Id;
+        }
+    }
+
+    private void OpenPlayback()
+    {
+        activeTrigger = "menu-trigger-2-tw";
+        open = true;
+    }
+}

@@ -1,0 +1,97 @@
+<DrawerRoot TPayload="NoPayload">
+    <DrawerTrigger class="Drawer-Button">Open mobile menu</DrawerTrigger>
+    <DrawerPortal>
+        <DrawerBackdrop class="Drawer-NavBackdrop" />
+        <DrawerViewport class="Drawer-NavViewport">
+            @* The sheet scrolls inside a scroll area that fills the screen; a flick down from the top dismisses it. *@
+            <ScrollAreaRoot class="Drawer-NavScrollRoot">
+                <ScrollAreaViewport class="Drawer-NavScrollViewport">
+                    <ScrollAreaContent class="Drawer-NavScrollContent">
+                        <DrawerPopup class="Drawer-NavPopup">
+                            <nav aria-label="Navigation" class="Drawer-NavPanel">
+                                <div class="Drawer-NavHeader">
+                                    <div aria-hidden="true" class="Drawer-NavHeaderSpacer"></div>
+                                    <div class="Drawer-Handle Drawer-NavHandle"></div>
+                                    <DrawerClose aria-label="Close menu" class="Drawer-NavClose">
+                                        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+                                             stroke-linecap="round" stroke-linejoin="round" style="display: block">
+                                            <path d="m3 3 10 10m-10 0 10-10" />
+                                        </svg>
+                                    </DrawerClose>
+                                </div>
+
+                                <DrawerContent class="Drawer-NavContent">
+                                    <DrawerTitle class="Drawer-Title">Menu</DrawerTitle>
+                                    <DrawerDescription class="Drawer-Description Drawer-NavDescription">
+                                        Scroll the long list. Flick down from the top to dismiss.
+                                    </DrawerDescription>
+
+                                    <ul class="Drawer-NavList">
+                                        @foreach (var (href, label) in Items)
+                                        {
+                                            <li class="Drawer-NavItem">
+                                                <a class="Drawer-NavLink" href="@href">@label</a>
+                                            </li>
+                                        }
+                                    </ul>
+
+                                    <ul class="Drawer-NavList Drawer-NavLongList" aria-label="Component links">
+                                        @foreach (var (href, label) in Components)
+                                        {
+                                            <li class="Drawer-NavItem">
+                                                <a class="Drawer-NavLink" href="@href">@label</a>
+                                            </li>
+                                        }
+                                    </ul>
+                                </DrawerContent>
+                            </nav>
+                        </DrawerPopup>
+                    </ScrollAreaContent>
+                </ScrollAreaViewport>
+                <ScrollAreaScrollbar class="Drawer-NavScrollbar">
+                    <ScrollAreaThumb class="Drawer-NavScrollbarThumb" />
+                </ScrollAreaScrollbar>
+            </ScrollAreaRoot>
+        </DrawerViewport>
+    </DrawerPortal>
+</DrawerRoot>
+
+@code {
+    // Links are relative to the site's base address.
+    private static readonly (string Href, string Label)[] Items =
+    [
+        ("overview/quick-start", "Quick start"),
+        ("overview/coming-from-base-ui", "Coming from Base UI"),
+        ("handbook/styling", "Styling"),
+    ];
+
+    private static readonly (string Href, string Label)[] Components =
+    [
+        ("components/alert-dialog", "Alert Dialog"),
+        ("components/autocomplete", "Autocomplete"),
+        ("components/button", "Button"),
+        ("components/checkbox", "Checkbox"),
+        ("components/checkbox-group", "Checkbox Group"),
+        ("components/combobox", "Combobox"),
+        ("components/context-menu", "Context Menu"),
+        ("components/dialog", "Dialog"),
+        ("components/drawer", "Drawer"),
+        ("components/field", "Field"),
+        ("components/fieldset", "Fieldset"),
+        ("components/form", "Form"),
+        ("components/input", "Input"),
+        ("components/menu", "Menu"),
+        ("components/menubar", "Menubar"),
+        ("components/number-field", "Number Field"),
+        ("components/otp-field", "OTP Field"),
+        ("components/popover", "Popover"),
+        ("components/preview-card", "Preview Card"),
+        ("components/radio-group", "Radio Group"),
+        ("components/select", "Select"),
+        ("components/slider", "Slider"),
+        ("components/switch", "Switch"),
+        ("components/toggle", "Toggle"),
+        ("components/toggle-group", "Toggle Group"),
+        ("components/tooltip", "Tooltip"),
+    ];
+}

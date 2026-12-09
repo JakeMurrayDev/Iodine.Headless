@@ -1,0 +1,135 @@
+<MenuFilterProvider>
+    <MenuRoot TPayload="NoPayload">
+        <MenuTrigger class="Menu-Button">
+            Actions
+            <svg class="Menu-Icon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M12 6H4l4 4.5z" /></svg>
+        </MenuTrigger>
+        <MenuPortal>
+            <MenuPositioner class="Menu-Positioner" SideOffset="8" Align="Align.Start">
+                <MenuPopup class="Menu-Popup Menu-FilterPopup">
+                    <div class="Menu-InputContainer">
+                        <MenuInput class="Menu-Input" aria-label="Filter actions" placeholder="e.g. Save" />
+                        <MenuClear class="Menu-Clear" aria-label="Clear filter">@s_clearIcon</MenuClear>
+                    </div>
+                    <MenuEmpty class="Menu-Empty">No actions found.</MenuEmpty>
+                    <MenuList class="Menu-List">
+                        <MenuGroup class="Menu-Section">
+                            <MenuGroupLabel class="Menu-GroupLabel">File</MenuGroupLabel>
+                            <MenuItem class="Menu-Item">New file</MenuItem>
+                            <MenuItem class="Menu-Item">Open file</MenuItem>
+                            <MenuItem class="Menu-Item">Save</MenuItem>
+                            <MenuItem class="Menu-Item">Save as</MenuItem>
+                            <MenuItem class="Menu-Item">Duplicate</MenuItem>
+                            <MenuItem class="Menu-Item">Rename</MenuItem>
+                        </MenuGroup>
+                        <MenuGroup class="Menu-Section">
+                            <MenuSeparator class="Menu-Separator Menu-SectionSeparator" />
+                            <MenuGroupLabel class="Menu-GroupLabel">Organize</MenuGroupLabel>
+                            @(FilterableSubmenu("Move to folder", "Filter folders", "e.g. Projects", "No folders found.", s_folderOptions))
+                            <MenuSubmenuRoot>
+                                <MenuSubmenuTrigger class="Menu-SubmenuTrigger">
+                                    Share
+                                    @s_caretRightIcon
+                                </MenuSubmenuTrigger>
+                                <MenuPortal>
+                                    <MenuPositioner class="Menu-Positioner" SideOffset="@s_submenuOffset" AlignOffset="@s_submenuOffset">
+                                        <MenuPopup class="Menu-Popup Menu-FilterPopup">
+                                            <MenuList class="Menu-List Menu-SubmenuList">
+                                                @foreach (string option in s_sharingOptions)
+                                                {
+                                                    <MenuItem class="Menu-Item">@option</MenuItem>
+                                                }
+                                            </MenuList>
+                                        </MenuPopup>
+                                    </MenuPositioner>
+                                </MenuPortal>
+                            </MenuSubmenuRoot>
+                            @(FilterableSubmenu("Export", "Filter export formats", "e.g. PDF", "No export formats found.", s_exportOptions))
+                            <MenuItem class="Menu-Item">Download a copy</MenuItem>
+                            <MenuItem class="Menu-Item">Delete</MenuItem>
+                        </MenuGroup>
+
+                        <MenuRadioGroup TValue="string" class="Menu-Section" DefaultValue="@("date")">
+                            <MenuSeparator class="Menu-Separator Menu-SectionSeparator" />
+                            <MenuGroupLabel class="Menu-GroupLabel">Sort by</MenuGroupLabel>
+                            @foreach ((string value, string label) in s_sortOptions)
+                            {
+                                <MenuRadioItem TValue="string" class="Menu-ChoiceItem" Value="@value">
+                                    <MenuRadioItemIndicator class="Menu-ItemIndicator">@s_checkIcon</MenuRadioItemIndicator>
+                                    <span class="Menu-ItemText">@label</span>
+                                </MenuRadioItem>
+                            }
+                        </MenuRadioGroup>
+
+                        <MenuGroup class="Menu-Section">
+                            <MenuSeparator class="Menu-Separator Menu-SectionSeparator" />
+                            <MenuGroupLabel class="Menu-GroupLabel">View</MenuGroupLabel>
+                            <MenuCheckboxItem class="Menu-ChoiceItem" DefaultChecked="true">
+                                <MenuCheckboxItemIndicator class="Menu-ItemIndicator">@s_checkIcon</MenuCheckboxItemIndicator>
+                                <span class="Menu-ItemText">Show details</span>
+                            </MenuCheckboxItem>
+                            <MenuCheckboxItem class="Menu-ChoiceItem">
+                                <MenuCheckboxItemIndicator class="Menu-ItemIndicator">@s_checkIcon</MenuCheckboxItemIndicator>
+                                <span class="Menu-ItemText">Show sidebar</span>
+                            </MenuCheckboxItem>
+                            <MenuCheckboxItem class="Menu-ChoiceItem">
+                                <MenuCheckboxItemIndicator class="Menu-ItemIndicator">@s_checkIcon</MenuCheckboxItemIndicator>
+                                <span class="Menu-ItemText">Keep available offline</span>
+                            </MenuCheckboxItem>
+                        </MenuGroup>
+                    </MenuList>
+                </MenuPopup>
+            </MenuPositioner>
+        </MenuPortal>
+    </MenuRoot>
+</MenuFilterProvider>
+
+@code {
+    private static readonly string[] s_sharingOptions = ["Email", "Messages", "AirDrop", "Copy link", "Invite collaborators", "Publish to web", "Send a copy"];
+    private static readonly string[] s_folderOptions = ["Desktop", "Documents", "Downloads", "Projects", "Archive", "Shared", "Trash"];
+    private static readonly string[] s_exportOptions = ["PDF document", "Word document", "Plain text", "Rich text", "Markdown", "HTML page", "Image"];
+    private static readonly (string Value, string Label)[] s_sortOptions = [("date", "Date modified"), ("name", "Name"), ("size", "Size")];
+
+    // Beside the parent, the submenu moves 4px back so its first item lines up with the trigger; flipped above or below, 4px away.
+    private static readonly Offset s_submenuOffset = new(-4)
+    {
+        Overrides = [new OffsetOverride(Side.Top, null, 4), new OffsetOverride(Side.Bottom, null, 4)],
+    };
+
+    private static readonly RenderFragment s_checkIcon =
+        @<svg class="Menu-Icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m2.5 8.5 4 4 7-9" /></svg>;
+
+    private static readonly RenderFragment s_clearIcon =
+        @<svg class="Menu-Icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m3.5 3.5 9 9m0-9-9 9" /></svg>;
+
+    private static readonly RenderFragment s_caretRightIcon =
+        @<svg class="Menu-Icon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M6 12V4l4.5 4z" /></svg>;
+
+    // A searchable submenu has a provider of its own; a submenu without one stays unfiltered.
+    private RenderFragment FilterableSubmenu(string label, string inputLabel, string placeholder, string emptyText, string[] options) =>
+        @<MenuFilterProvider>
+            <MenuSubmenuRoot>
+                <MenuSubmenuTrigger class="Menu-SubmenuTrigger">
+                    @label
+                    @s_caretRightIcon
+                </MenuSubmenuTrigger>
+                <MenuPortal>
+                    <MenuPositioner class="Menu-Positioner" SideOffset="@s_submenuOffset" AlignOffset="@s_submenuOffset">
+                        <MenuPopup class="Menu-Popup Menu-FilterPopup">
+                            <div class="Menu-InputContainer">
+                                <MenuInput class="Menu-Input" aria-label="@inputLabel" placeholder="@placeholder" />
+                                <MenuClear class="Menu-Clear" aria-label="Clear filter">@s_clearIcon</MenuClear>
+                            </div>
+                            <MenuEmpty class="Menu-Empty">@emptyText</MenuEmpty>
+                            <MenuList class="Menu-List Menu-SubmenuList">
+                                @foreach (string option in options)
+                                {
+                                    <MenuItem class="Menu-Item">@option</MenuItem>
+                                }
+                            </MenuList>
+                        </MenuPopup>
+                    </MenuPositioner>
+                </MenuPortal>
+            </MenuSubmenuRoot>
+        </MenuFilterProvider>;
+}

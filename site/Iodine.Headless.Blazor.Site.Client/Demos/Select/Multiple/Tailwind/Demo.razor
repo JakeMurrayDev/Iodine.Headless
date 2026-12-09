@@ -1,0 +1,66 @@
+<div class="flex flex-col items-start gap-1.5">
+    <SelectRoot TValue="string" Multiple="true" DefaultValues="@s_defaultValues">
+        <SelectLabel class="cursor-default text-sm leading-5 font-medium text-ink-900 dark:text-ink-100">Languages</SelectLabel>
+        <SelectTrigger class="@TriggerClass">
+            <SelectValue class="data-placeholder:text-ink-400 dark:data-placeholder:text-ink-500">
+                <ValuesContent Context="values">@RenderValue(values)</ValuesContent>
+            </SelectValue>
+            <SelectIcon class="flex text-ink-500 dark:text-ink-400">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="display: block"><path d="M11 10H5l3 3.5zm0-4H5l3-3.5z" /></svg>
+            </SelectIcon>
+        </SelectTrigger>
+        <SelectPortal>
+            @* The list opens below the trigger, not over it, and stays open while items are toggled. *@
+            <SelectPositioner class="z-10 outline-none select-none" SideOffset="4" AlignItemWithTrigger="false">
+                <SelectPopup class="@PopupClass">
+                    @foreach (LabeledValue<string> language in s_languages)
+                    {
+                        <SelectItem @key="language.Value" Value="@language.Value" class="@ItemClass">
+                            <SelectItemIndicator class="col-start-1 flex text-iodine-600 dark:text-iodine-300">
+                                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" style="display: block"><path d="m2.5 8.5 4 4 7-9" /></svg>
+                            </SelectItemIndicator>
+                            <SelectItemText class="col-start-2">@language.Label</SelectItemText>
+                        </SelectItem>
+                    }
+                </SelectPopup>
+            </SelectPositioner>
+        </SelectPortal>
+    </SelectRoot>
+</div>
+
+@code {
+    private const string TriggerClass = "flex h-9 min-w-56 items-center justify-between gap-3 rounded-lg [corner-shape:squircle] border border-ink-300 bg-white pr-2 pl-3 text-sm leading-none font-normal whitespace-nowrap text-ink-900 shadow-[0_1px_2px_rgb(24_20_29/0.06)] outline-none select-none cursor-default transition-[border-color] duration-150 ease-out hover:not-data-disabled:border-iodine-300 data-popup-open:border-iodine-400 focus-visible:outline-2 focus-visible:-outline-offset-1 focus-visible:outline-iodine-500 data-disabled:opacity-50 dark:border-ink-700 dark:bg-ink-850 dark:text-ink-100 dark:shadow-[0_1px_2px_rgb(0_0_0/0.3)] dark:hover:not-data-disabled:border-iodine-600 dark:data-popup-open:border-iodine-500";
+
+    // Without a list part, the popup itself scrolls.
+    private const string PopupClass = "max-h-(--available-height) min-w-(--anchor-width) origin-(--transform-origin) scroll-py-1 overflow-y-auto rounded-xl [corner-shape:squircle] border border-iodine-700/22 bg-white/92 bg-clip-padding py-1 text-ink-900 outline-none backdrop-blur-md backdrop-saturate-150 shadow-[0_16px_36px_-14px_rgb(24_20_29/0.35),inset_0_1px_0_rgb(255_255_255/0.7)] transition-[opacity,scale] duration-200 ease-spring data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-in dark:border-iodine-400/22 dark:bg-ink-850/92 dark:text-ink-100 dark:shadow-[0_16px_40px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.06)]";
+
+    private const string ItemClass = "mx-1 grid cursor-default grid-cols-[1rem_1fr] items-center gap-2 rounded-lg [corner-shape:squircle] py-1.5 pr-4 pl-2 text-sm leading-5 outline-none select-none data-highlighted:bg-iodine-100 dark:data-highlighted:bg-iodine-500/22";
+
+    private static readonly LabeledValue<string>[] s_languages =
+    [
+        new("javascript", "JavaScript"),
+        new("typescript", "TypeScript"),
+        new("python", "Python"),
+        new("java", "Java"),
+        new("csharp", "C#"),
+        new("php", "PHP"),
+        new("cpp", "C++"),
+        new("rust", "Rust"),
+        new("go", "Go"),
+        new("swift", "Swift"),
+    ];
+
+    private static readonly string[] s_defaultValues = ["javascript", "typescript"];
+
+    // The trigger names the first language and counts the rest.
+    private static string RenderValue(IReadOnlyList<string> values)
+    {
+        if (values.Count == 0)
+        {
+            return "Select languages";
+        }
+
+        string first = s_languages.First(language => language.Value == values[0]).Label ?? values[0];
+        return values.Count > 1 ? $"{first} (+{values.Count - 1} more)" : first;
+    }
+}

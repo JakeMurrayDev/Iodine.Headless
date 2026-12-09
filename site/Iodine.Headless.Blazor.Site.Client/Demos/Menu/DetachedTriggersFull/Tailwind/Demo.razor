@@ -1,0 +1,71 @@
+<div class="flex flex-wrap items-center gap-2">
+    <MenuTrigger TPayload="string" class="@ButtonClass" Handle="@demoMenu" Payload="@("library")">Library</MenuTrigger>
+    <MenuTrigger TPayload="string" class="@ButtonClass" Handle="@demoMenu" Payload="@("playback")">Playback</MenuTrigger>
+    <MenuTrigger TPayload="string" class="@ButtonClass" Handle="@demoMenu" Payload="@("share")">Share</MenuTrigger>
+
+    <MenuRoot TPayload="string" Handle="@demoMenu" Modal="false">
+        <PayloadContent Context="payload">
+            <MenuPortal>
+                <MenuPositioner class="@PositionerClass" SideOffset="8" Align="Align.Start">
+                    <MenuPopup class="@PopupClass">
+                        <MenuViewport class="@ViewportClass">
+                            @if (payload is not null)
+                            {
+                                MenuContent menu = s_menus[payload];
+                                @for (int index = 0; index < menu.Groups.Length; index++)
+                                {
+                                    int groupIndex = index;
+                                    <MenuGroup>
+                                        @if (groupIndex == 0)
+                                        {
+                                            <MenuGroupLabel class="@GroupLabelClass">@menu.Heading</MenuGroupLabel>
+                                        }
+                                        @foreach (string item in menu.Groups[groupIndex])
+                                        {
+                                            <MenuItem class="@ItemClass">@item</MenuItem>
+                                        }
+                                    </MenuGroup>
+                                    @if (groupIndex < menu.Groups.Length - 1)
+                                    {
+                                        <MenuSeparator class="@SeparatorClass" />
+                                    }
+                                }
+                            }
+                        </MenuViewport>
+                    </MenuPopup>
+                </MenuPositioner>
+            </MenuPortal>
+        </PayloadContent>
+    </MenuRoot>
+</div>
+
+@code {
+    // A gradient edge: a white fill on the padding box over a graphite-to-violet gradient on the border box.
+    private const string ButtonClass = "flex h-9 items-center justify-center gap-1.5 rounded-xl [corner-shape:squircle] border border-transparent px-3.5 text-sm font-medium whitespace-nowrap text-ink-900 select-none cursor-pointer [background:linear-gradient(#fff,#fff)_padding-box,linear-gradient(120deg,var(--color-iodine-900),var(--color-iodine-700)_60%,var(--color-iodine-500))_border-box] shadow-[0_2px_6px_-2px_rgb(24_20_29/0.18)] transition-[scale,box-shadow] duration-150 ease-out hover:shadow-[0_8px_20px_-8px_rgb(24_20_29/0.3)] active:scale-98 data-popup-open:shadow-[0_0_0_4px_rgb(77_67_99/0.14),0_8px_20px_-8px_rgb(24_20_29/0.3)] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-iodine-500 dark:text-ink-100 dark:[background:linear-gradient(#201a29,#201a29)_padding-box,linear-gradient(120deg,var(--color-iodine-700),var(--color-iodine-500)_60%,var(--color-iodine-400))_border-box]";
+
+    // The positioner glides between the triggers, at the size the popup was measured at.
+    private const string PositionerClass = "outline-none h-(--positioner-height) w-(--positioner-width) max-w-(--available-width) transition-[top,left,right,bottom,transform] duration-250 ease-out-expo data-instant:transition-none";
+
+    // The popup resizes to the new content as the positioner moves.
+    private const string PopupClass = "relative h-(--popup-height,auto) w-(--popup-width,auto) origin-(--transform-origin) rounded-[0.8125rem] [corner-shape:squircle] border border-iodine-700/22 bg-white/88 bg-[radial-gradient(120%_80%_at_0%_0%,rgb(125_111_152/0.07),transparent_60%)] p-1 text-ink-900 outline-none backdrop-blur-md backdrop-saturate-150 shadow-[0_16px_36px_-14px_rgb(24_20_29/0.35),inset_0_1px_0_rgb(255_255_255/0.7)] transition-[width,height,opacity,scale] duration-250 ease-out-expo data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-98 data-ending-style:opacity-0 dark:border-iodine-400/22 dark:bg-ink-850/88 dark:text-ink-100 dark:shadow-[0_16px_40px_-12px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.06)] data-instant:transition-none";
+
+    // The incoming content slides in from the side of the new trigger, the outgoing content out the other way.
+    private const string ViewportClass = "relative h-full w-full overflow-clip [&_[data-current]]:w-[calc(var(--popup-width)-0.5rem-2px)] [&_[data-current]]:translate-x-0 [&_[data-current]]:opacity-100 [&_[data-current]]:transition-[translate,opacity] [&_[data-current]]:duration-[250ms,125ms] [&_[data-current]]:ease-out-expo data-[activation-direction~='left']:[&_[data-current][data-starting-style]]:-translate-x-[30%] data-[activation-direction~='left']:[&_[data-current][data-starting-style]]:opacity-0 data-[activation-direction~='right']:[&_[data-current][data-starting-style]]:translate-x-[30%] data-[activation-direction~='right']:[&_[data-current][data-starting-style]]:opacity-0 [&_[data-previous]]:w-[calc(var(--popup-width)-0.5rem-2px)] [&_[data-previous]]:translate-x-0 [&_[data-previous]]:opacity-100 [&_[data-previous]]:transition-[translate,opacity] [&_[data-previous]]:duration-[250ms,125ms] [&_[data-previous]]:ease-out-expo data-[activation-direction~='left']:[&_[data-previous][data-ending-style]]:translate-x-[30%] data-[activation-direction~='left']:[&_[data-previous][data-ending-style]]:opacity-0 data-[activation-direction~='right']:[&_[data-previous][data-ending-style]]:-translate-x-[30%] data-[activation-direction~='right']:[&_[data-previous][data-ending-style]]:opacity-0";
+
+    private const string GroupLabelClass = "pt-2 pr-8 pb-1 pl-3 text-xs leading-4 font-medium text-ink-500 select-none cursor-default dark:text-ink-400";
+
+    private const string ItemClass = "flex items-center rounded-lg [corner-shape:squircle] py-2 pr-8 pl-3 text-sm leading-4 outline-none select-none cursor-default data-highlighted:bg-iodine-100 data-disabled:text-ink-500 dark:data-highlighted:bg-iodine-400/16 dark:data-disabled:text-ink-400";
+
+    private const string SeparatorClass = "mx-2 my-1 h-px bg-iodine-700/14 dark:bg-iodine-400/16";
+
+    private static readonly Dictionary<string, MenuContent> s_menus = new()
+    {
+        ["library"] = new("Library", [["Add to library", "Add to favorites"], ["Create playlist", "Create station"]]),
+        ["playback"] = new("Playback", [["Play now", "Add to queue"], ["Play next", "Play last", "Sleep timer"]]),
+        ["share"] = new("Share", [["Copy link", "Copy embed code"], ["Share to contacts", "Share to social"]]),
+    };
+
+    private readonly MenuHandle<string> demoMenu = new();
+
+    private sealed record MenuContent(string Heading, string[][] Groups);
+}

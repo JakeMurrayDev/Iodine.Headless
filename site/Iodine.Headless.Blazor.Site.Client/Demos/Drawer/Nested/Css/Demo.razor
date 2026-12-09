@@ -1,0 +1,83 @@
+<DrawerRoot TPayload="NoPayload">
+    <DrawerTrigger class="Drawer-Button">Open drawer stack</DrawerTrigger>
+    <DrawerPortal>
+        <DrawerBackdrop class="Drawer-Backdrop" />
+        <DrawerViewport class="Drawer-Viewport">
+            <DrawerPopup class="Drawer-StackPopup">
+                <div class="Drawer-Handle Drawer-StackHandle"></div>
+                <DrawerContent class="Drawer-StackContent">
+                    <DrawerTitle class="Drawer-Title">Account</DrawerTitle>
+                    <DrawerDescription class="Drawer-Description">
+                        Nested drawers can be styled to stack, while each drawer remains independently focus managed.
+                    </DrawerDescription>
+
+                    <div class="Drawer-StackActions">
+                        <div class="Drawer-StackActionsStart">
+                            <DrawerRoot TPayload="NoPayload">
+                                <DrawerTrigger class="Drawer-Button">Security settings</DrawerTrigger>
+                                <DrawerPortal>
+                                    <DrawerViewport class="Drawer-Viewport">
+                                        <DrawerPopup class="Drawer-StackPopup">
+                                            <div class="Drawer-Handle Drawer-StackHandle"></div>
+                                            <DrawerContent class="Drawer-StackContent">
+                                                <DrawerTitle class="Drawer-Title">Security</DrawerTitle>
+                                                <DrawerDescription class="Drawer-Description">
+                                                    Review sign-in activity and update your security preferences.
+                                                </DrawerDescription>
+
+                                                <ul class="Drawer-StackList">
+                                                    <li>Passkeys enabled</li>
+                                                    <li>2FA via authenticator app</li>
+                                                    <li>3 signed-in devices</li>
+                                                </ul>
+
+                                                <div class="Drawer-StackActions">
+                                                    <div class="Drawer-StackActionsStart">
+                                                        <DrawerRoot TPayload="NoPayload">
+                                                            <DrawerTrigger class="Drawer-Button">Advanced options</DrawerTrigger>
+                                                            <DrawerPortal>
+                                                                <DrawerViewport class="Drawer-Viewport">
+                                                                    <DrawerPopup class="Drawer-StackPopup">
+                                                                        <div class="Drawer-Handle Drawer-StackHandle"></div>
+                                                                        <DrawerContent class="Drawer-StackContent">
+                                                                            <DrawerTitle class="Drawer-Title">Advanced</DrawerTitle>
+                                                                            <DrawerDescription class="Drawer-Description">
+                                                                                This drawer is taller to demonstrate variable-height stacking.
+                                                                            </DrawerDescription>
+
+                                                                            <div class="Drawer-StackField">
+                                                                                <label class="Drawer-Label" for="drawer-device-name">Device name</label>
+                                                                                <input id="drawer-device-name" class="Drawer-Input" value="Personal laptop" />
+                                                                            </div>
+
+                                                                            <div class="Drawer-StackField">
+                                                                                <label class="Drawer-Label" for="drawer-notes">Notes</label>
+                                                                                <textarea id="drawer-notes" class="Drawer-Textarea" rows="3">Rotate recovery codes and revoke older sessions.</textarea>
+                                                                            </div>
+
+                                                                            <div class="Drawer-StackActions">
+                                                                                <DrawerClose class="Drawer-Button">Done</DrawerClose>
+                                                                            </div>
+                                                                        </DrawerContent>
+                                                                    </DrawerPopup>
+                                                                </DrawerViewport>
+                                                            </DrawerPortal>
+                                                        </DrawerRoot>
+                                                    </div>
+
+                                                    <DrawerClose class="Drawer-Button">Close</DrawerClose>
+                                                </div>
+                                            </DrawerContent>
+                                        </DrawerPopup>
+                                    </DrawerViewport>
+                                </DrawerPortal>
+                            </DrawerRoot>
+                        </div>
+
+                        <DrawerClose class="Drawer-Button">Close</DrawerClose>
+                    </div>
+                </DrawerContent>
+            </DrawerPopup>
+        </DrawerViewport>
+    </DrawerPortal>
+</DrawerRoot>

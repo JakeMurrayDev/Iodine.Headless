@@ -26,6 +26,14 @@
       "title": "Components",
       "items": [
         {
+          "title": "Alert Dialog",
+          "slug": "components/alert-dialog"
+        },
+        {
+          "title": "Autocomplete",
+          "slug": "components/autocomplete"
+        },
+        {
           "title": "Button",
           "slug": "components/button"
         },
@@ -36,6 +44,22 @@
         {
           "title": "Checkbox Group",
           "slug": "components/checkbox-group"
+        },
+        {
+          "title": "Combobox",
+          "slug": "components/combobox"
+        },
+        {
+          "title": "Context Menu",
+          "slug": "components/context-menu"
+        },
+        {
+          "title": "Dialog",
+          "slug": "components/dialog"
+        },
+        {
+          "title": "Drawer",
+          "slug": "components/drawer"
         },
         {
           "title": "Field",
@@ -54,6 +78,14 @@
           "slug": "components/input"
         },
         {
+          "title": "Menu",
+          "slug": "components/menu"
+        },
+        {
+          "title": "Menubar",
+          "slug": "components/menubar"
+        },
+        {
           "title": "Number Field",
           "slug": "components/number-field"
         },
@@ -66,8 +98,16 @@
           "slug": "components/popover"
         },
         {
+          "title": "Preview Card",
+          "slug": "components/preview-card"
+        },
+        {
           "title": "Radio Group",
           "slug": "components/radio-group"
+        },
+        {
+          "title": "Select",
+          "slug": "components/select"
         },
         {
           "title": "Slider",
@@ -84,6 +124,10 @@
         {
           "title": "Toggle Group",
           "slug": "components/toggle-group"
+        },
+        {
+          "title": "Tooltip",
+          "slug": "components/tooltip"
         }
       ]
     }

@@ -1,0 +1,49 @@
+<DrawerRoot TPayload="NoPayload" SnapPoints="@snapPoints">
+    <DrawerTrigger class="@ButtonClass">Open snap drawer</DrawerTrigger>
+    <DrawerPortal>
+        <DrawerBackdrop class="@BackdropClass" />
+        <DrawerViewport class="@ViewportClass">
+            <DrawerPopup class="@PopupClass" style="--top-margin: 1rem">
+                <div class="shrink-0 touch-none border-b border-ink-200 px-6 pt-3 pb-4 select-none dark:border-ink-800">
+                    <div class="mx-auto mb-2.5 h-1 w-10 shrink-0 rounded-full bg-ink-300 dark:bg-ink-700"></div>
+                    <DrawerTitle class="cursor-default text-center text-base leading-6 font-semibold text-ink-900 dark:text-ink-100">Snap points</DrawerTitle>
+                </div>
+                <DrawerContent class="min-h-0 flex-1 touch-auto overflow-y-auto overscroll-contain px-6 pt-4 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))]">
+                    <div class="mx-auto w-full max-w-90">
+                        <DrawerDescription class="mb-4 text-center text-sm leading-5 text-ink-500 dark:text-ink-400">
+                            Drag the sheet to snap between a compact peek and a near full-height view.
+                        </DrawerDescription>
+                        <div class="mb-6 grid gap-3" aria-hidden="true">
+                            @for (var i = 0; i < 20; i++)
+                            {
+                                <div class="h-12 rounded-xl [corner-shape:squircle] bg-ink-100 dark:bg-ink-800"></div>
+                            }
+                        </div>
+                        <div class="flex items-center justify-end gap-3">
+                            <DrawerClose class="@ButtonClass">Close</DrawerClose>
+                        </div>
+                    </div>
+                </DrawerContent>
+            </DrawerPopup>
+        </DrawerViewport>
+    </DrawerPortal>
+</DrawerRoot>
+
+@code {
+    // A peek, then the full height. The peek is 30rem plus the 1rem gap the sheet keeps below the top of the screen
+    // (--top-margin).
+    private static readonly IReadOnlyList<SnapPointValue> snapPoints = [new SnapPointValue("31rem"), new SnapPointValue(1)];
+
+    // A gradient edge: a white fill on the padding box over a graphite-to-violet gradient on the border box.
+    private const string ButtonClass = "flex h-9 items-center justify-center gap-2 rounded-xl [corner-shape:squircle] border border-transparent px-4 text-sm leading-none font-medium whitespace-nowrap text-ink-900 select-none cursor-pointer [background:linear-gradient(#fff,#fff)_padding-box,linear-gradient(120deg,var(--color-iodine-900),var(--color-iodine-700)_60%,var(--color-iodine-500))_border-box] shadow-[0_2px_6px_-2px_rgb(24_20_29/0.18)] transition-[scale,box-shadow] duration-150 ease-out hover:shadow-[0_8px_20px_-8px_rgb(24_20_29/0.3)] active:scale-98 data-popup-open:shadow-[0_0_0_4px_rgb(77_67_99/0.14),0_8px_20px_-8px_rgb(24_20_29/0.3)] focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-iodine-500 dark:text-ink-100 dark:[background:linear-gradient(#201a29,#201a29)_padding-box,linear-gradient(120deg,var(--color-iodine-700),var(--color-iodine-500)_60%,var(--color-iodine-400))_border-box]";
+
+    // Fades with the swipe; a fast flick shortens the exit.
+    private const string BackdropClass = "fixed inset-0 min-h-dvh bg-iodine-950 [--backdrop-opacity:0.24] dark:[--backdrop-opacity:0.6] opacity-[calc(var(--backdrop-opacity)*(1-var(--drawer-swipe-progress)))] transition-opacity duration-250 ease-out-expo data-starting-style:opacity-0 data-ending-style:opacity-0 data-swiping:duration-0 data-ending-style:duration-[calc(var(--drawer-swipe-strength)*250ms)] supports-[-webkit-touch-callout:none]:absolute";
+
+    // Its ::after is a strip of the sheet's colour under the bottom edge, so a spring past the edge shows no gap.
+    private const string ViewportClass = "[--bleed:3rem] fixed inset-0 flex touch-none items-end justify-center after:pointer-events-none after:fixed after:inset-x-0 after:bottom-0 after:h-(--bleed) after:bg-white after:content-[''] data-closed:after:opacity-0 dark:after:bg-ink-850";
+
+    // Moves by --drawer-snap-point-offset plus the drag, and pads its bottom by the same amount, so the end of its
+    // scrolling content stays on screen at every snap point. Its ::after continues the sheet over the hidden strip.
+    private const string PopupClass = "relative z-1 box-border flex w-full max-h-[calc(100dvh-var(--top-margin))] min-h-0 flex-col overflow-visible touch-none rounded-t-[1.25rem] [corner-shape:squircle] border border-b-0 border-iodine-700/22 bg-white text-ink-900 outline-none shadow-[0_-16px_40px_-20px_rgb(24_20_29/0.35)] [padding-bottom:max(0px,calc(var(--drawer-snap-point-offset)+var(--drawer-swipe-movement-y)))] [transform:translateY(calc(var(--drawer-snap-point-offset)+var(--drawer-swipe-movement-y)))] transition-[transform,box-shadow] duration-250 ease-out-expo will-change-transform after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-(--bleed) after:bg-inherit after:content-[''] data-swiping:select-none data-starting-style:[transform:translateY(calc(100%+2px))] data-ending-style:[transform:translateY(calc(100%+2px))] data-starting-style:[padding-bottom:0] data-ending-style:[padding-bottom:0] data-starting-style:shadow-none data-ending-style:shadow-none data-ending-style:duration-[calc(var(--drawer-swipe-strength)*250ms)] dark:border-iodine-400/22 dark:bg-ink-850 dark:text-ink-100 dark:shadow-[0_-16px_40px_-20px_rgb(0_0_0/0.7)]";
+}

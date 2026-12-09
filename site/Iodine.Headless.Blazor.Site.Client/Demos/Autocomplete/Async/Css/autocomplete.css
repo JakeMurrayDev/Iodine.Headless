@@ -1,0 +1,62 @@
+/* One scroller holds the status line and the results, and a small ring turns while the search runs. */
+
+.Autocomplete-AsyncScroller {
+  box-sizing: border-box;
+  max-height: min(var(--available-height), 22.5rem);
+  padding: 0.25rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 0.25rem;
+}
+
+.Autocomplete-AsyncList {
+  outline: 0;
+}
+
+.Autocomplete-Spinner {
+  box-sizing: border-box;
+  display: inline-block;
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 1px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 999px;
+  animation: Autocomplete-spin 800ms linear infinite;
+
+  &:dir(rtl) {
+    border-right-color: currentColor;
+    border-left-color: transparent;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes Autocomplete-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.Autocomplete-Movie {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  width: 100%;
+}
+
+.Autocomplete-MovieTitle {
+  font-weight: 500;
+  line-height: 1.25rem;
+}
+
+.Autocomplete-MovieYear {
+  font-size: 0.8125rem;
+  line-height: 1rem;
+  color: #6b6377;
+
+  [data-theme='dark'] & {
+    color: #a39cae;
+  }
+}

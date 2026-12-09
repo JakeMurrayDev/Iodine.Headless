@@ -1,0 +1,55 @@
+<MenuRoot TPayload="NoPayload">
+    <MenuTrigger class="Menu-Button">
+        View
+        <svg class="Menu-Icon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M12 6H4l4 4.5z" /></svg>
+    </MenuTrigger>
+    <MenuPortal>
+        <MenuPositioner class="Menu-Positioner" SideOffset="8" Align="Align.Start">
+            <MenuPopup class="Menu-Popup">
+                <MenuRadioGroup TValue="string" @bind-Value="sort">
+                    <MenuGroupLabel class="Menu-GroupLabel">Sort</MenuGroupLabel>
+                    <MenuRadioItem TValue="string" class="Menu-ChoiceItem" Value="@("date")">
+                        <MenuRadioItemIndicator class="Menu-ItemIndicator">@s_checkIcon</MenuRadioItemIndicator>
+                        <span class="Menu-ItemText">Date</span>
+                    </MenuRadioItem>
+                    <MenuRadioItem TValue="string" class="Menu-ChoiceItem" Value="@("name")">
+                        <MenuRadioItemIndicator class="Menu-ItemIndicator">@s_checkIcon</MenuRadioItemIndicator>
+                        <span class="Menu-ItemText">Name</span>
+                    </MenuRadioItem>
+                    <MenuRadioItem TValue="string" class="Menu-ChoiceItem" Value="@("type")">
+                        <MenuRadioItemIndicator class="Menu-ItemIndicator">@s_checkIcon</MenuRadioItemIndicator>
+                        <span class="Menu-ItemText">Type</span>
+                    </MenuRadioItem>
+                </MenuRadioGroup>
+
+                <MenuSeparator class="Menu-Separator" />
+
+                <MenuGroup>
+                    <MenuGroupLabel class="Menu-GroupLabel">Workspace</MenuGroupLabel>
+                    <MenuCheckboxItem class="Menu-ChoiceItem" @bind-Checked="showMinimap">
+                        <MenuCheckboxItemIndicator class="Menu-ItemIndicator">@s_checkIcon</MenuCheckboxItemIndicator>
+                        <span class="Menu-ItemText">Minimap</span>
+                    </MenuCheckboxItem>
+                    <MenuCheckboxItem class="Menu-ChoiceItem" @bind-Checked="showSearch">
+                        <MenuCheckboxItemIndicator class="Menu-ItemIndicator">@s_checkIcon</MenuCheckboxItemIndicator>
+                        <span class="Menu-ItemText">Search</span>
+                    </MenuCheckboxItem>
+                    <MenuCheckboxItem class="Menu-ChoiceItem" @bind-Checked="showSidebar">
+                        <MenuCheckboxItemIndicator class="Menu-ItemIndicator">@s_checkIcon</MenuCheckboxItemIndicator>
+                        <span class="Menu-ItemText">Sidebar</span>
+                    </MenuCheckboxItem>
+                </MenuGroup>
+            </MenuPopup>
+        </MenuPositioner>
+    </MenuPortal>
+</MenuRoot>
+
+@code {
+    private static readonly RenderFragment s_checkIcon =
+        @<svg class="Menu-Icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m2.5 8.5 4 4 7-9" /></svg>;
+
+    private string sort = "date";
+    private bool showMinimap = true;
+    private bool showSearch = true;
+    private bool showSidebar;
+}

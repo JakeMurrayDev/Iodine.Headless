@@ -1,0 +1,67 @@
+<TooltipProvider>
+    <div class="flex flex-wrap items-center justify-center gap-3">
+        <div class="@PanelClass">
+            <TooltipTrigger TPayload="NoPayload" Handle="@demoTooltip" id="tooltip-trigger-1-tw" aria-label="Trigger 1" class="@ButtonClass">
+                <svg class="block" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+                    <path stroke-linecap="round" d="M1.5 11V7.5c0-2.5 2.5-6 6.5-6s6.5 3.5 6.5 6V11" />
+                    <path d="M12 7.5c1.3807 0 2.5 1.11929 2.5 2.5v2c0 1.3807-1.1193 2.5-2.5 2.5h-1.5v-7zm-8 0h1.5v7H4c-1.38071 0-2.5-1.1193-2.5-2.5v-2c0-1.38071 1.11929-2.5 2.5-2.5Z" />
+                </svg>
+            </TooltipTrigger>
+            <TooltipTrigger TPayload="NoPayload" Handle="@demoTooltip" id="tooltip-trigger-2-tw" aria-label="Trigger 2" class="@ButtonClass">
+                <svg class="block" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+                    <circle cx="8" cy="8.5" r="6" />
+                    <path stroke-linecap="square" stroke-linejoin="round" d="M8 9.5v-5m0-2v-2m-2 0h4M12 4l1.5-1.5" />
+                </svg>
+            </TooltipTrigger>
+            <TooltipTrigger TPayload="NoPayload" Handle="@demoTooltip" id="tooltip-trigger-3-tw" aria-label="Trigger 3" class="@ButtonClass">
+                <svg class="block" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linejoin="round" aria-hidden="true">
+                    <path stroke-linecap="square" d="M2.5 4h11" />
+                    <path stroke-linecap="round" d="M6.5 4V3c0-.82843.67157-1.5 1.5-1.5s1.5.67157 1.5 1.5v1" />
+                    <path stroke-linecap="square" d="m3.5 4 .87069 9.1422c.07332.7699.7199 1.3578 1.49324 1.3578h4.27217c.7733 0 1.4199-.5879 1.4932-1.3578L12.5 4" />
+                </svg>
+            </TooltipTrigger>
+        </div>
+
+        <button type="button" class="@ActionButtonClass" @onclick="OpenProgrammatically">Open programmatically</button>
+    </div>
+
+    <TooltipRoot TPayload="NoPayload" Handle="@demoTooltip" Open="@open" TriggerId="@triggerId" OnOpenChange="HandleOpenChange">
+        <TooltipPortal>
+            <TooltipPositioner SideOffset="10" class="h-(--positioner-height) w-(--positioner-width) max-w-(--available-width)">
+                <TooltipPopup class="@PopupClass">
+                    <TooltipArrow class="@ArrowClass" />
+                    Controlled tooltip
+                </TooltipPopup>
+            </TooltipPositioner>
+        </TooltipPortal>
+    </TooltipRoot>
+</TooltipProvider>
+
+@code {
+    private readonly TooltipHandle<NoPayload> demoTooltip = new();
+    private bool open;
+    private string? triggerId;
+
+    // There is no separate trigger callback: the details of each change name the trigger that started it.
+    private void HandleOpenChange(ValueChangeEventArgs<bool> args)
+    {
+        open = args.Value;
+        triggerId = args.Details.Trigger?.Id;
+    }
+
+    private void OpenProgrammatically()
+    {
+        triggerId = "tooltip-trigger-2-tw";
+        open = true;
+    }
+
+    private const string PanelClass = "flex items-center gap-0.5 rounded-xl [corner-shape:squircle] border border-ink-300 bg-white p-0.75 shadow-[0_1px_2px_rgb(24_20_29/0.08)] dark:border-ink-700 dark:bg-ink-850 dark:shadow-[0_1px_2px_rgb(0_0_0/0.35)]";
+
+    private const string ButtonClass = "flex size-8 items-center justify-center rounded-lg [corner-shape:squircle] border-none bg-transparent p-0 text-ink-500 select-none cursor-pointer transition-[color,background-color,scale] duration-200 ease-out hover:bg-ink-100 hover:text-ink-900 active:scale-96 data-popup-open:bg-ink-200 data-popup-open:text-ink-900 focus-visible:relative focus-visible:z-1 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-iodine-500 dark:text-ink-400 dark:hover:bg-ink-800 dark:hover:text-ink-100 dark:data-popup-open:bg-ink-700 dark:data-popup-open:text-ink-100";
+
+    private const string ActionButtonClass = "flex h-9 items-center justify-center rounded-xl [corner-shape:squircle] border border-ink-300 bg-white px-3.5 text-sm leading-none font-medium whitespace-nowrap text-ink-900 shadow-[0_1px_2px_rgb(24_20_29/0.08)] select-none cursor-pointer transition-[background-color,scale] duration-200 ease-out hover:bg-ink-50 active:scale-98 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-iodine-500 dark:border-ink-700 dark:bg-ink-850 dark:text-ink-100 dark:shadow-[0_1px_2px_rgb(0_0_0/0.35)] dark:hover:bg-ink-800";
+
+    private const string PopupClass = "relative flex flex-col origin-(--transform-origin) rounded-[0.625rem] [corner-shape:squircle] border border-iodine-700/22 bg-white/88 px-2.5 py-1.5 text-[0.8125rem] leading-[1.125rem] font-medium whitespace-nowrap text-ink-900 backdrop-blur-md backdrop-saturate-150 shadow-[0_8px_24px_-10px_rgb(24_20_29/0.35),inset_0_1px_0_rgb(255_255_255/0.7)] transition-[opacity,scale] duration-200 ease-spring data-starting-style:scale-96 data-starting-style:opacity-0 data-ending-style:scale-98 data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-in data-instant:transition-none dark:border-iodine-400/22 dark:bg-ink-850/88 dark:text-ink-100 dark:shadow-[0_8px_28px_-10px_rgb(0_0_0/0.7),inset_0_1px_0_rgb(255_255_255/0.06)]";
+
+    private const string ArrowClass = "relative block h-1.5 w-3 overflow-clip data-[side=bottom]:top-[-6px] data-[side=left]:right-[-9px] data-[side=left]:rotate-90 data-[side=right]:left-[-9px] data-[side=right]:-rotate-90 data-[side=top]:bottom-[-6px] data-[side=top]:rotate-180 before:absolute before:bottom-0 before:left-1/2 before:size-[calc(6px*sqrt(2))] before:rounded-[1.5px] before:border before:border-iodine-700/22 before:bg-[#f9f8fb] before:[transform:translate(-50%,50%)_rotate(45deg)] dark:before:border-iodine-400/22 dark:before:bg-[#241e2c]";
+}

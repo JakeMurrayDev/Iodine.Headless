@@ -1,36 +1,107 @@
 # Iodine.Headless.Blazor
 
-An unofficial Blazor (C#) port of [MUI Base UI](https://base-ui.com/), the headless, accessible component library. Both interactive render modes (Server and WebAssembly) are first-class targets.
+An unofficial Blazor (C#) port of [MUI Base UI](https://base-ui.com/) v1.9.0: headless, accessible UI primitives for Blazor Server and Blazor WebAssembly. Both interactive render modes are first-class targets.
 
-**Status:** specification complete; implementation not started. The port is built documentation-first: `docs/` holds 47 requirement documents (about 6,040 traceable requirements reverse-engineered from Base UI v1.9.0) and the decision records that fix how they map onto Blazor. Start at [docs/README.md](docs/README.md).
+All 38 component families of Base UI v1.9.0 are implemented and verified across four test layers (xUnit, bUnit, vitest, and Playwright on both Server and WebAssembly). The port is built documentation-first against 47 requirement documents (6,040 traceable requirements) and 19 accepted decision records; start at [docs/README.md](docs/README.md).
 
 | | |
 |---|---|
-| Base UI pin | v1.9.0 (`ad7ecda`), see `docs/conventions.md` §1 |
-| Target | .NET 11 / C# 15 (`net11.0`) |
-| Package | `Iodine.Headless.Blazor` on NuGet after .NET 11 GA (decision record 10) |
-| Decisions | [docs/decisions/](docs/decisions/) — 16 accepted records |
+| Base UI pin | v1.9.0 (`ad7ecda`), see [docs/conventions.md](docs/conventions.md) §1 |
+| Target | .NET 11 / C# 15 (`net11.0`), trimmable and AOT-compatible |
+| Render modes | Blazor Server and Blazor WebAssembly |
+| Package | `Iodine.Headless.Blazor` (library, source generator, and bundled JS static web assets) |
+| Specification | [docs/README.md](docs/README.md) — 9 architecture docs, 38 implemented component docs |
+| Decisions | [docs/decisions/](docs/decisions/) — 19 accepted records |
 | Glossary | [CONTEXT.md](CONTEXT.md) |
-| Plan | [docs/decisions/12-implementation-order-and-milestones.md](docs/decisions/12-implementation-order-and-milestones.md) |
 
-## Building
+## Getting started
 
-You need the .NET 11 SDK (`11.0.100`, the GA release, pinned in [global.json](global.json) with `rollForward: latestFeature`, so later feature bands flow in without an edit) and the active **Node LTS** line ([.node-version](.node-version), currently 24). Consumers of a preview package need the same SDK.
+Consumers need the .NET 11 SDK (`11.0.100` or later).
+
+1. Install the package:
+
+   ```bash
+   dotnet add package Iodine.Headless.Blazor
+   ```
+
+2. Register the services in `Program.cs` (in the host for Blazor Server, and in the client project for Blazor WebAssembly):
+
+   ```csharp
+   builder.Services.AddIodineHeadlessBlazor();
+   ```
+
+   No manual `<script>` tags are needed: the bundled ES modules ship as static web assets under `_content/Iodine.Headless.Blazor/` and load on demand through Blazor's JavaScript initializer.
+
+3. Import the namespace in `_Imports.razor`:
+
+   ```razor
+   @using Iodine.Headless.Blazor
+   ```
+
+4. Compose parts using flat `FamilyPart` names. Parts are unstyled by default, expose `data-*` state attributes and CSS custom properties, support `@bind-*` two-way binding and `Render` / `RenderFunction` element substitution, and participate in Blazor's cascaded `EditContext` for form controls:
+
+   ```razor
+   <CollapsibleRoot @bind-Open="open">
+       <CollapsibleTrigger class="trigger">Recovery keys</CollapsibleTrigger>
+       <CollapsiblePanel class="panel">
+           <p>alien-bean-pasta</p>
+       </CollapsiblePanel>
+   </CollapsibleRoot>
+
+   @code {
+       private bool open;
+   }
+   ```
+
+For Blazor Server timing behaviour under circuit latency, see the relaxation table in [ADR 01](docs/decisions/01-hosting-model-and-timing.md).
+
+## Components
+
+All 38 component families from Base UI v1.9.0 are implemented:
+
+- **Inputs and forms:** Button, Checkbox, Checkbox Group, Field, Fieldset, Form, Input, Number Field, OTP Field, Radio, Radio Group, Slider, Switch, Toggle, Toggle Group
+- **Selection and comboboxes:** Autocomplete, Combobox, Select
+- **Menus and navigation:** Context Menu, Menu, Menubar, Navigation Menu, Tabs, Toolbar
+- **Overlays and popups:** Alert Dialog, Dialog, Drawer, Popover, Preview Card, Toast, Tooltip
+- **Disclosure, layout, and feedback:** Accordion, Avatar, Collapsible, Meter, Progress, Scroll Area, Separator
+- **Providers and primitives:** `DirectionProvider`, `CspProvider`, `RenderElement<TState>` (`Iodine.Headless.Blazor.Rendering`, Base UI's `useRender`), and `ToastManager`
+
+Each family's contract lives in `docs/components/<family>.md`. `useMediaQuery` is deferred from v1; `filter-dropdown` and `internals/temporal*` are not exported by Base UI v1.9.0.
+
+## Sample application
+
+The repository includes a sample Blazor Web App with an interactive page for every family in both render modes (`/server/<family>` and `/wasm/<family>`). See [samples/README.md](samples/README.md).
 
 ```bash
-dotnet build -c Release                                  # whole solution; warnings are errors
-dotnet test --solution Iodine.Headless.Blazor.slnx -c Release # L1, L2 and the generator tests (Microsoft.Testing.Platform, see global.json)
-npm ci && npm run test:js                                # the Node toolchain, L3 and the scripts' unit tests
+npm ci
+dotnet run --project samples/Iodine.Headless.Blazor.Demo
 ```
 
-L4 (`npm run test:browser`) has no specs until M0 track 3. `dotnet test` runs on Microsoft.Testing.Platform (`test.runner` in `global.json`), so a single project is selected with `dotnet test --project tests/Iodine.Headless.Blazor.Tests`, not as a positional argument. CI builds and tests the three test projects without the fixture host (see [.github/workflows/ci.yml](.github/workflows/ci.yml)).
+Open <http://localhost:5290> to browse every family on Server and WebAssembly.
+
+## Building and testing
+
+You need the .NET 11 SDK (`11.0.100`, pinned in [global.json](global.json) with `rollForward: latestFeature`, so later feature bands flow in without an edit) and Node 24 ([.node-version](.node-version)).
+
+```bash
+npm ci                                                        # install the Node toolchain (esbuild, vitest, Playwright, Tailwind)
+dotnet build -c Release                                       # whole solution; warnings are errors
+dotnet test --solution Iodine.Headless.Blazor.slnx -c Release # L1 (xUnit), L2 (bUnit), and generator tests (Microsoft.Testing.Platform)
+npm run typecheck                                             # TypeScript check across JS modules, L3, and L4 specs
+npm run test:js                                               # L3 (vitest) and CI/docs script unit tests
+npx playwright install chromium                               # once per machine, before the first L4 run
+npm run test:browser                                          # L4 (Playwright) on both Blazor Server and WebAssembly
+```
+
+`dotnet test` runs on Microsoft.Testing.Platform (`test.runner` in [global.json](global.json)), so a single project is selected with `dotnet test --project tests/Iodine.Headless.Blazor.Tests`, not as a positional argument. Playwright's `webServer` starts the fixture host (`tests/Iodine.Headless.Blazor.Fixtures`) automatically for L4. See [.github/workflows/ci.yml](.github/workflows/ci.yml) for the full CI pipeline (including invariant globalization, allocation budgets, ownership lint, and red-check).
 
 ## Working in this repository
 
-Read [AGENTS.md](AGENTS.md) first: it says where everything lives and how documents are amended. After any edit under `docs/`, run the lint from the repository root:
+Read [AGENTS.md](AGENTS.md) first: it says where everything lives and how documents are amended. After any edit under `docs/`, run the document checks from the repository root:
 
 ```bash
 python3 docs/_tools/check_docs.py
+python3 docs/_tools/test_rows.py
 ```
 
 ## Licence and acknowledgements

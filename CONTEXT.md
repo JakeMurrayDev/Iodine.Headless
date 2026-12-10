@@ -144,3 +144,19 @@ _Avoid_: showcase, demo app, fixture host
 The document status set when its component meets the done definition: every §13 row green at its layer, L4 on both render modes.
 _Avoid_: done, complete, shipped
 
+
+**External form validator**:
+A component, from any assembly, that registers an `IFormValidator` with the `IFormValidationHost` a `Form` cascades; the form calls it and shows its verdicts through the field's external-error slot and `FormErrorSummary` (ADR 19). Not a field's own validator (`FieldRoot.Validate`), whose asynchronous work a submission never awaits.
+_Avoid_: form-level validator, validation provider, model validator
+
+**Validator pass**:
+One call of an external form validator, for one trigger (`Submit`, `Validate`, `Change`, `Blur`) and one scope; a newer pass for the same scope cancels it.
+_Avoid_: validation run, round
+
+**Pass scope**:
+What a validator pass may raise messages on: the one field that changed, blurred or was validated, or the whole form. A complete result may retire messages outside it; it never raises them there.
+_Avoid_: validation target
+
+**Form-level message**:
+A validator's message that no field shows: one reported for the form itself, or one whose key matches no registered field. `FormErrorSummary` renders the error-severity ones, and they block submission whether it is rendered or not.
+_Avoid_: global error, summary error, orphan message

@@ -100,7 +100,7 @@ internal sealed class FormValidators
     /// <summary>Runs a pass scoped to one field.</summary>
     /// <param name="field">The field.</param>
     /// <param name="trigger">Why the pass runs.</param>
-    /// <returns>A task that completes when the results were applied, or the pass was cancelled; it never faults.</returns>
+    /// <returns>A task that completes when the results were applied, or the pass was canceled; it never faults.</returns>
     public Task RunFieldPass(FieldRootContext field, FormValidationTrigger trigger)
     {
         if (fieldPasses.TryGetValue(field, out Pass? older))
@@ -124,9 +124,9 @@ internal sealed class FormValidators
         return pass.Completion;
     }
 
-    /// <summary>Runs a pass over the whole form, after cancelling every pending pass.</summary>
+    /// <summary>Runs a pass over the whole form, after canceling every pending pass.</summary>
     /// <param name="trigger">Why the pass runs: <see cref="FormValidationTrigger.Submit"/> or <see cref="FormValidationTrigger.Validate"/>.</param>
-    /// <returns>A task that completes with the pass's outcome when every validator answered, or the pass was cancelled; it never faults.</returns>
+    /// <returns>A task that completes with the pass's outcome when every validator answered, or the pass was canceled; it never faults.</returns>
     public Task<FormPassOutcome> RunFormPassAsync(FormValidationTrigger trigger)
     {
         CancelAll();
@@ -696,7 +696,7 @@ internal enum FormPassOutcome
     /// <summary>Every validator answered and its result was applied.</summary>
     Applied,
 
-    /// <summary>The pass was cancelled before every validator answered; nothing more is applied.</summary>
+    /// <summary>The pass was canceled before every validator answered; nothing more is applied.</summary>
     Cancelled,
 
     /// <summary>A validator threw; its exception went to the form's error boundary.</summary>

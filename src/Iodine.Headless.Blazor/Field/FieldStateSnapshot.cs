@@ -11,7 +11,7 @@ namespace Iodine.Headless.Blazor;
 /// <param name="Focused">Whether the control owns focus.</param>
 /// <param name="Validating">
 /// Whether a validation of the field is pending: its own asynchronous validator, or a form validator's pass scoped to it
-/// (ADR 19 decision 8, rendered as <c>data-validating</c>).
+/// (rendered as <c>data-validating</c>).
 /// </param>
 internal readonly record struct FieldStateSnapshot(bool Disabled, bool Touched, bool Dirty, bool? Valid, bool Filled, bool Focused, bool Validating = false)
 {

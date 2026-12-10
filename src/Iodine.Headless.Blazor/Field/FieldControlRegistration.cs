@@ -9,6 +9,7 @@ namespace Iodine.Headless.Blazor;
 // before an imperative validation (a commit no event started). ApplyState (FFI-FRM-04, FFI-EDGE-07; design point F2 of M2
 // track 2, settled by the orchestrator 2026-10-23): a form validates from the state read in the submit task, as Base UI's submit handler
 // reads the DOM. ResolveControlId (FFI-FOC-02/FOC-04; M2 track 6, settled by the orchestrator 2026-10-23): Base UI's controlRef getter.
+// Identifier: ADR 19 decision 2.
 /// <summary>The registration of a field's active control.</summary>
 /// <param name="Id">The control id, which keys the field's entry in the form's registry, or <see langword="null"/>.</param>
 /// <param name="Name">The control's own name, which the field uses when it has none, or <see langword="null"/>.</param>
@@ -26,7 +27,7 @@ namespace Iodine.Headless.Blazor;
 /// </param>
 /// <param name="Identifier">
 /// The identifier of the member the control is bound to, built from its expression parameter, by which an external
-/// validator's messages find the field (ADR 19 decision 2); or <see langword="null"/> for a control without one.
+/// validator's messages find the field; or <see langword="null"/> for a control without one.
 /// </param>
 internal sealed record FieldControlRegistration(
     string? Id,

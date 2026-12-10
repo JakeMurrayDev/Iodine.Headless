@@ -25,7 +25,7 @@ public interface IFormValidationHost
     /// <summary>Registers a validator with the form.</summary>
     /// <param name="validator">The validator.</param>
     /// <returns>
-    /// The registration. Disposing it removes the validator: its pending validations are cancelled and the messages it
+    /// The registration. Disposing it removes the validator: its pending validations are canceled and the messages it
     /// reported are removed.
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="validator"/> is <see langword="null"/>.</exception>

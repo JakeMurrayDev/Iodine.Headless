@@ -26,9 +26,9 @@ internal interface IFormScope : IFormValidationHost
     /// <value>The token, or <see langword="null"/> outside a form.</value>
     string? FormToken { get; }
 
-    // ADR 19.
+    // ADR 19 decision 9.
     /// <summary>Gets the form's external validators.</summary>
-    /// <value>The validators, or <see langword="null"/> outside a form, where no validator runs (ADR 19 decision 9).</value>
+    /// <value>The validators, or <see langword="null"/> outside a form, where no validator runs.</value>
     FormValidators? Validators { get; }
 
     /// <summary>Gets the form's error for a field name.</summary>
@@ -55,12 +55,13 @@ internal interface IFormScope : IFormValidationHost
 // UI's default form context holds one `fields` map that every field outside a Form registers in, so a validator's form
 // values name every such field. The port keeps one per runtime: a scoped service (per circuit on Server, per application
 // on WebAssembly), never static, which would share values across users. Registered by AddIodineHeadlessBlazor.
+// ADR 19 decision 9 (the remarks).
 /// <summary>
 /// The form scope outside a form: the registry of the runtime's fields outside a form, no error,
 /// <see cref="ValidationMode.OnSubmit"/>, no submission, no external validator.
 /// </summary>
 /// <remarks>
-/// ADR 19 decision 9: the scope is never cascaded, so no validator component receives it as its host; it implements
+/// The scope is never cascaded, so no validator component receives it as its host; it implements
 /// <see cref="IFormValidationHost"/> only because <see cref="IFormScope"/> extends it, and refuses a validator.
 /// </remarks>
 internal sealed class DefaultFormScope : IFormScope

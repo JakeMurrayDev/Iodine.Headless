@@ -461,7 +461,7 @@ internal sealed class FieldRootContext : IDisposable, IFieldEntryControl
     // ADR 19 decision 3: the form's external validators run where the field's own validator runs.
     /// <summary>Starts a pass of the form's external validators scoped to the field.</summary>
     /// <param name="trigger">Why the pass runs.</param>
-    /// <returns>A task that completes when the pass's results were applied, or it was cancelled; it never faults.</returns>
+    /// <returns>A task that completes when the pass's results were applied, or it was canceled; it never faults.</returns>
     public Task StartValidatorPass(FormValidationTrigger trigger) => form.Validators is { } validators ? validators.RunFieldPass(this, trigger) : Task.CompletedTask;
 
     // FFI-ALG-12, field side; useFieldControlRegistration.ts:133-169.

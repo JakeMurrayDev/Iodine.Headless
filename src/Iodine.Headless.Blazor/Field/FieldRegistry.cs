@@ -167,5 +167,5 @@ internal sealed class FieldRegistry
 /// <param name="Validate">Runs the field's imperative validation; its synchronous part has updated this entry when it returns.</param>
 /// <param name="ControlId">The id of the element focused when the form blocks a submission, or <see langword="null"/>.</param>
 /// <param name="Control">The field's active control as the form reads, focuses and refreshes it, or <see langword="null"/>.</param>
-/// <param name="Identifier">The identifier of the member the active control is bound to, or <see langword="null"/> (ADR 19 decision 2).</param>
+/// <param name="Identifier">The identifier of the member the active control is bound to, or <see langword="null"/>; an external validator's messages find the field by it.</param>
 internal sealed record FieldRegistryEntry(string? Name, Func<object?> GetValue, FieldValidityData ValidityData, Func<Task> Validate, string? ControlId, IFieldEntryControl? Control = null, FieldIdentifier? Identifier = null);

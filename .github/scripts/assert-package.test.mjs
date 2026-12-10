@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { checkEngineBanner, checkPackageEntries, engineOutput, engineVersions } from './assert-package.mjs';
+import { checkEngineBanner, checkPackageEntries, engineOutput, engineOutputByBanner, engineVersions } from './assert-package.mjs';
 
 // ADR 10 decision 1 and ADR 07 decision 4: what the one NuGet package contains. The entry names are those of the
 // package `dotnet pack` produces (listed with `unzip -Z1`).
@@ -116,5 +116,32 @@ describe('the packed output that bundles the engine', () => {
     const problems = checkEngineBanner(minifiedEngine, versions, 'staticwebassets/js/chunks/chunk-MRCTZCWJ.js');
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain('staticwebassets/js/chunks/chunk-MRCTZCWJ.js');
+  });
+});
+
+// skip-js-build.yml packs prebuilt outputs, so no build writes the inputs manifest: without `--inputs` the check finds the
+// output by the legal comment esbuild keeps in the output that bundles js/floating-ui.ts (it had assumed js/positioning.js,
+// which since the shared chunk only re-exports the engine, so the release check of v1.0.0-rc.1 failed on a correct package).
+describe('the packed output that bundles the engine, without an inputs manifest', () => {
+  const chunk = 'staticwebassets/js/chunks/chunk-W52VLABL.js';
+  const sources = {
+    'staticwebassets/Iodine.Headless.Blazor.5055uwdyua.lib.module.js': 'export function afterStarted(){}',
+    'staticwebassets/js/positioning.js': 'import{a as e}from"./chunks/chunk-W52VLABL.js";export{e as computePosition};',
+    [chunk]: `${banner}\n${minifiedEngine}`,
+    'staticwebassets/js/dom.js': '/*! not the engine, MIT */export const x=1;',
+  };
+
+  it('is the packed JavaScript file that carries the Floating UI legal comment, here the shared chunk', () => {
+    expect(engineOutputByBanner(sources)).toBe(chunk);
+    expect(checkEngineBanner(sources[chunk], versions, chunk)).toEqual([]);
+  });
+
+  it('is js/positioning.js when the engine is inline there', () => {
+    expect(engineOutputByBanner({ 'staticwebassets/js/positioning.js': `${banner}${minifiedEngine}` })).toBe('staticwebassets/js/positioning.js');
+  });
+
+  it('is nothing when no packed JavaScript carries the comment, or the comment is outside staticwebassets', () => {
+    expect(engineOutputByBanner({ ...sources, [chunk]: minifiedEngine })).toBe(null);
+    expect(engineOutputByBanner({ 'docs/notes.js': banner })).toBe(null);
   });
 });

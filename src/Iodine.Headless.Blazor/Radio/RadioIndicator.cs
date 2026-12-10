@@ -103,7 +103,6 @@ public sealed class RadioIndicator : PartBase<RadioIndicatorState>
 {
     private const string DefaultTag = "span";
 
-
     private static readonly StateAttributesMapping<RadioIndicatorState> s_mapping = RadioStateMapping.Create<RadioIndicatorState>();
 
     private readonly Action rootChanged;
@@ -159,6 +158,10 @@ public sealed class RadioIndicator : PartBase<RadioIndicatorState>
 
     /// <inheritdoc />
     protected override StateAttributesMapping<RadioIndicatorState>? StateAttributesMapping => s_mapping;
+
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => context!.Validating;
 
     // For the fixtures (tests/Iodine.Headless.Blazor.Fixtures.Client): a browser test waits for the module before it selects.
     /// <summary>Gets a task that completes when the indicator's transitions behavior is first attached to its element.</summary>

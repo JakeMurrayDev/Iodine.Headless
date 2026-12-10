@@ -92,6 +92,10 @@ public sealed class SwitchThumb : PartBase<SwitchThumbState>
     /// <inheritdoc />
     protected override StateAttributesMapping<SwitchThumbState>? StateAttributesMapping => s_mapping;
 
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => context!.Validating;
+
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The thumb is not placed within a <see cref="SwitchRoot"/>.</exception>
     protected override void OnInitialized()

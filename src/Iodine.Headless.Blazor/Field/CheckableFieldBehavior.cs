@@ -431,7 +431,7 @@ internal sealed class CheckableFieldBehavior : IDisposable, IFieldControlSource,
             return;
         }
 
-        FieldControlRegistration next = new(registrationId, OwnName, Box(parameters.Checked), getValue, rootId, refresh);
+        FieldControlRegistration next = new(registrationId, OwnName, Box(parameters.Checked), getValue, rootId, refresh, Identifier: participation.Identifier);
         if (registered && next == sentRegistration)
         {
             return;

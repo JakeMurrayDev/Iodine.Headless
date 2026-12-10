@@ -39,6 +39,12 @@ internal sealed class EditContextParticipation : IDisposable
     /// <value>The identifier's field name while the control participates; otherwise, <see langword="null"/>.</value>
     public string? FieldName => IsActive ? identifier.FieldName : null;
 
+    // ADR 19 decision 2: built from the expression whether or not a context is cascaded, so a Form's external validators
+    // find the control by it; the name default and NotifyFieldChanged still need a context.
+    /// <summary>Gets the identifier of the member the control is bound to.</summary>
+    /// <value>The identifier while the control has an expression; otherwise, <see langword="null"/>.</value>
+    public FieldIdentifier? Identifier => expression is null ? null : identifier;
+
     /// <inheritdoc />
     /// <remarks>Stops listening to the context.</remarks>
     public void Dispose()

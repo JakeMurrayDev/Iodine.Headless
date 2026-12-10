@@ -238,6 +238,7 @@ The Roots are generic over the item type: `SelectRoot<TValue>`, `ComboboxRoot<TV
 - `Field`, `Fieldset` and `Form` work as in Base UI (validation, `data-invalid`, `data-dirty`, `data-touched`, error messages).
 - Inside an `EditForm`, form controls also join Blazor's cascaded `EditContext`: `@bind-Checked` / `@bind-Value` supply the `…Expression` parameter, so `DataAnnotationsValidator` and `ValidationMessage` work.
 - `Name`, `Form`, `Required`, `Disabled` and `ReadOnly` are parameters, as in Base UI; native form submission sends the same values.
+- A validator component inside `Form` can register an `IFormValidator` through the cascaded `IFormValidationHost`; the form awaits it on submission and `FormErrorSummary` shows the messages no field shows. Base UI has no counterpart: there, validation is each field's `validate` prop and the form's `errors`.
 
 ## Blazor Server
 

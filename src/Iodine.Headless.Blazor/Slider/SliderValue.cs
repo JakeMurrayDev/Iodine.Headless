@@ -130,6 +130,10 @@ public sealed class SliderValue : PartBase<SliderValueState>
     /// <inheritdoc />
     protected override StateAttributesMapping<SliderValueState>? StateAttributesMapping => s_mapping;
 
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => context!.State.Field.Validating;
+
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The value is not placed within a <see cref="SliderRoot"/>.</exception>
     protected override void OnInitialized()

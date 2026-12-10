@@ -118,6 +118,10 @@ public sealed class OtpFieldInput : PartBase<OtpFieldInputState>
     /// <inheritdoc />
     protected override StateAttributesMapping<OtpFieldInputState>? StateAttributesMapping => s_mapping;
 
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => context!.Validating;
+
     /// <summary>Gets the slot's index among the root's slots.</summary>
     internal int Index => listItem?.Index ?? -1;
 

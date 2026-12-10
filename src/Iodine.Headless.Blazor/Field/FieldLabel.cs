@@ -160,6 +160,10 @@ public sealed class FieldLabel : PartBase<FieldLabelState>
     /// <inheritdoc />
     protected override bool UsesGeneratedId => true;
 
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => renderedSnapshot.Validating;
+
     // For the fixtures: completes once the form module is attached, so a browser test can wait for its listeners.
     /// <summary>Gets a task that completes when the label's browser-side behavior is attached to its element.</summary>
     /// <value>A task that completes after the first interactive render attached the behavior.</value>

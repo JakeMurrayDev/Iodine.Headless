@@ -317,6 +317,10 @@ public sealed class OtpFieldRoot : PartBase<OtpFieldRootState>
     /// <inheritdoc />
     protected override bool UsesGeneratedId => RenderFunction is not null;
 
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => context.Validating;
+
     // OTP-API-18: the labelable control id, the consumer's or the one drawn at first render (ADR 02 decision 5).
     /// <summary>Gets slot 0's id.</summary>
     internal string ControlId => Id ?? controlId!;
@@ -1193,6 +1197,9 @@ public sealed class OtpFieldRoot : PartBase<OtpFieldRootState>
         Normalize();
         FieldStateSnapshot snapshot = fieldHalf!.Snapshot;
         bool disabled = snapshot.Disabled;
+
+        // ADR 19 decision 8: the slots render from the notification either way (Refresh).
+        context.Validating = snapshot.Validating;
         bool filled = normalized.Length > 0;
         bool complete = normalized.Length == Length;
         if (state is { } previous

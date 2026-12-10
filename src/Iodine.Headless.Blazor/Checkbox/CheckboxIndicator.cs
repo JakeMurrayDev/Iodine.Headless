@@ -110,7 +110,6 @@ public sealed class CheckboxIndicator : PartBase<CheckboxIndicatorState>
 {
     private const string DefaultTag = "span";
 
-
     private static readonly StateAttributesMapping<CheckboxIndicatorState> s_mapping = CheckboxStateMapping.Create<CheckboxIndicatorState>(indeterminate: false);
     private static readonly StateAttributesMapping<CheckboxIndicatorState> s_mixedMapping = CheckboxStateMapping.Create<CheckboxIndicatorState>(indeterminate: true);
 
@@ -167,6 +166,10 @@ public sealed class CheckboxIndicator : PartBase<CheckboxIndicatorState>
 
     /// <inheritdoc />
     protected override StateAttributesMapping<CheckboxIndicatorState>? StateAttributesMapping => context!.State.Indeterminate ? s_mixedMapping : s_mapping;
+
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => context!.Validating;
 
     // For the fixtures (tests/Iodine.Headless.Blazor.Fixtures.Client): a browser test waits for the module before it toggles.
     /// <summary>Gets a task that completes when the indicator's transitions behavior is first attached to its element.</summary>

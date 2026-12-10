@@ -58,6 +58,7 @@ public sealed class CheckboxGroup : PartBase<CheckboxGroupState>
     private Controlled<IReadOnlyList<string>>? valueState;
     private CheckboxGroupContext? context;
     private CheckboxGroupState? state;
+    private bool renderedValidating;
     private string? registrationId;
     private RenderFragment? cascade;
     private RenderFragment? cascadedContent;
@@ -167,6 +168,10 @@ public sealed class CheckboxGroup : PartBase<CheckboxGroupState>
 
     /// <inheritdoc />
     protected override StateAttributesMapping<CheckboxGroupState>? StateAttributesMapping => s_mapping;
+
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => renderedValidating;
 
     /// <inheritdoc />
     public override Task SetParametersAsync(ParameterView parameters)
@@ -372,7 +377,8 @@ public sealed class CheckboxGroup : PartBase<CheckboxGroupState>
             getValue,
             fieldScope!.Validation.Representative()?.ControlId,
             context!.RefreshMembersAsync,
-            ResolveControlId: resolveControlId);
+            ResolveControlId: resolveControlId,
+            Identifier: participation!.Identifier);
         if (registered && next == sentRegistration)
         {
             return;
@@ -496,10 +502,13 @@ public sealed class CheckboxGroup : PartBase<CheckboxGroupState>
             && current.Dirty == snapshot.Dirty
             && current.Valid == snapshot.Valid
             && current.Filled == snapshot.Filled
-            && current.Focused == snapshot.Focused)
+            && current.Focused == snapshot.Focused
+            && renderedValidating == snapshot.Validating)
         {
             return false;
         }
+
+        renderedValidating = snapshot.Validating;
 
         state = new CheckboxGroupState(snapshot.Disabled, snapshot.Touched, snapshot.Dirty, snapshot.Valid, snapshot.Filled, snapshot.Focused);
         return true;

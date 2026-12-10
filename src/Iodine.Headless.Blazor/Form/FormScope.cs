@@ -4,7 +4,7 @@ namespace Iodine.Headless.Blazor;
 // form/Form.tsx:34-39,71-84,143-169, internals/form-context/FormContext.ts. The form side of the contract track 1 declared in
 // Field/IFormScope.cs. The consumer's FormErrors is never modified: the keys fields clear are kept beside it and dropped
 // when Form receives a new instance (Base UI copies the map on each clear, so a cleared key never comes back).
-/// <summary>The form scope one <c>Form</c> cascades: its registry, its errors, its mode, its submissions.</summary>
+/// <summary>The form scope one <c>Form</c> cascades: its registry, its errors, its mode, its submissions, its external validators.</summary>
 internal sealed class FormScope : IFormScope
 {
     private static readonly string[] s_none = [];
@@ -15,8 +15,21 @@ internal sealed class FormScope : IFormScope
     private ValidationMode validationMode = ValidationMode.OnSubmit;
     private bool submitted;
 
+    /// <summary>Initializes a new instance of the <see cref="FormScope"/> class.</summary>
+    public FormScope()
+    {
+        Validators = new FormValidators(Registry);
+    }
+
     /// <inheritdoc />
     public FieldRegistry Registry { get; } = new();
+
+    /// <inheritdoc />
+    /// <value>The form's validators; never <see langword="null"/>.</value>
+    public FormValidators Validators { get; }
+
+    /// <inheritdoc />
+    FormValidators? IFormScope.Validators => Validators;
 
     /// <inheritdoc />
     public ValidationMode ValidationMode => validationMode;
@@ -113,6 +126,10 @@ internal sealed class FormScope : IFormScope
         ErrorsVersion++;
         listeners.Notify();
     }
+
+    // ADR 19 decision 1.
+    /// <inheritdoc />
+    public IDisposable AddValidator(IFormValidator validator) => Validators.Add(validator);
 
     /// <inheritdoc />
     public void AddListener(Action listener) => listeners.Add(listener);

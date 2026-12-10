@@ -1185,6 +1185,61 @@ describe('form submission', () => {
     ]);
   });
 
+  // ADR 19 decision 5: C# can await external validators before it answers, so a second submission can be sent while the
+  // first waits. The first's late answer is ignored: it neither re-issues the submission nor focuses anything, and the
+  // second submission's answer acts.
+  it('@verifies ADR-19/4 ignores the answer of a submission a later one superseded', async () => {
+    document.body.innerHTML =
+      '<form id="form"><input id="email" name="email" value="a@b.co" /><button id="send" type="submit">Send</button></form>';
+    const form = document.querySelector<HTMLFormElement>('#form')!;
+    const email = document.querySelector<HTMLInputElement>('#email')!;
+    attachControl(email, { formId: 'form-token' });
+    const first = deferred<SubmitAnswer>();
+    const second = deferred<SubmitAnswer>();
+    const { twin, calls, settled } = createPhasedTwin([first.promise, second.promise]);
+    attachForm(form, twin);
+    const posted: [string, string][][] = [];
+    form.addEventListener('submit', (event) => {
+      if (!event.defaultPrevented) {
+        posted.push([...new FormData(form).entries()].map(([key, value]) => [key, String(value)] as [string, string]));
+      }
+      event.preventDefault();
+    });
+
+    document.querySelector<HTMLButtonElement>('#send')!.click();
+    await settled();
+    type(email, 'c@d.co');
+    document.querySelector<HTMLButtonElement>('#send')!.click();
+    await settled();
+    first.resolve({ verdict: 'submit' });
+    await settled();
+    expect(posted).toEqual([]);
+
+    second.resolve({ verdict: 'submit' });
+    await settled();
+
+    expect(calls.map((call) => call.request.controls[0]!.value)).toEqual(['a@b.co', 'c@d.co']);
+    expect(posted).toEqual([[['email', 'c@d.co']]]);
+  });
+
+  it('@verifies ADR-19/4 commits a superseded submission only for the latest one', async () => {
+    document.body.innerHTML = '<form id="form"><input id="email" value="a@b.co" /><button id="send" type="submit">Send</button></form>';
+    const form = document.querySelector<HTMLFormElement>('#form')!;
+    attachControl(document.querySelector<HTMLInputElement>('#email')!, { formId: 'form-token' });
+    const first = deferred<SubmitAnswer>();
+    const { twin, calls, settled } = createPhasedTwin([first.promise, { verdict: 'proceed' }, { verdict: 'handled' }]);
+    attachForm(form, twin);
+
+    document.querySelector<HTMLButtonElement>('#send')!.click();
+    await settled();
+    document.querySelector<HTMLButtonElement>('#send')!.click();
+    await settled();
+    first.resolve({ verdict: 'proceed' });
+    await settled();
+
+    expect(calls.map((call) => call.method)).toEqual(['OnSubmitRequest', 'OnSubmitRequest', 'OnSubmitCommit']);
+  });
+
   // FRM-EVT-01, FFI-EVT-01 (the review of audit F5): a control changed after the read C# confirmed, while OnSubmit ran
   // (the commit on Server, the request on WebAssembly), is posted as C# confirmed it, and holds the user's state again after.
   it.each([
@@ -1302,10 +1357,12 @@ describe('form submission', () => {
     }
   });
 
+  // ADR 19 decision 5: the second submission supersedes the first, whose answer is ignored; the second's answer re-issues
+  // the submission once.
   it('intercepts a second submit started during the pass', async () => {
     document.body.innerHTML = '<form id="form"><button id="send" type="submit">Send</button></form>';
     const form = document.querySelector<HTMLFormElement>('#form')!;
-    const { twin, requests, settled } = createSubmitTwin([{ verdict: 'submit' }, { verdict: 'handled' }]);
+    const { twin, requests, settled } = createSubmitTwin([{ verdict: 'submit' }, { verdict: 'submit' }]);
     attachForm(form, twin);
     let nested = false;
     form.addEventListener('submit', () => {

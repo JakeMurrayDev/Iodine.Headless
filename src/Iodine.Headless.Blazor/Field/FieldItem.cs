@@ -109,6 +109,10 @@ public sealed class FieldItem : PartBase<FieldItemState>
     /// <inheritdoc />
     protected override StateAttributesMapping<FieldItemState>? StateAttributesMapping => s_mapping;
 
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => renderedSnapshot.Validating;
+
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The item is not inside a <see cref="FieldRoot"/>.</exception>
     protected override void OnInitialized()

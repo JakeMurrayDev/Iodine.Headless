@@ -1,4 +1,5 @@
 using Iodine.Headless.Blazor.Interop;
+using Microsoft.AspNetCore.Components.Forms;
 
 namespace Iodine.Headless.Blazor;
 
@@ -7,7 +8,9 @@ namespace Iodine.Headless.Blazor;
 // internals/field-register-control/useFieldControlRegistration.ts, internals/field-root-context/useSetFieldFocused.ts.
 // Plain C# with one change notification (the M2 contexts design point: listener classes, not ComponentStore), cascaded
 // fixed by FieldRoot (ADR 16 rule 9). A batch makes one operation notify once, so the field's parts render once.
-// ADR 05 Amendments 2026-10-22: the external-error slot also holds the messages of a cascaded EditContext.
+// ADR 05 Amendments 2026-10-22: the external-error slot also holds the messages of a cascaded EditContext. ADR 19
+// decisions 4, 7 and 8: each external form validator is a source in that slot, its warnings go in a slot of their own that
+// never affects validity, and the field tells when a validation of it is pending.
 /// <summary>The field scope of one <see cref="FieldRoot"/>: its state, its labelable scope, its registration and its validation.</summary>
 internal sealed class FieldRootContext : IDisposable, IFieldEntryControl
 {
@@ -36,6 +39,10 @@ internal sealed class FieldRootContext : IDisposable, IFieldEntryControl
     private object? focusOwner;
     private FieldValidityData validityData = FieldValidityData.Initial;
     private List<KeyValuePair<object, IReadOnlyList<string>>>? externalErrors;
+    private List<KeyValuePair<object, IReadOnlyList<string>>>? externalWarnings;
+    private IReadOnlyList<string> warnings = s_none;
+    private bool passPending;
+    private bool ownValidatorPending;
     private object? activeSource;
     private FieldControlRegistration? registration;
     private bool initialValueCaptured;
@@ -105,29 +112,17 @@ internal sealed class FieldRootContext : IDisposable, IFieldEntryControl
 
     /// <summary>Gets the messages of the external-error slot, such as a cascaded EditContext's messages for the control.</summary>
     /// <value>The messages in the order their sources reported them.</value>
-    public IReadOnlyList<string> ExternalErrors
-    {
-        get
-        {
-            if (externalErrors is null || externalErrors.Count == 0)
-            {
-                return s_none;
-            }
+    public IReadOnlyList<string> ExternalErrors => Flatten(externalErrors);
 
-            if (externalErrors.Count == 1)
-            {
-                return externalErrors[0].Value;
-            }
+    // ADR 19 decision 7: the warnings of the field's external form validators, which never affect its validity.
+    /// <summary>Gets the warnings the form's external validators report for the field.</summary>
+    /// <value>The warnings in the order their sources reported them; an instance that changes only when they change.</value>
+    public IReadOnlyList<string> Warnings => warnings;
 
-            List<string> all = [];
-            foreach (KeyValuePair<object, IReadOnlyList<string>> entry in externalErrors)
-            {
-                all.AddRange(entry.Value);
-            }
-
-            return all;
-        }
-    }
+    // ADR 19 decision 2: the key by which an external validator's messages find the field.
+    /// <summary>Gets the identifier of the member the field's active control is bound to.</summary>
+    /// <value>The identifier, or <see langword="null"/> while no control with an expression parameter is registered.</value>
+    public FieldIdentifier? Identifier => registration?.Identifier;
 
     // FFI-API-02.
     /// <summary>Gets the field's effective validation mode.</summary>
@@ -164,7 +159,8 @@ internal sealed class FieldRootContext : IDisposable, IFieldEntryControl
         dirtyParameter ?? dirtyState,
         Invalid ? false : Disabled ? null : validityData.State.Valid,
         filled,
-        focused);
+        focused,
+        passPending || ownValidatorPending);
 
     /// <summary>Gets the active control's registration.</summary>
     /// <value>The registration, or <see langword="null"/> while no control is registered.</value>
@@ -187,6 +183,7 @@ internal sealed class FieldRootContext : IDisposable, IFieldEntryControl
 
         disposed = true;
         Validation.Dispose();
+        form.Validators?.ForgetField(this);
         form.RemoveListener(formChanged);
         if (registration?.Id is { } id)
         {
@@ -403,45 +400,69 @@ internal sealed class FieldRootContext : IDisposable, IFieldEntryControl
     /// <param name="messages">The messages, or <see langword="null"/> or empty to remove the source's messages.</param>
     public void SetExternalErrors(object source, IReadOnlyList<string>? messages)
     {
-        int index = -1;
-        if (externalErrors is not null)
+        if (SetSlot(ref externalErrors, source, messages))
         {
-            for (int i = 0; i < externalErrors.Count; i++)
-            {
-                if (ReferenceEquals(externalErrors[i].Key, source))
-                {
-                    index = i;
-                    break;
-                }
-            }
+            AfterExternalChange();
         }
-
-        bool empty = messages is null || messages.Count == 0;
-        if (empty)
-        {
-            if (index < 0)
-            {
-                return;
-            }
-
-            externalErrors!.RemoveAt(index);
-        }
-        else if (index >= 0)
-        {
-            if (externalErrors![index].Value.SequenceEqual(messages!))
-            {
-                return;
-            }
-
-            externalErrors[index] = new KeyValuePair<object, IReadOnlyList<string>>(source, [.. messages!]);
-        }
-        else
-        {
-            (externalErrors ??= []).Add(new KeyValuePair<object, IReadOnlyList<string>>(source, [.. messages!]));
-        }
-
-        AfterExternalChange();
     }
+
+    // ADR 19 decisions 4 and 7: one external form validator's errors and warnings for the field, set together.
+    /// <summary>Sets the errors and the warnings one form validator reports for the field.</summary>
+    /// <param name="source">The validator's registration.</param>
+    /// <param name="errors">The errors, or <see langword="null"/> or empty for none.</param>
+    /// <param name="validatorWarnings">The warnings, or <see langword="null"/> or empty for none.</param>
+    public void SetValidatorMessages(object source, IReadOnlyList<string>? errors, IReadOnlyList<string>? validatorWarnings)
+    {
+        bool errorsChanged = SetSlot(ref externalErrors, source, errors);
+        if (SetSlot(ref externalWarnings, source, validatorWarnings))
+        {
+            warnings = Flatten(externalWarnings);
+            if (!errorsChanged)
+            {
+                NotifyChanged();
+                return;
+            }
+        }
+
+        if (errorsChanged)
+        {
+            AfterExternalChange();
+        }
+    }
+
+    // ADR 19 decision 8.
+    /// <summary>Sets whether a form validator's pass scoped to the field is pending.</summary>
+    /// <param name="pending">Whether the pass is pending.</param>
+    public void SetPassPending(bool pending)
+    {
+        if (passPending == pending)
+        {
+            return;
+        }
+
+        passPending = pending;
+        NotifyChanged();
+    }
+
+    // ADR 19 decision 8; FFI-FRM-11.
+    /// <summary>Sets whether the field's own asynchronous validator is pending.</summary>
+    /// <param name="pending">Whether the validator is pending.</param>
+    public void SetOwnValidatorPending(bool pending)
+    {
+        if (ownValidatorPending == pending)
+        {
+            return;
+        }
+
+        ownValidatorPending = pending;
+        NotifyChanged();
+    }
+
+    // ADR 19 decision 3: the form's external validators run where the field's own validator runs.
+    /// <summary>Starts a pass of the form's external validators scoped to the field.</summary>
+    /// <param name="trigger">Why the pass runs.</param>
+    /// <returns>A task that completes when the pass's results were applied, or it was cancelled; it never faults.</returns>
+    public Task StartValidatorPass(FormValidationTrigger trigger) => form.Validators is { } validators ? validators.RunFieldPass(this, trigger) : Task.CompletedTask;
 
     // FFI-ALG-12, field side; useFieldControlRegistration.ts:133-169.
     /// <summary>Registers, updates or removes a control as the field's active control.</summary>
@@ -497,7 +518,7 @@ internal sealed class FieldRootContext : IDisposable, IFieldEntryControl
     public Task Validate()
     {
         MarkedDirty = true;
-        return Validation.CommitAsync(registration is null ? validityData.Value : RegistrationValue(registration));
+        return Validation.CommitAsync(registration is null ? validityData.Value : RegistrationValue(registration), pass: null);
     }
 
     /// <summary>Brings the active control up to date from the browser, then validates the field imperatively.</summary>
@@ -509,7 +530,11 @@ internal sealed class FieldRootContext : IDisposable, IFieldEntryControl
             await refresh().ConfigureAwait(true);
         }
 
-        await Validate().ConfigureAwait(true);
+        // ADR 19 decision 3: the field's Validate pass starts with its own validation, and both are awaited.
+        Task own = Validate();
+        Task pass = StartValidatorPass(FormValidationTrigger.Validate);
+        await own.ConfigureAwait(true);
+        await pass.ConfigureAwait(true);
     }
 
     /// <summary>Runs an action on the renderer's dispatcher.</summary>
@@ -602,7 +627,7 @@ internal sealed class FieldRootContext : IDisposable, IFieldEntryControl
 
         registeredInvalid = Invalid;
         registeredEntryName = name ?? registration.Name;
-        form.Registry.Set(id, new FieldRegistryEntry(registeredEntryName, GetValueForForm, validityData.Combined(registeredInvalid), validate, registration.ControlId, this));
+        form.Registry.Set(id, new FieldRegistryEntry(registeredEntryName, GetValueForForm, validityData.Combined(registeredInvalid), validate, registration.ControlId, this, registration.Identifier));
     }
 
     private void OnFormChanged() => AfterExternalChange();
@@ -616,6 +641,69 @@ internal sealed class FieldRootContext : IDisposable, IFieldEntryControl
         }
 
         NotifyChanged();
+    }
+
+    // The slot of one kind of external message: one entry per source, in the order the sources first reported.
+    private static bool SetSlot(ref List<KeyValuePair<object, IReadOnlyList<string>>>? slot, object source, IReadOnlyList<string>? messages)
+    {
+        int index = -1;
+        if (slot is not null)
+        {
+            for (int i = 0; i < slot.Count; i++)
+            {
+                if (ReferenceEquals(slot[i].Key, source))
+                {
+                    index = i;
+                    break;
+                }
+            }
+        }
+
+        if (messages is null || messages.Count == 0)
+        {
+            if (index < 0)
+            {
+                return false;
+            }
+
+            slot!.RemoveAt(index);
+            return true;
+        }
+
+        if (index >= 0)
+        {
+            if (slot![index].Value.SequenceEqual(messages))
+            {
+                return false;
+            }
+
+            slot[index] = new KeyValuePair<object, IReadOnlyList<string>>(source, [.. messages]);
+            return true;
+        }
+
+        (slot ??= []).Add(new KeyValuePair<object, IReadOnlyList<string>>(source, [.. messages]));
+        return true;
+    }
+
+    private static IReadOnlyList<string> Flatten(List<KeyValuePair<object, IReadOnlyList<string>>>? slot)
+    {
+        if (slot is null || slot.Count == 0)
+        {
+            return s_none;
+        }
+
+        if (slot.Count == 1)
+        {
+            return slot[0].Value;
+        }
+
+        List<string> all = [];
+        foreach (KeyValuePair<object, IReadOnlyList<string>> entry in slot)
+        {
+            all.AddRange(entry.Value);
+        }
+
+        return all;
     }
 
     private void EndBatch()

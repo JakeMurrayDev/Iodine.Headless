@@ -180,6 +180,10 @@ public sealed class FieldError : PartBase<FieldErrorState>
     /// <inheritdoc />
     protected override bool UsesGeneratedId => true;
 
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => renderedSnapshot.Validating;
+
     /// <summary>Gets a task that completes once the transitions module has been attached to the element for the first time.</summary>
     /// <value>The task; it never completes while the message has not been mounted.</value>
     internal Task TwinAttached => attachedSource.Task;

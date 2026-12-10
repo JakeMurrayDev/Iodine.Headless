@@ -204,7 +204,7 @@ internal sealed class SliderField : IDisposable
             return;
         }
 
-        FieldControlRegistration next = new(registrationId, name ?? participation.FieldName, value, null, controlId, null);
+        FieldControlRegistration next = new(registrationId, name ?? participation.FieldName, value, null, controlId, null, Identifier: participation.Identifier);
 
         // The boxed value is a new instance per committed value, so the identity check re-registers every change.
         if (registered && next == sentRegistration && ReferenceEquals(value, sentRegistration!.Value))

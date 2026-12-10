@@ -293,6 +293,10 @@ public sealed class RadioRoot<TValue> : PartBase<RadioRootState>, IRegistrationS
         set => groupSlot = value;
     }
 
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => context.Validating;
+
     // For the group: the id the composite item registers and the focus-driven selection names.
     /// <summary>Gets the id of the radio button's element.</summary>
     /// <value>The generated id, or the labelable control id of a native button.</value>
@@ -801,10 +805,13 @@ public sealed class RadioRoot<TValue> : PartBase<RadioRootState>, IRegistrationS
             && current.Dirty == snapshot.Dirty
             && current.Valid == snapshot.Valid
             && current.Filled == snapshot.Filled
-            && current.Focused == snapshot.Focused)
+            && current.Focused == snapshot.Focused
+            && context.Validating == snapshot.Validating)
         {
             return false;
         }
+
+        context.Validating = snapshot.Validating;
 
         state = new RadioRootState(isChecked, snapshot.Disabled, readOnly, required, snapshot.Touched, snapshot.Dirty, snapshot.Valid, snapshot.Filled, snapshot.Focused);
         context.SetState(state);

@@ -316,6 +316,62 @@ Give the errors returned by validation on the server, after a submission, to the
 
 On Blazor Server, `OnFormSubmit` already runs on the server, so it can validate there and return the errors directly. On WebAssembly, send the values to an API with `HttpClient` and read the errors from its response. The [Form](/components/form#returning-errors-from-a-server) page has a live demo.
 
+## Validating with a validator component
+
+A validation library plugs into `Form` through a component placed inside it. The component receives the form as an `IFormValidationHost` cascading parameter and registers an `IFormValidator`. The form then calls it at the same points where a field runs its own `Validate`: on change or blur, as each field's `ValidationMode` says, when `ValidateAsync` is called, and on every submission. Unlike a field's own asynchronous check, a submission waits for every validator, and an error it reports blocks the submission.
+
+```razor title="A validator component for a model"
+@implements IFormValidator
+@implements IDisposable
+
+@code {
+    private IDisposable? registration;
+
+    [CascadingParameter]
+    private IFormValidationHost? Host { get; set; }
+
+    [Parameter, EditorRequired]
+    public SignUp Model { get; set; } = null!;
+
+    protected override void OnInitialized() =>
+        registration = Host?.AddValidator(this);
+
+    public void Dispose() => registration?.Dispose();
+
+    public ValueTask<FormValidationResult> ValidateAsync(FormValidationRequest request, CancellationToken cancellationToken)
+    {
+        FormValidationResult result = new();
+        if (string.IsNullOrEmpty(Model.Email))
+        {
+            result.Add(new FieldIdentifier(Model, nameof(SignUp.Email)), "Enter your email address.");
+        }
+
+        if (Model.Password != Model.Confirm)
+        {
+            result.AddFormMessage("The passwords do not match.");
+        }
+
+        return ValueTask.FromResult(result);
+    }
+}
+```
+
+A message finds its field by the `FieldIdentifier` of a control bound with `@bind-Value`, as `EditForm` matches them, or by the field's `Name`; rows bound in a `@foreach` each get their own messages. A message no field shows, such as `AddFormMessage`, renders in `FormErrorSummary`, which takes focus when only its messages block a submission. `MessageSeverity.Warning` messages never block: they reach the field's `FieldValidity` state as `Warnings`, to render inside `FieldDescription`.
+
+```razor title="Form with a validator component and a summary"
+<Form OnFormSubmit="SubmitAsync">
+    <SignUpValidator Model="model" />
+    <FormErrorSummary />
+    <FieldRoot>
+        <FieldLabel>Email</FieldLabel>
+        <FieldControl @bind-Value="model.Email" />
+        <FieldError />
+    </FieldRoot>
+</Form>
+```
+
+While a validator runs, the parts of the field it validates render `data-validating`, and the form element renders it during a submission's validation. A pass reports only on the field that changed, so typing in one field never shows errors on fields the user has not reached; a result whose `IsComplete` is `true` (the default) also clears the validator's messages that it no longer reports elsewhere.
+
 ## Displaying errors
 
 `FieldError` with no child content shows the field's error message, including the browser's own message for a native constraint, while the field is invalid. `Match` shows it only while one validity flag is set, which lets you write each message yourself and localize it in your own code:

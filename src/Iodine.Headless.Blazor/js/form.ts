@@ -1065,6 +1065,9 @@ function attachLabel(element: HTMLElement, initial: FormLabelOptions, channel: T
 // in-process (Server) a request that validated answers `proceed` with no callback run, and the module sends the commit
 // (OnSubmitCommit) only when no control changed since the read, so OnSubmit runs once, with the values C# validated; a
 // change sends the request again (the review of audit F5).
+// ADR 19 decision 5 (amending ADR 04): each submission is numbered, and an answer to any but the latest is ignored. C# can
+// await external validators before it answers, so a second submission can be sent while the first waits; the first's
+// late answer would otherwise act on the second's read (`lastRead`) or focus stale controls.
 function attachForm(element: HTMLElement, initial: FormSubmitOptions, twinReference: DotNetTwin): FormElementTwinHandle {
   let options = initial;
   let pass = false;
@@ -1078,6 +1081,9 @@ function attachForm(element: HTMLElement, initial: FormSubmitOptions, twinRefere
   // FRM-EVT-01, FFI-EVT-01 (audit F5): what each enrolled control held when it was last read for C#, so a submission
   // posts only values C# validated.
   let lastRead = new Map<EnrolledControl, HeldState>();
+
+  // ADR 19 decision 5: the number of the latest submission; its request, its commit and a repeated request share it.
+  let latest = 0;
 
   // FFI-FRM-04: every enrolled control's state, in enrolment order. A read no submission started (audit F2) also has each
   // control without an id report a `sync`, since C# finds a state by its id; those reports go before the read's answer.
@@ -1110,14 +1116,20 @@ function attachForm(element: HTMLElement, initial: FormSubmitOptions, twinRefere
     return false;
   }
 
-  function send(method: 'OnSubmitRequest' | 'OnSubmitCommit', info: EventInfo, submitter: HTMLElement | null): void {
+  function send(method: 'OnSubmitRequest' | 'OnSubmitCommit', info: EventInfo, submitter: HTMLElement | null, sequence: number): void {
     const payload: FormSubmitRequest = {
       event: info,
       submitterId: submitter?.id || null,
       controls: method === 'OnSubmitRequest' ? readControls(false) : [],
     };
     twinReference.invokeMethodAsync<string>(method, JSON.stringify(payload)).then(
-      (answerJson) => act(JSON.parse(answerJson) as FormSubmitAnswer, submitter, info),
+      (answerJson) => {
+        if (sequence !== latest) {
+          // A later submission superseded this one.
+          return;
+        }
+        act(JSON.parse(answerJson) as FormSubmitAnswer, submitter, info, sequence);
+      },
       (error: unknown) => {
         // The circuit is gone: nothing to submit. Anything else is a fault the page should see (audit F8); C# routes the
         // consumer's own exceptions to the form's error boundary before they get here.
@@ -1135,10 +1147,10 @@ function attachForm(element: HTMLElement, initial: FormSubmitOptions, twinRefere
       return;
     }
     event.preventDefault();
-    send('OnSubmitRequest', eventInfo(event), (event as SubmitEvent).submitter ?? null);
+    send('OnSubmitRequest', eventInfo(event), (event as SubmitEvent).submitter ?? null, ++latest);
   }
 
-  function act(answer: FormSubmitAnswer, submitter: HTMLElement | null, info: EventInfo): void {
+  function act(answer: FormSubmitAnswer, submitter: HTMLElement | null, info: EventInfo, sequence: number): void {
     if (answer.verdict === 'blocked') {
       focusFirstInvalid(element, record, answer.focus ?? []);
       return;
@@ -1149,7 +1161,7 @@ function attachForm(element: HTMLElement, initial: FormSubmitOptions, twinRefere
     if (answer.verdict === 'proceed') {
       // Audit F5 and its review: a control changed while C# validated (a round trip on Server); C# is asked again with the
       // controls as they are now, and no callback has run yet. Otherwise C# runs the callbacks once, on the commit.
-      send(changedSinceRead() ? 'OnSubmitRequest' : 'OnSubmitCommit', info, submitter);
+      send(changedSinceRead() ? 'OnSubmitRequest' : 'OnSubmitCommit', info, submitter, sequence);
       return;
     }
     if (answer.verdict === 'submit') {

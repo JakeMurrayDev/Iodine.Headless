@@ -1,0 +1,103 @@
+@namespace Iodine.Headless.Blazor.Fixtures.Client.FormFixtures
+@using Iodine.Headless.Blazor
+@using Iodine.Headless.Blazor.Fixtures.Client.FieldFixtures
+@using Microsoft.AspNetCore.Components.Forms
+@inherits FieldFixtureBase
+
+@*
+    The `form-validators` fixture (tests/browser/form.spec.ts; ADR 19 verification items 3 and 4): an external validator,
+    registered through the public host, holds every Submit pass until the spec presses a release button outside the form:
+    `release-pass` answers with no message, `release-block` with an error on the bound email. The fixture shows how many
+    passes the validator saw (data-passes) and cancelled (data-cancelled), how many times OnSubmit ran (data-submits) and the
+    email OnSubmit received (data-validated). OnSubmit prevents the native submission.
+*@
+<FixtureContainer Name="form-validators" data-attached="@(Attached ? "true" : "false")" data-sync="@Sync"
+                  data-passes="@validator.Passes" data-cancelled="@validator.Cancelled" data-submits="@submits" data-validated="@validated">
+    <button type="button" data-sync-button @onclick="() => Sync++">Sync</button>
+    <button type="button" id="release-pass" @onclick="() => validator.Release(block: false)">Release (pass)</button>
+    <button type="button" id="release-block" @onclick="() => validator.Release(block: true)">Release (block)</button>
+
+    <Form @ref="form" OnSubmit="Submitted" data-testid="form">
+        <FormValidatorRegistration Validator="validator" />
+        <FieldRoot @ref="emailField" Name="email" data-testid="email-root">
+            <FieldControl @ref="control" @bind-Value="model.Email" data-testid="email" />
+            <FieldError data-testid="email-error" />
+        </FieldRoot>
+        <button id="submitter" type="submit">Submit</button>
+    </Form>
+</FixtureContainer>
+
+@code {
+    private readonly Account model = new() { Email = "a@b.co" };
+    private readonly HeldValidator validator;
+    private Form? form;
+    private FieldRoot? emailField;
+    private FieldControl? control;
+    private int submits;
+    private string? validated;
+
+    public FormValidatorsFixture()
+    {
+        validator = new HeldValidator(this);
+    }
+
+    /// <inheritdoc />
+    protected override IEnumerable<object?> Parts => [form, emailField, control];
+
+    private void Submitted(FormSubmitEventArgs args)
+    {
+        submits++;
+        validated = args.Values.TryGetValue("email", out object? email) ? email as string : null;
+        args.PreventNativeSubmit();
+    }
+
+    private void Changed() => StateHasChanged();
+
+    /// <summary>The model the email is bound to.</summary>
+    public sealed class Account
+    {
+        public string? Email { get; set; }
+    }
+
+    /// <summary>Holds each Submit pass until a release; answers every other pass at once with no message.</summary>
+    private sealed class HeldValidator(FormValidatorsFixture owner) : IFormValidator
+    {
+        private TaskCompletionSource<FormValidationResult>? pending;
+
+        public int Passes { get; private set; }
+
+        public int Cancelled { get; private set; }
+
+        public ValueTask<FormValidationResult> ValidateAsync(FormValidationRequest request, CancellationToken cancellationToken)
+        {
+            if (request.Trigger != FormValidationTrigger.Submit)
+            {
+                return ValueTask.FromResult(new FormValidationResult());
+            }
+
+            Passes++;
+            TaskCompletionSource<FormValidationResult> source = new();
+            cancellationToken.Register(() =>
+            {
+                Cancelled++;
+                source.TrySetCanceled(cancellationToken);
+                owner.Changed();
+            });
+            pending = source;
+            owner.Changed();
+            return new ValueTask<FormValidationResult>(source.Task);
+        }
+
+        public void Release(bool block)
+        {
+            FormValidationResult result = new();
+            if (block)
+            {
+                result.Add(new FieldIdentifier(owner.model, nameof(Account.Email)), "Email is taken");
+            }
+
+            pending?.TrySetResult(result);
+            pending = null;
+        }
+    }
+}

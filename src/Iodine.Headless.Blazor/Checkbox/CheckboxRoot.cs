@@ -358,6 +358,10 @@ public sealed class CheckboxRoot : PartBase<CheckboxRootState>
     /// <inheritdoc />
     protected override bool UsesGeneratedId => true;
 
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => context.Validating;
+
     // For the tests: the underlying value of a box shown as mixed.
     /// <summary>Gets a value indicating whether the box's hidden input is checked, which a mixed box does not show.</summary>
     /// <value>The underlying value.</value>
@@ -837,10 +841,13 @@ public sealed class CheckboxRoot : PartBase<CheckboxRootState>
             && current.Dirty == snapshot.Dirty
             && current.Valid == snapshot.Valid
             && current.Filled == snapshot.Filled
-            && current.Focused == snapshot.Focused)
+            && current.Focused == snapshot.Focused
+            && context.Validating == snapshot.Validating)
         {
             return false;
         }
+
+        context.Validating = snapshot.Validating;
 
         state = new CheckboxRootState(isChecked, snapshot.Disabled, ReadOnly, Required, indeterminate, snapshot.Touched, snapshot.Dirty, snapshot.Valid, snapshot.Filled, snapshot.Focused);
         context.SetState(state);

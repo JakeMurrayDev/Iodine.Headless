@@ -11,6 +11,7 @@ import { test, expect, fixtureUrl, Fixture, holdCircuit, type Page, type RenderM
 type FixtureName =
   | 'form-submit'
   | 'form-blocked'
+  | 'form-validators'
   | 'form-native-validation'
   | 'form-external-errors'
   | 'form-errors'
@@ -642,5 +643,81 @@ test.describe('Form', () => {
       await expect(scope.getByTestId('first')).not.toHaveAttribute('aria-invalid');
       await expect(scope.getByTestId('second')).not.toHaveAttribute('aria-invalid');
     });
+  });
+});
+
+// ADR 19 verification items 3 and 4, a port addition (Base UI has no external validators): a submission waits for an
+// IFormValidator the form cascades its host to. The fixture's validator holds every Submit pass until the spec presses a
+// release button outside the form; OnSubmit prevents the native submission and records the email it received.
+test.describe('Form external validators', () => {
+  test('@verifies ADR-19/3 port: a submission waits for a pending validator and is blocked by its error', async ({ page, mode }) => {
+    const fixture = await gotoForm(page, mode, 'form-validators');
+    const form = fixture.getByTestId('form');
+
+    await fixture.locator('#submitter').click();
+    await expect(fixture).toHaveAttribute('data-passes', '1');
+    await expect(form).toHaveAttribute('data-validating', '');
+    await settle(fixture);
+    await expect(fixture).toHaveAttribute('data-submits', '0');
+
+    await fixture.locator('#release-block').click();
+
+    await expect(form).not.toHaveAttribute('data-validating');
+    await expect(fixture.getByTestId('email-error')).toHaveText('Email is taken');
+    await expect(fixture.getByTestId('email')).toHaveAttribute('aria-invalid', 'true');
+    await expect(fixture.getByTestId('email')).toBeFocused();
+    await settle(fixture);
+    await expect(fixture).toHaveAttribute('data-submits', '0');
+  });
+
+  test('@verifies ADR-19/3 port: a submission whose validator passes runs OnSubmit once', async ({ page, mode }) => {
+    const fixture = await gotoForm(page, mode, 'form-validators');
+
+    await fixture.locator('#submitter').click();
+    await expect(fixture).toHaveAttribute('data-passes', '1');
+    await fixture.locator('#release-pass').click();
+
+    await expect(fixture).toHaveAttribute('data-submits', '1');
+    await expect(fixture).toHaveAttribute('data-validated', 'a@b.co');
+    await expect(fixture.getByTestId('form')).not.toHaveAttribute('data-validating');
+  });
+
+  // The commit asks again: the user typed while the pass waited, so the module's commit finds a changed control.
+  test('@verifies ADR-19/3 port: a change during the await makes the commit ask again', async ({ page, mode }) => {
+    const fixture = await gotoForm(page, mode, 'form-validators');
+    const email = fixture.getByTestId('email');
+
+    await fixture.locator('#submitter').click();
+    await expect(fixture).toHaveAttribute('data-passes', '1');
+    await email.press('End');
+    await email.pressSequentially('m');
+    await settle(fixture);
+    await fixture.locator('#release-pass').click();
+
+    // The request asked again starts a second pass, which the spec releases too.
+    await expect(fixture).toHaveAttribute('data-passes', '2');
+    await fixture.locator('#release-pass').click();
+    await expect(fixture).toHaveAttribute('data-submits', '1');
+    await expect(fixture).toHaveAttribute('data-validated', 'a@b.com');
+  });
+
+  test('@verifies ADR-19/4 port: a second submission during the await runs the callbacks once, with its own values', async ({ page, mode }) => {
+    const fixture = await gotoForm(page, mode, 'form-validators');
+    const email = fixture.getByTestId('email');
+
+    await fixture.locator('#submitter').click();
+    await expect(fixture).toHaveAttribute('data-passes', '1');
+    await email.press('End');
+    await email.pressSequentially('m');
+    await fixture.locator('#submitter').click();
+    await expect(fixture).toHaveAttribute('data-passes', '2');
+    await expect(fixture).toHaveAttribute('data-cancelled', '1');
+
+    await fixture.locator('#release-pass').click();
+
+    await expect(fixture).toHaveAttribute('data-submits', '1');
+    await expect(fixture).toHaveAttribute('data-validated', 'a@b.com');
+    await settle(fixture);
+    await expect(fixture).toHaveAttribute('data-submits', '1');
   });
 });

@@ -1,0 +1,125 @@
+@namespace Iodine.Headless.Blazor.Tests.Components
+@*
+    Test consumers of ADR 19's external validators: a validator component from this assembly (FormValidatorProbe) inside a
+    Form, bound fields matched by identifier, a named field matched by name, rows bound in a loop, and the summary.
+*@
+@switch (Scenario)
+{
+    case ValidatorScenario.Outside:
+        <FormValidatorProbe Validator="Validator" />
+        break;
+    case ValidatorScenario.Account:
+        <Form @ref="Form" ValidationMode="Mode" OnFormSubmit="FormSubmitted" data-testid="form">
+            <FormValidatorProbe Validator="Validator" />
+            @if (Second is not null)
+            {
+                <FormValidatorProbe Validator="Second" />
+            }
+            <FieldRoot @ref="EmailField" data-testid="email-root">
+                <FieldControl @bind-Value="Model.Email" data-testid="email" />
+                <FieldError data-testid="email-error" />
+                <FieldValidity Context="validity">@Record(validity)</FieldValidity>
+            </FieldRoot>
+            <FieldRoot data-testid="password-root">
+                <FieldControl @bind-Value="Model.Password" data-testid="password" />
+                <FieldError data-testid="password-error" />
+            </FieldRoot>
+            <FieldRoot Name="nickname" data-testid="nickname-root">
+                <FieldControl DefaultValue="" data-testid="nickname" />
+                <FieldError data-testid="nickname-error" />
+            </FieldRoot>
+            @if (Summary)
+            {
+                <FormErrorSummary data-testid="summary" />
+            }
+        </Form>
+        break;
+    case ValidatorScenario.Rows:
+        <Form>
+            <FormValidatorProbe Validator="Validator" />
+            @foreach (Line line in Lines)
+            {
+                <FieldRoot @key="line">
+                    <FieldControl @bind-Value="line.Sku" data-testid="@("sku-" + line.Number)" />
+                    <FieldError data-testid="@("sku-error-" + line.Number)" />
+                </FieldRoot>
+            }
+        </Form>
+        break;
+    case ValidatorScenario.StructRow:
+        <Form>
+            <FieldRoot>
+                <FieldControl @bind-Value="row.Sku" />
+            </FieldRoot>
+        </Form>
+        break;
+}
+
+@code {
+    private StructLine row;
+
+    public enum ValidatorScenario
+    {
+        Outside,
+        Account,
+        Rows,
+        StructRow,
+    }
+
+    [Parameter]
+    public ValidatorScenario Scenario { get; set; }
+
+    [Parameter]
+    public IFormValidator? Validator { get; set; }
+
+    [Parameter]
+    public IFormValidator? Second { get; set; }
+
+    [Parameter]
+    public ValidationMode Mode { get; set; } = ValidationMode.OnChange;
+
+    [Parameter]
+    public bool Summary { get; set; } = true;
+
+    [Parameter]
+    public AccountModel Model { get; set; } = new();
+
+    [Parameter]
+    public IReadOnlyList<Line> Lines { get; set; } = [];
+
+    public Form? Form { get; private set; }
+
+    public FieldRoot? EmailField { get; private set; }
+
+    public List<FormSubmitEventArgs> FormSubmits { get; } = [];
+
+    /// <summary>Every state the email field's validity function received, in order.</summary>
+    public List<FieldValidityState> EmailValidity { get; } = [];
+
+    private void FormSubmitted(FormSubmitEventArgs args) => FormSubmits.Add(args);
+
+    private RenderFragment Record(FieldValidityState state)
+    {
+        EmailValidity.Add(state);
+        return builder => builder.AddContent(0, string.Join("|", state.Warnings));
+    }
+
+    public sealed class AccountModel
+    {
+        public string? Email { get; set; }
+
+        public string? Password { get; set; }
+    }
+
+    public sealed class Line(int number)
+    {
+        public int Number { get; } = number;
+
+        public string? Sku { get; set; }
+    }
+
+    public struct StructLine
+    {
+        public string? Sku { get; set; }
+    }
+}

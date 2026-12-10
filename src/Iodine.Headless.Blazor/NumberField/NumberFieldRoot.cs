@@ -304,6 +304,10 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
     /// <inheritdoc />
     protected override StateAttributesMapping<NumberFieldRootState>? StateAttributesMapping => s_mapping;
 
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => context.Validating;
+
     // NUM-API-18: the labelable control id, the consumer's or the one drawn at first render.
     /// <summary>Gets the id of the visible input.</summary>
     internal string InputId => Id ?? inputId!;
@@ -1086,6 +1090,9 @@ public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
 
         FieldStateSnapshot snapshot = fieldHalf!.Snapshot;
         bool disabled = snapshot.Disabled;
+
+        // ADR 19 decision 8: the parts render from the notification either way (Refresh).
+        context.Validating = snapshot.Validating;
         if (state is { } previous
             && Equality.StrictEquals(previous.Value, current)
             && previous.Value.HasValue == current.HasValue

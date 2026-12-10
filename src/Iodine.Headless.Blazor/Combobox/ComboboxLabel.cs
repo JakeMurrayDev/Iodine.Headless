@@ -95,6 +95,10 @@ public sealed class ComboboxLabel : PartBase<ComboboxLabelState>
     /// <inheritdoc />
     protected override StateAttributesMapping<ComboboxLabelState>? StateAttributesMapping => s_mapping;
 
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => behavior!.Field.Validating;
+
     /// <inheritdoc />
     protected override void OnInitialized()
     {

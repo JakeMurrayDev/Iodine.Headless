@@ -365,6 +365,10 @@ public sealed class SliderRoot : PartBase<SliderRootState>
     /// <inheritdoc />
     protected override StateAttributesMapping<SliderRootState>? StateAttributesMapping => s_mapping;
 
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => context!.State.Field.Validating;
+
     // For the fixtures (tests/Iodine.Headless.Blazor.Fixtures.Client): a browser test waits for the module before it presses.
     /// <summary>Gets a task that completes when the slider's browser-side behavior is first attached.</summary>
     /// <value>A task that completes after the first interactive render that showed the element.</value>

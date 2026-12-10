@@ -1,4 +1,5 @@
 using Iodine.Headless.Blazor.Interop;
+using Microsoft.AspNetCore.Components.Forms;
 
 namespace Iodine.Headless.Blazor;
 
@@ -23,6 +24,10 @@ namespace Iodine.Headless.Blazor;
 /// Returns the id of the element a form focuses, read when the form blocks a submission, or <see langword="null"/> to use
 /// <paramref name="ControlId"/>. A group resolves its representative member then.
 /// </param>
+/// <param name="Identifier">
+/// The identifier of the member the control is bound to, built from its expression parameter, by which an external
+/// validator's messages find the field (ADR 19 decision 2); or <see langword="null"/> for a control without one.
+/// </param>
 internal sealed record FieldControlRegistration(
     string? Id,
     string? Name,
@@ -31,4 +36,5 @@ internal sealed record FieldControlRegistration(
     string? ControlId,
     Func<Task>? RefreshAsync,
     Action<string?, NativeValidity>? ApplyState = null,
-    Func<string?>? ResolveControlId = null);
+    Func<string?>? ResolveControlId = null,
+    FieldIdentifier? Identifier = null);

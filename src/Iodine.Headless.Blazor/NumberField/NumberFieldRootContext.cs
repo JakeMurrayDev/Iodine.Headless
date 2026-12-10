@@ -28,6 +28,11 @@ internal sealed class NumberFieldRootContext
     /// <summary>Gets a counter that grows with every new <see cref="State"/>, so a part rebuilds its own record only then.</summary>
     public int StateVersion { get; private set; }
 
+    // ADR 19 decision 8: whether a validation of the field is pending, which every part renders as data-validating.
+    /// <summary>Gets or sets a value indicating whether a validation of the enclosing field is pending.</summary>
+    /// <value>The flag the root last took from its field's state.</value>
+    public bool Validating { get; set; }
+
     // By id, not Nullable.Equals: ElementReference is not IEquatable, so its equality boxes on every input render.
     /// <summary>Gets a value indicating whether two element references name the same element.</summary>
     /// <param name="first">The first reference, or <see langword="null"/>.</param>

@@ -141,6 +141,10 @@ public sealed class ComboboxInputGroup : PartBase<ComboboxInputGroupState>
     /// <inheritdoc />
     protected override bool UsesGeneratedId => true;
 
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => behavior!.Field.Validating;
+
     /// <inheritdoc />
     protected override void OnInitialized()
     {

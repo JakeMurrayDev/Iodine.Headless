@@ -87,6 +87,7 @@ public sealed class RadioGroup<TValue> : PartBase<RadioGroupState>
     private CompositeRootBehavior? composite;
     private RadioGroupContext<TValue>? context;
     private RadioGroupState? state;
+    private bool renderedValidating;
     private string? registrationId;
     private RenderFragment? cascade;
     private RenderFragment? cascadedContent;
@@ -266,6 +267,10 @@ public sealed class RadioGroup<TValue> : PartBase<RadioGroupState>
     // element by id (the Button precedent).
     /// <inheritdoc />
     protected override bool UsesGeneratedId => RenderFunction is not null;
+
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => renderedValidating;
 
     // For the fixtures (tests/Iodine.Headless.Blazor.Fixtures.Client): completes once the composite behavior is attached, so a
     // browser test can wait for its listeners before it presses a key.
@@ -525,7 +530,8 @@ public sealed class RadioGroup<TValue> : PartBase<RadioGroupState>
             getValue,
             fieldScope!.Validation.Representative()?.ControlId,
             context!.RefreshMembersAsync,
-            ResolveControlId: resolveControlId);
+            ResolveControlId: resolveControlId,
+            Identifier: participation!.Identifier);
 
         // The record compares the boxed value with Equals, which is structural for a record; a new value is a new box, so
         // the identity check re-registers every change (RDG-STA-02: values are kept by identity).
@@ -742,10 +748,13 @@ public sealed class RadioGroup<TValue> : PartBase<RadioGroupState>
             && current.Dirty == snapshot.Dirty
             && current.Valid == snapshot.Valid
             && current.Filled == snapshot.Filled
-            && current.Focused == snapshot.Focused)
+            && current.Focused == snapshot.Focused
+            && renderedValidating == snapshot.Validating)
         {
             return false;
         }
+
+        renderedValidating = snapshot.Validating;
 
         state = new RadioGroupState(snapshot.Disabled, ReadOnly, Required, snapshot.Touched, snapshot.Dirty, snapshot.Valid, snapshot.Filled, snapshot.Focused);
         return true;

@@ -301,6 +301,10 @@ public sealed class SwitchRoot : PartBase<SwitchRootState>
     /// <inheritdoc />
     protected override bool UsesGeneratedId => true;
 
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => context.Validating;
+
     // For the fixtures (tests/Iodine.Headless.Blazor.Fixtures.Client): completes once both twins are attached, so a browser test
     // can wait for the modules' listeners before it clicks.
     /// <summary>Gets a task that completes when the switch's behaviors are attached to its element and its hidden input.</summary>
@@ -582,10 +586,13 @@ public sealed class SwitchRoot : PartBase<SwitchRootState>
             && current.Dirty == snapshot.Dirty
             && current.Valid == snapshot.Valid
             && current.Filled == snapshot.Filled
-            && current.Focused == snapshot.Focused)
+            && current.Focused == snapshot.Focused
+            && context.Validating == snapshot.Validating)
         {
             return false;
         }
+
+        context.Validating = snapshot.Validating;
 
         // SWT-STA-04: the field's state with the switch's four fields; disabled is the effective one.
         state = new SwitchRootState(isChecked, snapshot.Disabled, ReadOnly, Required, snapshot.Touched, snapshot.Dirty, snapshot.Valid, snapshot.Filled, snapshot.Focused);

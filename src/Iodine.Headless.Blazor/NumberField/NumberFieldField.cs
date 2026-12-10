@@ -460,7 +460,7 @@ internal sealed class NumberFieldField : IDisposable
             return;
         }
 
-        FieldControlRegistration next = new(registrationId, name ?? participation.FieldName, value, () => value, controlId, refresh);
+        FieldControlRegistration next = new(registrationId, name ?? participation.FieldName, value, () => value, controlId, refresh, Identifier: participation.Identifier);
 
         // The boxed value is a new instance per committed value, so the identity check re-registers every change.
         if (registered && next == sentRegistration && ReferenceEquals(value, sentRegistration!.Value))

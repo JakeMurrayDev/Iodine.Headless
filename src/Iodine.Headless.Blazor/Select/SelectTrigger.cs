@@ -244,6 +244,10 @@ public sealed class SelectTrigger<TValue> : PartBase<SelectTriggerState<TValue>>
     /// <inheritdoc />
     protected override bool UsesGeneratedId => false;
 
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => renderedSnapshot.Validating;
+
     /// <summary>Gets a task that completes when the trigger's behaviors are attached.</summary>
     internal Task TwinsAttached => Task.WhenAll(button!.TwinAttached, interactions!.TwinAttached, reference!.TwinAttached);
 
@@ -449,7 +453,6 @@ public sealed class SelectTrigger<TValue> : PartBase<SelectTriggerState<TValue>>
             await current.RequestOpenAsync(false, new OpenChangeEventDetails(EventReason.None, FocusSnapshot("focus")));
         }
     }
-
 
     private void ForceMountElapsed() => _ = InvokeAsync(() =>
     {

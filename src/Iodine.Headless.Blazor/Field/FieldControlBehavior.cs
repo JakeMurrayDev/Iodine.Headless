@@ -453,7 +453,7 @@ internal sealed class FieldControlBehavior : IDisposable, IFieldControlSource
             return;
         }
 
-        FieldControlRegistration next = new(RenderedId(), OwnName, Serialized, getValue, RenderedId(), refresh, applyState);
+        FieldControlRegistration next = new(RenderedId(), OwnName, Serialized, getValue, RenderedId(), refresh, applyState, Identifier: participation.Identifier);
         if (registered && next == sentRegistration)
         {
             return;

@@ -95,6 +95,10 @@ public sealed class SelectLabel : PartBase<SelectLabelState>
     /// <inheritdoc />
     protected override StateAttributesMapping<SelectLabelState>? StateAttributesMapping => s_mapping;
 
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => renderedSnapshot.Validating;
+
     /// <summary>Gets a task that completes when the label's browser-side behavior is attached.</summary>
     internal Task TwinAttached => attachedSource.Task;
 

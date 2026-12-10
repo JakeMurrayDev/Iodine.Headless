@@ -26,6 +26,11 @@ internal sealed class OtpFieldRootContext
     /// <summary>Gets a counter that grows with every new <see cref="State"/>, so a slot rebuilds its own record only then.</summary>
     public int StateVersion { get; private set; }
 
+    // ADR 19 decision 8: whether a validation of the field is pending, which every part renders as data-validating.
+    /// <summary>Gets or sets a value indicating whether a validation of the enclosing field is pending.</summary>
+    /// <value>The flag the root last took from its field's state.</value>
+    public bool Validating { get; set; }
+
     /// <summary>Throws the error of a part rendered outside a one-time code field root.</summary>
     /// <param name="context">The cascaded context, or <see langword="null"/>.</param>
     /// <returns>The context.</returns>

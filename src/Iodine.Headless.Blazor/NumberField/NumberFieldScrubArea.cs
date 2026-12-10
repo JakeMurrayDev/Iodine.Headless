@@ -126,6 +126,10 @@ public sealed class NumberFieldScrubArea : PartBase<NumberFieldScrubAreaState>
     /// <inheritdoc />
     protected override StateAttributesMapping<NumberFieldScrubAreaState>? StateAttributesMapping => s_mapping;
 
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => context!.Validating;
+
     /// <summary>Gets a task that completes once the <c>number-field</c> module is attached (the browser fixtures' marker).</summary>
     internal Task TwinAttached => attached.Task;
 

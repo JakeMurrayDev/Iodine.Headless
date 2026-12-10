@@ -155,6 +155,7 @@ public static class FixtureCatalog
         ["input-showcase"] = new(typeof(InputShowcaseFixture)),
         ["form-submit"] = new(typeof(FormSubmitFixture)),
         ["form-blocked"] = new(typeof(FormBlockedFixture)),
+        ["form-validators"] = new(typeof(FormValidatorsFixture)),
         ["form-native-validation"] = new(typeof(FormNativeValidationFixture)),
         ["form-external-errors"] = new(typeof(FormExternalErrorsFixture)),
         ["form-errors"] = new(typeof(FormErrorsFixture)),

@@ -163,3 +163,21 @@ Tagged `[Trait("Verifies", "ADR19-n")]` and `@verifies ADR-19/n` (ADR 14 §3); s
 ## Amendments
 
 **2026-12-10, accepted (chosen by the user the same day).** Proposed and accepted the same day, its two open decisions settled by the user before acceptance (`FormErrorSummary`; the part takes focus). The draft planned new requirement IDs in `form.md`, `field.md` and FFI; on acceptance the record follows the precedent of ADR 05 Amendments 2026-10-22 instead (Consequences, second bullet).
+
+**2026-12-10, built (the change that builds this record; the deviations below settled by the implementing agent under the user's "apply" the same day; the user may overturn them).** The hook, the passes, the summary, the warnings and `data-validating` are built as decisions 1–8 say, with four deviations:
+
+- *Decision 1, `DefaultFormScope`.* `IFormScope` extends `IFormValidationHost`, so the default scope implements the host; its `AddValidator` throws "Iodine: External form validators run only inside a `Form`." The default scope is never cascaded, so a `[CascadingParameter] IFormValidationHost?` outside a `Form` still receives `null` (verification item 1); "does not implement the host" reads "implements it only to refuse".
+- *Decision 1, the request.* `FormValidationRequest` gains `IsFieldScoped`. A pass for a field with neither an identifier nor a name has `Field` and `FieldName` both `null`, as a whole-form request has, so a validator could not tell the two apart.
+- *Decision 5, WebAssembly.* A `Submit` pass that did not complete synchronously takes the two phases on WebAssembly too (it answers `proceed`), since the user can change a control while it waits. A commit that arrives while a request awaits its pass answers `handled` and leaves the request alone.
+- *Decision 7, the record.* `FieldValidityState`'s `Warnings` sits after `Errors`: `(Validity, Error, Errors, Warnings, Value, InitialValue, TransitionStatus)` (ADR 08 Amendments 2026-12-10).
+
+`data-validating` is written by `PartBase`, from a `Validating` member the form and every part that carries `data-invalid` override (Field, Input, the checkable controls and their groups, Number Field, OTP Field, Select, Combobox, Autocomplete and Slider parts). `FieldStateSnapshot` gains `Validating`, so the parts that re-render on a snapshot change render it without more plumbing; the roots that compare state fields one by one track it themselves. The verification items close with this change:
+
+1. L2 `FormValidatorTests` "port: a validator component in another assembly receives the form's host, and none outside a form" (`FormValidatorProbe` lives in the test assembly).
+2. L2 `FormValidatorTests` "port: rows bound in a loop each match their own messages" and "port: a row that is a struct is refused, as EditForm refuses it".
+3. L4 `form.spec.ts`, "Form external validators", three `@verifies ADR-19/3` titles on both render modes (the `form-validators` fixture holds each `Submit` pass until the spec releases it).
+4. L3 `form.test.ts`, two `@verifies ADR-19/4` titles (the module ignores a superseded answer, and commits only for the latest request); L4 `form.spec.ts` "@verifies ADR-19/4 port: a second submission during the await runs the callbacks once, with its own values", both modes.
+5. The library builds with `IsTrimmable` and `IsAotCompatible` and warnings as errors; a clean Release build reports no IL2xxx or IL3xxx diagnostic. The hook adds no reflection: `FieldIdentifier.Create`, which PR 88's probe cleared, is the only expression read, and it is unchanged.
+6. L2 `FormValidatorAllocationBudgetTests`: a keystroke whose field runs a `Change` pass with one registered validator, 1,424 B (ADR 16 Amendments 2026-12-10).
+
+L2 also covers the behaviour of decisions 3–8 (`FormValidatorTests`, tagged `[Trait("Coverage", "adr-19-decision-n")]`). The GitHub issues of the six items (ADR 14 §2) are not filed.

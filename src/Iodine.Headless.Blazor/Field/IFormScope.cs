@@ -2,9 +2,11 @@ namespace Iodine.Headless.Blazor;
 
 // FFI §2 (form scope), FFI-STR-04/05, FFI-API-04, FFI-EVT-03; internals/form-context/FormContext.ts. The field side of the
 // form-scope contract: what a field and its control read from the enclosing form. Form (M2 track 2, Form/) implements it
-// and cascades it fixed as this interface; outside a Form the default scope applies.
+// and cascades it fixed as this interface; outside a Form the default scope applies. ADR 19 decision 1: it extends the
+// public IFormValidationHost, so the same fixed cascade supplies a [CascadingParameter] IFormValidationHost? to a validator
+// component in another assembly, with no second cascade and no public form scope.
 /// <summary>The form scope a field reads: the registry it writes into, the form's errors, its mode and its submissions.</summary>
-internal interface IFormScope
+internal interface IFormScope : IFormValidationHost
 {
     /// <summary>Gets the registry of the form's fields, keyed by control id.</summary>
     /// <value>The registry; outside a form, the registry of every field of the runtime that is outside a form.</value>
@@ -23,6 +25,11 @@ internal interface IFormScope
     /// <summary>Gets the token that names the form to the browser-side behavior of its controls.</summary>
     /// <value>The token, or <see langword="null"/> outside a form.</value>
     string? FormToken { get; }
+
+    // ADR 19.
+    /// <summary>Gets the form's external validators.</summary>
+    /// <value>The validators, or <see langword="null"/> outside a form, where no validator runs (ADR 19 decision 9).</value>
+    FormValidators? Validators { get; }
 
     /// <summary>Gets the form's error for a field name.</summary>
     /// <param name="name">The field's effective name.</param>
@@ -50,8 +57,12 @@ internal interface IFormScope
 // on WebAssembly), never static, which would share values across users. Registered by AddIodineHeadlessBlazor.
 /// <summary>
 /// The form scope outside a form: the registry of the runtime's fields outside a form, no error,
-/// <see cref="ValidationMode.OnSubmit"/>, no submission.
+/// <see cref="ValidationMode.OnSubmit"/>, no submission, no external validator.
 /// </summary>
+/// <remarks>
+/// ADR 19 decision 9: the scope is never cascaded, so no validator component receives it as its host; it implements
+/// <see cref="IFormValidationHost"/> only because <see cref="IFormScope"/> extends it, and refuses a validator.
+/// </remarks>
 internal sealed class DefaultFormScope : IFormScope
 {
     private static readonly string[] s_none = [];
@@ -67,6 +78,9 @@ internal sealed class DefaultFormScope : IFormScope
 
     /// <inheritdoc />
     public string? FormToken => null;
+
+    /// <inheritdoc />
+    public FormValidators? Validators => null;
 
     /// <inheritdoc />
     public bool TryGetErrors(string name, out IReadOnlyList<string> errors)
@@ -89,4 +103,9 @@ internal sealed class DefaultFormScope : IFormScope
     public void RemoveListener(Action listener)
     {
     }
+
+    /// <inheritdoc />
+    /// <exception cref="InvalidOperationException">Always: external validators run only inside a <see cref="Form"/>.</exception>
+    IDisposable IFormValidationHost.AddValidator(IFormValidator validator) =>
+        throw new InvalidOperationException("Iodine: External form validators run only inside a `Form`.");
 }

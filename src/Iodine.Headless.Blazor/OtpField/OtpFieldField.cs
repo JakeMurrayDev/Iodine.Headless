@@ -397,7 +397,7 @@ internal sealed class OtpFieldField : IDisposable
             return;
         }
 
-        FieldControlRegistration next = new(controlId, name ?? participation.FieldName, value, () => value, controlId, refresh);
+        FieldControlRegistration next = new(controlId, name ?? participation.FieldName, value, () => value, controlId, refresh, Identifier: participation.Identifier);
         if (registered && next == sentRegistration && string.Equals(value, sentRegistration!.Value as string, StringComparison.Ordinal))
         {
             return;

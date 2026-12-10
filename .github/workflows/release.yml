@@ -1,0 +1,91 @@
+name: release
+run-name: release ${{ inputs.tag }}
+
+# ADR 10 Amendments 2026-12-11, ADR 11 Amendments 2026-12-11: publishes a tag's package to nuget.org by trusted publishing.
+# Manual and per tag: a release is still a tag (ADR 10 decision 4), and the publish is the owner's act, approved in the
+# `nuget` environment. The package is the one CI's `pack` job built for the tag's commit on main, checked to be the
+# tag's version and commit (scripts/release-package.mjs) and its content (scripts/assert-package.mjs) before any key
+# exists. NuGet/login exchanges the job's GitHub OIDC token for a nuget.org key valid one hour; no key is stored anywhere.
+# nuget.org holds the matching policy: owner JakeMurrayDev, repository Iodine.Headless.Blazor, workflow release.yml,
+# environment nuget. The repository variable NUGET_USER is the nuget.org profile name (not the email).
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag to publish, for example v1.0.0-rc.1. It must be on main and have a successful ci run.
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  publish:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    environment: nuget
+    permissions:
+      contents: read
+      actions: read # the ci run's packages artifact
+      id-token: write # the OIDC token NuGet/login exchanges
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0 # the tag and main, to check the commit is on main
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - name: Find the ci run of the tag's commit
+        id: run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          commit=$(git rev-parse "refs/tags/$TAG^{commit}")
+          git merge-base --is-ancestor "$commit" origin/main || { echo "$TAG ($commit) is not on main"; exit 1; }
+          run_id=$(gh run list --workflow ci.yml --branch main --event push --commit "$commit" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          test -n "$run_id" || { echo "no successful ci run on main for $commit; wait for it, or re-run it"; exit 1; }
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "Publishing $TAG ($commit) from ci run $run_id" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/download-artifact@v7
+        with:
+          name: packages
+          path: artifacts/packages
+          run-id: ${{ steps.run.outputs.id }}
+          github-token: ${{ github.token }}
+      - name: Check the package is the tag's
+        id: check
+        env:
+          TAG: ${{ inputs.tag }}
+          COMMIT: ${{ steps.run.outputs.commit }}
+        run: |
+          ls -l artifacts/packages
+          node .github/scripts/release-package.mjs --tag "$TAG" --commit "$COMMIT" --dir artifacts/packages
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - name: Assert the package content
+        run: node .github/scripts/assert-package.mjs artifacts/packages/*.nupkg
+      - name: Log in to nuget.org
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ vars.NUGET_USER }}
+      - name: Push the package and its symbols
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          # The .snupkg beside the .nupkg is pushed with it. --skip-duplicate makes a re-run after a partial push safe.
+          dotnet nuget push "artifacts/packages/Iodine.Headless.Blazor.$VERSION.nupkg" --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate
+          echo "Pushed Iodine.Headless.Blazor $VERSION: https://www.nuget.org/packages/Iodine.Headless.Blazor/$VERSION" >> "$GITHUB_STEP_SUMMARY"

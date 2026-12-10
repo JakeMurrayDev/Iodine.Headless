@@ -18,6 +18,7 @@ The continuous integration of the repository: workflows, the composite actions t
 | `nightly.yml` | 02:17 UTC daily on `main`; manual | `browser-server` (4 shards), `browser-wasm` (12 shards; ADR 11 Amendments 2026-11-18 and 2026-12-05) (full L4, `--repeat-each 3`, each shard's disk report), `report` (merged report and the summary) |
 | `skip-js-build.yml` | manual (run before every tagged release) | `build-without-node` |
 | `pages.yml` | a pushed `v*` tag; manual (ADR 18 decision 7) | `build` (as the `site` job, then the Pages artifact), `deploy` (environment `github-pages`, which allows `main` and `v*` tags) |
+| `release.yml` | manual, with a tag (ADR 10 and ADR 11 Amendments 2026-12-11) | `publish` (environment `nuget`, the owner's approval) |
 
 | Job | What it does |
 |---|---|
@@ -32,6 +33,7 @@ The continuous integration of the repository: workflows, the composite actions t
 | `gate` | the one required check: fails when any job failed or was cancelled; a job skipped by its `if` counts as passed |
 | nightly `browser-server`, `browser-wasm` | the composite action with `repeat-each: 3`, traced as the gate is (`retain-on-failure` with DOM snapshots): `tests/browser/helpers/test.ts` gives each test a trace of its own on the worker's shared context, so the volume grows with the tests, not with their square (issue 158, ADR 11 Amendments 2026-11-04). Around the action, `actions/disk-sampler` (`stage: start`, then `stage: report` under `if: always()`) records the free disk and the size of `test-results/` every 15 s, and the step summary reports the free space before the setup, the lowest free space and the peak |
 | nightly `report` | merges the blob reports to HTML and JSON and writes the summary: failures per project, the flaky count (a guard: retries are 0, so it stays 0), the `@quarantine` count |
+| `publish` | finds the successful `ci.yml` push run on `main` for the tag's commit (the tag must be on `main`), downloads its `packages` artifact, runs `scripts/release-package.mjs` and `scripts/assert-package.mjs`, then `NuGet/login` (trusted publishing: the job's OIDC token for a nuget.org key valid one hour; the policy on nuget.org names this repository, `release.yml` and the environment `nuget`; the variable `NUGET_USER` is the nuget.org profile name) and `dotnet nuget push` of the `.nupkg` with its `.snupkg`, `--skip-duplicate`. A package the `pack` job versioned from an earlier tag (it ran before the tag was pushed) fails the check; re-run that `pack` job, then this workflow |
 | `build-without-node` | downloads `js-outputs` of the latest successful `main` run, takes node off `PATH` (and asserts it), packs with `-p:IodineSkipJsBuild=true`, asserts the package, and checks that a missing output still fails with its message |
 
 ### Scoped L4 (the rule `classify-paths.mjs` applies)
@@ -55,6 +57,7 @@ The continuous integration of the repository: workflows, the composite actions t
 | `red-check.mjs` | the red check; the pure half (listings, renames, added names, outcomes, verdict, summary) is tested, the driver builds and runs the tools |
 | `nightly-summary.mjs` | the nightly summary from the merged Playwright JSON report |
 | `assert-package.mjs` | the package holds `LICENSE`, `THIRD-PARTY-NOTICES.md`, the library, the generator under `analyzers/dotnet/cs` and the JavaScript under `staticwebassets`, and not the analyzers assembly; the packed output that bundles the engine (the one whose inputs in the build's `iodine-js.inputs.json` include `js/floating-ui.ts`: a shared chunk once a second entry imports `positioning`, `js/positioning.js` without the manifest) carries the `/*! … */` Floating UI legal comment of `js/floating-ui.ts` naming the versions `package.json` pins, MIT and the copyright (ADR 07 Amendments 2026-10-27 and 2026-10-28, `@verifies ADR-07/1`, [issue 16](https://github.com/JakeMurrayDev/Iodine.Headless.Blazor/issues/16)). The `pack` job runs on `push` only, so a pull request that changes the banner quotes a local `dotnet pack src/Iodine.Headless.Blazor -c Release` followed by the script |
+| `release-package.mjs` | for `release.yml`: the tag is a version tag, the `packages` artifact holds exactly `Iodine.Headless.Blazor.<version>.nupkg` and its `.snupkg`, and the nuspec carries that version and the tag's commit. Its test also pins the workflow: manual only, the `nuget` environment, `id-token: write` on that job alone, `NuGet/login` pinned by SHA, the tag input never expanded inside a script, both checks before the login. Local: `node .github/scripts/release-package.mjs --tag v1.0.0-rc.1 --commit <sha> --dir <dir>` |
 | `allocation-budgets.mjs` | the classes of the `AllocationBudgets` collection of `tests/Iodine.Headless.Blazor.Tests` and `tests/Iodine.Headless.Blazor.Tests.Components` (a class declared with `[Collection(AllocationBudgetsCollection.Name)]`, or a Razor test component whose `@attribute` directive carries it), each run by its own `dotnet test --filter-class` process in Release; a class whose filter runs no test fails. `--exclusions <project>` prints the `--filter-not-class` arguments `build-and-test`'s main run of that project passes. Local, after a Release build: `node .github/scripts/allocation-budgets.mjs` |
 | `src-lint.mjs` | `git grep -P` over the `.cs` files under `src/`: no specification reference (ADR numbers, requirement IDs, `§`, `docs/`, "decision record", "glossary") in a `///` line or a string literal, no "a value that indicates whether", no UK spelling in a `///` line. `//` comments and `CONTEXT.md` files are exempt. Local: `node .github/scripts/src-lint.mjs` |
 | `ci-workflow.test.mjs` (a test with no script) | reads `workflows/ci.yml` and pins the `docs-lint` job's steps (ADR 11 Amendments 2026-12-05): the citation check at the pin after `setup-node`, each `docs/_tools/*_tests.py` by name, `npx vitest run docs/_tools` after `npm ci`, and `if: success() \|\| failure()` on every step after the document lint |
@@ -73,7 +76,7 @@ Branch protection is a repository setting, not a file. Require the check **`gate
 
 ## Outputs
 
-- Check results on pull requests; the `playwright-report`, `packages` and `js-outputs` artifacts of `main`; the nightly report.
+- Check results on pull requests; the `playwright-report`, `packages` and `js-outputs` artifacts of `main`; the nightly report; a tag's package on nuget.org (`release.yml`).
 - `docs-lint.baseline.txt` (the accepted lint output; the first line's counts are masked).
 
 ## Human check

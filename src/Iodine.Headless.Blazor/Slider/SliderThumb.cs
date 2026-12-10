@@ -185,6 +185,10 @@ public sealed class SliderThumb : PartBase<SliderThumbState>
     /// <inheritdoc />
     protected override StateAttributesMapping<SliderThumbState>? StateAttributesMapping => s_mapping;
 
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => context!.State.Field.Validating;
+
     /// <summary>Gets the id of the thumb's input.</summary>
     /// <value>The id the input renders.</value>
     internal string? InputId => inputId;

@@ -8,7 +8,7 @@
 | Docs page | `docs/src/app/(docs)/react/components/field/page.mdx` |
 | Prefix | `FLD` |
 | Status | implemented |
-| Revised | 2026-12-08 |
+| Revised | 2026-12-10 |
 | Builds on | none |
 | Derived by | [input](input.md) (`Input` is an alias of `Field.Control`, `input/Input.tsx:13-18`) |
 | Depends on | [rendering-and-composition](../architecture/rendering-and-composition.md), [event-details-and-reasons](../architecture/event-details-and-reasons.md), [field-and-form-infrastructure](../architecture/field-and-form-infrastructure.md), [transitions-and-mounting](../architecture/transitions-and-mounting.md), [shared-utilities](../architecture/shared-utilities.md) |
@@ -336,6 +336,7 @@ The accepted `keyof ValidityState` literals are exactly: `'badInput'`, `'customE
 - **FLD-API-30** — MUST. Whether the error is *rendered* MUST follow FFI-ALG-15 exactly: `match === true` → rendered (even while the field is disabled or valid); else field disabled → not rendered; else `match` is a string → rendered iff `validityData.state[match]` is `true` (a form error or the `invalid` prop does not satisfy a string `match`); else (`false`/`undefined`) → rendered iff the field has a form error for its effective name or `validityData.state.valid === false`. The value shown is FLD-DOM-15.
   Source: `field/error/FieldError.tsx:33,42-55,146-154`. Test: [L2] `FieldError.test.tsx` "always renders the error message when `match` is true", "should only render when `match` matches constraint validation", "should show custom errors", "uses `match={false}` as the default slot for Form errors", "uses an omitted `match` as the default slot for Form errors", "uses `match={false}` as the default slot for client validation errors", "uses the client validation path for specific matches when Form errors are present", "ignores empty Form error arrays"; `FieldRoot.test.tsx` "should apply [data-field] style hooks to field components" (not rendered while valid).
   Port note 2026-10-23 (PR 1c): `FieldError.Match` is `MatchValue?`, a union of `bool` and `ValidityFlag` (the eleven names, ADR 08 Amendments 2026-10-23); `null` and `false` are the default slot, and Razor writes a flag as `Match="ValidityFlag.ValueMissing"`. The default slot also shows the messages of the field's external-error slot (a cascaded `EditContext`'s, ADR 05 Amendments 2026-10-22) when the form has no error for the field; a flag ignores both, as it ignores form errors. L2 port titles: "is not rendered while the field is disabled, unless match is true", "shows a cascaded EditContext's messages in the default slot".
+  Port note 2026-12-10 ([ADR 19](../decisions/19-external-form-validators.md), accepted the same day; not yet built): an external form validator's error-severity messages for the field are among the outside messages of the default slot, after the form's errors; its warnings never make the error rendered (decisions 4 and 7).
 - **FLD-API-31** — MUST. The error's id MUST be the `id` prop when given, otherwise a generated id; it MUST be rendered as the `id` attribute and published to the enclosing labelable scope only while the error is rendered (FFI-ARIA-02); an empty-string id MUST NOT be published.
   Source: `field/error/FieldError.tsx:33,35,59-69,123`. Test: [L2] `FieldError.test.tsx` "should set aria-describedby on the control automatically", "does not register an empty error id".
   Port note 2026-10-23 (PR 1c): the id is published in the render batch that renders the message and withdrawn in the one that stops rendering it (ADR 01 Amendments 2026-10-22), so FLD-ARIA-05 is met on both modes. L2 port titles: "withdraws its id from aria-describedby in the render that hides it, before the exit ends", "renders an empty id verbatim without publishing it".
@@ -381,6 +382,7 @@ None.
 
 - **FLD-API-35** — MUST. `children` MUST be a function; it MUST be invoked on every render of the part (invocation count observed through bUnit render counts, L2) with the validity state object of FLD-STA-07, and its return value MUST be rendered in place. No other prop is accepted or forwarded.
   Source: `field/validity/FieldValidity.tsx:15-16,38,52-65`. Test: [L2] `FieldValidity.test.tsx` "should pass validity data" (both modes).
+  Port note 2026-12-10 ([ADR 19](../decisions/19-external-form-validators.md), accepted the same day; not yet built): `FieldValidityState` gains `Warnings`, the warning-severity messages external form validators report for the field; a warning never changes `Validity`, `Error` or `Errors` (decision 7).
 
 #### State object (render-function argument)
 
@@ -479,6 +481,7 @@ No value normalization applies to `Field.Root`. For `Field.Control` the only nor
   Source: `field/root/FieldRoot.tsx:192`, `internals/field-constants/constants.ts:34-44`. Test: [L2] `FieldRoot.test.tsx` "publishes neutral validity while a validator is in flight in %s mode" (neither), "should apply [data-field] style hooks to field components" (both).
 - **FLD-DOM-04** — MUST. `Field.Label`, `Field.Control`, `Field.Description`, `Field.Item` and `Field.Error` MUST each carry the same seven attributes, derived by the same rules from their own state object (§3.2–3.6; only `disabled` can differ from the root's), and MUST update them in the same commit as the root.
   Source: `field/label/FieldLabel.tsx:82`, `field/control/FieldControl.tsx:196`, `field/description/FieldDescription.tsx:52`, `field/item/FieldItem.tsx:40`, `field/error/FieldError.tsx:18-21,128`. Test: [L2] `FieldRoot.test.tsx` "should apply [data-field] style hooks to field components", "should apply [data-touched] style hook to all components when touched", "should apply [data-dirty] style hook to all components when dirty", "should apply [data-filled] style hook to all components when filled", "should apply [data-focused] style hook to all components when focused", "controls the dirty state", "controls the touched state"; `FieldLabel.test.tsx` / `FieldDescription.test.tsx` / `FieldItem.test.tsx` disabled tests.
+  Port note 2026-12-10 ([ADR 19](../decisions/19-external-form-validators.md), accepted the same day; not yet built): the port adds `data-validating` to the parts that carry `data-invalid` while a pass of an external form validator scoped to the field, or the field's own asynchronous validator (FFI-FRM-11), is pending (decision 8).
 
 ### 5.2 `Field.Label` element
 

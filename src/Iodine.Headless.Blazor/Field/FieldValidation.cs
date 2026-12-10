@@ -8,6 +8,9 @@ namespace Iodine.Headless.Blazor;
 // that did not complete synchronously, so a submission reads every field's verdict right after calling it (FFI-FRM-04);
 // a ValueTask that completed synchronously is Base UI's synchronous result, one that did not is the thenable
 // (FFI-FRM-11). The debounce is a TimeProvider timer (ADR 01 decision 4), cancelled on unregistration (FFI-FRM-15).
+// ADR 19 decision 3: a change commit of change validation starts a Change pass of the form's external validators, and a
+// commit an event started in onBlur mode (a blur, Enter, a dismissal) a Blur pass; an imperative commit starts none (the
+// caller runs its own pass). Decision 8: the field tells while its own asynchronous validator is pending.
 /// <summary>The validation service of one field: commits, the change path with its debounce, and the field's own custom message.</summary>
 internal sealed class FieldValidation : IDisposable
 {
@@ -62,6 +65,7 @@ internal sealed class FieldValidation : IDisposable
         bool invalidBefore = field.SettleValueChange();
         CancelDebounce();
         commitSequence++;
+        field.SetOwnValidatorPending(false);
         if (cancelPending)
         {
             return;
@@ -81,7 +85,7 @@ internal sealed class FieldValidation : IDisposable
             return;
         }
 
-        field.Observe(CommitAsync(value, revalidate: !onChange, invalidBefore));
+        field.Observe(CommitAsync(value, revalidate: !onChange, invalidBefore, FormValidationTrigger.Change));
     }
 
     // FFI-ALG-01; useFieldValidation.ts:123-347.
@@ -92,22 +96,38 @@ internal sealed class FieldValidation : IDisposable
     /// Whether the field was invalid when the change cleared its form error; the revalidate pass reads it with the live
     /// state, as Base UI's commit reads the state of the render the change started from.
     /// </param>
+    /// <param name="pass">
+    /// The pass of the form's external validators the commit starts: <see cref="FormValidationTrigger.Blur"/>, the
+    /// default, for a commit an event started (it runs only in <see cref="ValidationMode.OnBlur"/>),
+    /// <see cref="FormValidationTrigger.Change"/> for change validation, or <see langword="null"/> for none. The
+    /// revalidate pass starts none.
+    /// </param>
     /// <returns>
     /// A task that completes when the commit finished. Everything up to an asynchronous validator's first await has run
     /// when the method returns. The task faults with the validator's exception, in which case the published state is kept.
+    /// The external validators' pass is not part of it.
     /// </returns>
-    public Task CommitAsync(object? value, bool revalidate = false, bool invalidBeforeChange = false)
+    public Task CommitAsync(object? value, bool revalidate = false, bool invalidBeforeChange = false, FormValidationTrigger? pass = FormValidationTrigger.Blur)
     {
+        Task commit;
         try
         {
-            return Commit(value, revalidate, invalidBeforeChange);
+            commit = Commit(value, revalidate, invalidBeforeChange);
         }
         catch (Exception exception)
         {
             // A validator that throws keeps the published state; the field's own message is already withdrawn.
             FlushInputs();
-            return Task.FromException(exception);
+            commit = Task.FromException(exception);
         }
+
+        if (!revalidate && pass is { } trigger && (trigger != FormValidationTrigger.Blur || field.ValidationMode == ValidationMode.OnBlur))
+        {
+            // The pass routes its own failures to the form's error boundary, and never faults.
+            _ = field.StartValidatorPass(trigger);
+        }
+
+        return commit;
     }
 
     // FFI-ALG-04 `representative()`, with the field's own message counted as an error when picking.
@@ -165,6 +185,7 @@ internal sealed class FieldValidation : IDisposable
     private Task Commit(object? value, bool revalidate, bool invalidBeforeChange)
     {
         int sequence = ++commitSequence;
+        field.SetOwnValidatorPending(false);
         FieldValidationInput? element = Representative();
 
         if (revalidate)
@@ -221,6 +242,7 @@ internal sealed class FieldValidation : IDisposable
                 FlushInputs();
             }
 
+            field.SetOwnValidatorPending(true);
             return AwaitValidatorAsync(value, sequence, pending);
         }
 
@@ -231,7 +253,19 @@ internal sealed class FieldValidation : IDisposable
     // FFI-FRM-12/13: a superseded result is dropped; a rejection keeps the published state and propagates.
     private async Task AwaitValidatorAsync(object? value, int sequence, ValueTask<FieldValidationResult?> pending)
     {
-        FieldValidationResult? result = await pending.ConfigureAwait(true);
+        FieldValidationResult? result;
+        try
+        {
+            result = await pending.ConfigureAwait(true);
+        }
+        finally
+        {
+            if (sequence == commitSequence)
+            {
+                field.SetOwnValidatorPending(false);
+            }
+        }
+
         if (sequence != commitSequence)
         {
             return;
@@ -335,7 +369,7 @@ internal sealed class FieldValidation : IDisposable
             }
 
             owner.CancelDebounce();
-            owner.field.Observe(owner.CommitAsync(value));
+            owner.field.Observe(owner.CommitAsync(value, pass: FormValidationTrigger.Change));
         });
     }
 }

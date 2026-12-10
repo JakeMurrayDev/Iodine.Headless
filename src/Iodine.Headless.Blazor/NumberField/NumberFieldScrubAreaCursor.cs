@@ -85,6 +85,10 @@ public sealed class NumberFieldScrubAreaCursor : PartBase<NumberFieldScrubAreaCu
     /// <inheritdoc />
     protected override StateAttributesMapping<NumberFieldScrubAreaCursorState>? StateAttributesMapping => s_mapping;
 
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => context!.Validating;
+
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">
     /// The cursor is not placed within a <see cref="NumberFieldRoot"/>, or not within a <see cref="NumberFieldScrubArea"/>.

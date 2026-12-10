@@ -13,6 +13,10 @@ namespace Iodine.Headless.Blazor;
 /// </param>
 /// <param name="Error">The field's first error message, or the empty string.</param>
 /// <param name="Errors">Every error message of the field, empty unless the field is invalid.</param>
+/// <param name="Warnings">
+/// The warnings the form's external validators report for the field (<see cref="IFormValidator"/>), which never affect
+/// its validity; empty outside a <see cref="Form"/> and while there are none.
+/// </param>
 /// <param name="Value">The value the field last validated, or <see langword="null"/> before its first validation.</param>
 /// <param name="InitialValue">The value captured when the field's first control registered, or <see langword="null"/> before.</param>
 /// <param name="TransitionStatus">
@@ -24,6 +28,7 @@ public sealed record FieldValidityState(
     FieldValidityFlags Validity,
     string Error,
     IReadOnlyList<string> Errors,
+    IReadOnlyList<string> Warnings,
     object? Value,
     object? InitialValue,
     TransitionStatus? TransitionStatus);
@@ -32,7 +37,7 @@ public sealed record FieldValidityState(
 //
 // No element (FLD-STR-05) and no PartBase: the content runs on every render (FLD-API-35). The argument is replaced when
 // the field publishes validity, when its external invalid state changes or when the transition status changes, and kept
-// otherwise (FLD-STA-08, FFI-EDGE-12).
+// otherwise (FLD-STA-08, FFI-EDGE-12). ADR 19 decision 7: the field's external warnings, a port addition, also replace it.
 //
 // The transition (FLD-ANI-06; FLD §16 item 1 followed; design point E2 of PR 1c, settled by the orchestrator 2026-10-23
 // under ADR 01 decision 4 and its Amendments 2026-10-23): Base UI's machine over "the combined validity is invalid",
@@ -53,6 +58,7 @@ public sealed class FieldValidity : ComponentBase, IDisposable
     private FieldValidityState? state;
     private FieldValidityData? stateData;
     private bool stateInvalid;
+    private IReadOnlyList<string>? stateWarnings;
     private TransitionStatus? stateTransition;
     private bool evaluated;
     private bool invalid;
@@ -148,6 +154,7 @@ public sealed class FieldValidity : ComponentBase, IDisposable
         return state is null
             || !ReferenceEquals(stateData, context.ValidityData)
             || stateInvalid != context.Invalid
+            || !ReferenceEquals(stateWarnings, context.Warnings)
             || stateTransition != transitionStatus;
     }
 
@@ -181,13 +188,15 @@ public sealed class FieldValidity : ComponentBase, IDisposable
         FieldRootContext context = field!;
         FieldValidityData data = context.ValidityData;
         bool fieldInvalid = context.Invalid;
-        if (state is null || !ReferenceEquals(stateData, data) || stateInvalid != fieldInvalid || stateTransition != transitionStatus)
+        IReadOnlyList<string> warnings = context.Warnings;
+        if (state is null || !ReferenceEquals(stateData, data) || stateInvalid != fieldInvalid || !ReferenceEquals(stateWarnings, warnings) || stateTransition != transitionStatus)
         {
             stateData = data;
             stateInvalid = fieldInvalid;
+            stateWarnings = warnings;
             stateTransition = transitionStatus;
             FieldValidityData combined = data.Combined(fieldInvalid);
-            state = new FieldValidityState(combined.State, combined.Error, combined.Errors, combined.Value, combined.InitialValue, transitionStatus);
+            state = new FieldValidityState(combined.State, combined.Error, combined.Errors, warnings, combined.Value, combined.InitialValue, transitionStatus);
         }
 
         return state;

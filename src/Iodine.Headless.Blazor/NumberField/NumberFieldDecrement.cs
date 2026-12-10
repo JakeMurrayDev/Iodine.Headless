@@ -82,6 +82,10 @@ public sealed class NumberFieldDecrement : PartBase<NumberFieldDecrementState>
     /// <inheritdoc />
     protected override StateAttributesMapping<NumberFieldDecrementState>? StateAttributesMapping => s_mapping;
 
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => context!.Validating;
+
     // For the fixtures (tests/Iodine.Headless.Blazor.Fixtures.Client): completes once the button mechanism is attached, so a browser
     // test can wait for the module's listeners before it presses.
     /// <summary>Gets a task that completes when the button's behavior is attached to its element.</summary>

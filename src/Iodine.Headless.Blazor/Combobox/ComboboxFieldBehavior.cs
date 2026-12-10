@@ -241,7 +241,7 @@ internal sealed class ComboboxFieldBehavior<TValue> : IDisposable, IFieldControl
 
         string? controlId = ControlId(state);
         object? value = RawValue();
-        FieldControlRegistration next = new(state.Id, name, value, getValue, controlId, refresh);
+        FieldControlRegistration next = new(state.Id, name, value, getValue, controlId, refresh, Identifier: participation.Identifier);
         if (sent is not null && next == sent && ReferenceEquals(value, sent.Value))
         {
             return;

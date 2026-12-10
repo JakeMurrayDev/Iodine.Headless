@@ -191,6 +191,13 @@ public abstract class PartBase<TState> : ComponentBase, IComponent, IPartHost, I
     /// <value>One of the predicates of <see cref="TransitionsOpenMarker"/>, or <see langword="null"/>, the default, to write no marker.</value>
     private protected virtual Func<AttributeList, bool>? TransitionsOpen => null;
 
+    // ADR 19 decision 8 (a port addition): data-validating, written by C# on every part of a field that carries
+    // data-invalid while a validation of the field is pending, and on a Form while a whole-form pass of its external
+    // validators is pending. Read after AddPartAttributes, once per render.
+    /// <summary>Gets a value indicating whether the part renders <c>data-validating</c> in this render.</summary>
+    /// <value><see langword="false"/>, the default, for a part that never renders it.</value>
+    private protected virtual bool Validating => false;
+
     // RND-DOM-27
     /// <inheritdoc />
     /// <remarks>Draws the generated id when <see cref="UsesGeneratedId"/> is <see langword="true"/> (drawn in render order) and calls <see cref="SubscribeSelectors"/>; a part that overrides this calls the base.</remarks>
@@ -226,6 +233,10 @@ public abstract class PartBase<TState> : ComponentBase, IComponent, IPartHost, I
             }
 
             AddPartAttributes(partAttributes);
+            if (Validating)
+            {
+                partAttributes.Set("data-validating", string.Empty);
+            }
         }
 
         RenderPipeline.Render(builder, renderState, this, new RenderInputs<TState>

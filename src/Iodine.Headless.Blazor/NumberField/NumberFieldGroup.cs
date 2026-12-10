@@ -52,6 +52,10 @@ public sealed class NumberFieldGroup : PartBase<NumberFieldGroupState>
     /// <inheritdoc />
     protected override StateAttributesMapping<NumberFieldGroupState>? StateAttributesMapping => s_mapping;
 
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => context!.Validating;
+
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The group is not placed within a <see cref="NumberFieldRoot"/>.</exception>
     protected override void OnInitialized()

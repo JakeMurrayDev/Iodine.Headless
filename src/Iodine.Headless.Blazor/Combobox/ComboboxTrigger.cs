@@ -175,6 +175,10 @@ public sealed class ComboboxTrigger : PartBase<ComboboxTriggerState>
     /// <inheritdoc />
     protected override bool UsesGeneratedId => true;
 
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => behavior!.Field.Validating;
+
     // For the fixtures: completes once the trigger's handles are attached.
     internal Task TwinAttached => behavior?.TwinAttached ?? Task.CompletedTask;
 

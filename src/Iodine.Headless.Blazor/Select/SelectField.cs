@@ -446,7 +446,7 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
             return;
         }
 
-        FieldControlRegistration next = new(registrationId, name ?? participation.FieldName, value, getValue, controlId, refresh);
+        FieldControlRegistration next = new(registrationId, name ?? participation.FieldName, value, getValue, controlId, refresh, Identifier: participation.Identifier);
 
         // The boxed value is a new instance per committed value, so the identity check re-registers every change.
         if (registered && next == sentRegistration && ReferenceEquals(value, sentRegistration!.Value))

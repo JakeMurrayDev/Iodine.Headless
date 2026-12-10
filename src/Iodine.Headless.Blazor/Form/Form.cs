@@ -19,6 +19,8 @@ namespace Iodine.Headless.Blazor;
 // field and form audit, item 1). FRM-DOM-02, FRM-DOM-03 (design point F6, settled by the orchestrator 2026-10-23; ADR 04 §3's
 // one-way contract): the form draws a token it never renders, which its attach registers the element under and its
 // controls carry; a substituted form without an element reference attaches by a generated id it renders (ADR 02 decision 1).
+// ADR 19: the form hosts external validators (IFormValidationHost through the same cascade); a submission and
+// ValidateAsync run their whole-form pass, and the form renders data-validating while one is pending (decision 8).
 /// <summary>
 /// Represents a form that validates its fields and collects their values: Base UI's <c>Form</c>, rendered as a
 /// <c>form</c>. Every <see cref="FieldRoot"/> inside it, including one rendered elsewhere in the page through a portal,
@@ -28,6 +30,11 @@ namespace Iodine.Headless.Blazor;
 /// <para>
 /// On every submission the form validates each field. When one is invalid, the submission is blocked and the first invalid
 /// control receives focus; otherwise <see cref="OnSubmit"/> runs, then <see cref="OnFormSubmit"/> with the fields' values.
+/// </para>
+/// <para>
+/// A validator component can join the form through <see cref="IFormValidationHost"/>, which the form cascades. A
+/// submission waits for every such validator and is blocked by any error one reports; while it waits, the form renders
+/// <c>data-validating</c>. Errors that no field shows are rendered by <see cref="FormErrorSummary"/>.
 /// </para>
 /// <para>
 /// <see cref="Errors"/> shows errors the form receives from elsewhere, typically a server, on the fields with those names.
@@ -49,6 +56,7 @@ public sealed class Form : PartBase<EmptyState>
     private readonly FormScope scope = new();
     private readonly Action scopeChanged;
     private readonly Func<FormSubmitRequest, bool, Task<FormSubmitAnswer>> submitHandler;
+    private readonly Action validatorsChanged;
     private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private FormTwin? twin;
     private TwinHandle<FormOptions>? handle;
@@ -63,6 +71,9 @@ public sealed class Form : PartBase<EmptyState>
     private int proceededVersion;
     private int proceededErrorsVersion;
     private FormValues? proceededValues;
+    private int submitSequence;
+    private int awaitingSubmissions;
+    private bool renderedValidating;
 
     /// <summary>Initializes a new instance of the <see cref="Form"/> class.</summary>
     public Form()
@@ -70,6 +81,7 @@ public sealed class Form : PartBase<EmptyState>
         renderPart = RenderPart;
         scopeChanged = OnScopeChanged;
         submitHandler = HandleSubmitAsync;
+        validatorsChanged = OnValidatorsChanged;
     }
 
     [Inject]
@@ -142,10 +154,15 @@ public sealed class Form : PartBase<EmptyState>
     internal int SubmitCount => scope.SubmitCount;
 
     /// <inheritdoc />
+    private protected override bool Validating => scope.Validators.FormValidating;
+
+    /// <inheritdoc />
     protected override void OnInitialized()
     {
         scope.FormToken = IdGenerator.Next();
         scope.AddListener(scopeChanged);
+        scope.Validators.DispatchException = DispatchExceptionAsync;
+        scope.Validators.AddListener(validatorsChanged);
         base.OnInitialized();
     }
 
@@ -210,6 +227,8 @@ public sealed class Form : PartBase<EmptyState>
         if (disposing)
         {
             scope.RemoveListener(scopeChanged);
+            scope.Validators.RemoveListener(validatorsChanged);
+            scope.Validators.Dispose();
             if (twin is not null)
             {
                 twin.SubmitHandler = null;
@@ -228,10 +247,11 @@ public sealed class Form : PartBase<EmptyState>
     /// The name of the field to validate: the first registered field with that name is validated. <see langword="null"/>
     /// or empty, the default, validates every field.
     /// </param>
-    /// <returns>A task that completes when the validations finished.</returns>
+    /// <returns>A task that completes when the validations finished, the form's external validators included.</returns>
     /// <remarks>
     /// The fields show their verdicts as on submission. Nothing is submitted, focused or counted as a submission, and no
-    /// callback runs. A name that no field has validates nothing.
+    /// callback runs. A name that no field has validates nothing. The form's external validators (<see cref="IFormValidator"/>)
+    /// validate the whole form, or the named field.
     /// </remarks>
     public async Task ValidateAsync(string? fieldName = null)
     {
@@ -262,11 +282,14 @@ public sealed class Form : PartBase<EmptyState>
                 }
             }
 
+            // ADR 19 decision 3: the whole form's Validate pass, after every field's own validation started.
+            Task<FormPassOutcome> pass = scope.Validators.RunFormPassAsync(FormValidationTrigger.Validate);
             if (running is not null)
             {
                 await Task.WhenAll(running).ConfigureAwait(true);
             }
 
+            await pass.ConfigureAwait(true);
             return;
         }
 
@@ -274,7 +297,10 @@ public sealed class Form : PartBase<EmptyState>
         {
             if (registry.TryGet(id, out FieldRegistryEntry entry) && string.Equals(entry.Name, fieldName, StringComparison.Ordinal))
             {
-                await entry.Validate().ConfigureAwait(true);
+                Task own = entry.Validate();
+                Task fieldPass = entry.Control is FieldRootContext field ? field.StartValidatorPass(FormValidationTrigger.Validate) : Task.CompletedTask;
+                await own.ConfigureAwait(true);
+                await fieldPass.ConfigureAwait(true);
                 return;
             }
         }
@@ -289,6 +315,7 @@ public sealed class Form : PartBase<EmptyState>
     /// <inheritdoc />
     protected override void AddPartAttributes(AttributeList attributes)
     {
+        renderedValidating = scope.Validators.FormValidating;
         if (NoValidate)
         {
             attributes.Set("novalidate", true);
@@ -340,15 +367,28 @@ public sealed class Form : PartBase<EmptyState>
     // change since its validation (the re-review, gaps A and B); any submission call consumes that request, and any other
     // commit runs the request's steps (with no controls read) instead. The callbacks receive the values that request
     // validated, so a C# value assigned since, whose change has not started yet, never reaches them.
+    // ADR 19 decision 5: after the fields' own validation, the request cancels every pending validator pass, starts the
+    // Submit pass and awaits it; then it blocks when a field is invalid, a form-level or unmatched error remains, or a
+    // validator threw (fail closed). A later request supersedes one that still waits: the earlier pass is cancelled and the
+    // earlier request answers `handled` (the module, which numbers its requests, ignores it anyway); a commit that
+    // arrives meanwhile is stale and answers `handled` without touching the waiting request. The `proceed` stamp is taken
+    // after the pass, and the pass's messages change neither Version nor ErrorsVersion. A pass that did not complete
+    // synchronously takes the two phases on WebAssembly too, since the user could change a control while it ran.
     private async Task<FormSubmitAnswer> HandleSubmitAsync(FormSubmitRequest request, bool commit)
     {
         FieldRegistry registry = scope.Registry;
+        if (commit && awaitingSubmissions > 0)
+        {
+            return new FormSubmitAnswer { Verdict = FormSubmitAnswer.HandledVerdict };
+        }
+
         commit = commit && proceeded && proceededVersion == registry.Version && proceededErrorsVersion == scope.ErrorsVersion;
         FormValues? validated = commit ? proceededValues : null;
         proceeded = false;
         proceededValues = null;
         if (!commit)
         {
+            int sequence = ++submitSequence;
             scope.BeginSubmit();
             ApplyStates(request.Controls);
             bool inProcess = JSRuntime is IJSInProcessRuntime;
@@ -369,13 +409,51 @@ public sealed class Form : PartBase<EmptyState>
                 }
             }
 
-            IReadOnlyList<string> focus = InvalidControlIds(out bool blocked);
-            if (blocked)
+            bool faulted = false;
+            bool waited = false;
+            if (scope.Validators.HasValidators)
             {
+                Task<FormPassOutcome> pass = scope.Validators.RunFormPassAsync(FormValidationTrigger.Submit);
+                FormPassOutcome outcome;
+                if (pass.IsCompleted)
+                {
+                    outcome = pass.Result;
+                }
+                else
+                {
+                    waited = true;
+                    awaitingSubmissions++;
+                    try
+                    {
+                        outcome = await pass.ConfigureAwait(true);
+                    }
+                    finally
+                    {
+                        awaitingSubmissions--;
+                    }
+                }
+
+                if (outcome == FormPassOutcome.Cancelled || sequence != submitSequence)
+                {
+                    return new FormSubmitAnswer { Verdict = FormSubmitAnswer.HandledVerdict };
+                }
+
+                faulted = outcome == FormPassOutcome.Faulted;
+            }
+
+            IReadOnlyList<string> focus = InvalidControlIds(out bool blocked);
+            if (blocked || faulted || scope.Validators.SummaryErrors.Count > 0)
+            {
+                // ADR 19 decision 6: when only the summary's errors block, the summary takes focus, if it is rendered.
+                if (!blocked && focus.Count == 0 && scope.Validators.SummaryErrors.Count > 0 && scope.Validators.SummaryId is { } summaryId)
+                {
+                    focus = [summaryId];
+                }
+
                 return new FormSubmitAnswer { Verdict = FormSubmitAnswer.BlockedVerdict, Focus = focus };
             }
 
-            if (!inProcess)
+            if (!inProcess || waited)
             {
                 proceeded = true;
                 proceededVersion = registry.Version;
@@ -512,6 +590,15 @@ public sealed class Form : PartBase<EmptyState>
         }
 
         return ids;
+    }
+
+    // ADR 19 decision 8: data-validating follows the whole-form pass.
+    private void OnValidatorsChanged()
+    {
+        if (renderedValidating != scope.Validators.FormValidating)
+        {
+            StateHasChanged();
+        }
     }
 
     // ADR 16 rule 8: a validator's exception reaches the form's error boundary.

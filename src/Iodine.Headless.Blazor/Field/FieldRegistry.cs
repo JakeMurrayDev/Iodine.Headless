@@ -1,4 +1,5 @@
 using Iodine.Headless.Blazor.Interop;
+using Microsoft.AspNetCore.Components.Forms;
 
 namespace Iodine.Headless.Blazor;
 
@@ -28,6 +29,11 @@ internal sealed class FieldRegistry
     /// <value>The version of the values the registry's fields hold.</value>
     public int Version { get; private set; }
 
+    // ADR 19 decision 2: a form's external validators redistribute their messages when the keys they match change.
+    /// <summary>Gets or sets the action run after an entry was added or removed, or its name or identifier changed.</summary>
+    /// <value>The action, or <see langword="null"/>.</value>
+    public Action? KeysChanged { get; set; }
+
     /// <summary>Determines whether an entry has the given control id.</summary>
     /// <param name="id">The control id.</param>
     /// <returns><see langword="true"/> if the id is registered; otherwise, <see langword="false"/>.</returns>
@@ -44,13 +50,23 @@ internal sealed class FieldRegistry
     /// <param name="entry">The entry.</param>
     public void Set(string id, FieldRegistryEntry entry)
     {
-        if (!entries.ContainsKey(id))
+        bool keysChanged;
+        if (!entries.TryGetValue(id, out FieldRegistryEntry? previous))
         {
             order.Add(id);
             Version++;
+            keysChanged = true;
+        }
+        else
+        {
+            keysChanged = !string.Equals(previous.Name, entry.Name, StringComparison.Ordinal) || !Nullable.Equals(previous.Identifier, entry.Identifier);
         }
 
         entries[id] = entry;
+        if (keysChanged)
+        {
+            KeysChanged?.Invoke();
+        }
     }
 
     /// <summary>Replaces the validity of a registered entry.</summary>
@@ -76,6 +92,7 @@ internal sealed class FieldRegistry
 
         order.Remove(id);
         Version++;
+        KeysChanged?.Invoke();
         return true;
     }
 
@@ -150,4 +167,5 @@ internal sealed class FieldRegistry
 /// <param name="Validate">Runs the field's imperative validation; its synchronous part has updated this entry when it returns.</param>
 /// <param name="ControlId">The id of the element focused when the form blocks a submission, or <see langword="null"/>.</param>
 /// <param name="Control">The field's active control as the form reads, focuses and refreshes it, or <see langword="null"/>.</param>
-internal sealed record FieldRegistryEntry(string? Name, Func<object?> GetValue, FieldValidityData ValidityData, Func<Task> Validate, string? ControlId, IFieldEntryControl? Control = null);
+/// <param name="Identifier">The identifier of the member the active control is bound to, or <see langword="null"/>; an external validator's messages find the field by it.</param>
+internal sealed record FieldRegistryEntry(string? Name, Func<object?> GetValue, FieldValidityData ValidityData, Func<Task> Validate, string? ControlId, IFieldEntryControl? Control = null, FieldIdentifier? Identifier = null);

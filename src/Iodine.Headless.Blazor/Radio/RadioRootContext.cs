@@ -15,6 +15,11 @@ internal sealed class RadioRootContext
     /// <value>The state of the last <see cref="SetState"/>.</value>
     public RadioRootState State { get; private set; } = new(false, false, false, false, false, false, null, false, false);
 
+    // ADR 19 decision 8: whether a validation of the field is pending, which every part renders as data-validating.
+    /// <summary>Gets or sets a value indicating whether a validation of the enclosing field is pending.</summary>
+    /// <value>The flag the root last took from its field's state.</value>
+    public bool Validating { get; set; }
+
     /// <summary>Throws the error of a part rendered outside a radio root.</summary>
     /// <param name="context">The cascaded context, or <see langword="null"/>.</param>
     /// <returns>The context.</returns>

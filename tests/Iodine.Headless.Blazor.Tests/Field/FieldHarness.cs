@@ -158,6 +158,12 @@ internal sealed class TestFormScope : IFormScope
 
     public string? FormToken => "form";
 
+    // ADR 19: a test that exercises the external validators sets them (`new FormValidators(Registry)`).
+    public FormValidators? Validators { get; set; }
+
+    public IDisposable AddValidator(IFormValidator validator) =>
+        (Validators ?? throw new InvalidOperationException("The test scope has no validators.")).Add(validator);
+
     public bool TryGetErrors(string name, out IReadOnlyList<string> errors)
     {
         if (Errors.TryGetValue(name, out string[]? messages) && messages.Any(message => message.Length > 0))

@@ -99,6 +99,10 @@ public sealed class FieldDescription : PartBase<FieldDescriptionState>
     /// <inheritdoc />
     protected override bool UsesGeneratedId => true;
 
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => renderedSnapshot.Validating;
+
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The description is not inside a <see cref="FieldRoot"/>.</exception>
     protected override void OnInitialized()

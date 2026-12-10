@@ -9,7 +9,11 @@ namespace Iodine.Headless.Blazor;
 /// <param name="Valid">The combined verdict: <see langword="true"/>, <see langword="false"/>, or <see langword="null"/> while unknown or disabled.</param>
 /// <param name="Filled">Whether the control has a value.</param>
 /// <param name="Focused">Whether the control owns focus.</param>
-internal readonly record struct FieldStateSnapshot(bool Disabled, bool Touched, bool Dirty, bool? Valid, bool Filled, bool Focused)
+/// <param name="Validating">
+/// Whether a validation of the field is pending: its own asynchronous validator, or a form validator's pass scoped to it
+/// (rendered as <c>data-validating</c>).
+/// </param>
+internal readonly record struct FieldStateSnapshot(bool Disabled, bool Touched, bool Dirty, bool? Valid, bool Filled, bool Focused, bool Validating = false)
 {
     /// <summary>Gets the state outside a field: everything clear and the verdict unknown.</summary>
     /// <value>The default state.</value>

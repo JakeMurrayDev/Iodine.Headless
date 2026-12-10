@@ -116,6 +116,10 @@ public sealed class SliderLabel : PartBase<SliderLabelState>
     /// <inheritdoc />
     protected override StateAttributesMapping<SliderLabelState>? StateAttributesMapping => s_mapping;
 
+    // ADR 19 decision 8.
+    /// <inheritdoc />
+    private protected override bool Validating => context!.State.Field.Validating;
+
     // For the fixtures: completes once the form module is attached, so a browser test can wait for its listeners.
     /// <summary>Gets a task that completes when the label's browser-side behavior is attached to its element.</summary>
     /// <value>A task that completes after the first interactive render attached the behavior.</value>

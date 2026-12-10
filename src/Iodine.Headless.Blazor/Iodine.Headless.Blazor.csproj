@@ -8,6 +8,7 @@
     <Copyright>Copyright (c) 2026 Jake Alexander Murray</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageTags>blazor;headless;primitives;accessibility;base-ui</PackageTags>
+    <PackageProjectUrl>https://jakemurraydev.github.io/Iodine.Headless.Blazor/</PackageProjectUrl>
     <RepositoryUrl>https://github.com/JakeMurrayDev/Iodine.Headless.Blazor</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageReadmeFile>README.md</PackageReadmeFile>

@@ -4,21 +4,33 @@ Headless, accessible UI primitives for Blazor Server and Blazor WebAssembly. An 
 
 Requires the .NET 11 SDK (`11.0.100` or later).
 
+**Documentation, live demos and API reference:** <https://jakemurraydev.github.io/Iodine.Headless.Blazor/>
+
+**Release candidate.** `1.0.0-rc.1` is the first version on NuGet. The API may still change before `1.0.0`; please report bugs, and any difference from Base UI v1.9.0's behaviour, in the [issue tracker](https://github.com/JakeMurrayDev/Iodine.Headless.Blazor/issues).
+
 ## Get started
 
-1. Register the services in `Program.cs` (the server host for Blazor Server, the client project for WebAssembly):
+1. Install the package. While only release candidates are on NuGet, add `--prerelease`:
+
+   ```bash
+   dotnet add package Iodine.Headless.Blazor --prerelease
+   ```
+
+2. Register the services in `Program.cs` (the server host for Blazor Server, the client project for WebAssembly):
 
    ```csharp
    builder.Services.AddIodineHeadlessBlazor();
    ```
 
-2. Import the namespace in `_Imports.razor`:
+3. Import the namespace in `_Imports.razor`:
 
    ```razor
    @using Iodine.Headless.Blazor
    ```
 
-No `<script>` tag is needed: the JavaScript ships as static web assets under `_content/Iodine.Headless.Blazor/` and loads through Blazor's JavaScript initializer. Parts need an interactive render mode.
+No `<script>` tag is needed: the JavaScript ships as static web assets under `_content/Iodine.Headless.Blazor/` and loads through Blazor's JavaScript initializer. Parts need an interactive render mode (Server, WebAssembly or Auto): under static server rendering they render their markup and nothing else.
+
+Parts ship with no styles: style them with any CSS, keyed on the `data-*` state attributes and CSS variables each part exposes. See [Styling](https://jakemurraydev.github.io/Iodine.Headless.Blazor/handbook/styling/).
 
 ## Example
 
@@ -65,6 +77,7 @@ Accordion, Alert Dialog, Autocomplete, Avatar, Button, Checkbox, Checkbox Group,
 
 ## Links
 
+- [Documentation site](https://jakemurraydev.github.io/Iodine.Headless.Blazor/): every component with demos and its API reference
 - [Repository and sample application](https://github.com/JakeMurrayDev/Iodine.Headless.Blazor)
 - [Component behaviour contracts](https://github.com/JakeMurrayDev/Iodine.Headless.Blazor/tree/main/docs/components)
 - Licence: MIT. Third-party notices are in `THIRD-PARTY-NOTICES.md` in this package.

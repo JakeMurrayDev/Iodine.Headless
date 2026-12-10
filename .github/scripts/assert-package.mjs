@@ -10,6 +10,11 @@
 // the engine into a shared chunk, which the build's inputs manifest names (`--inputs`, ADR 07 Amendments 2026-10-28). The
 // output is found by its inputs, not its text, because minification renames `computePosition`.
 //
+// Without `--inputs` (skip-js-build.yml packs prebuilt outputs, so no build writes the manifest), the output is the packed
+// JavaScript file that carries a legal comment naming Floating UI: esbuild keeps a `/*! … */` comment in the output that
+// bundles the module that wrote it, so that file is the one that bundles the wrapper. When no file carries one, the check
+// fails as a missing banner does.
+//
 //   node .github/scripts/assert-package.mjs path/to/Iodine.Headless.Blazor.<version>.nupkg [--inputs iodine-js.inputs.json]
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -69,6 +74,25 @@ export function engineVersions(manifest) {
   };
 }
 
+/** @param {string} source a packed JavaScript output @returns {string | undefined} its first legal comment naming Floating UI */
+function floatingUiBanner(source) {
+  return [...source.matchAll(/\/\*![\s\S]*?\*\//g)].map((match) => match[0]).find((comment) => comment.includes('Floating UI'));
+}
+
+/**
+ * Finds the packed output that bundles the Floating UI engine when there is no inputs manifest: the JavaScript file under
+ * staticwebassets/ that carries a legal comment naming Floating UI.
+ * @param {Record<string, string>} sources each packed `staticwebassets/**.js` entry with its text
+ * @returns {string | null} the entry's name, or `null` when no packed JavaScript carries the comment
+ */
+export function engineOutputByBanner(sources) {
+  const entry = Object.keys(sources)
+    .filter((name) => name.startsWith('staticwebassets/') && name.endsWith('.js'))
+    .sort()
+    .find((name) => floatingUiBanner(sources[name]) !== undefined);
+  return entry ?? null;
+}
+
 /**
  * @param {string} source the packed output that bundles the engine
  * @param {{ core: string, dom: string, utils: string }} versions the pinned versions the banner must name
@@ -76,7 +100,7 @@ export function engineVersions(manifest) {
  * @returns {string[]} one message per problem
  */
 export function checkEngineBanner(source, versions, entry = engineEntry) {
-  const banner = [...source.matchAll(/\/\*![\s\S]*?\*\//g)].map((match) => match[0]).find((comment) => comment.includes('Floating UI'));
+  const banner = floatingUiBanner(source);
   if (banner === undefined) {
     return [`${entry}: no /*! … */ legal comment naming Floating UI, so the bundled engine ships without its MIT notice (js/floating-ui.ts carries it)`];
   }
@@ -95,15 +119,25 @@ function main() {
   if (!path) throw new Error('usage: assert-package.mjs <package.nupkg> [--inputs <iodine-js.inputs.json>]');
   const inputsFlag = process.argv.indexOf('--inputs');
   const inputs = inputsFlag > 0 ? JSON.parse(readFileSync(process.argv[inputsFlag + 1], 'utf8')) : null;
-  const engine = inputs === null ? engineEntry : (engineOutput(inputs) ?? engineEntry);
   const entries = execFileSync('unzip', ['-Z1', path], { encoding: 'utf8' }).split('\n').filter(Boolean);
+  const read = (/** @type {string} */ entry) => execFileSync('unzip', ['-p', path, entry], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
   const problems = checkPackageEntries(entries);
-  if (!entries.includes(engine)) {
-    problems.push(`missing: ${engine} (the output that bundles the Floating UI engine)`);
+  /** @type {string | null} */
+  let engine;
+  if (inputs !== null) {
+    engine = engineOutput(inputs) ?? engineEntry;
   } else {
-    const source = execFileSync('unzip', ['-p', path, engine], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+    const scripts = entries.filter((entry) => entry.startsWith('staticwebassets/') && entry.endsWith('.js'));
+    engine = engineOutputByBanner(Object.fromEntries(scripts.map((entry) => [entry, read(entry)])));
+    if (engine === null) {
+      problems.push('staticwebassets: no packed JavaScript file carries a /*! … */ legal comment naming Floating UI, so the bundled engine ships without its MIT notice (js/floating-ui.ts carries it)');
+    }
+  }
+  if (engine !== null && !entries.includes(engine)) {
+    problems.push(`missing: ${engine} (the output that bundles the Floating UI engine)`);
+  } else if (engine !== null) {
     const manifest = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
-    problems.push(...checkEngineBanner(source, engineVersions(manifest), engine));
+    problems.push(...checkEngineBanner(read(engine), engineVersions(manifest), engine));
   }
   if (problems.length > 0) {
     console.error(`${path}:\n${problems.map((problem) => `  ${problem}`).join('\n')}`);

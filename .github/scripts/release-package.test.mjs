@@ -1,0 +1,93 @@
+// @vitest-environment node
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { checkNuspec, checkReleaseFiles, releaseVersion } from './release-package.mjs';
+
+// ADR 10 Amendments 2026-12-11: the release workflow publishes CI's package for a tag only when it is the tag's package.
+// The first release showed why: the pack job of the tagged commit ran before v1.0.0-rc.1 was pushed and produced
+// Iodine.Headless.Blazor.0.6.0-preview.1.196, which a push by file pattern would have published.
+describe('the version a tag names', () => {
+  it.each([
+    ['v1.0.0-rc.1', '1.0.0-rc.1'],
+    ['v1.0.0', '1.0.0'],
+    ['v12.3.45-preview.2', '12.3.45-preview.2'],
+  ])('%s is %s', (tag, version) => {
+    expect(releaseVersion(tag)).toBe(version);
+  });
+
+  it.each(['1.0.0', 'v1.0', 'v1.0.0-', 'v1.0.0-rc..1', 'main', 'v1.0.0 ; rm -rf /', 'refs/tags/v1.0.0'])('%s is not a version tag', (tag) => {
+    expect(releaseVersion(tag)).toBe(null);
+  });
+});
+
+describe('the downloaded packages', () => {
+  const files = ['Iodine.Headless.Blazor.1.0.0-rc.1.nupkg', 'Iodine.Headless.Blazor.1.0.0-rc.1.snupkg'];
+
+  it('are exactly the package of the version and its symbols', () => {
+    expect(checkReleaseFiles(files, '1.0.0-rc.1')).toEqual([]);
+  });
+
+  it('report a package versioned from the tag before, with the remedy', () => {
+    const problems = checkReleaseFiles(['Iodine.Headless.Blazor.0.6.0-preview.1.196.nupkg', 'Iodine.Headless.Blazor.0.6.0-preview.1.196.snupkg'], '1.0.0-rc.1');
+    expect(problems).toContain('missing: Iodine.Headless.Blazor.1.0.0-rc.1.nupkg');
+    expect(problems).toContain('missing: Iodine.Headless.Blazor.1.0.0-rc.1.snupkg');
+    expect(problems.join('\n')).toContain('re-run that job of the ci run');
+  });
+
+  it('report a missing symbols package', () => {
+    expect(checkReleaseFiles([files[0]], '1.0.0-rc.1')).toEqual(['missing: Iodine.Headless.Blazor.1.0.0-rc.1.snupkg']);
+  });
+});
+
+describe("the package's nuspec", () => {
+  const commit = '4c87f88494597df3ea9271c254251617b54f172f';
+  const nuspec = `<package><metadata><id>Iodine.Headless.Blazor</id><version>1.0.0-rc.1</version><repository type="git" url="https://github.com/JakeMurrayDev/Iodine.Headless.Blazor" commit="${commit}" /></metadata></package>`;
+
+  it("carries the tag's version and commit", () => {
+    expect(checkNuspec(nuspec, '1.0.0-rc.1', commit)).toEqual([]);
+  });
+
+  it('reports another version, another commit and another id', () => {
+    expect(checkNuspec(nuspec, '1.0.0', commit)).toEqual(['the nuspec\'s version is 1.0.0-rc.1, not 1.0.0']);
+    expect(checkNuspec(nuspec, '1.0.0-rc.1', '9803327cf2d474b7f26e4bcdf66c1ab9c52a8351')[0]).toContain('not the tag\'s commit 9803327c');
+    expect(checkNuspec(nuspec.replace('<id>Iodine.Headless.Blazor<', '<id>Other<'), '1.0.0-rc.1', commit)[0]).toContain('id is Other');
+  });
+});
+
+// The workflow itself: one job may mint a NuGet key, only behind the `nuget` environment's approval, with the third-party
+// login action pinned by commit SHA (.github/CONTEXT.md, Human check), the input passed through the environment rather than
+// expanded into a script, and the package checked before the login.
+describe('the release workflow', () => {
+  const workflow = readFileSync('.github/workflows/release.yml', 'utf8');
+
+  it('is started by hand for a tag and runs in the nuget environment', () => {
+    expect(workflow).toMatch(/^on:\n {2}workflow_dispatch:\n {4}inputs:\n {6}tag:/m);
+    expect(workflow).not.toMatch(/^ {2}(push|pull_request|schedule):/m);
+    expect(workflow).toMatch(/^ {4}environment: nuget$/m);
+  });
+
+  it('grants id-token only to the publishing job', () => {
+    expect(workflow.match(/id-token: write/g)).toHaveLength(1);
+    expect(workflow).toMatch(/^permissions:\n {2}contents: read$/m);
+  });
+
+  it('pins NuGet/login by commit SHA and passes the nuget.org user from a variable', () => {
+    expect(workflow).toMatch(/uses: NuGet\/login@[0-9a-f]{40} # v\d/);
+    expect(workflow).toContain('user: ${{ vars.NUGET_USER }}');
+  });
+
+  it('never expands the tag input inside a run script', () => {
+    const scripts = workflow.split('\n').filter((line) => !/^\s*(TAG|ref|run-name):/.test(line));
+    expect(scripts.join('\n')).not.toContain('${{ inputs.tag }}');
+  });
+
+  it('checks the package before the login and pushes only the checked file', () => {
+    const check = workflow.indexOf('node .github/scripts/release-package.mjs');
+    const login = workflow.indexOf('uses: NuGet/login@');
+    expect(check).toBeGreaterThan(0);
+    expect(workflow.indexOf('node .github/scripts/assert-package.mjs')).toBeGreaterThan(0);
+    expect(workflow.indexOf('node .github/scripts/assert-package.mjs')).toBeLessThan(login);
+    expect(check).toBeLessThan(login);
+    expect(workflow).toMatch(/dotnet nuget push "artifacts\/packages\/Iodine\.Headless\.Blazor\.\$VERSION\.nupkg"/);
+  });
+});

@@ -180,4 +180,4 @@ Tagged `[Trait("Verifies", "ADR19-n")]` and `@verifies ADR-19/n` (ADR 14 §3); s
 5. The library builds with `IsTrimmable` and `IsAotCompatible` and warnings as errors; a clean Release build reports no IL2xxx or IL3xxx diagnostic. The hook adds no reflection: `FieldIdentifier.Create`, which PR 88's probe cleared, is the only expression read, and it is unchanged.
 6. L2 `FormValidatorAllocationBudgetTests`: a keystroke whose field runs a `Change` pass with one registered validator, 1,424 B (ADR 16 Amendments 2026-12-10).
 
-L2 also covers the behaviour of decisions 3–8 (`FormValidatorTests`, tagged `[Trait("Coverage", "adr-19-decision-n")]`). The GitHub issues of the six items (ADR 14 §2) are not filed.
+L2 also covers the behaviour of decisions 3–8 (`FormValidatorTests`, tagged `[Trait("Coverage", "adr-19-decision-n")]`). The GitHub issues of the six items (ADR 14 §2) are [issue 521](https://github.com/JakeMurrayDev/Iodine.Headless.Blazor/issues/521) to [issue 526](https://github.com/JakeMurrayDev/Iodine.Headless.Blazor/issues/526), in item order, filed the same day at the user's request; they close when the change merges to `main`.

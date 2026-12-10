@@ -8,9 +8,12 @@
     <Copyright>Copyright (c) 2026 Jake Alexander Murray</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageTags>blazor;headless;primitives;accessibility;base-ui</PackageTags>
+    <PackageProjectUrl>https://jakemurraydev.github.io/Iodine.Headless.Blazor/</PackageProjectUrl>
     <RepositoryUrl>https://github.com/JakeMurrayDev/Iodine.Headless.Blazor</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- The documentation site's logo (site/.../wwwroot/favicon.svg) rendered at 256 px with the site's Geist font. -->
+    <PackageIcon>icon.png</PackageIcon>
   </PropertyGroup>
 
   <!--
@@ -135,6 +138,7 @@
   -->
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="" />
+    <None Include="icon.png" Pack="true" PackagePath="" Visible="false" />
     <None Include="..\..\docs\guides\base-ui-to-iodine.md" Pack="true" PackagePath="docs" Visible="false" />
   </ItemGroup>
 

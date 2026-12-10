@@ -6,10 +6,10 @@ description: Install Iodine Headless Blazor, register its services and assemble 
 
 ## Install the package
 
-Install the package from NuGet. It needs the .NET 11 SDK.
+Install the package from NuGet. It needs the .NET 11 SDK. While only release candidates are published, add `--prerelease`, or `dotnet add package` looks for a stable version and finds none.
 
 ```bash
-dotnet add package Iodine.Headless.Blazor
+dotnet add package Iodine.Headless.Blazor --prerelease
 ```
 
 All components are in this one package. The JavaScript the components use ships inside it as static web assets and loads on demand, so there is no `<script>` tag to add.

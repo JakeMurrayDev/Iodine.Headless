@@ -1,6 +1,19 @@
 # Iodine.Headless.Blazor
 
+[![CI](https://github.com/JakeMurrayDev/Iodine.Headless.Blazor/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/JakeMurrayDev/Iodine.Headless.Blazor/actions/workflows/ci.yml?query=branch%3Amain)
+[![NuGet](https://img.shields.io/nuget/vpre/Iodine.Headless.Blazor?logo=nuget&label=nuget)](https://www.nuget.org/packages/Iodine.Headless.Blazor)
+[![NuGet downloads](https://img.shields.io/nuget/dt/Iodine.Headless.Blazor?logo=nuget&label=downloads)](https://www.nuget.org/packages/Iodine.Headless.Blazor)
+[![Docs](https://github.com/JakeMurrayDev/Iodine.Headless.Blazor/actions/workflows/pages.yml/badge.svg)](https://jakemurraydev.github.io/Iodine.Headless.Blazor/)
+[![.NET 11](https://img.shields.io/badge/.NET-11-512BD4?logo=dotnet)](https://dotnet.microsoft.com/download/dotnet/11.0)
+[![Base UI v1.9.0](https://img.shields.io/badge/Base%20UI-v1.9.0-blue)](https://github.com/mui/base-ui/releases/tag/v1.9.0)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 An unofficial Blazor (C#) port of [MUI Base UI](https://base-ui.com/) v1.9.0: headless, accessible UI primitives for Blazor Server and Blazor WebAssembly. Both interactive render modes are first-class targets.
+
+**Documentation:** <https://jakemurraydev.github.io/Iodine.Headless.Blazor/> (every component with live CSS and Tailwind demos, the handbook, and the API reference).
+
+> [!NOTE]
+> **Release candidate.** `1.0.0-rc.1` is the first version on NuGet. The API may still change before `1.0.0`; please report bugs, and any difference from Base UI v1.9.0's behaviour, in the [issue tracker](https://github.com/JakeMurrayDev/Iodine.Headless.Blazor/issues).
 
 All 38 component families of Base UI v1.9.0 are implemented and verified across four test layers (xUnit, bUnit, vitest, and Playwright on both Server and WebAssembly). The port is built documentation-first against 47 requirement documents (6,040 traceable requirements) and 19 accepted decision records; start at [docs/README.md](docs/README.md).
 
@@ -9,6 +22,7 @@ All 38 component families of Base UI v1.9.0 are implemented and verified across 
 | Base UI pin | v1.9.0 (`ad7ecda`), see [docs/conventions.md](docs/conventions.md) §1 |
 | Target | .NET 11 / C# 15 (`net11.0`), trimmable and AOT-compatible |
 | Render modes | Blazor Server and Blazor WebAssembly |
+| Documentation | [jakemurraydev.github.io/Iodine.Headless.Blazor](https://jakemurraydev.github.io/Iodine.Headless.Blazor/) |
 | Package | `Iodine.Headless.Blazor` (library, source generator, and bundled JS static web assets) |
 | Specification | [docs/README.md](docs/README.md) — 9 architecture docs, 38 implemented component docs |
 | Decisions | [docs/decisions/](docs/decisions/) — 19 accepted records |
@@ -18,10 +32,10 @@ All 38 component families of Base UI v1.9.0 are implemented and verified across 
 
 Consumers need the .NET 11 SDK (`11.0.100` or later).
 
-1. Install the package:
+1. Install the package. While only release candidates are on NuGet, add `--prerelease` (without it, `dotnet add package` looks for a stable version and finds none):
 
    ```bash
-   dotnet add package Iodine.Headless.Blazor
+   dotnet add package Iodine.Headless.Blazor --prerelease
    ```
 
 2. Register the services in `Program.cs` (in the host for Blazor Server, and in the client project for Blazor WebAssembly):
@@ -38,7 +52,7 @@ Consumers need the .NET 11 SDK (`11.0.100` or later).
    @using Iodine.Headless.Blazor
    ```
 
-4. Compose parts using flat `FamilyPart` names. Parts are unstyled by default, expose `data-*` state attributes and CSS custom properties, support `@bind-*` two-way binding and `Render` / `RenderFunction` element substitution, and participate in Blazor's cascaded `EditContext` for form controls:
+4. Compose parts using flat `FamilyPart` names. Parts are unstyled by default, expose `data-*` state attributes and CSS custom properties, support `@bind-*` two-way binding and `Render` / `RenderFunction` element substitution, and participate in Blazor's cascaded `EditContext` for form controls. The components need an interactive render mode (Server, WebAssembly or Auto): under static server rendering they render their markup and nothing else.
 
    ```razor
    <CollapsibleRoot @bind-Open="open">
@@ -52,6 +66,8 @@ Consumers need the .NET 11 SDK (`11.0.100` or later).
        private bool open;
    }
    ```
+
+Parts ship with no styles. Style them with plain CSS, CSS isolation or Tailwind, keyed on the `data-*` state attributes (`data-open`, `data-checked`, `data-disabled`, …) and CSS variables each part exposes; see [Styling](https://jakemurraydev.github.io/Iodine.Headless.Blazor/handbook/styling/) in the documentation.
 
 For Blazor Server timing behaviour under circuit latency, see the relaxation table in [ADR 01](docs/decisions/01-hosting-model-and-timing.md).
 

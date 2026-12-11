@@ -889,6 +889,8 @@ export function attach(
   let onAlignedPass: (() => void) | undefined;
   let mounted = !element.hidden;
   let isPositioned = false;
+  // Set while the pass that first positions an open writes its placement after the starting phase ended.
+  let placingFirst = false;
   let data: PassData | null = null;
   // FLT-ANI-04: the rendered placement locked while mounted, when lazy flipping.
   let mountPlacement: Placement | null = null;
@@ -1278,8 +1280,9 @@ export function attach(
   };
 
   const renderTransitionsAndAttributes = () => {
-    // TRN's disabled-mount transition, merged after the positioner styles and before the consumer's (FLT-ANI-05).
-    if (options.transitionStatus === 'starting') {
+    // TRN's disabled-mount transition, merged after the positioner styles and before the consumer's (FLT-ANI-05), and
+    // the first placement of an open that lands after the phase ended (`placingFirst`, FLT-ANI-02's note of 2026-12-11).
+    if (options.transitionStatus === 'starting' || placingFirst) {
       transitionLayer.set('transition', 'none');
     } else {
       transitionLayer.clear();
@@ -1382,9 +1385,26 @@ export function attach(
       if (positioned === isPositioned && deepEqual(next, data)) {
         return;
       }
+      // Issue 535 (FLT-ANI-02's note of 2026-12-11): Base UI places an open in a layout effect, inside the starting
+      // phase's `transition: none`. The port's first pass lands after attach and can land after the phase ended (C# ends
+      // it on its own clock), and a consumer `top`/`left` transition would then animate the Positioner from the
+      // unpositioned origin. The first placement of an open is written without a transition, committed by a style flush,
+      // and the transition is handed back.
+      const firstPlacement = positioned && !isPositioned && options.transitionStatus !== 'starting';
       data = next;
       isPositioned = positioned;
-      render();
+      if (firstPlacement) {
+        placingFirst = true;
+        try {
+          render();
+          void getComputedStyle(element).top;
+        } finally {
+          placingFirst = false;
+        }
+        renderTransitionsAndAttributes();
+      } else {
+        render();
+      }
       session?.setPlacement(next.placement);
       report();
       lockPlacement();

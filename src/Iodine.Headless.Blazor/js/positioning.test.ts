@@ -971,6 +971,43 @@ describe('positioning module: the adaptive origin (FLT-ALG-12, FLT-ANI-03)', () 
       sheet.remove();
     }
   });
+
+  // Issue 535 (FLT-ANI-02's note of 2026-12-11): Base UI places an open inside the starting phase's `transition: none`;
+  // the port's first pass can land after C# ended the phase, and a consumer `top`/`left` transition then animated the
+  // Positioner from the unpositioned origin (the docs site's Navigation Menu slid in from the top of the page on a slow
+  // first open). The first placement is committed by a style flush while `transition: none` is on, then handed back.
+  it('port: commits the first placement of an open without a transition when it lands after the starting phase ended', async () => {
+    stubViewport();
+    const commits: Array<{ top: string; transition: string }> = [];
+    const original = window.getComputedStyle.bind(window);
+    const spy = vi.spyOn(window, 'getComputedStyle').mockImplementation((target, pseudo) => {
+      const el = target as HTMLElement;
+      if (el.getAttribute?.('role') === 'presentation' && el.style.position === 'absolute') {
+        commits.push({ top: el.style.top, transition: el.style.getPropertyValue('transition') });
+      }
+      return original(target, pseudo);
+    });
+    try {
+      const { positioner, update } = setup({ adaptiveOrigin: true, transitionStatus: null });
+      await settle();
+
+      expect(positioner.style.position).toBe('absolute');
+      expect(positioner.style.top).toBe('136px');
+      // The first commit that carries the placement (the issue 535 measure reads the Positioner at the origin before).
+      expect(commits.find((commit) => commit.top !== '0px')).toEqual({ top: '136px', transition: 'none' });
+      // Handed back once committed: the phase is over, so nothing holds `transition: none`.
+      expect(positioner.style.getPropertyValue('transition')).toBe('');
+
+      // Control (ADR 11 §3): a later pass of the same open moves with the consumer's transition.
+      commits.length = 0;
+      update({ sideOffset: 4 });
+      await settle();
+      expect(positioner.style.top).toBe('140px');
+      expect(commits.some((commit) => commit.transition === 'none')).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 describe('positioning module: logical sides (FLT-I18N-02)', () => {

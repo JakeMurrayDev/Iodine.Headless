@@ -50,8 +50,10 @@ public sealed partial class SelectLabel : PartBase<SelectLabelState>
     private string? publishedId;
     private FormTwin? twin;
     private TwinHandle<FormOptions>? handle;
+    private Task? attaching;
     private FormOptions? sentOptions;
     private DecidedPointer? decided;
+    private bool disposed;
 
     /// <summary>Initializes a new instance of the <see cref="SelectLabel"/> class.</summary>
     public SelectLabel()
@@ -128,27 +130,35 @@ public sealed partial class SelectLabel : PartBase<SelectLabelState>
     {
         // A root id that changed after the parameter set (the root renders first) moves the published id.
         Publish();
-        if (!Enabled || Element is not { } element)
+        if (disposed || !Enabled || Element is not { } element)
         {
             return;
         }
 
-        FormOptions options = Options();
-        if (handle is not null)
+        if (handle is null)
         {
+            twin ??= new FormTwin(JSRuntime) { LabelDecider = Decide };
+            Task pending = attaching ??= AttachAsync(twin, element);
+            await pending.ConfigureAwait(true);
+            if (ReferenceEquals(attaching, pending))
+            {
+                attaching = null;
+            }
+        }
+
+        // The field's control-id claim can arrive while the first attach is in flight; push the latest options before
+        // signaling attachment so clicks never run against a stale control id.
+        if (!disposed && Enabled && handle is not null)
+        {
+            FormOptions options = Options();
             if (options != sentOptions)
             {
                 sentOptions = options;
                 await handle.UpdateAsync(options).ConfigureAwait(true);
             }
 
-            return;
+            attachedSource.TrySetResult();
         }
-
-        twin ??= new FormTwin(JSRuntime) { LabelDecider = Decide };
-        sentOptions = options;
-        handle = await twin.AttachAsync(element, options).ConfigureAwait(true);
-        attachedSource.TrySetResult();
     }
 
     /// <inheritdoc />
@@ -156,6 +166,7 @@ public sealed partial class SelectLabel : PartBase<SelectLabelState>
     {
         if (disposing)
         {
+            disposed = true;
             if (store is not null)
             {
                 store.FieldStateChanged -= fieldChanged;
@@ -280,20 +291,38 @@ public sealed partial class SelectLabel : PartBase<SelectLabelState>
         return consumerHandlers.RunAsync(eventName, e);
     }
 
+    private async Task AttachAsync(FormTwin attachingTwin, ElementReference element)
+    {
+        FormOptions options = Options();
+        sentOptions = options;
+        TwinHandle<FormOptions> attached = await attachingTwin.AttachAsync(element, options).ConfigureAwait(true);
+        if (!disposed)
+        {
+            handle = attached;
+        }
+    }
+
     private void OnFieldChanged()
     {
+        if (disposed)
+        {
+            return;
+        }
+
         SelectLabelState? previous = state;
         if (previous is null || previous != State)
         {
             StateHasChanged();
         }
+
+        _ = SendOptionsAsync();
     }
 
     private void OnTriggerChanged() => _ = SendOptionsAsync();
 
     private async Task SendOptionsAsync()
     {
-        if (handle is null)
+        if (disposed || !Enabled || handle is null)
         {
             return;
         }

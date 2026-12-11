@@ -6,7 +6,7 @@
 //
 // Re-exported: the eight engine functions ADR 03 names, the `@floating-ui/utils` helpers Base UI's positioning layer
 // imports (`arrow.ts`, `useAnchorPositioning.ts`, `adaptiveOriginMiddleware.ts`) and the engine's types.
-export { autoUpdate, computePosition, detectOverflow, flip, limitShift, offset, shift, size } from '@floating-ui/dom';
+export { autoUpdate, computePosition, detectOverflow, flip, limitShift, offset, platform, shift, size } from '@floating-ui/dom';
 export type {
   AutoUpdateOptions,
   Boundary,

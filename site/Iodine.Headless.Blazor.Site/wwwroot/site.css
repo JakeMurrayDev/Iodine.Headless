@@ -147,7 +147,7 @@ body::before {
 .side-nav a,
 .side-nav-toggle a,
 .copy-button,
-.doc :not(pre) > code {
+.doc :not(pre) > code:not(:where(.demo *)) {
   corner-shape: squircle;
 }
 
@@ -161,21 +161,24 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-a {
-  color: var(--iod-accent);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 0.2em;
-  transition: color 150ms, text-decoration-thickness 150ms, text-underline-offset 200ms var(--iod-ease-out);
-}
+/* Base element defaults live in Tailwind's `base` layer so Tailwind utilities and demo stylesheets win inside demos. */
+@layer base {
+  a {
+    color: var(--iod-accent);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+    transition: color 150ms, text-decoration-thickness 150ms, text-underline-offset 200ms var(--iod-ease-out);
+  }
 
-a:hover {
-  text-decoration-thickness: 2px;
-  text-underline-offset: 0.28em;
-}
+  a:hover {
+    text-decoration-thickness: 2px;
+    text-underline-offset: 0.28em;
+  }
 
-:focus-visible {
-  outline: 2px solid var(--iod-accent);
-  outline-offset: 2px;
+  :focus-visible {
+    outline: 2px solid var(--iod-accent);
+    outline-offset: 2px;
+  }
 }
 
 .skip-link {
@@ -192,10 +195,10 @@ a:hover {
   top: 0.5rem;
 }
 
-/* Portaled popups (dialogs, drawers, menus) go to the end of <body>; lift them above the sticky header. */
-[data-base-ui-portal] {
-  position: relative;
-  z-index: 60;
+/* Isolate the page chrome (including the sticky header's z-index) so body-appended `[data-base-ui-portal]` popups
+ * paint above it by DOM order without making `[data-base-ui-portal]` a positioned containing block. */
+.site-shell {
+  isolation: isolate;
 }
 
 /* Header */
@@ -546,7 +549,7 @@ a:hover {
   font-size: 1.125rem;
 }
 
-.doc h2 {
+.doc h2:not(:where(.demo *)) {
   margin: 3rem 0 0.75rem;
   padding-top: 1.5rem;
   border-top: 1px solid;
@@ -556,23 +559,23 @@ a:hover {
   letter-spacing: -0.015em;
 }
 
-.doc h3 {
+.doc h3:not(:where(.demo *)) {
   margin: 2rem 0 0.5rem;
   font-size: 1.125rem;
   font-weight: 600;
 }
 
-.doc p,
-.doc ul,
-.doc ol {
+.doc p:not(:where(.demo *)),
+.doc ul:not(:where(.demo *)),
+.doc ol:not(:where(.demo *)) {
   margin: 0 0 1rem;
 }
 
-.doc li + li {
+.doc li:not(:where(.demo *)) + li {
   margin-top: 0.25rem;
 }
 
-.doc :not(pre) > code {
+.doc :not(pre) > code:not(:where(.demo *)) {
   padding: 0.1em 0.35em;
   border-radius: 0.375rem;
   background: var(--iod-haze);
@@ -580,7 +583,7 @@ a:hover {
   font-size: 0.875em;
 }
 
-.doc blockquote {
+.doc blockquote:not(:where(.demo *)) {
   margin: 0 0 1rem;
   padding: 0.5rem 1rem;
   border-left: 3px solid;
@@ -588,7 +591,7 @@ a:hover {
   background: var(--iod-haze);
 }
 
-.doc hr {
+.doc hr:not(:where(.demo *)) {
   border: 0;
   border-top: 1px solid var(--iod-border);
 }
@@ -605,32 +608,32 @@ a:hover {
   overflow-x: auto;
 }
 
-.doc table {
+.doc table:not(:where(.demo *)) {
   width: 100%;
   border-collapse: collapse;
   font-size: 0.875rem;
 }
 
-.doc caption {
+.doc caption:not(:where(.demo *)) {
   padding-bottom: 0.5rem;
   text-align: left;
   font-weight: 600;
 }
 
-.doc th,
-.doc td {
+.doc th:not(:where(.demo *)),
+.doc td:not(:where(.demo *)) {
   padding: 0.5rem 0.75rem 0.5rem 0;
   border-bottom: 1px solid var(--iod-border);
   text-align: left;
   vertical-align: top;
 }
 
-.doc thead th {
+.doc thead th:not(:where(.demo *)) {
   color: var(--iod-muted);
   font-weight: 500;
 }
 
-.doc tbody th {
+.doc tbody th:not(:where(.demo *)) {
   font-weight: 400;
   white-space: nowrap;
 }

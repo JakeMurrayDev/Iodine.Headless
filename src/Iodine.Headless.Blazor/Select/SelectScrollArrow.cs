@@ -78,6 +78,7 @@ internal sealed class SelectScrollArrowBehavior : IDisposable
     private readonly Action<bool> onCompleted;
     private TransitionsTwin? transitions;
     private TwinHandle<TransitionsOptions>? transitionsHandle;
+    private TransitionsOptions? sentTransitions;
     private SelectModuleAttachment? module;
     private bool mounted;
     private TransitionStatus? status;
@@ -137,6 +138,9 @@ internal sealed class SelectScrollArrowBehavior : IDisposable
             transitions = null;
         }
 
+        transitionsHandle = null;
+        sentTransitions = null;
+
         if (module is not null)
         {
             _ = module.DisposeAsync().AsTask();
@@ -167,6 +171,7 @@ internal sealed class SelectScrollArrowBehavior : IDisposable
         {
             mounted = false;
             status = null;
+            handedOver = false;
         }
     }
 
@@ -199,36 +204,88 @@ internal sealed class SelectScrollArrowBehavior : IDisposable
     /// <returns>A task that completes when the handles are attached or updated.</returns>
     public async Task AfterRenderAsync(ElementReference? element, ElementReference? positioner, PopupPortalContext? portal)
     {
-        if (disposed || element is not { } rendered)
+        if (disposed)
         {
             return;
         }
 
+        if (element is not { } rendered)
+        {
+            if (transitionsHandle is { } released)
+            {
+                transitionsHandle = null;
+                sentTransitions = null;
+                handedOver = false;
+                await released.DisposeAsync();
+            }
+
+            if (module is not null)
+            {
+                await module.DetachAsync();
+            }
+
+            return;
+        }
+
+        if (transitionsHandle is { } replaced && !string.Equals(replaced.Key, rendered.Id, StringComparison.Ordinal))
+        {
+            transitionsHandle = null;
+            sentTransitions = null;
+            handedOver = false;
+            await replaced.DisposeAsync();
+        }
+
         await PopupPortalContext.WhenMoved(portal);
-        if (disposed)
+        if (disposed || !Shown)
         {
             return;
         }
 
         module ??= new SelectModuleAttachment(jsRuntime);
         await module.SyncAsync(rendered, new SelectOptions { Part = SelectTwin.ScrollArrowPart, Direction = Direction }, positioner: positioner);
+        if (disposed || !Shown)
+        {
+            return;
+        }
+
+        if (transitionsHandle is not null)
+        {
+            if (sentTransitions!.KeepMounted != KeepMounted)
+            {
+                sentTransitions = sentTransitions with { KeepMounted = KeepMounted, OpenRevision = openRevision };
+                await transitionsHandle.UpdateAsync(sentTransitions);
+            }
+
+            return;
+        }
+
         if (transitions is null)
         {
             transitions = new TransitionsTwin(jsRuntime);
             transitions.StatusChanged += onStatus;
             transitions.TransitionCompleted += onCompleted;
             transitions.OpenRevision = () => openRevision;
-            transitionsHandle = await transitions.AttachAsync(rendered, new TransitionsOptions
-            {
-                Open = Visible,
-                Mounted = mounted,
-                Status = status,
-                KeepMounted = KeepMounted,
-                OpenSelector = OpenSelector,
-                OpenRevision = openRevision,
-            });
-            handedOver = true;
         }
+
+        TransitionsOptions nextTransitions = new()
+        {
+            Open = Visible,
+            Mounted = mounted,
+            Status = status,
+            KeepMounted = KeepMounted,
+            OpenSelector = OpenSelector,
+            OpenRevision = openRevision,
+        };
+        TwinHandle<TransitionsOptions> attachedHandle = await transitions.AttachAsync(rendered, nextTransitions);
+        if (disposed || !Shown)
+        {
+            await attachedHandle.DisposeAsync();
+            return;
+        }
+
+        sentTransitions = nextTransitions;
+        transitionsHandle = attachedHandle;
+        handedOver = true;
     }
 
     private void Mirror(TransitionStatus? next, bool nextMounted)
@@ -253,6 +310,7 @@ internal sealed class SelectScrollArrowBehavior : IDisposable
 
         mounted = false;
         status = null;
+        handedOver = false;
         changed();
     }
 }

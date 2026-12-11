@@ -28,6 +28,7 @@ import {
   getSideAxis,
   limitShift,
   offset,
+  platform as domPlatform,
   shift as floatingShift,
   size,
   type AutoUpdateOptions,
@@ -860,10 +861,25 @@ export function attach(
   const positionerLayer = writer.layer('positioning');
   const transitionLayer = writer.layer('transitions');
   const measuredLayer = writer.layer('positioning-measured');
-  // C# renders `pointer-events: none` in the pre-attach style, open or not (G5 of PR 168). The layer adopts it, so the
-  // first render drops it when no pass is pending, as for an open Positioner with nothing to position against.
-  positionerLayer.set('pointer-events', 'none');
-  let positionerDeclarations: Declarations = new Map([['pointer-events', 'none']]);
+  // Issue 532: C# renders the pre-attach positioner style (`PositionerBehavior.BuildInitialStyle`), open or not (G5 of
+  // PR 168). Adopt every declaration so the first render drops any that no longer apply (e.g. `top`, `left` and
+  // `--available-*` when Select enters aligned mode before the first pass, or `pointer-events` when no pass is pending).
+  const initialDeclarations: Declarations = new Map([
+    ['position', 'fixed'],
+    ['top', '0px'],
+    ['left', '0px'],
+    ['--available-width', '100vw'],
+    ['--available-height', '100vh'],
+    ['opacity', '0'],
+    ['pointer-events', 'none'],
+  ]);
+  for (const [property, value] of initialDeclarations) {
+    positionerLayer.set(property, value);
+  }
+  let positionerDeclarations: Declarations = initialDeclarations;
+  if (element.style.transition === 'none' || element.style.getPropertyValue('transition-property') === 'none') {
+    transitionLayer.set('transition', 'none');
+  }
   let arrowElement: HTMLElement | null = null;
   let arrowLayer: StyleLayer | null = null;
   let arrowDeclarations: Declarations = new Map();
@@ -873,6 +889,8 @@ export function attach(
   let onAlignedPass: (() => void) | undefined;
   let mounted = !element.hidden;
   let isPositioned = false;
+  // Set while the pass that first positions an open writes its placement after the starting phase ended.
+  let placingFirst = false;
   let data: PassData | null = null;
   // FLT-ANI-04: the rendered placement locked while mounted, when lazy flipping.
   let mountPlacement: Placement | null = null;
@@ -1262,8 +1280,9 @@ export function attach(
   };
 
   const renderTransitionsAndAttributes = () => {
-    // TRN's disabled-mount transition, merged after the positioner styles and before the consumer's (FLT-ANI-05).
-    if (options.transitionStatus === 'starting') {
+    // TRN's disabled-mount transition, merged after the positioner styles and before the consumer's (FLT-ANI-05), and
+    // the first placement of an open that lands after the phase ended (`placingFirst`, FLT-ANI-02's note of 2026-12-11).
+    if (options.transitionStatus === 'starting' || placingFirst) {
       transitionLayer.set('transition', 'none');
     } else {
       transitionLayer.clear();
@@ -1315,7 +1334,47 @@ export function attach(
       return;
     }
     const passReference = reference;
-    void computePosition(passReference, element, { placement, strategy: options.positionMethod ?? 'absolute', middleware: pipeline }).then((result) => {
+    const strategy = options.positionMethod ?? 'absolute';
+    // Issue 535: while `!isPositioned` the Positioner keeps `position: fixed` to prevent autoFocus scroll jumps, but
+    // Floating UI's `getTrueOffsetParent` returns `null` and `getClippingElementAncestors` treats the chain as fixed
+    // whenever `getComputedStyle(element).position === 'fixed'`. Measure synchronously with `positionerLayer` at
+    // `'absolute'` (under the consumer band, so a consumer `position: fixed` still wins) and restore `'fixed'` before
+    // returning so pass 1 computes true offsetParent-relative coordinates without ever exposing `position: absolute`.
+    const withTargetPosition = <T>(read: () => T): T => {
+      positionerLayer.set('position', 'absolute');
+      try {
+        return read();
+      } finally {
+        if (!isPositioned && !alignedActive) {
+          positionerLayer.set('position', 'fixed');
+        }
+      }
+    };
+    const passPlatform =
+      !isPositioned && !alignedActive && strategy === 'absolute'
+        ? {
+            ...domPlatform,
+            getOffsetParent(el: Element, polyfill?: Parameters<typeof domPlatform.getOffsetParent>[1]) {
+              return el === element
+                ? withTargetPosition(() => domPlatform.getOffsetParent(el, polyfill))
+                : domPlatform.getOffsetParent(el, polyfill);
+            },
+            getClippingRect(this: typeof domPlatform, args: Parameters<typeof domPlatform.getClippingRect>[0]) {
+              return args.element === element
+                ? withTargetPosition(() => domPlatform.getClippingRect.call(this, args))
+                : domPlatform.getClippingRect.call(this, args);
+            },
+            getDimensions(el: Element) {
+              return el === element ? withTargetPosition(() => domPlatform.getDimensions(el)) : domPlatform.getDimensions(el);
+            },
+          }
+        : undefined;
+    void computePosition(passReference, element, {
+      placement,
+      strategy,
+      middleware: pipeline,
+      ...(passPlatform ? { platform: passPlatform } : null),
+    }).then((result) => {
       if (disposed || passReference !== reference) {
         return;
       }
@@ -1326,9 +1385,26 @@ export function attach(
       if (positioned === isPositioned && deepEqual(next, data)) {
         return;
       }
+      // Issue 535 (FLT-ANI-02's note of 2026-12-11): Base UI places an open in a layout effect, inside the starting
+      // phase's `transition: none`. The port's first pass lands after attach and can land after the phase ended (C# ends
+      // it on its own clock), and a consumer `top`/`left` transition would then animate the Positioner from the
+      // unpositioned origin. The first placement of an open is written without a transition, committed by a style flush,
+      // and the transition is handed back.
+      const firstPlacement = positioned && !isPositioned && options.transitionStatus !== 'starting';
       data = next;
       isPositioned = positioned;
-      render();
+      if (firstPlacement) {
+        placingFirst = true;
+        try {
+          render();
+          void getComputedStyle(element).top;
+        } finally {
+          placingFirst = false;
+        }
+        renderTransitionsAndAttributes();
+      } else {
+        render();
+      }
       session?.setPlacement(next.placement);
       report();
       lockPlacement();

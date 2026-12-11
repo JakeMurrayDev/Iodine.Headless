@@ -971,6 +971,43 @@ describe('positioning module: the adaptive origin (FLT-ALG-12, FLT-ANI-03)', () 
       sheet.remove();
     }
   });
+
+  // Issue 535 (FLT-ANI-02's note of 2026-12-11): Base UI places an open inside the starting phase's `transition: none`;
+  // the port's first pass can land after C# ended the phase, and a consumer `top`/`left` transition then animated the
+  // Positioner from the unpositioned origin (the docs site's Navigation Menu slid in from the top of the page on a slow
+  // first open). The first placement is committed by a style flush while `transition: none` is on, then handed back.
+  it('port: commits the first placement of an open without a transition when it lands after the starting phase ended', async () => {
+    stubViewport();
+    const commits: Array<{ top: string; transition: string }> = [];
+    const original = window.getComputedStyle.bind(window);
+    const spy = vi.spyOn(window, 'getComputedStyle').mockImplementation((target, pseudo) => {
+      const el = target as HTMLElement;
+      if (el.getAttribute?.('role') === 'presentation' && el.style.position === 'absolute') {
+        commits.push({ top: el.style.top, transition: el.style.getPropertyValue('transition') });
+      }
+      return original(target, pseudo);
+    });
+    try {
+      const { positioner, update } = setup({ adaptiveOrigin: true, transitionStatus: null });
+      await settle();
+
+      expect(positioner.style.position).toBe('absolute');
+      expect(positioner.style.top).toBe('136px');
+      // The first commit that carries the placement (the issue 535 measure reads the Positioner at the origin before).
+      expect(commits.find((commit) => commit.top !== '0px')).toEqual({ top: '136px', transition: 'none' });
+      // Handed back once committed: the phase is over, so nothing holds `transition: none`.
+      expect(positioner.style.getPropertyValue('transition')).toBe('');
+
+      // Control (ADR 11 §3): a later pass of the same open moves with the consumer's transition.
+      commits.length = 0;
+      update({ sideOffset: 4 });
+      await settle();
+      expect(positioner.style.top).toBe('140px');
+      expect(commits.some((commit) => commit.transition === 'none')).toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 describe('positioning module: logical sides (FLT-I18N-02)', () => {
@@ -1340,6 +1377,106 @@ describe('positioning module: setAligned', () => {
     await settle();
     expect(placed).toBeGreaterThan(0);
     expect(positioner.style.opacity).toBe('');
+  });
+
+  // Issue 532: C# renders the pre-attach positioner style before JS attaches. When Select enters aligned mode via a
+  // pending request before the first non-aligned render, adopting those declarations ensures `top`, `left`, `--available-*`
+  // and a non-starting `transition: none` are cleared from `element.style` instead of staying stuck unmanaged.
+  it('port: removes pre-attach top, left, available-size variables and non-starting transition: none when entering aligned mode at attach (issue 532)', async () => {
+    stubViewport();
+    const trigger = document.createElement('button');
+    trigger.id = 'trigger';
+    stubRect(trigger, 100, 300, 120, 36);
+    const positioner = document.createElement('div');
+    positioner.setAttribute('role', 'presentation');
+    positioner.setAttribute('data-open', '');
+    positioner.setAttribute(
+      'style',
+      'position: fixed; top: 0px; left: 0px; --available-width: 100vw; --available-height: 100vh; opacity: 0; pointer-events: none; transition: none;',
+    );
+    document.body.append(trigger, positioner);
+
+    expect(setAligned(positioner, true)).toBe(true);
+    handles.push(attach(positioner, JSON.stringify(options()), createFakeTwin().twin));
+    await settle();
+
+    expect(positioner.style.position).toBe('fixed');
+    expect(positioner.style.top).toBe('');
+    expect(positioner.style.left).toBe('');
+    expect(positioner.style.transition).toBe('');
+    expect(positioner.style.getPropertyValue('--available-width')).not.toBe('100vw');
+    expect(positioner.style.getPropertyValue('--available-height')).not.toBe('100vh');
+  });
+});
+
+describe('positioning module: first-pass offsetParent under strategy absolute', () => {
+  // Issue 535: while `!isPositioned` the Positioner keeps `position: fixed` to prevent autoFocus scroll jumps, but
+  // Floating UI's `getTrueOffsetParent` returns `null` when `getComputedStyle(el).position === 'fixed'`. Pass 1 must
+  // still measure against the element's `position: absolute` offsetParent so it never teleports off-screen for a frame.
+  it('port: computes pass 1 relative to a positioned ancestor under positionMethod absolute, for transform and adaptiveOrigin (issue 535)', async () => {
+    stubViewport();
+    const trigger = document.createElement('button');
+    trigger.id = 'trigger';
+    stubRect(trigger, 100, 200, 80, 36);
+
+    const portal = document.createElement('div');
+    portal.style.position = 'relative';
+    stubRect(portal, 0, 5000, 1000, 0);
+
+    const stubFloating = (el: HTMLElement) => {
+      stubRect(el, 0, 0, 120, 80);
+      Object.defineProperty(el, 'offsetWidth', { configurable: true, value: 120 });
+      Object.defineProperty(el, 'offsetHeight', { configurable: true, value: 80 });
+      Object.defineProperty(el, 'offsetParent', {
+        configurable: true,
+        get: () => (getComputedStyle(el).position === 'fixed' ? null : portal),
+      });
+    };
+
+    const positioner = document.createElement('div');
+    positioner.setAttribute('role', 'presentation');
+    positioner.setAttribute('data-open', '');
+    positioner.setAttribute('style', 'position: fixed; top: 0px; left: 0px; opacity: 0; pointer-events: none;');
+    stubFloating(positioner);
+
+    portal.append(positioner);
+    document.body.append(trigger, portal);
+
+    handles.push(attach(positioner, JSON.stringify(options({ positionMethod: 'absolute' })), createFakeTwin().twin));
+    await settle();
+
+    expect(spies.computePosition).toHaveBeenCalledTimes(1);
+    expect(positioner.style.position).toBe('absolute');
+    // trigger bottom = 236; portal top = 5000 -> offsetParent-relative y = -4764, not viewport-relative +236.
+    expect(positioner.style.transform).toBe('translate(80px, -4764px)');
+
+    // Same for adaptiveOrigin: pass 1 writes `top: -4764px` relative to `portal`, avoiding a multi-thousand-px transition.
+    const adaptive = document.createElement('div');
+    adaptive.setAttribute('role', 'presentation');
+    adaptive.setAttribute('data-open', '');
+    adaptive.setAttribute('style', 'position: fixed; top: 0px; left: 0px; opacity: 0; pointer-events: none;');
+    stubFloating(adaptive);
+    portal.append(adaptive);
+
+    handles.push(attach(adaptive, JSON.stringify(options({ positionMethod: 'absolute', adaptiveOrigin: true })), createFakeTwin().twin));
+    await settle();
+
+    expect(adaptive.style.position).toBe('absolute');
+    expect(adaptive.style.top).toBe('-4764px');
+
+    // Consumer `style="position: fixed"` wins over the positioning layer, so its pass 1 stays viewport-relative.
+    const consumerFixed = document.createElement('div');
+    consumerFixed.setAttribute('role', 'presentation');
+    consumerFixed.setAttribute('data-open', '');
+    consumerFixed.setAttribute('style', 'position: fixed; top: 0px; left: 0px; opacity: 0; pointer-events: none;');
+    stubFloating(consumerFixed);
+    portal.append(consumerFixed);
+
+    handles.push(attach(consumerFixed, JSON.stringify(options({ positionMethod: 'absolute', style: 'position: fixed' })), createFakeTwin().twin));
+    await settle();
+
+    expect(consumerFixed.style.position).toBe('fixed');
+    expect(consumerFixed.style.transform).toBe('translate(80px, 236px)');
   });
 });
 

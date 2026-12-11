@@ -61,6 +61,35 @@ internal sealed class SelectModuleAttachment : IAsyncDisposable
         await Twin.DisposeAsync();
     }
 
+    /// <summary>Disposes the live handle when the part's element unmounts, keeping the twin ready for a later remount.</summary>
+    /// <returns>A task that completes when any live handle has been disposed.</returns>
+    public async Task DetachAsync()
+    {
+        targetId = null;
+        if (attaching is { } pending)
+        {
+            try
+            {
+                await pending;
+            }
+            catch
+            {
+                // A failed attach left no handle to dispose.
+            }
+        }
+
+        if (targetId is not null || handle is not { } previous)
+        {
+            return;
+        }
+
+        handle = null;
+        attachedId = null;
+        sent = null;
+        sentReferences = [];
+        await previous.DisposeAsync();
+    }
+
     /// <summary>
     /// Attaches the handle to <paramref name="element"/>, re-attaching when the element was replaced, or sends
     /// <paramref name="options"/> when they or the elements changed.

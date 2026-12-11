@@ -3,44 +3,46 @@
 @inject NavigationManager Navigation
 @inject SiteOptions Options
 
-<a class="skip-link" href="@SkipHref">Skip to content</a>
-<header class="site-header">
-    <div class="site-header-inner">
-        <a class="brand" href="@(Options.HubUrl ?? "./")" aria-label="@(Options.HubUrl is null ? "Iodine Headless Blazor home" : "Iodine")">
-            <Logo />
-        </a>
-        <a class="brand-name" href="./">Headless<span>.Blazor</span></a>
-        <nav class="header-links" aria-label="External">
-            <a href="https://www.nuget.org/packages/Iodine.Headless.Blazor">NuGet</a>
-            <a href="@ContentStore.RepositoryUrl">GitHub</a>
-            <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle colour theme">
-                <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5" /><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1" /></svg>
-                <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" /></svg>
-            </button>
-        </nav>
+<div class="site-shell">
+    <a class="skip-link" href="@SkipHref">Skip to content</a>
+    <header class="site-header">
+        <div class="site-header-inner">
+            <a class="brand" href="@(Options.HubUrl ?? "./")" aria-label="@(Options.HubUrl is null ? "Iodine Headless Blazor home" : "Iodine")">
+                <Logo />
+            </a>
+            <a class="brand-name" href="./">Headless<span>.Blazor</span></a>
+            <nav class="header-links" aria-label="External">
+                <a href="https://www.nuget.org/packages/Iodine.Headless.Blazor">NuGet</a>
+                <a href="@ContentStore.RepositoryUrl">GitHub</a>
+                <button type="button" class="theme-toggle" data-theme-toggle aria-label="Toggle colour theme">
+                    <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5" /><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1" /></svg>
+                    <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" /></svg>
+                </button>
+            </nav>
+        </div>
+    </header>
+
+    <div class="site-body">
+        <details class="side-nav-toggle">
+            <summary>Menu</summary>
+            <SideNav Sections="Content.Navigation" Current="@CurrentSlug" />
+        </details>
+        <aside class="side-nav">
+            <SideNav Sections="Content.Navigation" Current="@CurrentSlug" />
+        </aside>
+        <main id="content" class="content">
+            @Body
+        </main>
     </div>
-</header>
 
-<div class="site-body">
-    <details class="side-nav-toggle">
-        <summary>Menu</summary>
-        <SideNav Sections="Content.Navigation" Current="@CurrentSlug" />
-    </details>
-    <aside class="side-nav">
-        <SideNav Sections="Content.Navigation" Current="@CurrentSlug" />
-    </aside>
-    <main id="content" class="content">
-        @Body
-    </main>
+    <footer class="site-footer">
+        <p>
+            Iodine.Headless.Blazor is an unofficial Blazor port of <a href="https://base-ui.com">Base UI</a>. It is not
+            affiliated with or endorsed by MUI. Documentation adapted from Base UI's (MIT, © Material-UI SAS).
+            Text set in Geist and Geist Mono (SIL Open Font Licence).
+        </p>
+    </footer>
 </div>
-
-<footer class="site-footer">
-    <p>
-        Iodine.Headless.Blazor is an unofficial Blazor port of <a href="https://base-ui.com">Base UI</a>. It is not
-        affiliated with or endorsed by MUI. Documentation adapted from Base UI's (MIT, © Material-UI SAS).
-        Text set in Geist and Geist Mono (SIL Open Font Licence).
-    </p>
-</footer>
 
 @code {
     private string CurrentSlug => Navigation.ToBaseRelativePath(Navigation.Uri).Split('#', '?')[0].Trim('/');

@@ -76,6 +76,13 @@ describe('the release workflow', () => {
     expect(workflow).toContain('user: ${{ vars.NUGET_USER }}');
   });
 
+  it('runs the scripts of its own commit on main, not those of the tag', () => {
+    // A tag older than the release scripts must still publish: the tag is read through git only.
+    const checkout = workflow.slice(workflow.indexOf('uses: actions/checkout@'), workflow.indexOf('uses: actions/setup-dotnet@'));
+    expect(checkout).not.toMatch(/^\s*ref:/m);
+    expect(checkout).toMatch(/fetch-depth: 0/);
+  });
+
   it('never expands the tag input inside a run script', () => {
     const scripts = workflow.split('\n').filter((line) => !/^\s*(TAG|ref|run-name):/.test(line));
     expect(scripts.join('\n')).not.toContain('${{ inputs.tag }}');

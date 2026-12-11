@@ -36,9 +36,10 @@ jobs:
       actions: read # the ci run's packages artifact
       id-token: write # the OIDC token NuGet/login exchanges
     steps:
+      # The workflow's own commit on main, not the tag: the scripts below are main's, so a tag older than them still
+      # publishes. The tag is only read through git, with every tag and main fetched.
       - uses: actions/checkout@v7
         with:
-          ref: refs/tags/${{ inputs.tag }}
           fetch-depth: 0 # the tag and main, to check the commit is on main
       - uses: actions/setup-dotnet@v6
         with:

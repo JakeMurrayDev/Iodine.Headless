@@ -319,7 +319,7 @@ internal sealed class SelectScrollArrowBehavior : IDisposable
 // one implementation with the direction fixed, `▲`/`▼` by default.
 /// <summary>Represents an arrow that scrolls a select's list up while hovered, Base UI's <c>Select.ScrollUpArrow</c>, rendered as a <c>div</c>.</summary>
 /// <remarks>It renders while the list can scroll up, unless <see cref="KeepMounted"/> keeps it. Without content it shows ▲.</remarks>
-public sealed class SelectScrollUpArrow : PartBase<SelectScrollArrowState>
+public sealed partial class SelectScrollUpArrow : PartBase<SelectScrollArrowState>
 {
     private static readonly RenderFragment s_glyph = static builder => builder.AddContent(0, "▲");
 
@@ -414,7 +414,7 @@ public sealed class SelectScrollUpArrow : PartBase<SelectScrollArrowState>
 
 /// <summary>Represents an arrow that scrolls a select's list down while hovered, Base UI's <c>Select.ScrollDownArrow</c>, rendered as a <c>div</c>.</summary>
 /// <remarks>It renders while the list can scroll down, unless <see cref="KeepMounted"/> keeps it. Without content it shows ▼.</remarks>
-public sealed class SelectScrollDownArrow : PartBase<SelectScrollArrowState>
+public sealed partial class SelectScrollDownArrow : PartBase<SelectScrollArrowState>
 {
     private static readonly RenderFragment s_glyph = static builder => builder.AddContent(0, "▼");
 

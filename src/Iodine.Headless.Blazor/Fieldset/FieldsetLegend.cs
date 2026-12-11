@@ -30,7 +30,7 @@ public static class FieldsetLegendDataAttributes
 /// The legend takes the <c>id</c> the consumer supplies, or a generated one. The root's <c>aria-labelledby</c> follows the
 /// most recently published id and is removed when the legend is removed or disabled.
 /// </remarks>
-public sealed class FieldsetLegend : PartBase<FieldsetLegendState>
+public sealed partial class FieldsetLegend : PartBase<FieldsetLegendState>
 {
     private const string DefaultTag = "div";
 

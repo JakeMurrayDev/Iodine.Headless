@@ -90,7 +90,16 @@ public static class MergeProps
             return new AttributeList();
         }
 
-        AttributeList merged = Initial(inputs[0]);
+        int estimatedCapacity = 0;
+        for (int i = 0; i < inputs.Length; i++)
+        {
+            if (inputs[i].List is { } list)
+            {
+                estimatedCapacity += list.Count;
+            }
+        }
+
+        AttributeList merged = Initial(inputs[0], estimatedCapacity);
         for (int i = 1; i < inputs.Length; i++)
         {
             merged = MergeInto(merged, inputs[i]);
@@ -268,21 +277,39 @@ public static class MergeProps
         return name;
     }
 
-    private static AttributeList Initial(in MergeInput input)
+    private static AttributeList Initial(in MergeInput input, int estimatedCapacity)
     {
-        AttributeList copy = new();
+        int capacity = estimatedCapacity > 0 ? estimatedCapacity : 8;
+        AttributeList copy = new(capacity);
         if (input.Getter is not null)
         {
             // RND-EVT-12: the first-position getter's object is copied; its handlers are not wrapped (the veto is always available).
-            copy.SetRange(input.Getter(new AttributeList()));
+            copy.SetRange(input.Getter(new AttributeList(capacity)));
             return copy;
         }
 
         if (input.List is not null)
         {
-            foreach (AttributeEntry entry in input.List)
+            ReadOnlySpan<AttributeEntry> entries = input.List.Span;
+            for (int i = 0; i < entries.Length; i++)
             {
-                copy.Set(IsHandler(entry.Name, entry.Value) ? HandlerName(entry.Name) : entry.Name, entry.Value);
+                ref readonly AttributeEntry entry = ref entries[i];
+                if (IsHandler(entry.Name, entry.Value))
+                {
+                    string handlerName = HandlerName(entry.Name);
+                    if (ReferenceEquals(handlerName, entry.Name))
+                    {
+                        copy.AppendUnique(handlerName, entry.Value);
+                    }
+                    else
+                    {
+                        copy.Set(handlerName, entry.Value);
+                    }
+                }
+                else
+                {
+                    copy.AppendUnique(entry.Name, entry.Value);
+                }
             }
         }
 
@@ -302,8 +329,10 @@ public static class MergeProps
             return merged;
         }
 
-        foreach (AttributeEntry entry in input.List)
+        ReadOnlySpan<AttributeEntry> entries = input.List.Span;
+        for (int i = 0; i < entries.Length; i++)
         {
+            ref readonly AttributeEntry entry = ref entries[i];
             MergeEntry(merged, entry.Name, entry.Value);
         }
 

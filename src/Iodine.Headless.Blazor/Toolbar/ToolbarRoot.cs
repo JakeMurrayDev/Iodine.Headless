@@ -51,7 +51,7 @@ public static class ToolbarRootDataAttributes
 /// accessible name with an <c>aria-label</c> or <c>aria-labelledby</c> attribute. A toolbar inside another toolbar is not
 /// supported.
 /// </remarks>
-public sealed class ToolbarRoot : PartBase<ToolbarRootState>
+public sealed partial class ToolbarRoot : PartBase<ToolbarRootState>
 {
     private const string DefaultTag = "div";
 

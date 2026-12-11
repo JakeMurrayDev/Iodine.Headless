@@ -81,7 +81,7 @@ public static class SliderControlDataAttributes
 /// moves the nearest thumb to the press point, and dragging moves the pressed thumb.
 /// </summary>
 /// <remarks>Without a control the slider is operated by the keyboard only.</remarks>
-public sealed class SliderControl : PartBase<SliderControlState>
+public sealed partial class SliderControl : PartBase<SliderControlState>
 {
     private const string DefaultTag = "div";
     private const string PointerDown = "onpointerdown";

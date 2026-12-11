@@ -68,7 +68,7 @@ public static class ComboboxPositionerCssVars
 // ComboboxPositionerBehavior with Popover's parameters (CMB-API-50).
 /// <summary>Represents the element that positions a combobox's popup against its anchor, Base UI's <c>Combobox.Positioner</c>.</summary>
 /// <remarks>Place it inside a <see cref="ComboboxPortal"/>. Its anchor is the input group, else the input; the trigger when the input is inside the popup.</remarks>
-public sealed class ComboboxPositioner : PartBase<ComboboxPositionerState>
+public sealed partial class ComboboxPositioner : PartBase<ComboboxPositionerState>
 {
     private static readonly StateAttributesMapping<ComboboxPositionerState> s_mapping = PopupStateMapping.CreateOpen<ComboboxPositionerState>();
 

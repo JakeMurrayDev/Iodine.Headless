@@ -89,7 +89,7 @@ public static class AutocompleteInputDataAttributes
 /// Outside the popup it is the autocomplete: it carries the autocomplete's ARIA and opens the list as the user types or presses it.
 /// Inside the popup it filters the list while the trigger carries the autocomplete's ARIA.
 /// </remarks>
-public sealed class AutocompleteInput : PartBase<AutocompleteInputState>
+public sealed partial class AutocompleteInput : PartBase<AutocompleteInputState>
 {
     private static readonly StateAttributesMapping<AutocompleteInputState> s_mapping = ComboboxStateMapping.CreateInput<AutocompleteInputState>();
 

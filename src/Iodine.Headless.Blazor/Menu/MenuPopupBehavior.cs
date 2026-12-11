@@ -1,5 +1,6 @@
 using Iodine.Headless.Blazor.Interop;
 using Iodine.Headless.Blazor.Rendering;
+using Iodine.Headless.Blazor.Utilities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.AspNetCore.Components.Web;
@@ -40,7 +41,7 @@ internal sealed class MenuPopupBehavior : IAsyncDisposable
     private readonly Func<Exception, Task> dispatchException;
     private readonly CompositeRootBehavior list;
     private readonly PopupModuleAttachment module;
-    private readonly TaskCompletionSource attached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private LazySignal attachedSignal;
     private readonly PopupTransitionAttributes transitionAttributes = new();
     private MenuRootContext? root;
     private PositionerContext? positioner;
@@ -133,7 +134,7 @@ internal sealed class MenuPopupBehavior : IAsyncDisposable
     public MenuInstantType? Instant => instant!.Value;
 
     /// <summary>Gets a task that completes once the popup's handles have attached.</summary>
-    public Task TwinAttached => Task.WhenAll(attached.Task, list.TwinAttached);
+    public Task TwinAttached => Task.WhenAll(attachedSignal.Task, list.TwinAttached);
 
     /// <summary>Attaches the handles after the render, sends their changed options and runs the batch boundary.</summary>
     /// <param name="element">The popup's element.</param>
@@ -626,6 +627,6 @@ internal sealed class MenuPopupBehavior : IAsyncDisposable
         transitionAttributes.HandOver();
         transitionsHandle = await twin.AttachAsync(element, options);
         attaching = null;
-        attached.TrySetResult();
+        attachedSignal.Complete();
     }
 }

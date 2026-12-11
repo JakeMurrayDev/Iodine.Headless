@@ -27,7 +27,7 @@ public static class ToastTitleDataAttributes
 /// renders an <c>h2</c>, and nothing when it has no content.
 /// </summary>
 /// <remarks>Its content is <see cref="PartBase{TState}.ChildContent"/>, else the toast's title fragment, else its title text.</remarks>
-public sealed class ToastTitle : PartBase<ToastTitleState>
+public sealed partial class ToastTitle : PartBase<ToastTitleState>
 {
     private ToastRootContext? root;
     private ToastLabelBehavior? label;

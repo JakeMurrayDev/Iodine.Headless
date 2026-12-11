@@ -13,7 +13,7 @@ namespace Iodine.Headless.Blazor;
 // Base UI's Combobox.Status (combobox/status/AutocompleteStatus.tsx; CMB §3.17, ARIA-13): a polite live region, a sealed thin part
 // over ComboboxLiveRegionBehavior.
 /// <summary>Represents a live region that announces an autocomplete's status, Base UI's <c>Autocomplete.Status</c>, rendered as a <c>div</c>.</summary>
-public sealed class AutocompleteStatus : PartBase<EmptyState>
+public sealed partial class AutocompleteStatus : PartBase<EmptyState>
 {
     private ComboboxLiveRegionBehavior? behavior;
 
@@ -66,7 +66,7 @@ public sealed class AutocompleteStatus : PartBase<EmptyState>
 // Base UI's Combobox.Empty (combobox/empty/AutocompleteEmpty.tsx; CMB §3.18): the Status's region, its children rendered only
 // while the filtered list is empty.
 /// <summary>Represents the message an autocomplete shows when no item matches, Base UI's <c>Autocomplete.Empty</c>, rendered as a <c>div</c>.</summary>
-public sealed class AutocompleteEmpty : PartBase<EmptyState>
+public sealed partial class AutocompleteEmpty : PartBase<EmptyState>
 {
     private ComboboxLiveRegionBehavior? behavior;
 

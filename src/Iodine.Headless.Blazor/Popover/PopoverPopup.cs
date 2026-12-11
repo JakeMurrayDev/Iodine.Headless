@@ -77,7 +77,7 @@ public static class PopoverPopupCssVars
 //   disabled while unmounted or hover-opened, restoring to the popup, anchored at the active trigger whose guards count as
 //   Tab's way out; the inputs are set before each render and again after it, for a target that render created.
 /// <summary>Represents the container of a popover's content, Base UI's <c>Popover.Popup</c>, rendered as a <c>div</c>.</summary>
-public sealed class PopoverPopup : PartBase<PopoverPopupState>
+public sealed partial class PopoverPopup : PartBase<PopoverPopupState>
 {
     private const string OpenSelector = TransitionsOpenMarker.DataOpenSelector;
     private const string StartingStyle = "transition: none";

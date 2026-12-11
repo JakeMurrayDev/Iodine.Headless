@@ -50,12 +50,18 @@ internal sealed class MenuItemBehavior : IDisposable
 {
     private readonly string familyName;
     private readonly string partName;
+    private readonly IJSRuntime jsRuntime;
+    private readonly ILogger logger;
+    private readonly ButtonDevelopmentLog developmentLog;
+    private readonly PartIdGenerator idGenerator;
     private readonly Action requestRender;
     private readonly Func<Exception, Task> dispatchException;
     private readonly EventCallback onClick;
-    private readonly EventCallback onKeyDown;
-    private readonly ButtonBehavior button;
     private readonly bool linkItem;
+    private ButtonBehavior? button;
+    private EventCallback onKeyDown;
+    private EventCallback onKeyUp;
+    private AttributeValue consumerClick;
     private CompositeItemBehavior? item;
     private MenuRootContext? root;
     private MenuSubscription? rootSubscription;
@@ -91,10 +97,15 @@ internal sealed class MenuItemBehavior : IDisposable
         EventCallback onKeyUp)
     {
         this.familyName = familyName;
+        this.jsRuntime = jsRuntime;
+        this.logger = logger;
+        this.developmentLog = developmentLog;
+        this.idGenerator = idGenerator;
         this.requestRender = requestRender;
         this.dispatchException = dispatchException;
         this.onClick = onClick;
         this.onKeyDown = onKeyDown;
+        this.onKeyUp = onKeyUp;
         partName = familyName + kind switch
         {
             MenuItemKind.LinkItem => "LinkItem",
@@ -106,8 +117,10 @@ internal sealed class MenuItemBehavior : IDisposable
 
         // MNU-API-40 (MenuLinkItem.tsx:41-44): a link item's button is composite and never native, so Space activates it.
         linkItem = kind == MenuItemKind.LinkItem;
-        button = new ButtonBehavior(jsRuntime, logger, developmentLog, idGenerator, requestRender, dispatchException, onKeyDown, onKeyUp);
-    
+        if (DevelopmentWarnings.IsEnabled)
+        {
+            button = new ButtonBehavior(jsRuntime, logger, developmentLog, idGenerator, requestRender, dispatchException, onKeyDown, onKeyUp);
+        }
     }
 
     /// <summary>Gets or sets the work an activation runs before the close, such as a checkbox item's toggle.</summary>
@@ -134,22 +147,34 @@ internal sealed class MenuItemBehavior : IDisposable
     /// <summary>Gets a task that completes when the item's handles are attached.</summary>
     public Task TwinsAttached => button?.TwinAttached ?? Task.CompletedTask;
 
+    /// <summary>Gets a value indicating whether the consumer supplied an <c>onkeydown</c> handler.</summary>
+    public bool HasConsumerKeyDown => button?.HasConsumerKeyDown ?? false;
+
+    /// <summary>Gets a value indicating whether the consumer supplied an <c>onkeyup</c> handler.</summary>
+    public bool HasConsumerKeyUp => button?.HasConsumerKeyUp ?? false;
+
     /// <summary>Attaches the handles after the render.</summary>
     /// <param name="enabled">Whether the part rendered its element.</param>
     /// <param name="element">The item's element.</param>
     /// <param name="id">The id the item rendered.</param>
     /// <returns>A task that completes when the handles have their options.</returns>
-    public async Task OnAfterRenderAsync(bool enabled, ElementReference? element, string? id)
+    public Task OnAfterRenderAsync(bool enabled, ElementReference? element, string? id)
     {
         filterSlot?.Flush();
         Task itemSync = item!.AfterRenderAsync(element);
         if (button is not null)
         {
             button.Disabled = Disabled;
-            await button.AfterRenderAsync(enabled, element, id, composite: true);
+            Task buttonTask = button.AfterRenderAsync(enabled, element, id, composite: true);
+            if (!buttonTask.IsCompletedSuccessfully || !itemSync.IsCompletedSuccessfully)
+            {
+                return AwaitAfterRenderAsync(buttonTask, itemSync);
+            }
+
+            return Task.CompletedTask;
         }
 
-        await itemSync;
+        return itemSync;
     }
 
     /// <inheritdoc />
@@ -185,6 +210,21 @@ internal sealed class MenuItemBehavior : IDisposable
         }
     }
 
+    /// <summary>Sets the part's key handlers lazily once a consumer supplies <c>onkeydown</c> or <c>onkeyup</c>.</summary>
+    /// <param name="keyDown">The part's <c>onkeydown</c> handler.</param>
+    /// <param name="keyUp">The part's <c>onkeyup</c> handler.</param>
+    public void SetKeyHandlers(EventCallback keyDown, EventCallback keyUp)
+    {
+        onKeyDown = keyDown;
+        onKeyUp = keyUp;
+        button?.SetKeyHandlers(keyDown, keyUp);
+        if (item is not null)
+        {
+            item.SetKeyDownHandler(keyDown);
+            item.SetConsumerAttributes(attributes);
+        }
+    }
+
     /// <summary>Applies the item's parameters and its registration.</summary>
     /// <param name="id">The item's id.</param>
     /// <param name="parameters">The item's parameters.</param>
@@ -208,7 +248,15 @@ internal sealed class MenuItemBehavior : IDisposable
         // The button mechanism writes role="button" on a non-native element; the item's role is written after it, as
         // useMenuItem's props are merged over useButton's.
         attributes.Set("onclick", onClick);
-        button?.AddAttributes(attributes, id, composite: true);
+        if (button is not null)
+        {
+            button.AddAttributes(attributes, id, composite: true);
+        }
+        else
+        {
+            ButtonAttributeWriter.Write(attributes, !linkItem && parameters.NativeButton, Disabled, focusableWhenDisabled: true, composite: true);
+        }
+
         attributes.Set("role", "menuitem");
         item!.AddAttributes(attributes);
     }
@@ -217,7 +265,9 @@ internal sealed class MenuItemBehavior : IDisposable
     /// <param name="eventName">The event's attribute name, such as <c>onclick</c>.</param>
     /// <returns><see langword="false"/> for a handler the item runs from its own: the consumer's <c>onclick</c>, always.</returns>
     public bool ForwardsConsumerHandler(string eventName) =>
-        !string.Equals(eventName, "onclick", StringComparison.Ordinal) && (button?.ForwardsConsumerHandler(eventName) ?? true) && item!.ForwardsConsumerHandler(eventName);
+        !string.Equals(eventName, "onclick", StringComparison.Ordinal)
+        && (button is not null ? button.ForwardsConsumerHandler(eventName) : ButtonBehavior.ForwardsWhenDelegated(eventName, Disabled))
+        && item!.ForwardsConsumerHandler(eventName);
 
     // MNU-PTR-15, MNU-DIS-07 (the Menu audit's F1, 2026-12-01): Base UI's events are serial and its `item-press` close is
     // synchronous (useMenuItemCommonProps.ts:103), and the closed Positioner is inert (MenuPositioner.tsx:261), so no click
@@ -256,6 +306,12 @@ internal sealed class MenuItemBehavior : IDisposable
     /// <returns>A task that completes when the key has run.</returns>
     public Task HandleKeyUpAsync(KeyboardEventArgs args) => button?.HandleKeyUpAsync(args) ?? Task.CompletedTask;
 
+    private static async Task AwaitAfterRenderAsync(Task buttonTask, Task itemSync)
+    {
+        await buttonTask;
+        await itemSync;
+    }
+
     private async Task ActivateAfterAsync(Task previous, MouseEventArgs args)
     {
         if (!previous.IsCompleted)
@@ -272,7 +328,9 @@ internal sealed class MenuItemBehavior : IDisposable
 
         // The consumer's `onclick`, ahead of the part's work as the render pipeline's chain runs it (RND-EVT-02); the veto its
         // synchronous part sets (PreventBaseUIHandler()) keeps the menu open.
-        Task consumer = button.HandleClickAsync(args);
+        Task consumer = button is not null
+            ? button.HandleClickAsync(args)
+            : (consumerClick.IsHandler ? consumerClick.InvokeAsync(args) : Task.CompletedTask);
         if (consumer.IsFaulted)
         {
             await consumer;
@@ -326,7 +384,13 @@ internal sealed class MenuItemBehavior : IDisposable
         }
 
         bool disabled = Disabled;
-        item!.SetRegistration(id, attributes, disabled, focusableWhenDisabled: true, label: parameters.Label);
+        bool native = !linkItem && parameters.NativeButton;
+        if (button is null && (DevelopmentWarnings.IsEnabled || ButtonBehavior.HasConsumerKeyHandlers(attributes)))
+        {
+            button = new ButtonBehavior(jsRuntime, logger, developmentLog, idGenerator, requestRender, dispatchException, onKeyDown, onKeyUp);
+        }
+
+        item!.SetRegistration(id, attributes, disabled, focusableWhenDisabled: true, label: parameters.Label, delegateButton: button is null, buttonNative: native);
         item.SetConsumerAttributes(attributes);
         if (id is not null)
         {
@@ -335,10 +399,14 @@ internal sealed class MenuItemBehavior : IDisposable
 
         if (button is not null)
         {
-            button.Native = !linkItem && parameters.NativeButton;
+            button.Native = native;
             button.Disabled = disabled;
             button.FocusableWhenDisabled = true;
             button.SetConsumerAttributes(attributes);
+        }
+        else
+        {
+            consumerClick = ButtonBehavior.FindConsumerClick(attributes);
         }
     }
 

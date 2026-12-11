@@ -40,7 +40,7 @@ internal sealed class FocusManagerBehavior : IAsyncDisposable
     private readonly Func<Func<Task>, Task> invokeAsync;
     private readonly Func<EventSnapshot, Task<bool>> requestClose;
     private readonly Func<Exception, Task> dispatchException;
-    private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private LazySignal attachedSignal;
     private FocusManagerInputs inputs = new();
     private PopupPortalContext? portal;
     private PortalFocusPublication? published;
@@ -121,7 +121,7 @@ internal sealed class FocusManagerBehavior : IAsyncDisposable
 
     /// <summary>Gets a task that completes when the behavior is first attached to the popup's element.</summary>
     /// <value>A task that completes after the first interactive render that showed the popup, inside a portal once it moved.</value>
-    public Task TwinAttached => attachedSource.Task;
+    public Task TwinAttached => attachedSignal.Task;
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
@@ -280,7 +280,7 @@ internal sealed class FocusManagerBehavior : IAsyncDisposable
         }
 
         handle = attached;
-        attachedSource.TrySetResult();
+        attachedSignal.Complete();
         await PushAsync();
     }
 

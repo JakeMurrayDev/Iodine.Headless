@@ -38,12 +38,13 @@ public static class DialogBackdropDataAttributes
 /// Represents an overlay displayed beneath the dialog's popup, Base UI's <c>Dialog.Backdrop</c>, rendered as a <c>div</c>.
 /// </summary>
 /// <remarks>A backdrop inside a nested dialog renders nothing unless <see cref="ForceRender"/> is set.</remarks>
-public sealed class DialogBackdrop : PartBase<DialogBackdropState>
+public sealed partial class DialogBackdrop : PartBase<DialogBackdropState>
 {
     private static readonly StateAttributesMapping<DialogBackdropState> s_mapping = PopupStateMapping.CreateOpen<DialogBackdropState>();
+    private static readonly DialogBackdropState[] s_states = [new(false, null), new(true, null)];
 
     private DialogBackdropBehavior? behavior;
-    private DialogBackdropState state = new(false, null);
+    private DialogBackdropState state = s_states[0];
 
     [Inject]
     private IJSRuntime JSRuntime { get; set; } = null!;
@@ -70,6 +71,12 @@ public sealed class DialogBackdrop : PartBase<DialogBackdropState>
         {
             bool open = behavior!.Open;
             TransitionStatus? status = behavior.TransitionStatus;
+            if (status is null)
+            {
+                state = s_states[open ? 1 : 0];
+                return state;
+            }
+
             if (state.Open != open || state.TransitionStatus != status)
             {
                 state = new DialogBackdropState(open, status);

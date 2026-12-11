@@ -24,7 +24,7 @@ public static class AlertDialogCloseDataAttributes
 // docs/components/alert-dialog.md (§3.3, ADL-DIS-02; ADL-STR-02 over dialog.md §3.9, §5.6). A sealed part over
 // DialogCloseBehavior, which DialogClose shares (ADR 08 Amendments 2026-10-27).
 /// <summary>Represents a button that closes the alert dialog, Base UI's <c>AlertDialog.Close</c>, rendered as a <c>button</c>.</summary>
-public sealed class AlertDialogClose : PartBase<AlertDialogCloseState>
+public sealed partial class AlertDialogClose : PartBase<AlertDialogCloseState>
 {
     private readonly EventCallback onClick;
     private readonly EventCallback onKeyDown;

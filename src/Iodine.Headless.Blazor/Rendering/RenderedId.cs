@@ -11,6 +11,9 @@ namespace Iodine.Headless.Blazor.Rendering;
 /// <summary>Resolves the id that lands on a part's element, as an owner that references it reads it.</summary>
 internal static class RenderedId
 {
+    [ThreadStatic]
+    private static RenderTreeBuilder? s_probeBuilder;
+
     /// <summary>Resolves the id a part's element renders with.</summary>
     /// <param name="render">The part's <c>Render</c> fragment, or <see langword="null"/>.</param>
     /// <param name="consumerAttributes">The part's unmatched attributes, or <see langword="null"/>.</param>
@@ -47,51 +50,59 @@ internal static class RenderedId
     public static (string? TagName, string? Value) SubstituteRootAttribute(RenderFragment render, string name)
     {
         ArgumentNullException.ThrowIfNull(render);
-        using RenderTreeBuilder builder = new();
-        render(builder);
-#pragma warning disable BL0006 // The frames are read through the public GetFrames(), as the render pipeline does (ADR 02 decision 1).
-        ArrayRange<RenderTreeFrame> frames = builder.GetFrames();
-        for (int i = 0; i < frames.Count; i++)
+        RenderTreeBuilder builder = s_probeBuilder ??= new RenderTreeBuilder();
+        builder.Clear();
+        try
         {
-            RenderTreeFrame frame = frames.Array[i];
-            if (frame.FrameType == RenderTreeFrameType.Element)
+            render(builder);
+#pragma warning disable BL0006 // The frames are read through the public GetFrames(), as the render pipeline does (ADR 02 decision 1).
+            ArrayRange<RenderTreeFrame> frames = builder.GetFrames();
+            for (int i = 0; i < frames.Count; i++)
             {
-                for (int j = i + 1; j < frames.Count && frames.Array[j].FrameType == RenderTreeFrameType.Attribute; j++)
+                ref RenderTreeFrame frame = ref frames.Array[i];
+                if (frame.FrameType == RenderTreeFrameType.Element)
                 {
-                    if (string.Equals(frames.Array[j].AttributeName, name, StringComparison.Ordinal))
+                    for (int j = i + 1; j < frames.Count && frames.Array[j].FrameType == RenderTreeFrameType.Attribute; j++)
                     {
-                        return (frame.ElementName, frames.Array[j].AttributeValue as string);
+                        if (string.Equals(frames.Array[j].AttributeName, name, StringComparison.Ordinal))
+                        {
+                            return (frame.ElementName, frames.Array[j].AttributeValue as string);
+                        }
                     }
+
+                    return (frame.ElementName, null);
                 }
 
-                return (frame.ElementName, null);
-            }
+                if (frame.FrameType == RenderTreeFrameType.Markup && !string.IsNullOrWhiteSpace(frame.MarkupContent))
+                {
+                    if (!MarkupRootParser.TryParse(frame.MarkupContent, out MarkupRootParser.Root root, out _))
+                    {
+                        return (null, null);
+                    }
 
-            if (frame.FrameType == RenderTreeFrameType.Markup && !string.IsNullOrWhiteSpace(frame.MarkupContent))
-            {
-                if (!MarkupRootParser.TryParse(frame.MarkupContent, out MarkupRootParser.Root root, out _))
+                    foreach (KeyValuePair<string, string> attribute in root.Attributes)
+                    {
+                        if (string.Equals(attribute.Key, name, StringComparison.Ordinal))
+                        {
+                            return (root.TagName, attribute.Value);
+                        }
+                    }
+
+                    return (root.TagName, null);
+                }
+
+                if (frame.FrameType == RenderTreeFrameType.Component)
                 {
                     return (null, null);
                 }
-
-                foreach (KeyValuePair<string, string> attribute in root.Attributes)
-                {
-                    if (string.Equals(attribute.Key, name, StringComparison.Ordinal))
-                    {
-                        return (root.TagName, attribute.Value);
-                    }
-                }
-
-                return (root.TagName, null);
             }
-
-            if (frame.FrameType == RenderTreeFrameType.Component)
-            {
-                return (null, null);
-            }
-        }
 #pragma warning restore BL0006
 
-        return (null, null);
+            return (null, null);
+        }
+        finally
+        {
+            builder.Clear();
+        }
     }
 }

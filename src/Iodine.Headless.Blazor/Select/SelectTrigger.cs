@@ -108,7 +108,7 @@ public static class SelectTriggerDataAttributes
 /// inside the root's markup. A part written elsewhere, such as in a <see cref="Microsoft.AspNetCore.Components.RenderFragment"/>
 /// field or in another component, names it: <c>TValue="string"</c>.
 /// </remarks>
-public sealed class SelectTrigger<TValue> : PartBase<SelectTriggerState<TValue>>
+public sealed partial class SelectTrigger<TValue> : PartBase<SelectTriggerState<TValue>>
 {
     private static readonly IReadOnlyList<TValue> s_empty = [];
     private static readonly InteractionsClickOptions s_click = new() { Event = "mousedown" };

@@ -78,6 +78,31 @@ public sealed class SelectRoot<TValue> : ComponentBase, IAsyncDisposable
     private object? boxedFor;
     private bool boxed;
     private object? boxedValue;
+    private bool hasRendered;
+    private bool inSetParameters;
+    private bool valueChangedThisPass;
+    private bool lastOpen;
+    private string? lastId;
+    private string? lastName;
+    private string? lastForm;
+    private string? lastAutoComplete;
+    private bool lastDisabled;
+    private bool lastReadOnly;
+    private bool lastRequired;
+    private bool lastModal = true;
+    private bool lastHighlight = true;
+    private bool lastMultiple;
+    private Func<TValue, string>? lastItemToStringLabel;
+    private Func<TValue, string>? lastItemToStringValue;
+    private Func<TValue, TValue, bool>? lastIsItemEqualToValue;
+    private IReadOnlyList<LabeledValue<TValue>>? lastItems;
+    private IReadOnlyList<LabeledValueGroup<TValue>>? lastItemGroups;
+    private IReadOnlyDictionary<string, string?>? lastItemLabels;
+    private RenderFragment? lastChildContent;
+    private IFloatingNodeContext? lastFloatingParent;
+    private FieldRootContext? lastFieldContext;
+    private IFormScope? lastFormScope;
+    private EditContext? lastEditContext;
 
     /// <summary>Initializes a new instance of the <see cref="SelectRoot{TValue}"/> class.</summary>
     public SelectRoot()
@@ -362,7 +387,16 @@ public sealed class SelectRoot<TValue> : ComponentBase, IAsyncDisposable
             committed.Select(SelectStoreState.DisabledSelector);
         }
 
-        return base.SetParametersAsync(parameters);
+        inSetParameters = true;
+        valueChangedThisPass = false;
+        try
+        {
+            return base.SetParametersAsync(parameters);
+        }
+        finally
+        {
+            inSetParameters = false;
+        }
     }
 
     /// <inheritdoc />
@@ -410,20 +444,29 @@ public sealed class SelectRoot<TValue> : ComponentBase, IAsyncDisposable
 
         bool labelsChanged = ApplyLabels(store);
         SelectStoreState state = store.State;
-        SelectStoreState next = state with
+        string? rootId = Id ?? state.Lifecycle.FloatingId;
+        bool fieldDisabled = fieldHalf.Disabled;
+        int nextLabelsVersion = labelsChanged ? state.LabelsVersion + 1 : state.LabelsVersion;
+        if (!string.Equals(state.RootId, rootId, StringComparison.Ordinal)
+            || state.Disabled != fieldDisabled
+            || state.ReadOnly != ReadOnly
+            || state.Required != Required
+            || state.Modal != Modal
+            || state.Multiple != Multiple
+            || state.HighlightItemOnHover != HighlightItemOnHover
+            || state.LabelsVersion != nextLabelsVersion)
         {
-            RootId = Id ?? state.Lifecycle.FloatingId,
-            Disabled = fieldHalf.Disabled,
-            ReadOnly = ReadOnly,
-            Required = Required,
-            Modal = Modal,
-            Multiple = Multiple,
-            HighlightItemOnHover = HighlightItemOnHover,
-            LabelsVersion = labelsChanged ? state.LabelsVersion + 1 : state.LabelsVersion,
-        };
-        if (!SelectStoreState.ShallowEquals(state, next))
-        {
-            store.Write(next);
+            store.Write(state with
+            {
+                RootId = rootId,
+                Disabled = fieldDisabled,
+                ReadOnly = ReadOnly,
+                Required = Required,
+                Modal = Modal,
+                Multiple = Multiple,
+                HighlightItemOnHover = HighlightItemOnHover,
+                LabelsVersion = nextLabelsVersion,
+            });
         }
 
         // The first render's value is the applied one, so its emptiness is computed here, once the mode is in the record.
@@ -438,6 +481,7 @@ public sealed class SelectRoot<TValue> : ComponentBase, IAsyncDisposable
             appliedValue = store.Value;
             appliedHasValue = store.HasValue;
             appliedValues = store.ValuesState.Value;
+            valueChangedThisPass = true;
             store.ValueApplied();
         }
         else if (!ReferenceEquals(appliedComparer, IsItemEqualToValue) || appliedMultiple != Multiple || labelsChanged)
@@ -455,7 +499,74 @@ public sealed class SelectRoot<TValue> : ComponentBase, IAsyncDisposable
     }
 
     /// <inheritdoc />
-    protected override void BuildRenderTree(RenderTreeBuilder builder) => content(builder);
+    protected override bool ShouldRender()
+    {
+        if (!hasRendered || !inSetParameters || !valueChangedThisPass)
+        {
+            return true;
+        }
+
+        if (!ReferenceEquals(ChildContent, lastChildContent) || !PartRenderFragments.IsStateless(ChildContent))
+        {
+            return true;
+        }
+
+        if (Open != lastOpen
+            || !string.Equals(Id, lastId, StringComparison.Ordinal)
+            || !string.Equals(Name, lastName, StringComparison.Ordinal)
+            || !string.Equals(Form, lastForm, StringComparison.Ordinal)
+            || !string.Equals(AutoComplete, lastAutoComplete, StringComparison.Ordinal)
+            || Disabled != lastDisabled
+            || ReadOnly != lastReadOnly
+            || Required != lastRequired
+            || Modal != lastModal
+            || HighlightItemOnHover != lastHighlight
+            || Multiple != lastMultiple
+            || !ReferenceEquals(ItemToStringLabel, lastItemToStringLabel)
+            || !ReferenceEquals(ItemToStringValue, lastItemToStringValue)
+            || !ReferenceEquals(IsItemEqualToValue, lastIsItemEqualToValue)
+            || !ReferenceEquals(Items, lastItems)
+            || !ReferenceEquals(ItemGroups, lastItemGroups)
+            || !ReferenceEquals(ItemLabels, lastItemLabels)
+            || !ReferenceEquals(FloatingParent, lastFloatingParent)
+            || !ReferenceEquals(FieldContext, lastFieldContext)
+            || !ReferenceEquals(FormScope, lastFormScope)
+            || !ReferenceEquals(CascadedEditContext, lastEditContext))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <inheritdoc />
+    protected override void BuildRenderTree(RenderTreeBuilder builder)
+    {
+        hasRendered = true;
+        lastOpen = Open;
+        lastId = Id;
+        lastName = Name;
+        lastForm = Form;
+        lastAutoComplete = AutoComplete;
+        lastDisabled = Disabled;
+        lastReadOnly = ReadOnly;
+        lastRequired = Required;
+        lastModal = Modal;
+        lastHighlight = HighlightItemOnHover;
+        lastMultiple = Multiple;
+        lastItemToStringLabel = ItemToStringLabel;
+        lastItemToStringValue = ItemToStringValue;
+        lastIsItemEqualToValue = IsItemEqualToValue;
+        lastItems = Items;
+        lastItemGroups = ItemGroups;
+        lastItemLabels = ItemLabels;
+        lastChildContent = ChildContent;
+        lastFloatingParent = FloatingParent;
+        lastFieldContext = FieldContext;
+        lastFormScope = FormScope;
+        lastEditContext = CascadedEditContext;
+        content(builder);
+    }
 
     /// <inheritdoc />
     protected override async Task OnAfterRenderAsync(bool firstRender)

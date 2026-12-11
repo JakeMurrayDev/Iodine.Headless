@@ -89,7 +89,7 @@ public static class SwitchRootDataAttributes
 /// Represents a control that turns a setting on or off: Base UI's <c>Switch.Root</c>, rendered as a <c>span</c> with
 /// <c>role="switch"</c> followed by the hidden inputs that take part in forms, native validation and label activation.
 /// </summary>
-public sealed class SwitchRoot : PartBase<SwitchRootState>
+public sealed partial class SwitchRoot : PartBase<SwitchRootState>
 {
     private const string DefaultTag = "span";
     private const string CheckboxType = "checkbox";

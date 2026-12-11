@@ -58,7 +58,7 @@ public static class DialogPopupCssVars
 /// <remarks>
 /// Place it inside the dialog's portal. Focus moves into it when the dialog opens and returns to the trigger when it closes.
 /// </remarks>
-public sealed class DialogPopup : PartBase<DialogPopupState>
+public sealed partial class DialogPopup : PartBase<DialogPopupState>
 {
     private static readonly StateDataAttribute[] s_nestedDialogOpen = [new(DialogPopupDataAttributes.NestedDialogOpen, string.Empty)];
 
@@ -66,9 +66,10 @@ public sealed class DialogPopup : PartBase<DialogPopupState>
     // (Nested keeps the default projection, data-nested).
     private static readonly StateAttributesMapping<DialogPopupState> s_mapping = PopupStateMapping.CreateOpen<DialogPopupState>()
         .Map<bool>(nameof(DialogPopupState.NestedDialogOpen), static open => open ? s_nestedDialogOpen : null);
+    private static readonly DialogPopupState[] s_states = [new(false, null, false, false), new(true, null, false, false)];
 
     private DialogPopupBehavior? behavior;
-    private DialogPopupState state = new(false, null, false, false);
+    private DialogPopupState state = s_states[0];
 
     [Inject]
     private IJSRuntime JSRuntime { get; set; } = null!;
@@ -137,6 +138,12 @@ public sealed class DialogPopup : PartBase<DialogPopupState>
         {
             IDialogRootContext root = behavior!.Context;
             bool nestedOpen = root.NestedOpenDialogCount > 0;
+            if (root.TransitionStatus is null && !root.Nested && !nestedOpen)
+            {
+                state = s_states[root.Open ? 1 : 0];
+                return state;
+            }
+
             if (state.Open != root.Open || state.TransitionStatus != root.TransitionStatus || state.Nested != root.Nested || state.NestedDialogOpen != nestedOpen)
             {
                 state = new DialogPopupState(root.Open, root.TransitionStatus, root.Nested, nestedOpen);

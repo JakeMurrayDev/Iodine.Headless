@@ -24,7 +24,7 @@ public sealed partial record FieldsetRootState(bool Disabled);
 /// The root takes its accessible name from a <see cref="FieldsetLegend"/> through <c>aria-labelledby</c>, unless the
 /// consumer supplies <c>aria-labelledby</c> itself. A nested fieldset is disabled whenever an enclosing one is.
 /// </remarks>
-public sealed class FieldsetRoot : PartBase<FieldsetRootState>
+public sealed partial class FieldsetRoot : PartBase<FieldsetRootState>
 {
     private const string DefaultTag = "fieldset";
 

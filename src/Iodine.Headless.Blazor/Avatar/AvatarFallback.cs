@@ -22,7 +22,7 @@ public sealed partial record AvatarFallbackState(ImageLoadingStatus ImageLoading
 /// Represents the content an avatar shows while its image is not loaded, such as initials or an icon: Base UI's
 /// <c>Avatar.Fallback</c>, rendered as a <c>span</c>. It can wait before it appears, so that a fast load never shows it.
 /// </summary>
-public sealed class AvatarFallback : PartBase<AvatarFallbackState>
+public sealed partial class AvatarFallback : PartBase<AvatarFallbackState>
 {
     private const string DefaultTag = "span";
 

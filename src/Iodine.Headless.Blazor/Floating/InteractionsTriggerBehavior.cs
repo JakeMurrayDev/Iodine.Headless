@@ -113,19 +113,30 @@ internal sealed class InteractionsTriggerBehavior : IAsyncDisposable
             return;
         }
 
-        foreach (KeyValuePair<string, object> pair in additionalAttributes)
+        if (additionalAttributes is UnmatchedAttributesBag bag)
         {
-            ConsumerGate? gate = IsClick(pair.Key) ? clickGate : IsMouseDown(pair.Key) ? mouseDownGate : null;
-            if (gate is null)
+            ReadOnlySpan<KeyValuePair<string, object>> entries = bag.Span;
+            for (int i = 0; i < entries.Length; i++)
             {
-                continue;
+                InspectConsumerAttribute(entries[i].Key, entries[i].Value);
             }
 
-            AttributeValue value = AttributeValue.FromObject(pair.Value);
-            if (MergeProps.IsHandler(pair.Key, value))
+            return;
+        }
+
+        if (additionalAttributes is Dictionary<string, object> dict)
+        {
+            foreach (KeyValuePair<string, object> pair in dict)
             {
-                gate.Handler = value;
+                InspectConsumerAttribute(pair.Key, pair.Value);
             }
+
+            return;
+        }
+
+        foreach (KeyValuePair<string, object> pair in additionalAttributes)
+        {
+            InspectConsumerAttribute(pair.Key, pair.Value);
         }
     }
 
@@ -309,6 +320,21 @@ internal sealed class InteractionsTriggerBehavior : IAsyncDisposable
 
     private ValueTask<bool> OnRequest(InteractionsRequest request) =>
         InteractionsRequests.RunAsync(RequestAsync(InteractionsRequests.From(request), request.Request, press: false), dispatchException);
+
+    private void InspectConsumerAttribute(string key, object? rawValue)
+    {
+        ConsumerGate? gate = IsClick(key) ? clickGate : IsMouseDown(key) ? mouseDownGate : null;
+        if (gate is null)
+        {
+            return;
+        }
+
+        AttributeValue value = AttributeValue.FromObject(rawValue);
+        if (MergeProps.IsHandler(key, value))
+        {
+            gate.Handler = value;
+        }
+    }
 
     private async Task Observe(Task task)
     {

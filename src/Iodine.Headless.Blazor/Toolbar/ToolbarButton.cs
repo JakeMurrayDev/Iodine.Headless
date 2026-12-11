@@ -67,7 +67,7 @@ public static class ToolbarButtonDataAttributes
 /// <c>button</c> element as its own substitute.
 /// </para>
 /// </remarks>
-public sealed class ToolbarButton : PartBase<ToolbarButtonState>
+public sealed partial class ToolbarButton : PartBase<ToolbarButtonState>
 {
     private const string DefaultTag = "button";
     private const string ArrowKeyPrefix = "Arrow";

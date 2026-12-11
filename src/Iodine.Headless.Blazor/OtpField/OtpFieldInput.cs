@@ -29,7 +29,7 @@ namespace Iodine.Headless.Blazor;
 /// Represents one character of a one-time code field: Base UI's <c>OTPField.Input</c>, rendered as an <c>input</c>. It
 /// must be placed within an <see cref="OtpFieldRoot"/>.
 /// </summary>
-public sealed class OtpFieldInput : PartBase<OtpFieldInputState>
+public sealed partial class OtpFieldInput : PartBase<OtpFieldInputState>
 {
     private const string DefaultTag = "input";
     private const string AriaLabel = "aria-label";

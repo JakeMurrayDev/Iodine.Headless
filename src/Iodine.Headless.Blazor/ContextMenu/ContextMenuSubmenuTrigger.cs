@@ -41,7 +41,7 @@ public static class ContextMenuSubmenuTriggerDataAttributes
 /// Represents a menu item that opens a submenu, Base UI's <c>ContextMenu.SubmenuTrigger</c>, rendered as a <c>div</c>.
 /// </summary>
 /// <remarks>Place it inside a <see cref="ContextMenuSubmenuRoot"/>, beside the submenu's portal.</remarks>
-public sealed class ContextMenuSubmenuTrigger : PartBase<ContextMenuSubmenuTriggerState>
+public sealed partial class ContextMenuSubmenuTrigger : PartBase<ContextMenuSubmenuTriggerState>
 {
     private static readonly StateAttributesMapping<ContextMenuSubmenuTriggerState> s_mapping = PopupStateMapping.CreateTrigger<ContextMenuSubmenuTriggerState>();
 

@@ -53,7 +53,7 @@ public sealed partial record SliderLabelState(
 /// Represents the visible label of a slider: Base UI's <c>Slider.Label</c>, rendered as a <c>div</c> whose id labels the
 /// slider and its thumbs. Clicking it focuses the thumb of a single-thumb slider.
 /// </summary>
-public sealed class SliderLabel : PartBase<SliderLabelState>
+public sealed partial class SliderLabel : PartBase<SliderLabelState>
 {
     private const string DefaultTag = "div";
     private const string MouseDownEvent = "onmousedown";

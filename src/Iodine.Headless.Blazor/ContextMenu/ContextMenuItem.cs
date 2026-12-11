@@ -34,7 +34,7 @@ public static class ContextMenuItemDataAttributes
 // Base UI's Menu.Item (menu/item/MenuItem.tsx); the contract is docs/components/menu.md §3.9 (MNU-STR-08, API-34..39,
 // DOM-13/14, ARIA-07). A thin shell over MenuItemBehavior.
 /// <summary>Represents an individual interactive item in a context menu, Base UI's <c>ContextMenu.Item</c>, rendered as a <c>div</c>.</summary>
-public sealed class ContextMenuItem : PartBase<ContextMenuItemState>
+public sealed partial class ContextMenuItem : PartBase<ContextMenuItemState>
 {
     private readonly EventCallback onClick;
     private readonly EventCallback onKeyDown;

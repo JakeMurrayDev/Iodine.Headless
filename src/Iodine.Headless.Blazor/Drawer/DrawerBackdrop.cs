@@ -55,7 +55,7 @@ public static class DrawerBackdropCssVars
 /// Pressing it does not close the drawer. A backdrop inside a nested drawer renders nothing unless
 /// <see cref="ForceRender"/> is set.
 /// </remarks>
-public sealed class DrawerBackdrop : PartBase<DrawerBackdropState>
+public sealed partial class DrawerBackdrop : PartBase<DrawerBackdropState>
 {
     private const string OpenStyle = "user-select: none; -webkit-user-select: none; --drawer-swipe-progress: 0; --drawer-swipe-strength: 1";
     private const string ClosedStyle = "pointer-events: none; " + OpenStyle;

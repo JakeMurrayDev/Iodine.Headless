@@ -111,7 +111,7 @@ internal sealed class PreviewCardPositionerContext(PositionerContext positioner)
 /// Positions the preview card's popup against its trigger: Base UI's <c>PreviewCard.Positioner</c>, rendered as a <c>div</c>.
 /// </summary>
 /// <remarks>The part must be placed within a <see cref="PreviewCardPortal"/> inside a <see cref="PreviewCardRoot{TPayload}"/>.</remarks>
-public sealed class PreviewCardPositioner : PartBase<PreviewCardPositionerState>
+public sealed partial class PreviewCardPositioner : PartBase<PreviewCardPositionerState>
 {
 
     private static readonly StateAttributesMapping<PreviewCardPositionerState> s_mapping = PopupStateMapping.CreateOpen<PreviewCardPositionerState>();

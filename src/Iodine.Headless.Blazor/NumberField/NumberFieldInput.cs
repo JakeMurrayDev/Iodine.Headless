@@ -25,7 +25,7 @@ namespace Iodine.Headless.Blazor;
 /// Represents the text input of a number field: Base UI's <c>NumberField.Input</c>, rendered as an <c>input type="text"</c>
 /// that shows the formatted value. It must be placed within a <see cref="NumberFieldRoot"/>.
 /// </summary>
-public sealed class NumberFieldInput : PartBase<NumberFieldInputState>
+public sealed partial class NumberFieldInput : PartBase<NumberFieldInputState>
 {
     private const string DefaultTag = "input";
     private const string RoleDescription = "Number field";

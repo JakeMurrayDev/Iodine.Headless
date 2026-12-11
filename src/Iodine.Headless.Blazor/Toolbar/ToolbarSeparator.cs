@@ -31,7 +31,7 @@ public static class ToolbarSeparatorDataAttributes
 /// supplied.
 /// </summary>
 /// <remarks>The separator is not a stop of the toolbar's arrow keys.</remarks>
-public sealed class ToolbarSeparator : PartBase<ToolbarSeparatorState>
+public sealed partial class ToolbarSeparator : PartBase<ToolbarSeparatorState>
 {
     private const string DefaultTag = "div";
 

@@ -9,7 +9,7 @@ namespace Iodine.Headless.Blazor;
 // and a disposed Title clears only its own id (§16 Q14 mirrored), through SyncedValueWithCleanup (UTL-STA-20's
 // fix of 2026-10-28 on main).
 /// <summary>Represents a heading that labels a popover, Base UI's <c>Popover.Title</c>, rendered as an <c>h2</c>.</summary>
-public sealed class PopoverTitle : PartBase<EmptyState>
+public sealed partial class PopoverTitle : PartBase<EmptyState>
 {
     private PopoverIdSync? sync;
 

@@ -60,7 +60,7 @@ public static class AutocompletePopupDataAttributes
 // side, align and anchor-hidden attributes are rendered from the Positioner's mirror (the dated Writer note of combobox.md).
 /// <summary>Represents the container of an autocomplete's list, Base UI's <c>Autocomplete.Popup</c>, rendered as a <c>div</c>.</summary>
 /// <remarks>Place it inside a <see cref="AutocompletePositioner"/>. With the input inside it, it is a dialog that traps the focus.</remarks>
-public sealed class AutocompletePopup : PartBase<AutocompletePopupState>
+public sealed partial class AutocompletePopup : PartBase<AutocompletePopupState>
 {
     private static readonly StateAttributesMapping<AutocompletePopupState> s_mapping = PopupStateMapping.CreatePopup<AutocompletePopupState>();
 

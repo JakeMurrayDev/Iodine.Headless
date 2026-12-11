@@ -11,7 +11,7 @@ namespace Iodine.Headless.Blazor;
 /// Represents a heading that labels the alert dialog, Base UI's <c>AlertDialog.Title</c>, rendered as an <c>h2</c>. The
 /// alert dialog's popup names it in <c>aria-labelledby</c>.
 /// </summary>
-public sealed class AlertDialogTitle : PartBase<EmptyState>
+public sealed partial class AlertDialogTitle : PartBase<EmptyState>
 {
     private readonly DialogLabelBehavior behavior = new(description: false);
 

@@ -60,7 +60,7 @@ public static class SelectPopupDataAttributes
 // - SEL-KEY-14: the composite keys stop at the popup inside a toolbar (the `popup` module's StopCompositeKeys).
 // - SEL-DOM-28: the scrollbar-hiding style before the element, with the CSP nonce, and the class while aligned without a List.
 /// <summary>Represents the container of a select's list, Base UI's <c>Select.Popup</c>, rendered as a <c>div</c>.</summary>
-public sealed class SelectPopup : PartBase<SelectPopupState>
+public sealed partial class SelectPopup : PartBase<SelectPopupState>
 {
     private const string OpenSelector = TransitionsOpenMarker.DataOpenSelector;
     private const string StartingStyle = "transition: none";
@@ -69,7 +69,7 @@ public sealed class SelectPopup : PartBase<SelectPopupState>
     private static readonly PopupOptions s_freeKeys = new() { Popup = new PopupElementOptions() };
     private static readonly PopupOptions s_stoppedKeys = new() { Popup = new PopupElementOptions { StopCompositeKeys = true } };
 
-    private readonly TaskCompletionSource attached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private LazySignal attachedSignal;
     private readonly EventCallback onKeyDown;
     private readonly Action positionerChanged;
     private SelectStore? store;
@@ -184,13 +184,16 @@ public sealed class SelectPopup : PartBase<SelectPopupState>
     protected override StateAttributesMapping<SelectPopupState>? StateAttributesMapping => s_mapping;
 
     /// <summary>Gets a task that completes once the popup's transitions handle has attached the first time.</summary>
-    internal Task TwinAttached => attached.Task;
+    internal Task TwinAttached => attachedSignal.Task;
 
     /// <summary>Gets a task that completes once the popup's list handle has attached the first time.</summary>
     internal Task ListAttached => list!.TwinAttached;
 
     /// <inheritdoc />
     private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
+
+    /// <inheritdoc />
+    private protected override bool CanSkipStatelessChildren => false;
 
     /// <inheritdoc />
     public override Task SetParametersAsync(ParameterView parameters)
@@ -530,7 +533,7 @@ public sealed class SelectPopup : PartBase<SelectPopupState>
 
         transitionsHandle = await twin.AttachAsync(element, options);
         attaching = null;
-        attached.TrySetResult();
+        attachedSignal.Complete();
     }
 
     // SEL-STA-04..06, 12..14: the floating handle's order report reaches the store, which joins the item values to it.

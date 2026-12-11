@@ -63,7 +63,7 @@ public static class PopoverViewportCssVars
 /// The content renders inside a <c>div</c> with <c>data-current</c>; while the popover moves to another trigger, a copy of
 /// the previous content is shown in a <c>div</c> with <c>data-previous</c> before it.
 /// </remarks>
-public sealed class PopoverViewport : PartBase<PopoverViewportState>
+public sealed partial class PopoverViewport : PartBase<PopoverViewportState>
 {
     private readonly RenderFragment current;
     private PopupModuleAttachment? module;

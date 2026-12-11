@@ -1,6 +1,7 @@
 using Iodine.Headless.Blazor.Interop;
 using Iodine.Headless.Blazor.Rendering;
 using Iodine.Headless.Blazor.Store;
+using Iodine.Headless.Blazor.Utilities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 
@@ -37,14 +38,14 @@ public static class SelectBackdropDataAttributes
 // `user-select: none` under the consumer's style, `hidden` while not mounted, its own `transitions` handle (the
 // PopoverBackdrop precedent) after the portal's move.
 /// <summary>Represents an overlay displayed beneath a select's popup, Base UI's <c>Select.Backdrop</c>, rendered as a <c>div</c>.</summary>
-public sealed class SelectBackdrop : PartBase<SelectBackdropState>
+public sealed partial class SelectBackdrop : PartBase<SelectBackdropState>
 {
     private const string BaseStyle = "user-select: none; -webkit-user-select: none";
     private const string OpenSelector = TransitionsOpenMarker.DataOpenSelector;
 
     private static readonly StateAttributesMapping<SelectBackdropState> s_mapping = PopupStateMapping.CreateOpen<SelectBackdropState>();
 
-    private readonly TaskCompletionSource attached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private LazySignal attachedSignal;
     private SelectStore? store;
     private StoreSelection<SelectStoreState, bool>? open;
     private StoreSelection<SelectStoreState, bool>? mounted;
@@ -93,7 +94,7 @@ public sealed class SelectBackdrop : PartBase<SelectBackdropState>
     protected override bool UsesGeneratedId => RenderFunction is not null;
 
     /// <summary>Gets a task that completes once the backdrop's transitions handle has attached the first time.</summary>
-    internal Task TwinAttached => attached.Task;
+    internal Task TwinAttached => attachedSignal.Task;
 
     /// <inheritdoc />
     private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
@@ -199,6 +200,6 @@ public sealed class SelectBackdrop : PartBase<SelectBackdropState>
             ? await twin.AttachAsync(element, options)
             : await twin.AttachAsync(Id!, options);
         attaching = null;
-        attached.TrySetResult();
+        attachedSignal.Complete();
     }
 }

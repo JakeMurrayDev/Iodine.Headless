@@ -11,7 +11,7 @@ namespace Iodine.Headless.Blazor;
 // to the body by the `portal` module; the cursor element is its only child (a wrapper Base UI's createPortal does not
 // have, recorded on NUM-DOM-14).
 /// <summary>The body portal of a number field scrub area cursor.</summary>
-internal sealed class NumberFieldCursorPortal : PartBase<EmptyState>
+internal sealed partial class NumberFieldCursorPortal : PartBase<EmptyState>
 {
     private PopupPortalBehavior? portal;
 

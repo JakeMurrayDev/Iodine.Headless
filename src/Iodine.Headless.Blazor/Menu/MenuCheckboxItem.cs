@@ -40,7 +40,7 @@ public static class MenuCheckboxItemDataAttributes
 // (MNU-API-41/42, DOM-16, ARIA-08, EVT-08). A thin shell over MenuItemBehavior and MenuCheckboxItemBehavior; the checked
 // state is held above the element (API-41).
 /// <summary>Represents a menu item that toggles a setting on or off, Base UI's <c>Menu.CheckboxItem</c>, rendered as a <c>div</c>.</summary>
-public sealed class MenuCheckboxItem : PartBase<MenuCheckboxItemState>
+public sealed partial class MenuCheckboxItem : PartBase<MenuCheckboxItemState>
 {
     private static readonly StateAttributesMapping<MenuCheckboxItemState> s_mapping = MenuItemStateMapping.Create<MenuCheckboxItemState>();
 

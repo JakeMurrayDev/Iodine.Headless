@@ -14,7 +14,7 @@ namespace Iodine.Headless.Blazor;
 /// Moves the toast viewport into a container elsewhere in the document, by default the document's body. Base UI's
 /// <c>Toast.Portal</c>; it renders a <c>div</c>.
 /// </summary>
-public sealed class ToastPortal : PartBase<EmptyState>
+public sealed partial class ToastPortal : PartBase<EmptyState>
 {
     private PopupPortalBehavior? portal;
     private RenderFragment? cascadedContent;

@@ -43,7 +43,7 @@ public static class AlertDialogTriggerDataAttributes
 /// <see cref="PopupHandle{TPayload}.OpenAsync"/>.
 /// </remarks>
 [CascadingTypeParameter(nameof(TPayload))]
-public sealed class AlertDialogTrigger<TPayload> : PartBase<AlertDialogTriggerState>
+public sealed partial class AlertDialogTrigger<TPayload> : PartBase<AlertDialogTriggerState>
 {
     private static readonly StateAttributesMapping<AlertDialogTriggerState> s_mapping = PopupStateMapping.CreateTrigger<AlertDialogTriggerState>();
 

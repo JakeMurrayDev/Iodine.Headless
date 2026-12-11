@@ -69,7 +69,7 @@ public static class FieldRootDataAttributes
 /// and with <see cref="Validate"/>, at the moment <see cref="ValidationMode"/> names.
 /// </para>
 /// </remarks>
-public sealed class FieldRoot : PartBase<FieldRootState>
+public sealed partial class FieldRoot : PartBase<FieldRootState>
 {
     private const string DefaultTag = "div";
 

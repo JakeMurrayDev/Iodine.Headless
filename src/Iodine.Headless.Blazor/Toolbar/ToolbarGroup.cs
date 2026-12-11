@@ -35,7 +35,7 @@ public static class ToolbarGroupDataAttributes
 /// The group is not a stop of the toolbar's arrow keys; its items are. Give it an accessible name with an
 /// <c>aria-label</c> or <c>aria-labelledby</c> attribute.
 /// </remarks>
-public sealed class ToolbarGroup : PartBase<ToolbarGroupState>
+public sealed partial class ToolbarGroup : PartBase<ToolbarGroupState>
 {
     private const string DefaultTag = "div";
 

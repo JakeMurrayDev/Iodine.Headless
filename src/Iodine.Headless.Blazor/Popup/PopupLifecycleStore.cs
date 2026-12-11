@@ -113,6 +113,9 @@ internal class PopupLifecycleStore<TState> : ComponentStore<TState>, IConsumerTa
     /// <summary>Gets or sets the root's <c>DispatchExceptionAsync</c>, which takes the failures of its callbacks' rests.</summary>
     internal Func<Exception, Task>? RootDispatch { get; set; }
 
+    /// <summary>Gets a value indicating whether at least one mounted boundary part runs <see cref="AtBatchBoundaryAsync"/>.</summary>
+    internal bool HasBoundaryParts => boundaryParts > 0;
+
     // EVD-ALG-05's open half (createPopupOpenState, popupStoreUtils.ts:189-226): the committed open state of a request.
     /// <summary>Derives the open lifecycle a committed open change writes.</summary>
     /// <param name="state">The current open lifecycle.</param>

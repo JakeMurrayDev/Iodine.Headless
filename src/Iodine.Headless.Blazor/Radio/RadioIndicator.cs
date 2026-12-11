@@ -99,7 +99,7 @@ public static class RadioIndicatorDataAttributes
 /// button is selected and through its exit transition, or always with <see cref="KeepMounted"/>.
 /// </summary>
 /// <remarks>The part must be placed within a <see cref="RadioRoot{TValue}"/>.</remarks>
-public sealed class RadioIndicator : PartBase<RadioIndicatorState>
+public sealed partial class RadioIndicator : PartBase<RadioIndicatorState>
 {
     private const string DefaultTag = "span";
 

@@ -95,7 +95,7 @@ public static class FieldErrorDataAttributes
 /// Without <see cref="PartBase{TState}.ChildContent"/> the part shows the field's message: the form's error for the field
 /// when there is one, else the field's own errors, as a list when there are several.
 /// </remarks>
-public sealed class FieldError : PartBase<FieldErrorState>
+public sealed partial class FieldError : PartBase<FieldErrorState>
 {
     private const string DefaultTag = "div";
 

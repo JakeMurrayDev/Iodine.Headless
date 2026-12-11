@@ -40,7 +40,7 @@ public static class AutocompleteBackdropDataAttributes
 // role="presentation", hidden while the popup is unmounted, user-select: none under the consumer's style, its own
 // TransitionsTwin writing the status attributes.
 /// <summary>Represents an overlay beneath an autocomplete's popup, Base UI's <c>Autocomplete.Backdrop</c>, rendered as a <c>div</c>.</summary>
-public sealed class AutocompleteBackdrop : PartBase<AutocompleteBackdropState>
+public sealed partial class AutocompleteBackdrop : PartBase<AutocompleteBackdropState>
 {
     private static readonly StateAttributesMapping<AutocompleteBackdropState> s_mapping = PopupStateMapping.CreateOpen<AutocompleteBackdropState>();
 

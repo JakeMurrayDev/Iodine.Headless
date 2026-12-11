@@ -40,7 +40,7 @@ public static class PreviewCardBackdropDataAttributes
 // (PreviewCardBackdrop's landed precedent, in place of the brief's ExternalExit). It may render inside or outside the Portal,
 // anywhere under the Root (PRV-STR-07, PRV §16 Q9).
 /// <summary>Represents an overlay beneath a preview card, Base UI's <c>PreviewCard.Backdrop</c>, rendered as a <c>div</c>.</summary>
-public sealed class PreviewCardBackdrop : PartBase<PreviewCardBackdropState>
+public sealed partial class PreviewCardBackdrop : PartBase<PreviewCardBackdropState>
 {
     private const string InertStyle = "pointer-events: none; user-select: none; -webkit-user-select: none";
     private const string OpenSelector = TransitionsOpenMarker.DataOpenSelector;

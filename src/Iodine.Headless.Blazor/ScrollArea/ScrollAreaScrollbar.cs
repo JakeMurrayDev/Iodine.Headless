@@ -90,7 +90,7 @@ public static class ScrollAreaScrollbarCssVars
 /// edge of the viewport.
 /// </summary>
 /// <remarks>Without <see cref="KeepMounted"/>, the scrollbar renders nothing while its axis does not overflow.</remarks>
-public sealed class ScrollAreaScrollbar : PartBase<ScrollAreaScrollbarState>
+public sealed partial class ScrollAreaScrollbar : PartBase<ScrollAreaScrollbarState>
 {
     private const string DefaultTag = "div";
     private const string CommonStyle = "position: absolute; touch-action: none; -webkit-user-select: none; user-select: none; ";

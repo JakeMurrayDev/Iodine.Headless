@@ -26,7 +26,7 @@ public static class OtpFieldSeparatorDataAttributes
 /// Represents a line that separates groups of slots in a one-time code field, Base UI's <c>OTPField.Separator</c>, rendered
 /// as a <c>div</c>.
 /// </summary>
-public sealed class OtpFieldSeparator : PartBase<OtpFieldSeparatorState>
+public sealed partial class OtpFieldSeparator : PartBase<OtpFieldSeparatorState>
 {
     private OtpFieldSeparatorState? state;
 

@@ -55,7 +55,7 @@ public static class TooltipTriggerDataAttributes
 /// </para>
 /// </remarks>
 [CascadingTypeParameter(nameof(TPayload))]
-public sealed class TooltipTrigger<TPayload> : PartBase<TooltipTriggerState>
+public sealed partial class TooltipTrigger<TPayload> : PartBase<TooltipTriggerState>
 {
     // TooltipTrigger.tsx:31.
     private const string TriggerMarker = "data-base-ui-tooltip-trigger";

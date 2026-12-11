@@ -23,20 +23,19 @@ public static class DialogCloseDataAttributes
 // Base UI's Dialog.Close (dialog/close/DialogClose.tsx); the contract is docs/components/dialog.md (§3.9, §5.6). A thin part
 // over DialogCloseBehavior, which AlertDialogClose shares (ADR 08 Amendments 2026-10-27).
 /// <summary>Represents a button that closes the dialog, Base UI's <c>Dialog.Close</c>, rendered as a <c>button</c>.</summary>
-public sealed class DialogClose : PartBase<DialogCloseState>
+public sealed partial class DialogClose : PartBase<DialogCloseState>
 {
+    private static readonly DialogCloseState[] s_states = [new(false), new(true)];
+
     private readonly EventCallback onClick;
-    private readonly EventCallback onKeyDown;
-    private readonly EventCallback onKeyUp;
+    private EventCallback onKeyDown;
+    private EventCallback onKeyUp;
     private DialogCloseBehavior? behavior;
-    private DialogCloseState state = new(false);
 
     /// <summary>Initializes a new instance of the <see cref="DialogClose"/> class.</summary>
     public DialogClose()
     {
         onClick = CreateHandler<MouseEventArgs>("onclick", e => behavior!.HandleClickAsync(e, Disabled));
-        onKeyDown = CreateHandler<KeyboardEventArgs>("onkeydown", e => behavior!.HandleKeyDownAsync(e));
-        onKeyUp = CreateHandler<KeyboardEventArgs>("onkeyup", e => behavior!.HandleKeyUpAsync(e));
     }
 
     [Inject]
@@ -70,18 +69,7 @@ public sealed class DialogClose : PartBase<DialogCloseState>
     protected override string DefaultTagName => "button";
 
     /// <inheritdoc />
-    protected override DialogCloseState State
-    {
-        get
-        {
-            if (state.Disabled != Disabled)
-            {
-                state = new DialogCloseState(Disabled);
-            }
-
-            return state;
-        }
-    }
+    protected override DialogCloseState State => s_states[Disabled ? 1 : 0];
 
     // ADR 02 decision 1: under a substitute callback the button's twin finds the element by id.
     /// <inheritdoc />
@@ -98,12 +86,26 @@ public sealed class DialogClose : PartBase<DialogCloseState>
             throw DialogParts.MissingRoot("Dialog");
         }
 
-        behavior = new DialogCloseBehavior(JSRuntime, Logger, DevelopmentLog, IdGenerator, StateHasChanged, DispatchExceptionAsync, onKeyDown, onKeyUp);
+        behavior = new DialogCloseBehavior(JSRuntime, Logger, DevelopmentLog, IdGenerator, StateHasChanged, DispatchExceptionAsync, default, default);
         base.OnInitialized();
     }
 
     /// <inheritdoc />
-    protected override void OnParametersSet() => behavior!.Apply(Context!, NativeButton, Disabled, AdditionalAttributes);
+    protected override void OnParametersSet()
+    {
+        behavior!.Apply(Context!, NativeButton, Disabled, AdditionalAttributes);
+        if (behavior.HasConsumerKeyDown && !onKeyDown.HasDelegate)
+        {
+            onKeyDown = CreateHandler<KeyboardEventArgs>("onkeydown", behavior.HandleKeyDownAsync);
+            behavior.SetKeyHandlers(onKeyDown, onKeyUp);
+        }
+
+        if (behavior.HasConsumerKeyUp && !onKeyUp.HasDelegate)
+        {
+            onKeyUp = CreateHandler<KeyboardEventArgs>("onkeyup", behavior.HandleKeyUpAsync);
+            behavior.SetKeyHandlers(onKeyDown, onKeyUp);
+        }
+    }
 
     /// <inheritdoc />
     protected override Task OnAfterRenderAsync(bool firstRender) => behavior!.OnAfterRenderAsync(Enabled, Element, Id, Disabled);

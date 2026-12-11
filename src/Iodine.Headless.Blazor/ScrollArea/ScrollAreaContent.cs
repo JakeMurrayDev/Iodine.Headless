@@ -62,7 +62,7 @@ public static class ScrollAreaContentDataAttributes
 /// Represents the wrapper of a scroll area's content: Base UI's <c>ScrollArea.Content</c>, rendered as a <c>div</c> that
 /// grows to its content's width, so that horizontal overflow can be measured.
 /// </summary>
-public sealed class ScrollAreaContent : PartBase<ScrollAreaContentState>
+public sealed partial class ScrollAreaContent : PartBase<ScrollAreaContentState>
 {
     private const string DefaultTag = "div";
     private const string PartStyle = "min-width: fit-content";

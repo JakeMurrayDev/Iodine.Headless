@@ -27,7 +27,7 @@ public sealed partial record ScrollAreaCornerState
 /// where the vertical and the horizontal scrollbar meet.
 /// </summary>
 /// <remarks>The corner renders nothing unless the content overflows on both axes.</remarks>
-public sealed class ScrollAreaCorner : PartBase<ScrollAreaCornerState>
+public sealed partial class ScrollAreaCorner : PartBase<ScrollAreaCornerState>
 {
     private const string DefaultTag = "div";
     private const string OwnStyle = "position: absolute; bottom: 0; inset-inline-end: 0";

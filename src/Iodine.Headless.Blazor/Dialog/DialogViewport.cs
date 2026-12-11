@@ -46,7 +46,7 @@ public static class DialogViewportDataAttributes
 /// <c>Dialog.Viewport</c>, rendered as a <c>div</c>.
 /// </summary>
 /// <remarks>Place it inside the dialog's portal, around the popup.</remarks>
-public sealed class DialogViewport : PartBase<DialogViewportState>
+public sealed partial class DialogViewport : PartBase<DialogViewportState>
 {
     private static readonly StateDataAttribute[] s_nestedDialogOpen = [new(DialogViewportDataAttributes.NestedDialogOpen, string.Empty)];
 

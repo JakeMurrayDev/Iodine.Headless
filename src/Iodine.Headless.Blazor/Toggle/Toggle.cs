@@ -63,7 +63,7 @@ public static class ToggleDataAttributes
 /// A toggle is never a form control: it renders no input, and the <c>form</c> and <c>type</c> attributes are dropped so
 /// a native button never submits a form.
 /// </remarks>
-public sealed class Toggle : PartBase<ToggleState>
+public sealed partial class Toggle : PartBase<ToggleState>
 {
     private const string DefaultTag = "button";
     private const string ArrowKeyPrefix = "Arrow";

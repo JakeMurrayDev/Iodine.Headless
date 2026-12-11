@@ -50,7 +50,7 @@ public static class TooltipArrowDataAttributes
 /// assistive technology.
 /// </summary>
 /// <remarks>The part must be placed within a <see cref="TooltipPositioner"/>, normally inside the <see cref="TooltipPopup"/>.</remarks>
-public sealed class TooltipArrow : PartBase<TooltipArrowState>
+public sealed partial class TooltipArrow : PartBase<TooltipArrowState>
 {
     private static readonly StateAttributesMapping<TooltipArrowState> s_mapping = PopupStateMapping.CreateOpen<TooltipArrowState>();
 

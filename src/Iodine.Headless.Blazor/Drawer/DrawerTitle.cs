@@ -11,7 +11,7 @@ namespace Iodine.Headless.Blazor;
 /// Represents a heading that labels the drawer, Base UI's <c>Drawer.Title</c>, rendered as an <c>h2</c>. The
 /// drawer's popup names it in <c>aria-labelledby</c>.
 /// </summary>
-public sealed class DrawerTitle : PartBase<EmptyState>
+public sealed partial class DrawerTitle : PartBase<EmptyState>
 {
     private readonly DialogLabelBehavior behavior = new(description: false);
 

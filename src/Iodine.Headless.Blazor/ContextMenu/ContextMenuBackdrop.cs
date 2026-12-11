@@ -39,7 +39,7 @@ public static class ContextMenuBackdropDataAttributes
 /// <summary>
 /// Represents an overlay displayed beneath the menu popup, Base UI's <c>ContextMenu.Backdrop</c>, rendered as a <c>div</c>.
 /// </summary>
-public sealed class ContextMenuBackdrop : PartBase<ContextMenuBackdropState>
+public sealed partial class ContextMenuBackdrop : PartBase<ContextMenuBackdropState>
 {
     private static readonly StateAttributesMapping<ContextMenuBackdropState> s_mapping = PopupStateMapping.CreatePopup<ContextMenuBackdropState>();
 

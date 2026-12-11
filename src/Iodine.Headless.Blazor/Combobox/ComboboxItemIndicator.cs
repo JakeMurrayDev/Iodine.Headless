@@ -30,7 +30,7 @@ public static class ComboboxItemIndicatorDataAttributes
 // ComboboxItemIndicatorBehavior, which composes the shared ItemIndicatorBehavior: rendered while its item is selected, through
 // its exit, or always with KeepMounted; aria-hidden; the default content is a check mark.
 /// <summary>Represents the indicator that a combobox item is selected, Base UI's <c>Combobox.ItemIndicator</c>, rendered as a <c>span</c>.</summary>
-public sealed class ComboboxItemIndicator : PartBase<ComboboxItemIndicatorState>
+public sealed partial class ComboboxItemIndicator : PartBase<ComboboxItemIndicatorState>
 {
     private ComboboxItemIndicatorBehavior? behavior;
 

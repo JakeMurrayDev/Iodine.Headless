@@ -32,9 +32,11 @@ namespace Iodine.Headless.Blazor;
 /// <summary>The composite item mechanism of one part: its registration with the nearest composite root and its initial <c>tabindex</c>.</summary>
 internal sealed class CompositeItemBehavior : IDisposable, IRegistrationSlot
 {
+    private static readonly CompositeItemRegistration s_emptyRegistration = new(string.Empty, null);
+
     private readonly CompositeRootContext root;
-    private readonly EventCallback onKeyDown;
     private readonly Action? highlightChanged;
+    private EventCallback onKeyDown;
     private AttributeValue consumerKeyDown;
     private DecidedKey? decidedKeyDown;
     private string? elementId;
@@ -57,7 +59,7 @@ internal sealed class CompositeItemBehavior : IDisposable, IRegistrationSlot
         root = CompositeRootContext.Require(context, part);
         this.onKeyDown = onKeyDown;
         this.highlightChanged = highlightChanged;
-        Registration = new CompositeItemRegistration(string.Empty, null);
+        Registration = s_emptyRegistration;
     }
 
     /// <summary>Gets the registration the root sends for this item.</summary>
@@ -108,6 +110,8 @@ internal sealed class CompositeItemBehavior : IDisposable, IRegistrationSlot
     /// </param>
     /// <param name="textId">The id of the element whose text is the label when there is no explicit label.</param>
     /// <param name="index">The item's explicit index, or <see langword="null"/> for an automatic index in document order.</param>
+    /// <param name="delegateButton">Whether the composite root handles the item's button activation and disabled-press suppression.</param>
+    /// <param name="buttonNative">Whether a delegated button item is declared a native <c>button</c>.</param>
     public void SetRegistration(
         string? id,
         IReadOnlyDictionary<string, object>? additionalAttributes,
@@ -116,13 +120,15 @@ internal sealed class CompositeItemBehavior : IDisposable, IRegistrationSlot
         bool omitTabIndex = false,
         string? label = null,
         string? textId = null,
-        int? index = null)
+        int? index = null,
+        bool delegateButton = false,
+        bool buttonNative = false)
     {
         string elementIdValue = id ?? string.Empty;
         string? tabIndex = ConsumerTabIndex(additionalAttributes);
         if (!registered)
         {
-            Registration = Create(elementIdValue, tabIndex, disabled, focusableWhenDisabled, omitTabIndex, label, textId, index);
+            Registration = Create(elementIdValue, tabIndex, disabled, focusableWhenDisabled, omitTabIndex, label, textId, index, delegateButton, buttonNative);
             registered = true;
             root.Register(this);
             return;
@@ -133,15 +139,21 @@ internal sealed class CompositeItemBehavior : IDisposable, IRegistrationSlot
             || Registration.Disabled != disabled
             || Registration.FocusableWhenDisabled != focusableWhenDisabled
             || Registration.OmitTabIndex != omitTabIndex
+            || Registration.DelegateButton != delegateButton
+            || Registration.ButtonNative != buttonNative
             || !string.Equals(Registration.Label, label, StringComparison.Ordinal)
             || !string.Equals(Registration.TextId, textId, StringComparison.Ordinal)
             || Registration.Index != index)
         {
             string previousId = Registration.Id;
-            Registration = Create(elementIdValue, tabIndex, disabled, focusableWhenDisabled, omitTabIndex, label, textId, index);
+            Registration = Create(elementIdValue, tabIndex, disabled, focusableWhenDisabled, omitTabIndex, label, textId, index, delegateButton, buttonNative);
             root.RegistrationChanged(this, previousId);
         }
     }
+
+    /// <summary>Sets the part's <c>onkeydown</c> handler lazily once a consumer supplies one.</summary>
+    /// <param name="handler">The part's <c>onkeydown</c> handler.</param>
+    public void SetKeyDownHandler(EventCallback handler) => onKeyDown = handler;
 
     /// <summary>Finds the consumer's key handler, which the part declines when it passed its own.</summary>
     /// <param name="additionalAttributes">The part's unmatched attributes.</param>
@@ -254,11 +266,15 @@ internal sealed class CompositeItemBehavior : IDisposable, IRegistrationSlot
         bool omitTabIndex,
         string? label,
         string? textId,
-        int? index)
+        int? index,
+        bool delegateButton,
+        bool buttonNative)
     {
         return new CompositeItemRegistration(id, tabIndex, disabled, focusableWhenDisabled)
         {
             OmitTabIndex = omitTabIndex,
+            DelegateButton = delegateButton,
+            ButtonNative = buttonNative,
             Label = label,
             TextId = textId,
             Index = index,

@@ -29,7 +29,7 @@ internal sealed class CompositeListBehavior : IDisposable
     private readonly IJSRuntime jsRuntime;
     private readonly PartIdGenerator idGenerator;
     private readonly Action stateChanged;
-    private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private LazySignal attachedSignal;
     private readonly RegistrationOrder<CompositeListItemBehavior> items = new();
 
     // The audit of 2026-12-01 (Composite F3): the first registered item of each id, the one the list sends and joins.
@@ -74,7 +74,7 @@ internal sealed class CompositeListBehavior : IDisposable
 
     /// <summary>Gets a task that completes when the behavior is attached to the list element.</summary>
     /// <value>A task that completes after the first interactive render has attached the behavior.</value>
-    public Task TwinAttached => attachedSource.Task;
+    public Task TwinAttached => attachedSignal.Task;
 
     // A deterministic measure of the registry's bookkeeping, which CompositeRegistryScalingTests reads instead of a wall
     // time (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
@@ -182,7 +182,7 @@ internal sealed class CompositeListBehavior : IDisposable
             attaching = false;
         }
 
-        attachedSource.TrySetResult();
+        attachedSignal.Complete();
 
         // Registrations that arrived while the attach was in flight.
         await FlushAsync();

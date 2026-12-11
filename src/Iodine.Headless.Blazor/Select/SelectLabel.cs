@@ -28,7 +28,7 @@ public sealed partial record SelectLabelState(bool Disabled, bool Touched, bool 
 //   `label` decision point on WebAssembly (the FieldLabel precedent).
 /// <summary>Represents the visible label of a select, Base UI's <c>Select.Label</c>, rendered as a <c>div</c>.</summary>
 /// <remarks>A click focuses the trigger without opening the popup. The label's id is derived from the root's and cannot be set.</remarks>
-public sealed class SelectLabel : PartBase<SelectLabelState>
+public sealed partial class SelectLabel : PartBase<SelectLabelState>
 {
     private const string MouseDownEvent = "onmousedown";
     private const string ClickEvent = "onclick";

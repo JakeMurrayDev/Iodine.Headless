@@ -9,7 +9,7 @@ namespace Iodine.Headless.Blazor;
 // Base UI's Combobox.Portal (combobox/portal/ComboboxPortal.tsx; CMB §3.12): a sealed thin part over ComboboxPortalBehavior,
 // the lite portal's in-place wrapper (ADR 04 Amendments 2026-10-27), rendered iff mounted, kept mounted or force-mounted.
 /// <summary>Represents the portal that moves a combobox's popup to the end of the document, Base UI's <c>Combobox.Portal</c>.</summary>
-public sealed class ComboboxPortal : PartBase<EmptyState>
+public sealed partial class ComboboxPortal : PartBase<EmptyState>
 {
     private ComboboxPortalBehavior? behavior;
 

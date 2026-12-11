@@ -86,7 +86,7 @@ public static class AutocompleteTriggerDataAttributes
 /// With the input inside the popup the trigger is the autocomplete: it carries the autocomplete's ARIA and the root's id. With the
 /// input outside, it is a button beside the input that is not a tab stop.
 /// </remarks>
-public sealed class AutocompleteTrigger : PartBase<AutocompleteTriggerState>
+public sealed partial class AutocompleteTrigger : PartBase<AutocompleteTriggerState>
 {
     private static readonly StateAttributesMapping<AutocompleteTriggerState> s_mapping = ComboboxStateMapping.CreateInput<AutocompleteTriggerState>();
 

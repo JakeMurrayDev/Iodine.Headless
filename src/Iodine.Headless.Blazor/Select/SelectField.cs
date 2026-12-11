@@ -1,4 +1,5 @@
 using Iodine.Headless.Blazor.Interop;
+using Iodine.Headless.Blazor.Utilities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 
@@ -34,7 +35,7 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
     private readonly Action<FormControlReport> reported;
     private readonly Action<FormAutofillReport> autofilled;
     private readonly IFormScope formless;
-    private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private LazySignal attachedSignal;
     private readonly RefreshRequests refreshes = new();
     private FieldRootContext? fieldScope;
     private IFormScope form;
@@ -109,7 +110,7 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
     public IFormScope Form => form;
 
     /// <summary>Gets a task that completes when the hidden input's handle is attached.</summary>
-    public Task TwinAttached => attachedSource.Task;
+    public Task TwinAttached => attachedSignal.Task;
 
     /// <summary>Gets or sets the work that runs the value reaction the after-render owes, before a commit.</summary>
     /// <value>The hidden inputs' flush of the store's value, or <see langword="null"/> while they are not mounted.</value>
@@ -318,7 +319,7 @@ internal sealed class SelectField : IDisposable, IFieldControlSource
             FormOptions options = Options();
             sentOptions = options;
             inputHandle = await twin.AttachAsync(element, options).ConfigureAwait(true);
-            attachedSource.TrySetResult();
+            attachedSignal.Complete();
             if (fieldScope is not null)
             {
                 Observe(RefreshAsync());

@@ -87,7 +87,7 @@ public static class ContextMenuPositionerCssVars
 /// Positions the context menu against the pointer, a custom anchor or a submenu's trigger, Base UI's
 /// <c>ContextMenu.Positioner</c>, rendered as a <c>div</c>.
 /// </summary>
-public sealed class ContextMenuPositioner : PartBase<ContextMenuPositionerState>
+public sealed partial class ContextMenuPositioner : PartBase<ContextMenuPositionerState>
 {
     private static readonly StateAttributesMapping<ContextMenuPositionerState> s_mapping = PopupStateMapping.CreateOpen<ContextMenuPositionerState>();
 

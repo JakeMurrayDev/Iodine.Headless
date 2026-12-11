@@ -83,7 +83,7 @@ public static class ScrollAreaViewportCssVars
 /// native scrollbars are hidden.
 /// </summary>
 /// <remarks>The viewport is in the tab order only while its content overflows.</remarks>
-public sealed class ScrollAreaViewport : PartBase<ScrollAreaViewportState>
+public sealed partial class ScrollAreaViewport : PartBase<ScrollAreaViewportState>
 {
     private const string DefaultTag = "div";
     private const string PartStyle = "overflow: scroll";

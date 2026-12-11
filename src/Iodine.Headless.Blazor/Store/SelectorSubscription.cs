@@ -18,9 +18,12 @@ public sealed class SelectorSubscription<TState> : IDisposable
     where TState : class, IStoreState<TState>
 {
     private readonly Store<TState> store;
-    private readonly Action onSelectionChanged;
-    private readonly List<ISelectionRefresh<TState>> selections = [];
-    private IDisposable? subscription;
+    private readonly object callback;
+    private ISelectionRefresh<TState>? first;
+    private ISelectionRefresh<TState>? second;
+    private ISelectionRefresh<TState>? third;
+    private List<ISelectionRefresh<TState>>? overflow;
+    private bool subscribed;
     private bool changed;
 
     /// <summary>
@@ -34,26 +37,43 @@ public sealed class SelectorSubscription<TState> : IDisposable
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(onSelectionChanged);
         this.store = store;
-        this.onSelectionChanged = onSelectionChanged;
-        subscription = store.Subscribe(OnStoreChanged);
+        callback = onSelectionChanged;
+        subscribed = true;
+        store.AddSubscription(this);
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="SelectorSubscription{TState}"/> class driven directly by a part notifier without allocating a delegate.
+    /// </summary>
+    /// <param name="store">The store to read.</param>
+    /// <param name="notifier">The part notifier invoked when a selection changes.</param>
+    internal SelectorSubscription(Store<TState> store, IRenderNotifier notifier)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(notifier);
+        this.store = store;
+        callback = notifier;
+        subscribed = true;
         store.AddSubscription(this);
     }
 
     /// <summary>Gets the part whose render this subscription drives, or <see langword="null"/> when its callback is not a part's.</summary>
-    internal IConsumerTaskOwner? Owner => onSelectionChanged.Target as IConsumerTaskOwner;
+    internal IConsumerTaskOwner? Owner => callback as IConsumerTaskOwner ?? (callback as Action)?.Target as IConsumerTaskOwner;
 
     // The infrastructure audit's F13: the subscription's slot in its store's list, so the store removes it in O(1).
     /// <summary>Gets or sets the index of this subscription in its store's list, or -1 when it is not in it.</summary>
     internal int StoreIndex { get; set; } = -1;
 
+    /// <summary>Gets or sets the index of this subscription in its store's notification list, or -1 when it is not in it.</summary>
+    internal int ListenerIndex { get; set; } = -1;
+
     /// <inheritdoc />
     /// <remarks>Unsubscribes from the store; the selections keep their last values. Calling it again does nothing.</remarks>
     public void Dispose()
     {
-        if (subscription is not null)
+        if (subscribed)
         {
-            subscription.Dispose();
-            subscription = null;
+            subscribed = false;
             store.RemoveSubscription(this);
         }
     }
@@ -69,7 +89,7 @@ public sealed class SelectorSubscription<TState> : IDisposable
     {
         ArgumentNullException.ThrowIfNull(selector);
         StoreSelection<TState, TValue> selection = new(selector, store.State);
-        selections.Add(selection);
+        AddSelection(selection);
         return selection;
     }
 
@@ -86,7 +106,7 @@ public sealed class SelectorSubscription<TState> : IDisposable
     {
         ArgumentNullException.ThrowIfNull(selector);
         StoreSelection<TState, TArg, TValue> selection = new(selector, arg, store);
-        selections.Add(selection);
+        AddSelection(selection);
         return selection;
     }
 
@@ -97,18 +117,66 @@ public sealed class SelectorSubscription<TState> : IDisposable
     internal void Refresh(TState state)
     {
         // Every selection is refreshed, so each holds the value for this record even when an earlier one changed.
-        for (int i = 0; i < selections.Count; i++)
+        if (first is not null)
         {
-            changed |= selections[i].Refresh(state);
+            changed |= first.Refresh(state);
+        }
+
+        if (second is not null)
+        {
+            changed |= second.Refresh(state);
+        }
+
+        if (third is not null)
+        {
+            changed |= third.Refresh(state);
+        }
+
+        if (overflow is not null)
+        {
+            for (int i = 0; i < overflow.Count; i++)
+            {
+                changed |= overflow[i].Refresh(state);
+            }
         }
     }
 
-    private void OnStoreChanged(TState state)
+    /// <summary>Invokes the callback if any selection changed since the last notification.</summary>
+    internal void NotifyIfChanged()
     {
-        if (changed)
+        if (!changed)
         {
-            changed = false;
-            onSelectionChanged();
+            return;
+        }
+
+        changed = false;
+        if (callback is IRenderNotifier notifier)
+        {
+            notifier.RequestRender();
+        }
+        else
+        {
+            ((Action)callback)();
+        }
+    }
+
+    private void AddSelection(ISelectionRefresh<TState> selection)
+    {
+        if (first is null)
+        {
+            first = selection;
+        }
+        else if (second is null)
+        {
+            second = selection;
+        }
+        else if (third is null)
+        {
+            third = selection;
+        }
+        else
+        {
+            (overflow ??= []).Add(selection);
         }
     }
 }
@@ -240,4 +308,13 @@ internal interface ISelectionRefresh<TState>
     /// <param name="state">The new record.</param>
     /// <returns><see langword="true"/> if the result differed by <see cref="Equality.Is{T}(T, T)"/> and was kept; otherwise, <see langword="false"/>.</returns>
     bool Refresh(TState state);
+}
+
+/// <summary>
+/// Allows a <see cref="SelectorSubscription{TState}"/> to trigger a component render directly without allocating a delegate.
+/// </summary>
+internal interface IRenderNotifier
+{
+    /// <summary>Requests a re-render of the owning component.</summary>
+    void RequestRender();
 }

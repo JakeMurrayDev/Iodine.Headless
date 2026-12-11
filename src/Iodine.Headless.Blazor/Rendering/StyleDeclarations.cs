@@ -1,4 +1,4 @@
-using System.Text;
+using System.Buffers;
 
 namespace Iodine.Headless.Blazor.Rendering;
 
@@ -11,22 +11,119 @@ namespace Iodine.Headless.Blazor.Rendering;
 /// </remarks>
 internal static class StyleDeclarations
 {
+    private const int StackSlotLimit = 32;
+    private const int StackCharLimit = 512;
+
+    private static readonly SearchValues<char> s_specialChars = SearchValues.Create("\"'(");
+
     public static string Merge(string ours, string theirs)
     {
-        List<KeyValuePair<string, string>> declarations = new(8);
-        Parse(ours, declarations);
-        Parse(theirs, declarations);
-        return Serialize(declarations);
+        Span<DeclSlice> stackSlots = stackalloc DeclSlice[StackSlotLimit];
+        DeclSlice[]? rentedSlots = null;
+        Span<DeclSlice> slots = stackSlots;
+        int count = 0;
+
+        ParseSource(ours, sourceIndex: 0, ref slots, ref rentedSlots, ref count, ours, theirs, null, null);
+        ParseSource(theirs, sourceIndex: 1, ref slots, ref rentedSlots, ref count, ours, theirs, null, null);
+
+        string result = Serialize(slots[..count], ours, theirs, null, null);
+        if (rentedSlots is not null)
+        {
+            ArrayPool<DeclSlice>.Shared.Return(rentedSlots);
+        }
+
+        return result;
     }
 
-    public static void Parse(string css, List<KeyValuePair<string, string>> into)
+    public static string? MergeFour(string? s0, string? s1, string? s2, string? s3)
     {
+        bool has0 = !string.IsNullOrWhiteSpace(s0);
+        bool has1 = !string.IsNullOrWhiteSpace(s1);
+        bool has2 = !string.IsNullOrWhiteSpace(s2);
+        bool has3 = !string.IsNullOrWhiteSpace(s3);
+        int nonEmpty = (has0 ? 1 : 0) + (has1 ? 1 : 0) + (has2 ? 1 : 0) + (has3 ? 1 : 0);
+        if (nonEmpty == 0)
+        {
+            return null;
+        }
+
+        if (nonEmpty == 1)
+        {
+            return has0 ? s0 : has1 ? s1 : has2 ? s2 : s3;
+        }
+
+        Span<DeclSlice> stackSlots = stackalloc DeclSlice[StackSlotLimit];
+        DeclSlice[]? rentedSlots = null;
+        Span<DeclSlice> slots = stackSlots;
+        int count = 0;
+
+        if (has0)
+        {
+            ParseSource(s0!, 0, ref slots, ref rentedSlots, ref count, s0, s1, s2, s3);
+        }
+
+        if (has1)
+        {
+            ParseSource(s1!, 1, ref slots, ref rentedSlots, ref count, s0, s1, s2, s3);
+        }
+
+        if (has2)
+        {
+            ParseSource(s2!, 2, ref slots, ref rentedSlots, ref count, s0, s1, s2, s3);
+        }
+
+        if (has3)
+        {
+            ParseSource(s3!, 3, ref slots, ref rentedSlots, ref count, s0, s1, s2, s3);
+        }
+
+        string result = Serialize(slots[..count], s0, s1, s2, s3);
+        if (rentedSlots is not null)
+        {
+            ArrayPool<DeclSlice>.Shared.Return(rentedSlots);
+        }
+
+        return result;
+    }
+
+    private static void ParseSource(
+        string css,
+        byte sourceIndex,
+        ref Span<DeclSlice> slots,
+        ref DeclSlice[]? rentedSlots,
+        ref int count,
+        string? s0,
+        string? s1,
+        string? s2,
+        string? s3)
+    {
+        ReadOnlySpan<char> span = css.AsSpan();
+        int length = span.Length;
+        if (!span.ContainsAny(s_specialChars))
+        {
+            int pos = 0;
+            while (pos < length)
+            {
+                int semi = span[pos..].IndexOf(';');
+                int declLen = semi < 0 ? length - pos : semi;
+                AddDeclarationSimple(css, sourceIndex, pos, declLen, ref slots, ref rentedSlots, ref count, s0, s1, s2, s3);
+                if (semi < 0)
+                {
+                    break;
+                }
+
+                pos += semi + 1;
+            }
+
+            return;
+        }
+
         int start = 0;
         int depth = 0;
         char quote = '\0';
-        for (int i = 0; i <= css.Length; i++)
+        for (int i = 0; i <= length; i++)
         {
-            char c = i < css.Length ? css[i] : ';';
+            char c = i < length ? css[i] : ';';
             if (quote != '\0')
             {
                 if (c == quote)
@@ -47,57 +144,204 @@ internal static class StyleDeclarations
                     depth++;
                     break;
                 case ')':
-                    depth = Math.Max(0, depth - 1);
+                    if (depth > 0)
+                    {
+                        depth--;
+                    }
+
                     break;
                 case ';' when depth == 0:
-                    AddDeclaration(css.AsSpan(start, i - start), into);
+                    AddDeclaration(css, sourceIndex, start, i - start, ref slots, ref rentedSlots, ref count, s0, s1, s2, s3);
                     start = i + 1;
                     break;
             }
         }
     }
 
-    public static string Serialize(List<KeyValuePair<string, string>> declarations)
+    private static void AddDeclarationSimple(
+        string css,
+        byte sourceIndex,
+        int offset,
+        int length,
+        ref Span<DeclSlice> slots,
+        ref DeclSlice[]? rentedSlots,
+        ref int count,
+        string? s0,
+        string? s1,
+        string? s2,
+        string? s3)
     {
-        StringBuilder result = new(declarations.Count * 24);
-        for (int i = 0; i < declarations.Count; i++)
-        {
-            if (i > 0)
-            {
-                result.Append(' ');
-            }
-
-            result.Append(declarations[i].Key).Append(": ").Append(declarations[i].Value).Append(';');
-        }
-
-        return result.ToString();
-    }
-
-    private static void AddDeclaration(ReadOnlySpan<char> declaration, List<KeyValuePair<string, string>> into)
-    {
-        int colon = IndexOfColon(declaration);
+        int colon = css.AsSpan(offset, length).IndexOf(':');
         if (colon < 0)
         {
             return;
         }
 
-        ReadOnlySpan<char> name = declaration[..colon].Trim();
-        ReadOnlySpan<char> value = declaration[(colon + 1)..].Trim();
-        if (name.IsEmpty)
+        InsertDeclaration(css, sourceIndex, offset, length, colon, ref slots, ref rentedSlots, ref count, s0, s1, s2, s3);
+    }
+
+    private static void AddDeclaration(
+        string css,
+        byte sourceIndex,
+        int offset,
+        int length,
+        ref Span<DeclSlice> slots,
+        ref DeclSlice[]? rentedSlots,
+        ref int count,
+        string? s0,
+        string? s1,
+        string? s2,
+        string? s3)
+    {
+        ReadOnlySpan<char> declaration = css.AsSpan(offset, length);
+        int colon = declaration.ContainsAny(s_specialChars) ? IndexOfColon(declaration) : declaration.IndexOf(':');
+        if (colon < 0)
         {
             return;
         }
 
-        for (int i = 0; i < into.Count; i++)
+        InsertDeclaration(css, sourceIndex, offset, length, colon, ref slots, ref rentedSlots, ref count, s0, s1, s2, s3);
+    }
+
+    private static void InsertDeclaration(
+        string css,
+        byte sourceIndex,
+        int offset,
+        int length,
+        int colon,
+        ref Span<DeclSlice> slots,
+        ref DeclSlice[]? rentedSlots,
+        ref int count,
+        string? s0,
+        string? s1,
+        string? s2,
+        string? s3)
+    {
+
+        int nameStart = offset;
+        int nameEnd = offset + colon;
+        TrimBounds(css, ref nameStart, ref nameEnd);
+        int nameLength = nameEnd - nameStart;
+        if (nameLength == 0)
         {
-            if (name.SequenceEqual(into[i].Key))
+            return;
+        }
+
+        int valueStart = offset + colon + 1;
+        int valueEnd = offset + length;
+        TrimBounds(css, ref valueStart, ref valueEnd);
+        int valueLength = valueEnd - valueStart;
+
+        ReadOnlySpan<char> nameSpan = css.AsSpan(nameStart, nameLength);
+        for (int i = 0; i < count; i++)
+        {
+            ref DeclSlice existing = ref slots[i];
+            if (existing.NameLength == nameLength
+                && nameSpan.SequenceEqual(GetSource(existing.NameSource, s0, s1, s2, s3).AsSpan(existing.NameStart, existing.NameLength)))
             {
-                into[i] = new KeyValuePair<string, string>(into[i].Key, value.ToString());
+                existing.ValueSource = sourceIndex;
+                existing.ValueStart = valueStart;
+                existing.ValueLength = valueLength;
                 return;
             }
         }
 
-        into.Add(new KeyValuePair<string, string>(name.ToString(), value.ToString()));
+        if (count == slots.Length)
+        {
+            DeclSlice[] grown = ArrayPool<DeclSlice>.Shared.Rent(slots.Length * 2);
+            slots[..count].CopyTo(grown);
+            if (rentedSlots is not null)
+            {
+                ArrayPool<DeclSlice>.Shared.Return(rentedSlots);
+            }
+
+            rentedSlots = grown;
+            slots = grown;
+        }
+
+        slots[count++] = new DeclSlice
+        {
+            NameSource = sourceIndex,
+            ValueSource = sourceIndex,
+            NameStart = nameStart,
+            NameLength = nameLength,
+            ValueStart = valueStart,
+            ValueLength = valueLength,
+        };
+    }
+
+    private static string Serialize(ReadOnlySpan<DeclSlice> slots, string? s0, string? s1, string? s2, string? s3)
+    {
+        int count = slots.Length;
+        if (count == 0)
+        {
+            return string.Empty;
+        }
+
+        // Format: "name: value; name: value;" -> per entry: name + ": " (2) + value + ';' (1) + separator ' ' (1 for i > 0)
+        int totalLength = (count * 3) + (count - 1);
+        for (int i = 0; i < count; i++)
+        {
+            totalLength += slots[i].NameLength + slots[i].ValueLength;
+        }
+
+        char[]? rentedChars = null;
+        Span<char> buffer = totalLength <= StackCharLimit
+            ? stackalloc char[StackCharLimit]
+            : (rentedChars = ArrayPool<char>.Shared.Rent(totalLength));
+
+        int pos = 0;
+        for (int i = 0; i < count; i++)
+        {
+            if (i > 0)
+            {
+                buffer[pos++] = ' ';
+            }
+
+            ref readonly DeclSlice slot = ref slots[i];
+            ReadOnlySpan<char> name = GetSource(slot.NameSource, s0, s1, s2, s3).AsSpan(slot.NameStart, slot.NameLength);
+            name.CopyTo(buffer[pos..]);
+            pos += name.Length;
+            buffer[pos++] = ':';
+            buffer[pos++] = ' ';
+            if (slot.ValueLength > 0)
+            {
+                ReadOnlySpan<char> val = GetSource(slot.ValueSource, s0, s1, s2, s3).AsSpan(slot.ValueStart, slot.ValueLength);
+                val.CopyTo(buffer[pos..]);
+                pos += val.Length;
+            }
+
+            buffer[pos++] = ';';
+        }
+
+        string result = new(buffer[..pos]);
+        if (rentedChars is not null)
+        {
+            ArrayPool<char>.Shared.Return(rentedChars);
+        }
+
+        return result;
+    }
+
+    private static string GetSource(byte index, string? s0, string? s1, string? s2, string? s3) => index switch
+    {
+        0 => s0!,
+        1 => s1!,
+        2 => s2!,
+        _ => s3!,
+    };
+
+    private static void TrimBounds(string text, ref int start, ref int end)
+    {
+        while (start < end && char.IsWhiteSpace(text[start]))
+        {
+            start++;
+        }
+
+        while (end > start && char.IsWhiteSpace(text[end - 1]))
+        {
+            end--;
+        }
     }
 
     // The first ':' outside quotes and parentheses; a custom property name (--x) or a value such as url("a:b") never splits.
@@ -136,5 +380,15 @@ internal static class StyleDeclarations
         }
 
         return -1;
+    }
+
+    private struct DeclSlice
+    {
+        public byte NameSource;
+        public byte ValueSource;
+        public int NameStart;
+        public int NameLength;
+        public int ValueStart;
+        public int ValueLength;
     }
 }

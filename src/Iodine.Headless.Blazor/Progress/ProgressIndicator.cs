@@ -36,7 +36,7 @@ public static class ProgressIndicatorDataAttributes
 /// width: P%</c>, where P is the percentage with full precision. While it is indeterminate the indicator has no built-in
 /// style. A <c>style</c> the consumer supplies replaces the built-in declarations key by key.
 /// </remarks>
-public sealed class ProgressIndicator : PartBase<ProgressIndicatorState>
+public sealed partial class ProgressIndicator : PartBase<ProgressIndicatorState>
 {
     // 1. constants
     private const string DefaultTag = "div";

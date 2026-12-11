@@ -111,19 +111,19 @@ interface MarkedEvent extends Event {
   [activated]?: true;
 }
 
-function markActivated(event: Event): void {
+export function markActivated(event: Event): void {
   (event as MarkedEvent)[activated] = true;
 }
 
-function wasActivated(event: Event): boolean {
+export function wasActivated(event: Event): boolean {
   return (event as MarkedEvent)[activated] === true;
 }
 
-function isButtonElement(element: Element | null): element is HTMLButtonElement {
+export function isButtonElement(element: Element | null): element is HTMLButtonElement {
   return isHTMLElement(element) && element.tagName === 'BUTTON';
 }
 
-function isValidLinkElement(element: Element | null): element is HTMLAnchorElement {
+export function isValidLinkElement(element: Element | null): element is HTMLAnchorElement {
   return isHTMLElement(element) && element.tagName === 'A' && Boolean((element as HTMLAnchorElement).href);
 }
 
@@ -431,7 +431,36 @@ export function attach(
   let disposed = false;
   let lastPointerType: InteractionType = '';
   let checkedNative: boolean | undefined;
-  const hold = createPressAndHold(element, twin, () => options);
+  let hold: ReturnType<typeof createPressAndHold> | null = null;
+  let holdListeners: [string, EventListener][] | null = null;
+
+  const ensureHold = (): ReturnType<typeof createPressAndHold> => {
+    if (hold !== null) {
+      return hold;
+    }
+    const created = createPressAndHold(element, twin, () => options);
+    hold = created;
+    const whenHolding =
+      <E extends Event>(handler: (event: E) => void) =>
+      (event: E) => {
+        if (options.pressAndHold) {
+          handler(event);
+        }
+      };
+    holdListeners = [
+      ['pointerup', whenHolding(created.onPointerUp) as EventListener],
+      ['pointermove', whenHolding(created.onPointerMove) as EventListener],
+      ['mouseenter', whenHolding(created.onMouseEnter) as EventListener],
+      ['mouseleave', whenHolding(created.onMouseLeave)],
+      ['mouseup', whenHolding(created.onMouseUp)],
+      ['touchstart', whenHolding(created.onTouchStart)],
+      ['touchend', whenHolding(created.onTouchEnd)],
+    ];
+    for (const [type, listener] of holdListeners) {
+      element.addEventListener(type, listener);
+    }
+    return created;
+  };
 
   // A C# consumer's veto. Asked only where the module is about to act, so other keys cost no synchronous call.
   const vetoed = (event: Event) => decide(twin, ACTIVATE_POINT, event, 'run') !== 'run';
@@ -623,7 +652,7 @@ export function attach(
         lastPointerType = '';
       }
     }
-    if (current.pressAndHold && !hold.shouldSkipClick(event)) {
+    if (current.pressAndHold && !ensureHold().shouldSkipClick(event)) {
       twin.report('OnHoldClick', { event: eventInfo(event) });
     }
     if (current.hiddenInput) {
@@ -647,7 +676,7 @@ export function attach(
         return;
       }
       focusHoldTarget(event, current);
-      hold.onPointerDown(event);
+      ensureHold().onPointerDown(event);
     }
   };
 
@@ -670,30 +699,18 @@ export function attach(
     target.focus();
   };
 
-  const whenHolding =
-    <E extends Event>(handler: (event: E) => void) =>
-    (event: E) => {
-      if (options.pressAndHold) {
-        handler(event);
-      }
-    };
-
   const listeners: [string, EventListener][] = [
     ['keydown', onKeyDown as EventListener],
     ['keyup', onKeyUp as EventListener],
     ['click', onClick as EventListener],
     ['pointerdown', onPointerDown as EventListener],
-    ['pointerup', whenHolding(hold.onPointerUp) as EventListener],
-    ['pointermove', whenHolding(hold.onPointerMove) as EventListener],
-    ['mouseenter', whenHolding(hold.onMouseEnter) as EventListener],
-    ['mouseleave', whenHolding(hold.onMouseLeave)],
-    ['mouseup', whenHolding(hold.onMouseUp)],
-    ['touchstart', whenHolding(hold.onTouchStart)],
-    ['touchend', whenHolding(hold.onTouchEnd)],
   ];
 
   for (const [type, listener] of listeners) {
     element.addEventListener(type, listener);
+  }
+  if (options.pressAndHold) {
+    ensureHold();
   }
   correctDisabled();
   checkNative();
@@ -707,10 +724,15 @@ export function attach(
       }
       const previous = options;
       options = parseOptions<ButtonOptions>(nextOptionsJson);
-      if ((options.disabled && !previous.disabled) || (!options.pressAndHold && previous.pressAndHold)) {
-        hold.reset();
-      } else if ((options.pressAndHold?.stop ?? 0) !== (previous.pressAndHold?.stop ?? 0)) {
-        hold.halt();
+      if (options.pressAndHold) {
+        ensureHold();
+      }
+      if (hold !== null) {
+        if ((options.disabled && !previous.disabled) || (!options.pressAndHold && previous.pressAndHold)) {
+          hold.reset();
+        } else if ((options.pressAndHold?.stop ?? 0) !== (previous.pressAndHold?.stop ?? 0)) {
+          hold.halt();
+        }
       }
       correctDisabled();
       checkNative();
@@ -725,7 +747,12 @@ export function attach(
       for (const [type, listener] of listeners) {
         element.removeEventListener(type, listener);
       }
-      hold.dispose();
+      if (holdListeners !== null) {
+        for (const [type, listener] of holdListeners) {
+          element.removeEventListener(type, listener);
+        }
+      }
+      hold?.dispose();
       bindInput();
     },
   });

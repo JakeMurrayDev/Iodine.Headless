@@ -32,7 +32,7 @@ internal sealed record TooltipPortalContext(bool KeepMounted)
 /// <c>Tooltip.Portal</c>, rendered as a <c>div</c> node.
 /// </summary>
 /// <remarks>The part must be placed within a <see cref="TooltipRoot{TPayload}"/>.</remarks>
-public sealed class TooltipPortal : PartBase<EmptyState>
+public sealed partial class TooltipPortal : PartBase<EmptyState>
 {
     private TooltipStoreView? view;
     private PopupPortalBehavior? portal;

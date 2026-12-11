@@ -37,22 +37,15 @@ public static class AccordionHeaderDataAttributes
 /// <see cref="PartBase{TState}.Render"/> to fit the page's outline.
 /// </summary>
 /// <typeparam name="TValue">The type of the items' values, which the header takes from its item.</typeparam>
-public sealed class AccordionHeader<TValue> : PartBase<AccordionHeaderState<TValue>>
+public sealed partial class AccordionHeader<TValue> : PartBase<AccordionHeaderState<TValue>>, IAccordionItemListener
 {
     private const string DefaultTag = "h3";
 
     private static readonly StateAttributesMapping<AccordionHeaderState<TValue>> s_mapping = AccordionStateMapping.CreateItem<AccordionHeaderState<TValue>>();
 
-    private readonly Action itemChanged;
     private AccordionItemContext<TValue>? item;
     private AccordionItemState<TValue>? renderedItemState;
     private AccordionHeaderState<TValue>? state;
-
-    /// <summary>Initializes a new instance of the <see cref="AccordionHeader{TValue}"/> class.</summary>
-    public AccordionHeader()
-    {
-        itemChanged = OnItemChanged;
-    }
 
     [CascadingParameter]
     private AccordionItemContext<TValue>? ItemContext { get; set; }
@@ -72,7 +65,7 @@ public sealed class AccordionHeader<TValue> : PartBase<AccordionHeaderState<TVal
             if (state is null || !ReferenceEquals(current, renderedItemState))
             {
                 renderedItemState = current;
-                state = new AccordionHeaderState<TValue>(current.Value, current.Disabled, current.Orientation, current.Hidden, current.Index, current.Open);
+                state = item.Root.GetHeaderState(current);
             }
 
             return state;
@@ -83,11 +76,14 @@ public sealed class AccordionHeader<TValue> : PartBase<AccordionHeaderState<TVal
     protected override StateAttributesMapping<AccordionHeaderState<TValue>>? StateAttributesMapping => s_mapping;
 
     /// <inheritdoc />
+    bool IAccordionItemListener.ReadsState => ClassValue is not null || StyleValue is not null || RenderFunction is not null;
+
+    /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The header is not inside an <see cref="AccordionItem{TValue}"/> of its value type.</exception>
     protected override void OnInitialized()
     {
         item = ItemContext ?? throw (AnyItemContext is null ? AccordionItem<TValue>.MissingItem() : AccordionRoot<TValue>.TypeMismatch("AccordionHeader"));
-        item.AddListener(itemChanged);
+        item.AddListener(this);
         base.OnInitialized();
     }
 
@@ -96,13 +92,14 @@ public sealed class AccordionHeader<TValue> : PartBase<AccordionHeaderState<TVal
     {
         if (disposing)
         {
-            item?.RemoveListener(itemChanged);
+            item?.RemoveListener(this);
         }
 
         base.Dispose(disposing);
     }
 
-    private void OnItemChanged()
+    /// <inheritdoc />
+    void IAccordionItemListener.OnItemChanged(bool valueOnly)
     {
         if (!ReferenceEquals(item!.State, renderedItemState))
         {

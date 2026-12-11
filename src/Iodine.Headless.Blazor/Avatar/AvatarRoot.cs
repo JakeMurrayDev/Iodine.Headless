@@ -20,7 +20,7 @@ public sealed partial record AvatarRootState(ImageLoadingStatus ImageLoadingStat
 /// <see cref="AvatarImage"/> and any number of <see cref="AvatarFallback"/> parts and shares the image's loading status
 /// with them.
 /// </summary>
-public sealed class AvatarRoot : PartBase<AvatarRootState>
+public sealed partial class AvatarRoot : PartBase<AvatarRootState>
 {
     private const string DefaultTag = "span";
 

@@ -29,7 +29,7 @@ public sealed partial record AutocompleteListState(
 /// <see cref="GroupContent"/> for the root's <c>ItemGroups</c>; or put the items in it directly.
 /// </remarks>
 [CascadingTypeParameter(nameof(TValue))]
-public sealed class AutocompleteList<TValue> : PartBase<AutocompleteListState>
+public sealed partial class AutocompleteList<TValue> : PartBase<AutocompleteListState>
 {
     private readonly EventCallback onKeyDown;
     private ComboboxListBehavior<TValue>? behavior;

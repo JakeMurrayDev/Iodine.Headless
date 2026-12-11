@@ -32,20 +32,36 @@ public static class SelectItemDataAttributes
     public const string Disabled = "data-disabled";
 }
 
+/// <summary>Receives selection change notifications from a <see cref="SelectItemContext"/> without allocating per-part delegates.</summary>
+internal interface ISelectItemListener
+{
+    /// <summary>Notifies the listener that the item's selected state changed.</summary>
+    void OnSelectedChanged();
+}
+
+/// <summary>Receives text element id changes from a <see cref="SelectItemContext"/> without allocating a delegate.</summary>
+internal interface ISelectItemTextOwner
+{
+    /// <summary>Notifies the owner that the item's text element id changed.</summary>
+    /// <param name="textId">The text element's id, or <see langword="null"/> when it goes away.</param>
+    void OnTextChanged(string? textId);
+}
+
 // SEL §11 (SelectItemContext); select/item/SelectItemContext.ts: what an item shares with its text and indicator,
 // independent of the value type.
 /// <summary>The state a select item shares with its text and indicator.</summary>
 internal sealed class SelectItemContext
 {
-    private readonly List<Action> listeners = [];
-    private readonly Action<string?> textChanged;
+    private readonly ISelectItemTextOwner textOwner;
+    private ISelectItemListener? singleListener;
+    private List<ISelectItemListener>? overflowListeners;
     private bool notifyPending;
 
     /// <summary>Initializes a new instance of the <see cref="SelectItemContext"/> class.</summary>
-    /// <param name="textChanged">Called with the id of the item's text element when it changes.</param>
-    public SelectItemContext(Action<string?> textChanged)
+    /// <param name="textOwner">Receives the id of the item's text element when it changes.</param>
+    public SelectItemContext(ISelectItemTextOwner textOwner)
     {
-        this.textChanged = textChanged;
+        this.textOwner = textOwner;
     }
 
     /// <summary>Gets a value indicating whether the item's value is selected.</summary>
@@ -64,15 +80,35 @@ internal sealed class SelectItemContext
 
     /// <summary>Adds a listener that runs when <see cref="Selected"/> changes.</summary>
     /// <param name="listener">The listener.</param>
-    public void AddListener(Action listener) => listeners.Add(listener);
+    public void AddListener(ISelectItemListener listener)
+    {
+        if (singleListener is null && overflowListeners is null)
+        {
+            singleListener = listener;
+        }
+        else
+        {
+            (overflowListeners ??= []).Add(listener);
+        }
+    }
 
     /// <summary>Removes a listener added with <see cref="AddListener"/>.</summary>
     /// <param name="listener">The listener.</param>
-    public void RemoveListener(Action listener) => listeners.Remove(listener);
+    public void RemoveListener(ISelectItemListener listener)
+    {
+        if (ReferenceEquals(singleListener, listener))
+        {
+            singleListener = null;
+        }
+        else
+        {
+            overflowListeners?.Remove(listener);
+        }
+    }
 
     /// <summary>Records the item's text element.</summary>
     /// <param name="textId">The text element's id, or <see langword="null"/> when it goes away.</param>
-    public void SetText(string? textId) => textChanged(textId);
+    public void SetText(string? textId) => textOwner.OnTextChanged(textId);
 
     /// <summary>Records whether the item's value is selected; the listeners run at the next <see cref="Publish"/>.</summary>
     /// <param name="selected">Whether the item's value is selected.</param>
@@ -96,9 +132,13 @@ internal sealed class SelectItemContext
         }
 
         notifyPending = false;
-        for (int i = 0; i < listeners.Count; i++)
+        singleListener?.OnSelectedChanged();
+        if (overflowListeners is not null)
         {
-            listeners[i]();
+            for (int i = 0; i < overflowListeners.Count; i++)
+            {
+                overflowListeners[i].OnSelectedChanged();
+            }
         }
     }
 }
@@ -118,16 +158,28 @@ internal sealed class SelectItemContext
 //   the Select audit's F8).
 /// <summary>Represents an item of a select's list, Base UI's <c>Select.Item</c>, rendered as a <c>div</c> with <c>role="option"</c>.</summary>
 /// <typeparam name="TValue">The type of the select's values.</typeparam>
-public sealed class SelectItem<TValue> : PartBase<SelectItemState>
+public sealed partial class SelectItem<TValue> : PartBase<SelectItemState>, ISelectItemTextOwner
 {
     private const string ArrowKeyPrefix = "Arrow";
 
-    private readonly EventCallback onKeyDown;
-    private readonly EventCallback onKeyUp;
+    private static readonly SelectItemState[] s_states =
+    [
+        new(false, false, false),
+        new(false, false, true),
+        new(false, true, false),
+        new(false, true, true),
+        new(true, false, false),
+        new(true, false, true),
+        new(true, true, false),
+        new(true, true, true),
+    ];
+
     private readonly SelectItemContext itemContext;
     private readonly RenderFragment cascadedContent;
     private readonly RenderFragment publishedContent;
     private readonly Action highlightChanged;
+    private EventCallback onKeyDown;
+    private EventCallback onKeyUp;
     private SelectStore<TValue>? store;
     private ButtonBehavior? button;
     private CompositeItemBehavior? item;
@@ -146,18 +198,12 @@ public sealed class SelectItem<TValue> : PartBase<SelectItemState>
     /// <summary>Initializes a new instance of the <see cref="SelectItem{TValue}"/> class.</summary>
     public SelectItem()
     {
-        onKeyDown = CreateHandler<KeyboardEventArgs>("onkeydown", e => IsItemKey(e.Key) && item is not null ? item.HandleKeyDownAsync(e) : button!.HandleKeyDownAsync(e));
-        onKeyUp = CreateHandler<KeyboardEventArgs>("onkeyup", e => button!.HandleKeyUpAsync(e));
-        itemContext = new SelectItemContext(OnTextChanged);
+        itemContext = new SelectItemContext(this);
         cascadedContent = RenderCascade;
 
         // RND §10's indicator claim: the listeners run from inside the cascade's child content, after the item's diff
         // queued the cascade, so an indicator's listener render and its parameter render coalesce into one.
-        publishedContent = builder =>
-        {
-            itemContext.Publish();
-            consumerContent?.Invoke(builder);
-        };
+        publishedContent = RenderPublishedContent;
         highlightChanged = OnHighlightChanged;
     }
 
@@ -213,14 +259,8 @@ public sealed class SelectItem<TValue> : PartBase<SelectItemState>
     {
         get
         {
-            bool disabled = EffectiveDisabled;
-            bool isSelected = IsSelected(store!.State);
-            bool highlighted = item?.Highlighted ?? false;
-            if (state is null || state.Disabled != disabled || state.Selected != isSelected || state.Highlighted != highlighted)
-            {
-                state = new SelectItemState(disabled, isSelected, highlighted);
-            }
-
+            int index = (EffectiveDisabled ? 4 : 0) | (IsSelected(store!.State) ? 2 : 0) | ((item?.Highlighted ?? false) ? 1 : 0);
+            state = s_states[index];
             return state;
         }
     }
@@ -230,7 +270,7 @@ public sealed class SelectItem<TValue> : PartBase<SelectItemState>
     protected override bool UsesGeneratedId => true;
 
     /// <summary>Gets a task that completes when the item's behaviors are attached.</summary>
-    internal Task TwinsAttached => Task.WhenAll(button!.TwinAttached);
+    internal Task TwinsAttached => button?.TwinAttached ?? Task.CompletedTask;
 
     /// <summary>Gets the consumer's <c>onclick</c>, which the activation runs.</summary>
     internal EventCallback<MouseEventArgs> ConsumerClick => consumerClick;
@@ -248,10 +288,9 @@ public sealed class SelectItem<TValue> : PartBase<SelectItemState>
     protected override void OnInitialized()
     {
         store = (SelectStore<TValue>)SelectStore.Require(RootStore);
-        button = new ButtonBehavior(JSRuntime, Logger, DevelopmentLog, IdGenerator, StateHasChanged, DispatchExceptionAsync, onKeyDown, onKeyUp);
         // SEL-STR-08 (Base UI's Positioner hosts the item registry): an item directly under the positioner, without a
         // popup's list, has no composite registration and is never highlighted; it still selects by its activation.
-        item = ListContext is null ? null : new CompositeItemBehavior(ListContext, nameof(SelectItem<TValue>), onKeyDown, highlightChanged);
+        item = ListContext is null ? null : new CompositeItemBehavior(ListContext, nameof(SelectItem<TValue>), default, highlightChanged);
         base.OnInitialized();
     }
 
@@ -287,11 +326,32 @@ public sealed class SelectItem<TValue> : PartBase<SelectItemState>
 
         selectedVersion = -1;
         consumerClick = ConsumerHandler(AdditionalAttributes);
-        button!.Native = NativeButton;
-        button.Disabled = disabled;
-        button.FocusableWhenDisabled = true;
-        button.SetConsumerAttributes(AdditionalAttributes);
-        item?.SetRegistration(id, AdditionalAttributes, disabled, focusableWhenDisabled: true, label: Label, textId: textId);
+        if (button is null && (item is null || DevelopmentWarnings.IsEnabled || ButtonBehavior.HasConsumerKeyHandlers(AdditionalAttributes)))
+        {
+            button = new ButtonBehavior(JSRuntime, Logger, DevelopmentLog, IdGenerator, StateHasChanged, DispatchExceptionAsync, onKeyDown, onKeyUp);
+        }
+
+        if (button is not null)
+        {
+            button.Native = NativeButton;
+            button.Disabled = disabled;
+            button.FocusableWhenDisabled = true;
+            button.SetConsumerAttributes(AdditionalAttributes);
+            if (button.HasConsumerKeyDown && !onKeyDown.HasDelegate)
+            {
+                onKeyDown = CreateHandler<KeyboardEventArgs>("onkeydown", HandleKeyDownAsync);
+                button.SetKeyHandlers(onKeyDown, onKeyUp);
+                item?.SetKeyDownHandler(onKeyDown);
+            }
+
+            if (button.HasConsumerKeyUp && !onKeyUp.HasDelegate)
+            {
+                onKeyUp = CreateHandler<KeyboardEventArgs>("onkeyup", button.HandleKeyUpAsync);
+                button.SetKeyHandlers(onKeyDown, onKeyUp);
+            }
+        }
+
+        item?.SetRegistration(id, AdditionalAttributes, disabled, focusableWhenDisabled: true, label: Label, textId: textId, delegateButton: button is null, buttonNative: NativeButton);
         item?.SetConsumerAttributes(disabled ? null : AdditionalAttributes);
         itemContext.SetSelected(IsSelected(current.State));
         consumerContent = ChildContent;
@@ -299,13 +359,25 @@ public sealed class SelectItem<TValue> : PartBase<SelectItemState>
     }
 
     /// <inheritdoc />
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override Task OnAfterRenderAsync(bool firstRender)
     {
-        await button!.AfterRenderAsync(Enabled, Element, Id, composite: true);
-        if (item is not null)
+        if (button is null)
         {
-            await item.AfterRenderAsync(Element);
+            return item?.AfterRenderAsync(Element) ?? Task.CompletedTask;
         }
+
+        Task buttonTask = button.AfterRenderAsync(Enabled, Element, Id, composite: true);
+        if (item is null)
+        {
+            return buttonTask;
+        }
+
+        if (!buttonTask.IsCompletedSuccessfully)
+        {
+            return FinishAfterRenderAsync(buttonTask);
+        }
+
+        return item.AfterRenderAsync(Element);
     }
 
     /// <inheritdoc />
@@ -326,6 +398,9 @@ public sealed class SelectItem<TValue> : PartBase<SelectItemState>
     }
 
     /// <inheritdoc />
+    void ISelectItemTextOwner.OnTextChanged(string? next) => OnTextChanged(next);
+
+    /// <inheritdoc />
     protected override void SubscribeSelectors()
     {
         SelectorSubscription<SelectStoreState> subscription = SubscribeTo<SelectStoreState>(store!);
@@ -336,7 +411,15 @@ public sealed class SelectItem<TValue> : PartBase<SelectItemState>
     /// <inheritdoc />
     protected override void AddPartAttributes(AttributeList attributes)
     {
-        button!.AddAttributes(attributes, Id, composite: true);
+        if (button is not null)
+        {
+            button.AddAttributes(attributes, Id, composite: true);
+        }
+        else
+        {
+            ButtonAttributeWriter.Write(attributes, NativeButton, EffectiveDisabled, focusableWhenDisabled: true, composite: true);
+        }
+
         attributes.Set("role", "option");
         attributes.Set("aria-selected", IsSelected(store!.State) ? "true" : "false");
         item?.AddAttributes(attributes);
@@ -345,7 +428,9 @@ public sealed class SelectItem<TValue> : PartBase<SelectItemState>
     // SEL-PTR-11: the item's consumer onclick runs inside the activation, never as Blazor's own handler.
     /// <inheritdoc />
     protected override bool ForwardsConsumerHandler(string eventName) =>
-        !string.Equals(eventName, "onclick", StringComparison.Ordinal) && button!.ForwardsConsumerHandler(eventName) && (item?.ForwardsConsumerHandler(eventName) ?? true);
+        !string.Equals(eventName, "onclick", StringComparison.Ordinal)
+        && (button is not null ? button.ForwardsConsumerHandler(eventName) : ButtonBehavior.ForwardsWhenDelegated(eventName, EffectiveDisabled))
+        && (item?.ForwardsConsumerHandler(eventName) ?? true);
 
     // SEL-PTR-08 (the Select audit's F8, 2026-12-01): Base UI merges the consumer's onClick ahead of the item's own
     // (SelectItem.tsx:170-193, mergeProps right to left), so it runs for a click the item then ignores too.
@@ -405,7 +490,7 @@ public sealed class SelectItem<TValue> : PartBase<SelectItemState>
             store!.SetItemText(registration.Id, next);
         }
 
-        item?.SetRegistration(Id, AdditionalAttributes, EffectiveDisabled, focusableWhenDisabled: true, label: Label, textId: textId);
+        item?.SetRegistration(Id, AdditionalAttributes, EffectiveDisabled, focusableWhenDisabled: true, label: Label, textId: textId, delegateButton: button is null, buttonNative: NativeButton);
     }
 
     private void OnHighlightChanged()
@@ -415,6 +500,21 @@ public sealed class SelectItem<TValue> : PartBase<SelectItemState>
         {
             StateHasChanged();
         }
+    }
+
+    private Task HandleKeyDownAsync(KeyboardEventArgs e) =>
+        IsItemKey(e.Key) && item is not null ? item.HandleKeyDownAsync(e) : button!.HandleKeyDownAsync(e);
+
+    private async Task FinishAfterRenderAsync(Task buttonTask)
+    {
+        await buttonTask;
+        await item!.AfterRenderAsync(Element);
+    }
+
+    private void RenderPublishedContent(RenderTreeBuilder builder)
+    {
+        itemContext.Publish();
+        consumerContent?.Invoke(builder);
     }
 
     private void RenderCascade(RenderTreeBuilder builder)

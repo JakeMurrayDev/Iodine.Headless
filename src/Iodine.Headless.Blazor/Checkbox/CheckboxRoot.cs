@@ -95,7 +95,7 @@ public static class CheckboxRootDataAttributes
 /// rendered as a <c>span</c> with <c>role="checkbox"</c> followed by the hidden inputs that take part in forms, native
 /// validation and label activation.
 /// </summary>
-public sealed class CheckboxRoot : PartBase<CheckboxRootState>
+public sealed partial class CheckboxRoot : PartBase<CheckboxRootState>
 {
     private const string DefaultTag = "span";
     private const string CheckboxType = "checkbox";

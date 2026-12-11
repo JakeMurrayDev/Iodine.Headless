@@ -9,7 +9,7 @@ namespace Iodine.Headless.Blazor;
 // Base UI's Combobox.Status (combobox/status/ComboboxStatus.tsx; CMB §3.17, ARIA-13): a polite live region, a sealed thin part
 // over ComboboxLiveRegionBehavior.
 /// <summary>Represents a live region that announces a combobox's status, Base UI's <c>Combobox.Status</c>, rendered as a <c>div</c>.</summary>
-public sealed class ComboboxStatus : PartBase<EmptyState>
+public sealed partial class ComboboxStatus : PartBase<EmptyState>
 {
     private ComboboxLiveRegionBehavior? behavior;
 
@@ -62,7 +62,7 @@ public sealed class ComboboxStatus : PartBase<EmptyState>
 // Base UI's Combobox.Empty (combobox/empty/ComboboxEmpty.tsx; CMB §3.18): the Status's region, its children rendered only
 // while the filtered list is empty.
 /// <summary>Represents the message a combobox shows when no item matches, Base UI's <c>Combobox.Empty</c>, rendered as a <c>div</c>.</summary>
-public sealed class ComboboxEmpty : PartBase<EmptyState>
+public sealed partial class ComboboxEmpty : PartBase<EmptyState>
 {
     private ComboboxLiveRegionBehavior? behavior;
 

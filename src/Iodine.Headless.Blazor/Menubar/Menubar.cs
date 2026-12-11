@@ -46,7 +46,7 @@ public static class MenubarDataAttributes
 /// stop, the arrow keys of its orientation move between the triggers, and while one menu is open, hovering or focusing
 /// another trigger opens its menu.
 /// </summary>
-public sealed class Menubar : PartBase<MenubarState>
+public sealed partial class Menubar : PartBase<MenubarState>
 {
     private const string DefaultTag = "div";
 

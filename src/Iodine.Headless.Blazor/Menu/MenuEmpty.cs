@@ -16,7 +16,7 @@ namespace Iodine.Headless.Blazor;
 /// <c>div</c> live region only while nothing is visible.
 /// </summary>
 /// <remarks>It must be placed in a menu wrapped in <see cref="MenuFilterProvider"/>.</remarks>
-public sealed class MenuEmpty : PartBase<EmptyState>
+public sealed partial class MenuEmpty : PartBase<EmptyState>
 {
     private MenuFilterRootContext? filter;
     private IDisposable? subscription;

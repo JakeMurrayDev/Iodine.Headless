@@ -106,7 +106,7 @@ public static class RadioRootDataAttributes
 /// initialized.
 /// </para>
 /// </remarks>
-public sealed class RadioRoot<TValue> : PartBase<RadioRootState>, IRegistrationSlot
+public sealed partial class RadioRoot<TValue> : PartBase<RadioRootState>, IRegistrationSlot
 {
     private const string DefaultTag = "span";
     private const string RadioType = "radio";

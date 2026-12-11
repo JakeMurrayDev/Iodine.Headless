@@ -3,6 +3,17 @@ using Microsoft.AspNetCore.Components;
 
 namespace Iodine.Headless.Blazor;
 
+/// <summary>Receives notifications from an <see cref="AccordionItemContext"/> without allocating per-part delegate wrappers.</summary>
+internal interface IAccordionItemListener
+{
+    /// <summary>Gets a value indicating whether the listener reads the accordion value from the item's state record.</summary>
+    bool ReadsState { get; }
+
+    /// <summary>Notifies the listener that the item's state or trigger id changed.</summary>
+    /// <param name="valueOnly"><see langword="true"/> if only the root's open-value list changed and all item flags are unchanged.</param>
+    void OnItemChanged(bool valueOnly);
+}
+
 // Base UI's AccordionItemContext (accordion/item/AccordionItemContext.ts): the default trigger id and its three-state
 // registration (ACC-STA-11; accordion/item/AccordionItem.tsx:98-102: undefined = the generated id, null = a trigger registered
 // and then unmounted), the index (ACC-STA-13) and the item's state. A plain listener list cascaded fixed (ADR 16 rule 9). The
@@ -10,7 +21,11 @@ namespace Iodine.Headless.Blazor;
 /// <summary>The part of an accordion item's shared state that does not depend on the type of its value.</summary>
 internal abstract class AccordionItemContext
 {
-    private readonly List<Action> listeners = [];
+    private IAccordionItemListener? listener0;
+    private IAccordionItemListener? listener1;
+    private IAccordionItemListener? listener2;
+    private IAccordionItemListener? listener3;
+    private List<IAccordionItemListener>? overflowListeners;
     private string? registeredTriggerId;
     private bool triggerUnregistered;
 
@@ -34,11 +49,55 @@ internal abstract class AccordionItemContext
 
     /// <summary>Adds a listener that runs after every change of the item's state or trigger id.</summary>
     /// <param name="listener">The listener.</param>
-    public void AddListener(Action listener) => listeners.Add(listener);
+    public void AddListener(IAccordionItemListener listener)
+    {
+        if (listener0 is null)
+        {
+            listener0 = listener;
+        }
+        else if (listener1 is null)
+        {
+            listener1 = listener;
+        }
+        else if (listener2 is null)
+        {
+            listener2 = listener;
+        }
+        else if (listener3 is null)
+        {
+            listener3 = listener;
+        }
+        else
+        {
+            (overflowListeners ??= []).Add(listener);
+        }
+    }
 
     /// <summary>Removes a listener.</summary>
     /// <param name="listener">The listener.</param>
-    public void RemoveListener(Action listener) => listeners.Remove(listener);
+    public void RemoveListener(IAccordionItemListener listener)
+    {
+        if (ReferenceEquals(listener0, listener))
+        {
+            listener0 = null;
+        }
+        else if (ReferenceEquals(listener1, listener))
+        {
+            listener1 = null;
+        }
+        else if (ReferenceEquals(listener2, listener))
+        {
+            listener2 = null;
+        }
+        else if (ReferenceEquals(listener3, listener))
+        {
+            listener3 = null;
+        }
+        else
+        {
+            overflowListeners?.Remove(listener);
+        }
+    }
 
     // AccordionTrigger.tsx:53-58: register (registeredId ?? (current === null ? undefined : current)).
     /// <summary>Registers a trigger and its id.</summary>
@@ -76,12 +135,54 @@ internal abstract class AccordionItemContext
         }
     }
 
-    /// <summary>Runs every listener, in the order they were added.</summary>
-    protected void Publish()
+    /// <summary>Determines whether any registered listener reads the accordion value from the item's state record.</summary>
+    /// <returns><see langword="true"/> if at least one listener reads the state; otherwise, <see langword="false"/>.</returns>
+    protected bool HasStateReader()
     {
-        for (int i = 0; i < listeners.Count; i++)
+        if ((listener0 is not null && listener0.ReadsState)
+            || (listener1 is not null && listener1.ReadsState)
+            || (listener2 is not null && listener2.ReadsState)
+            || (listener3 is not null && listener3.ReadsState))
         {
-            listeners[i]();
+            return true;
+        }
+
+        if (overflowListeners is not null)
+        {
+            for (int i = 0; i < overflowListeners.Count; i++)
+            {
+                if (overflowListeners[i].ReadsState)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Runs every eligible listener, in the order they were added.</summary>
+    /// <param name="valueOnly"><see langword="true"/> when only the root's open-value list changed.</param>
+    protected void Publish(bool valueOnly)
+    {
+        NotifySlot(listener0, valueOnly);
+        NotifySlot(listener1, valueOnly);
+        NotifySlot(listener2, valueOnly);
+        NotifySlot(listener3, valueOnly);
+        if (overflowListeners is not null)
+        {
+            for (int i = 0; i < overflowListeners.Count; i++)
+            {
+                NotifySlot(overflowListeners[i], valueOnly);
+            }
+        }
+    }
+
+    private static void NotifySlot(IAccordionItemListener? listener, bool valueOnly)
+    {
+        if (listener is not null && (!valueOnly || listener.ReadsState))
+        {
+            listener.OnItemChanged(valueOnly);
         }
     }
 
@@ -89,7 +190,7 @@ internal abstract class AccordionItemContext
     {
         if (!string.Equals(before, TriggerId, StringComparison.Ordinal))
         {
-            Publish();
+            Publish(valueOnly: false);
         }
     }
 }
@@ -104,12 +205,13 @@ internal abstract class AccordionItemContext
 // - the item's state (ACC-STA-02, ACC-STA-10), rebuilt when the root, the collapsible state or the parameters change.
 /// <summary>The state an accordion item shares with its header, trigger and panel.</summary>
 /// <typeparam name="TValue">The type of the items' values.</typeparam>
-internal sealed class AccordionItemContext<TValue> : AccordionItemContext, IDisposable
+internal sealed class AccordionItemContext<TValue> : AccordionItemContext, IAccordionRootListener, IDisposable
 {
-    private readonly Action rootChanged;
     private readonly IDisposable collapsibleSubscription;
+    private AccordionItemState<TValue> state;
     private bool disabled;
     private bool applied;
+    private bool inSync;
 
     /// <summary>Initializes a new instance of the <see cref="AccordionItemContext{TValue}"/> class.</summary>
     /// <param name="root">The shared state of the item's root.</param>
@@ -123,10 +225,9 @@ internal sealed class AccordionItemContext<TValue> : AccordionItemContext, IDisp
         // ACC-STA-03/09, ACC-EDGE-14 (D5 (a)): no root element mirrors the item's status, so its panel reports it.
         collapsible.PanelReportsStatus = true;
         collapsible.OnOpenChange = new EventCallback<ValueChangeEventArgs<bool>>(null, (Func<ValueChangeEventArgs<bool>, Task>)ChainAsync);
-        rootChanged = Sync;
-        root.AddListener(rootChanged);
-        collapsibleSubscription = collapsible.Subscribe(_ => Rebuild());
-        State = new AccordionItemState<TValue>(root.Value, false, root.Orientation, Hidden: true, Index: -1, Open: false);
+        root.AddListener(this);
+        collapsibleSubscription = collapsible.Subscribe(OnCollapsibleChanged);
+        state = root.GetDefaultClosedItemState();
     }
 
     /// <summary>Gets the shared state of the item's root.</summary>
@@ -143,7 +244,18 @@ internal sealed class AccordionItemContext<TValue> : AccordionItemContext, IDisp
 
     /// <summary>Gets the item's state, which its header and trigger render and its panel extends.</summary>
     /// <value>The current state; a new record after every change.</value>
-    public AccordionItemState<TValue> State { get; private set; }
+    public AccordionItemState<TValue> State
+    {
+        get
+        {
+            if (!ReferenceEquals(state.Value, Root.Value))
+            {
+                state = state with { Value = Root.Value };
+            }
+
+            return state;
+        }
+    }
 
     /// <summary>Gets or sets the consumer's callback that the item's request runs first.</summary>
     /// <value>The item's <c>OnOpenChange</c>; the latest one is always the one invoked.</value>
@@ -152,9 +264,12 @@ internal sealed class AccordionItemContext<TValue> : AccordionItemContext, IDisp
     /// <inheritdoc />
     public void Dispose()
     {
-        Root.RemoveListener(rootChanged);
+        Root.RemoveListener(this);
         collapsibleSubscription.Dispose();
     }
+
+    /// <inheritdoc />
+    void IAccordionRootListener.OnRootChanged() => Sync();
 
     /// <summary>Applies the item's parameters of one parameter set.</summary>
     /// <param name="identity">The item's identity.</param>
@@ -171,10 +286,18 @@ internal sealed class AccordionItemContext<TValue> : AccordionItemContext, IDisp
     /// <param name="index">The index the list reported for the item, or -1.</param>
     public void SetIndex(int index)
     {
-        if (State.Index != index)
+        if (state.Index != index)
         {
-            State = State with { Index = index };
-            Publish();
+            state = state with { Index = index };
+            Publish(valueOnly: false);
+        }
+    }
+
+    private void OnCollapsibleChanged(CollapsibleRootStoreState _)
+    {
+        if (!inSync)
+        {
+            Rebuild();
         }
     }
 
@@ -183,9 +306,18 @@ internal sealed class AccordionItemContext<TValue> : AccordionItemContext, IDisp
         // ACC-API-11: the effective disabled; ACC-STA-04: the derived open flag.
         bool effectiveDisabled = disabled || Root.Disabled;
         bool open = AccordionValues.Contains(Root.Value, Identity);
-        Collapsible.OpenState.Update(true, open, false, false);
-        Collapsible.ApplyParameters(effectiveDisabled, firstSet: !applied);
-        applied = true;
+        inSync = true;
+        try
+        {
+            Collapsible.OpenState.Update(true, open, false, false);
+            Collapsible.ApplyParameters(effectiveDisabled, firstSet: !applied);
+            applied = true;
+        }
+        finally
+        {
+            inSync = false;
+        }
+
         Rebuild();
     }
 
@@ -193,18 +325,43 @@ internal sealed class AccordionItemContext<TValue> : AccordionItemContext, IDisp
     {
         CollapsibleRootStoreState shared = Collapsible.State;
         bool hidden = !shared.Open && !shared.Mounted;
-        AccordionItemState<TValue> current = State;
-        if (ReferenceEquals(current.Value, Root.Value) && current.Disabled == shared.Disabled && current.Orientation == Root.Orientation
-            && current.Hidden == hidden && current.Open == shared.Open)
+        AccordionItemState<TValue> current = state;
+        bool coreChanged = current.Disabled != shared.Disabled
+            || current.Orientation != Root.Orientation
+            || current.Hidden != hidden
+            || current.Open != shared.Open;
+        if (!coreChanged)
         {
+            if (ReferenceEquals(current.Value, Root.Value))
+            {
+                return;
+            }
+
+            if (!HasStateReader())
+            {
+                return;
+            }
+
+            state = current with { Value = Root.Value };
+            Publish(valueOnly: true);
             return;
         }
 
-        State = current with { Value = Root.Value, Disabled = shared.Disabled, Orientation = Root.Orientation, Hidden = hidden, Open = shared.Open };
-        Publish();
+        state = current with { Value = Root.Value, Disabled = shared.Disabled, Orientation = Root.Orientation, Hidden = hidden, Open = shared.Open };
+        Publish(valueOnly: false);
     }
 
-    private async Task ChainAsync(ValueChangeEventArgs<bool> args)
+    private Task ChainAsync(ValueChangeEventArgs<bool> args)
+    {
+        if (!OnOpenChange.HasDelegate)
+        {
+            return args.Details.IsCanceled ? Task.CompletedTask : Root.RequestAsync(Identity, args.Value, args.Details);
+        }
+
+        return ChainSlowAsync(args);
+    }
+
+    private async Task ChainSlowAsync(ValueChangeEventArgs<bool> args)
     {
         await OnOpenChange.InvokeAsync(args);
         if (args.Details.IsCanceled)

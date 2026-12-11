@@ -56,7 +56,7 @@ public static class ToastViewportCssVars
 /// Render the toasts with <see cref="ToastsContent"/>, which receives the toasts, newest first, and is rendered again
 /// whenever they change.
 /// </remarks>
-public sealed class ToastViewport<TData> : PartBase<ToastViewportState>
+public sealed partial class ToastViewport<TData> : PartBase<ToastViewportState>
 {
     private readonly RenderFragment guardedContent;
     private readonly Action<ToastReport> onReport;

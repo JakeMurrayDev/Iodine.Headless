@@ -24,7 +24,7 @@ public static class DrawerCloseDataAttributes
 // docs/components/drawer.md (§3.15; DRW-STR-03 over dialog.md §3.9, §5.6). A sealed part over
 // DialogCloseBehavior, which DialogClose shares (ADR 08 Amendments 2026-10-27; decision 20 (a) of the M6 plan, chosen by the user 2026-11-18).
 /// <summary>Represents a button that closes the drawer, Base UI's <c>Drawer.Close</c>, rendered as a <c>button</c>.</summary>
-public sealed class DrawerClose : PartBase<DrawerCloseState>
+public sealed partial class DrawerClose : PartBase<DrawerCloseState>
 {
     private readonly EventCallback onClick;
     private readonly EventCallback onKeyDown;

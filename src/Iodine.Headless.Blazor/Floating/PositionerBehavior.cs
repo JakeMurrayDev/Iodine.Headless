@@ -1,6 +1,7 @@
 using System.Text;
 using Iodine.Headless.Blazor.Interop;
 using Iodine.Headless.Blazor.Rendering;
+using Iodine.Headless.Blazor.Utilities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 
@@ -37,7 +38,7 @@ internal sealed class PositionerBehavior : IDisposable
     private readonly Func<Action, Task> invokeAsync;
     private readonly Action directionChanged;
     private readonly Action<PositioningPlacement> onPlacement;
-    private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private LazySignal attachedSignal;
     private PositionerInputs inputs = new();
     private PositionerMirror? mirror;
     private DirectionProviderContext? directionContext;
@@ -93,7 +94,7 @@ internal sealed class PositionerBehavior : IDisposable
 
     /// <summary>Gets a task that completes when the behavior is first attached to the positioner's element.</summary>
     /// <value>A task that completes after the first interactive render that showed the element.</value>
-    public Task TwinAttached => attachedSource.Task;
+    public Task TwinAttached => attachedSignal.Task;
 
     /// <inheritdoc />
     public void Dispose()
@@ -288,7 +289,7 @@ internal sealed class PositionerBehavior : IDisposable
         }
 
         HandOverArrow(options);
-        attachedSource.TrySetResult();
+        attachedSignal.Complete();
 
         // An arrow or a parameter set that arrived while the attach was in flight.
         await FlushAsync();

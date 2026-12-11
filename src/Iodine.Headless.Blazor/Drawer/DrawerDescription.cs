@@ -11,7 +11,7 @@ namespace Iodine.Headless.Blazor;
 /// Represents a paragraph that describes the drawer, Base UI's <c>Drawer.Description</c>, rendered as a
 /// <c>p</c>. The drawer's popup names it in <c>aria-describedby</c>.
 /// </summary>
-public sealed class DrawerDescription : PartBase<EmptyState>
+public sealed partial class DrawerDescription : PartBase<EmptyState>
 {
     private readonly DialogLabelBehavior behavior = new(description: true);
 

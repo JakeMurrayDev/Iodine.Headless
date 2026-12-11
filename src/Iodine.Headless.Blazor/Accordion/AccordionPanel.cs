@@ -85,16 +85,12 @@ public static class AccordionPanelCssVars
 /// be animated between 0 and the content's size.
 /// </summary>
 /// <typeparam name="TValue">The type of the items' values, which the panel takes from its item.</typeparam>
-public sealed class AccordionPanel<TValue> : PartBase<AccordionPanelState<TValue>>
+public sealed partial class AccordionPanel<TValue> : PartBase<AccordionPanelState<TValue>>, IAccordionItemListener, IAccordionRootListener
 {
     private const string DefaultTag = "div";
 
     private static readonly StateAttributesMapping<AccordionPanelState<TValue>> s_mapping = AccordionStateMapping.CreateItem<AccordionPanelState<TValue>>();
 
-    private readonly Action stateChanged;
-    private readonly Action itemChanged;
-    private readonly Action rootChanged;
-    private readonly Func<Exception, Task> dispatchException;
     private AccordionRootContext? root;
     private CollapsibleRootContext? collapsible;
     private AccordionItemContext<TValue>? item;
@@ -105,16 +101,11 @@ public sealed class AccordionPanel<TValue> : PartBase<AccordionPanelState<TValue
     private AccordionItemState<TValue>? renderedItemState;
     private string? renderedTriggerId;
     private AccordionPanelState<TValue>? state;
+    private string? registeredPanelId;
+    private bool panelRegistered;
+    private bool effectiveKeepMounted;
+    private bool effectiveHiddenUntilFound;
     private bool rendered;
-
-    /// <summary>Initializes a new instance of the <see cref="AccordionPanel{TValue}"/> class.</summary>
-    public AccordionPanel()
-    {
-        stateChanged = StateHasChanged;
-        itemChanged = OnItemChanged;
-        rootChanged = OnRootChanged;
-        dispatchException = DispatchExceptionAsync;
-    }
 
     [Inject]
     private IJSRuntime JSRuntime { get; set; } = null!;
@@ -166,7 +157,7 @@ public sealed class AccordionPanel<TValue> : PartBase<AccordionPanelState<TValue
         get
         {
             AccordionItemState<TValue> current = item!.State;
-            TransitionStatus? panelStatus = behavior!.Status(status!.Value);
+            TransitionStatus? panelStatus = behavior is not null ? behavior.Status(status!.Value) : status!.Value;
             if (state is null || !ReferenceEquals(current, renderedItemState) || state.TransitionStatus != panelStatus)
             {
                 renderedItemState = current;
@@ -180,13 +171,19 @@ public sealed class AccordionPanel<TValue> : PartBase<AccordionPanelState<TValue
     /// <inheritdoc />
     protected override StateAttributesMapping<AccordionPanelState<TValue>>? StateAttributesMapping => s_mapping;
 
+    /// <inheritdoc />
+    bool IAccordionItemListener.ReadsState => ClassValue is not null || StyleValue is not null || RenderFunction is not null;
+
     // For the fixtures: completes once the collapsible behavior is attached to the panel's element.
     /// <summary>Gets a task that completes when the panel's behavior is first attached to its element.</summary>
     /// <value>A task that completes after the first interactive render that showed the element.</value>
-    internal Task TwinAttached => behavior!.TwinAttached;
+    internal Task TwinAttached => EnsureBehavior().TwinAttached;
 
     /// <inheritdoc />
     private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
+
+    /// <inheritdoc />
+    private protected override bool IsUnmounted => !RendersElement();
 
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">
@@ -197,13 +194,8 @@ public sealed class AccordionPanel<TValue> : PartBase<AccordionPanelState<TValue
         root = RootContext ?? throw AccordionRoot<TValue>.MissingRoot();
         collapsible = CollapsibleContext ?? throw CollapsiblePanel.MissingRoot();
         item = ItemContext ?? throw (AnyItemContext is null ? AccordionItem<TValue>.MissingItem() : AccordionRoot<TValue>.TypeMismatch("AccordionPanel"));
-        behavior = new CollapsiblePanelBehavior(collapsible, JSRuntime, DevelopmentLog, Logger, stateChanged, dispatchException, CollapsiblePanelVariables.Accordion)
-        {
-            RendersEmptyId = true,
-            KeepMountedIgnoredMessage = CollapsibleDevelopmentLog.AccordionPanelKeepMountedIgnoredMessage,
-        };
-        item.AddListener(itemChanged);
-        root.AddListener(rootChanged);
+        item.AddListener(this);
+        root.AddListener(this);
         base.OnInitialized();
     }
 
@@ -211,27 +203,36 @@ public sealed class AccordionPanel<TValue> : PartBase<AccordionPanelState<TValue
     protected override void OnParametersSet()
     {
         ApplyEffectiveFlags();
-        behavior!.SetId(AdditionalAttributes is not null && AdditionalAttributes.TryGetValue("id", out object? id) ? id as string : null);
+        string? rawId = AdditionalAttributes is not null && AdditionalAttributes.TryGetValue("id", out object? id) ? id as string : null;
+        if (behavior is not null)
+        {
+            behavior.SetId(rawId);
+        }
+        else
+        {
+            SetPanelIdUnmounted(rawId);
+        }
     }
 
     /// <inheritdoc />
     protected override void BuildRenderTree(RenderTreeBuilder builder)
     {
-        rendered = Enabled && behavior!.RendersElement(open!.Value, mounted!.Value);
+        rendered = Enabled && RendersElement();
         if (!rendered)
         {
             // ACC-DOM-16: nothing is rendered; the id registration stays.
-            ((IPartHost)this).SetElement(null);
+            MarkUnmountedRender();
             return;
         }
 
+        EnsureBehavior();
         base.BuildRenderTree(builder);
     }
 
     /// <inheritdoc />
     protected override Task OnAfterRenderAsync(bool firstRender)
     {
-        return behavior!.AfterRenderAsync(rendered, Element);
+        return behavior is null ? Task.CompletedTask : behavior.AfterRenderAsync(rendered, Element);
     }
 
     /// <inheritdoc />
@@ -239,12 +240,46 @@ public sealed class AccordionPanel<TValue> : PartBase<AccordionPanelState<TValue
     {
         if (disposing)
         {
-            item?.RemoveListener(itemChanged);
-            root?.RemoveListener(rootChanged);
-            behavior?.Dispose();
+            item?.RemoveListener(this);
+            root?.RemoveListener(this);
+            if (behavior is not null)
+            {
+                behavior.Dispose();
+            }
+            else if (panelRegistered)
+            {
+                panelRegistered = false;
+                collapsible?.UnregisterPanel(registeredPanelId);
+            }
         }
 
         base.Dispose(disposing);
+    }
+
+    /// <inheritdoc />
+    void IAccordionItemListener.OnItemChanged(bool valueOnly)
+    {
+        if (!rendered && !RendersElement())
+        {
+            return;
+        }
+
+        if (!ReferenceEquals(item!.State, renderedItemState) || !string.Equals(item.TriggerId, renderedTriggerId, StringComparison.Ordinal))
+        {
+            StateHasChanged();
+        }
+    }
+
+    /// <inheritdoc />
+    void IAccordionRootListener.OnRootChanged()
+    {
+        bool keepMounted = effectiveKeepMounted;
+        bool hiddenUntilFound = effectiveHiddenUntilFound;
+        ApplyEffectiveFlags();
+        if (keepMounted != effectiveKeepMounted || hiddenUntilFound != effectiveHiddenUntilFound)
+        {
+            StateHasChanged();
+        }
     }
 
     /// <inheritdoc />
@@ -259,7 +294,8 @@ public sealed class AccordionPanel<TValue> : PartBase<AccordionPanelState<TValue
     /// <inheritdoc />
     protected override void AddPartAttributes(AttributeList attributes)
     {
-        behavior!.AddAttributes(attributes, open!.Value, mounted!.Value, behavior.Status(status!.Value));
+        CollapsiblePanelBehavior current = EnsureBehavior();
+        current.AddAttributes(attributes, open!.Value, mounted!.Value, current.Status(status!.Value));
         attributes.Set("role", "region");
         renderedTriggerId = item!.TriggerId;
         if (renderedTriggerId is not null)
@@ -274,35 +310,60 @@ public sealed class AccordionPanel<TValue> : PartBase<AccordionPanelState<TValue
         behavior!.FinishAttributes(attributes, open!.Value);
     }
 
+    private bool RendersElement() => CollapsiblePanelBehavior.RendersElement(effectiveKeepMounted, effectiveHiddenUntilFound, open!.Value, mounted!.Value);
+
+    private CollapsiblePanelBehavior EnsureBehavior()
+    {
+        if (behavior is null)
+        {
+            behavior = new CollapsiblePanelBehavior(collapsible!, JSRuntime, DevelopmentLog, Logger, StateHasChanged, DispatchExceptionAsync, CollapsiblePanelVariables.Accordion)
+            {
+                KeepMounted = effectiveKeepMounted,
+                HiddenUntilFound = effectiveHiddenUntilFound,
+                RendersEmptyId = true,
+                KeepMountedIgnoredMessage = CollapsibleDevelopmentLog.AccordionPanelKeepMountedIgnoredMessage,
+            };
+            behavior.AdoptRegisteredId(registeredPanelId, panelRegistered);
+            panelRegistered = false;
+        }
+
+        return behavior;
+    }
+
+    private void SetPanelIdUnmounted(string? id)
+    {
+        string? next = string.IsNullOrEmpty(id) ? null : id;
+        if (panelRegistered && string.Equals(next, registeredPanelId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (panelRegistered)
+        {
+            collapsible!.UnregisterPanel(registeredPanelId);
+        }
+
+        registeredPanelId = next;
+        panelRegistered = true;
+        collapsible!.RegisterPanel(next);
+    }
+
     // ACC-API-16/17 with the root's defaults; ACC-EDGE-05: an explicit KeepMounted="false" on the panel with the effective
     // HiddenUntilFound logs once (a root-level false alone logs nothing).
     private void ApplyEffectiveFlags()
     {
         bool hiddenUntilFound = HiddenUntilFound ?? root!.HiddenUntilFound;
-        behavior!.KeepMounted = KeepMounted ?? root!.KeepMounted;
-        behavior.HiddenUntilFound = hiddenUntilFound;
+        effectiveKeepMounted = KeepMounted ?? root!.KeepMounted;
+        effectiveHiddenUntilFound = hiddenUntilFound;
+        if (behavior is not null)
+        {
+            behavior.KeepMounted = effectiveKeepMounted;
+            behavior.HiddenUntilFound = hiddenUntilFound;
+        }
+
         if (KeepMounted == false && hiddenUntilFound)
         {
-            behavior.ReportKeepMountedIgnored();
-        }
-    }
-
-    private void OnItemChanged()
-    {
-        if (!ReferenceEquals(item!.State, renderedItemState) || !string.Equals(item.TriggerId, renderedTriggerId, StringComparison.Ordinal))
-        {
-            StateHasChanged();
-        }
-    }
-
-    private void OnRootChanged()
-    {
-        bool keepMounted = behavior!.KeepMounted;
-        bool hiddenUntilFound = behavior.HiddenUntilFound;
-        ApplyEffectiveFlags();
-        if (keepMounted != behavior.KeepMounted || hiddenUntilFound != behavior.HiddenUntilFound)
-        {
-            StateHasChanged();
+            EnsureBehavior().ReportKeepMountedIgnored();
         }
     }
 }

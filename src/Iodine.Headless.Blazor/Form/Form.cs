@@ -41,7 +41,7 @@ namespace Iodine.Headless.Blazor;
 /// A field's error goes away as soon as its value changes.
 /// </para>
 /// </remarks>
-public sealed class Form : PartBase<EmptyState>
+public sealed partial class Form : PartBase<EmptyState>
 {
     private const string DefaultTag = "form";
 

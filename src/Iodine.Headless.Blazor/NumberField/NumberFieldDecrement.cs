@@ -16,7 +16,7 @@ namespace Iodine.Headless.Blazor;
 /// The button is out of the tab order, since the input's arrow keys do the same, and stays focusable while disabled. It is
 /// disabled by its own <see cref="Disabled"/>, by the field, and while the value is at the field's minimum.
 /// </remarks>
-public sealed class NumberFieldDecrement : PartBase<NumberFieldDecrementState>
+public sealed partial class NumberFieldDecrement : PartBase<NumberFieldDecrementState>
 {
     private const string DefaultTag = "button";
 

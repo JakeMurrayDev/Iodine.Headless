@@ -42,7 +42,7 @@ public static class ComboboxArrowDataAttributes
 // Base UI's Combobox.Arrow (combobox/arrow/ComboboxArrow.tsx; CMB §3.16). Over ComboboxArrowBehavior: aria-hidden, the
 // positioner's arrow mirror (side, align, uncentered) and its arrow element registration.
 /// <summary>Represents an arrow pointing from a combobox's popup to its anchor, Base UI's <c>Combobox.Arrow</c>, rendered as a <c>div</c>.</summary>
-public sealed class ComboboxArrow : PartBase<ComboboxArrowState>
+public sealed partial class ComboboxArrow : PartBase<ComboboxArrowState>
 {
     private static readonly StateAttributesMapping<ComboboxArrowState> s_mapping = PopupStateMapping.CreateOpen<ComboboxArrowState>();
 

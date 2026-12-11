@@ -16,7 +16,7 @@ public sealed partial record DrawerIndentBackgroundState(bool Active);
 /// Represents an element placed behind <see cref="DrawerIndent"/>, Base UI's <c>Drawer.IndentBackground</c>, rendered as a
 /// <c>div</c>. It is active while a drawer under the nearest <see cref="DrawerProvider"/> is open.
 /// </summary>
-public sealed class DrawerIndentBackground : PartBase<DrawerIndentBackgroundState>
+public sealed partial class DrawerIndentBackground : PartBase<DrawerIndentBackgroundState>
 {
     private Action? changed;
     private DrawerIndentBackgroundState state = new(false);

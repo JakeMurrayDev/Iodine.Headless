@@ -34,7 +34,7 @@ public sealed partial record FormErrorSummaryState(
 /// announced as they appear.
 /// </para>
 /// </remarks>
-public sealed class FormErrorSummary : PartBase<FormErrorSummaryState>
+public sealed partial class FormErrorSummary : PartBase<FormErrorSummaryState>
 {
     private const string DefaultTag = "div";
 

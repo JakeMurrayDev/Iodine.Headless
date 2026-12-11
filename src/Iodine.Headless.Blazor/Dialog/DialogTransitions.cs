@@ -1,5 +1,6 @@
 using Iodine.Headless.Blazor.Interop;
 using Iodine.Headless.Blazor.Rendering;
+using Iodine.Headless.Blazor.Utilities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 
@@ -29,7 +30,7 @@ internal sealed class DialogTransitions : IAsyncDisposable
     private readonly Func<bool, Task>? completed;
     private readonly Func<Exception, Task>? dispatchException;
     private readonly Func<Func<Task>, Task> invokeAsync;
-    private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private LazySignal attachedSignal;
     private TransitionsTwin? twin;
     private TwinHandle<TransitionsOptions>? handle;
     private Task? attaching;
@@ -70,22 +71,27 @@ internal sealed class DialogTransitions : IAsyncDisposable
     }
 
     /// <summary>Gets a task that completes once the handle has attached the first time.</summary>
-    public Task Attached => attachedSource.Task;
+    public Task Attached => attachedSignal.Task;
 
     /// <inheritdoc />
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         if (disposed)
         {
-            return;
+            return ValueTask.CompletedTask;
         }
 
         disposed = true;
-        await DetachAsync();
-        if (twin is not null)
+        if (handle is null && twin is null)
         {
-            await twin.DisposeAsync();
+            generation++;
+            attaching = null;
+            frozen = false;
+            shownRevision = -1;
+            return ValueTask.CompletedTask;
         }
+
+        return DisposeSlowAsync();
     }
 
     /// <summary>Adds the status attributes the part renders: its own until the handle attaches, then the frozen ones.</summary>
@@ -126,39 +132,32 @@ internal sealed class DialogTransitions : IAsyncDisposable
     /// <param name="keepMounted">Whether the element stays in the document while not mounted.</param>
     /// <param name="ready">The task the first attach awaits, such as the portal's move.</param>
     /// <returns>A task that completes when the module has the options.</returns>
-    public async Task SyncAsync(ElementReference? element, IDialogRootContext context, bool keepMounted, Task ready)
+    public Task SyncAsync(ElementReference? element, IDialogRootContext context, bool keepMounted, Task ready)
     {
         if (disposed)
         {
-            return;
+            return Task.CompletedTask;
         }
 
         if (element is not { } target)
         {
-            await DetachAsync();
-            return;
+            return handle is null ? ResetDetached() : DetachAsync();
         }
 
         this.element = target;
 
-        if (handle is null)
+        if (handle is not null)
         {
-            // A render during the pending first attach awaits it: TwinBase hands a repeated attach the pending handle.
-            attaching ??= AttachAsync(target, context, keepMounted, ready);
-            await attaching;
-
-            // Issue 213 (as Menu's item indicator, PR 183): an unmount requested during the attach is sent once it returns.
-            if (handle is null || disposed)
+            if (context.UnmountRequests == sentUnmountRequests)
             {
-                return;
+                return Task.CompletedTask;
             }
+
+            sentUnmountRequests = context.UnmountRequests;
+            return handle.UpdateAsync(Options(context, keepMounted)).AsTask();
         }
 
-        if (context.UnmountRequests != sentUnmountRequests)
-        {
-            sentUnmountRequests = context.UnmountRequests;
-            await handle.UpdateAsync(Options(context, keepMounted));
-        }
+        return SyncAttachAsync(target, context, keepMounted, ready);
     }
 
     // Issue 147 ((B1) with issue 148, chosen by the user 2026-10-29, ADR 04 Amendments 2026-10-29): the Popup announces a
@@ -269,7 +268,44 @@ internal sealed class DialogTransitions : IAsyncDisposable
 
         handle = attached;
         attaching = null;
-        attachedSource.TrySetResult();
+        attachedSignal.Complete();
+    }
+
+    private async ValueTask DisposeSlowAsync()
+    {
+        await DetachAsync();
+        if (twin is not null)
+        {
+            await twin.DisposeAsync();
+        }
+    }
+
+    private Task ResetDetached()
+    {
+        generation++;
+        attaching = null;
+        frozen = false;
+        shownRevision = -1;
+        return Task.CompletedTask;
+    }
+
+    private async Task SyncAttachAsync(ElementReference target, IDialogRootContext context, bool keepMounted, Task ready)
+    {
+        // A render during the pending first attach awaits it: TwinBase hands a repeated attach the pending handle.
+        attaching ??= AttachAsync(target, context, keepMounted, ready);
+        await attaching;
+
+        // Issue 213 (as Menu's item indicator, PR 183): an unmount requested during the attach is sent once it returns.
+        if (handle is null || disposed)
+        {
+            return;
+        }
+
+        if (context.UnmountRequests != sentUnmountRequests)
+        {
+            sentUnmountRequests = context.UnmountRequests;
+            await handle.UpdateAsync(Options(context, keepMounted));
+        }
     }
 
     private async Task DetachAsync()

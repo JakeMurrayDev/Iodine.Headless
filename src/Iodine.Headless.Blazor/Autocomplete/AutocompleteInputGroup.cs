@@ -80,7 +80,7 @@ public static class AutocompleteInputGroupDataAttributes
 // state is the field's with the root's disabled state and the popup's flags (CMB-STA-02), projected by the input's mapping.
 /// <summary>Represents the group around an autocomplete's input and its buttons, Base UI's <c>Autocomplete.InputGroup</c>, rendered as a <c>div</c>.</summary>
 /// <remarks>A press on the group outside its buttons focuses the input and opens the popup; the popup is positioned against the group.</remarks>
-public sealed class AutocompleteInputGroup : PartBase<AutocompleteInputGroupState>
+public sealed partial class AutocompleteInputGroup : PartBase<AutocompleteInputGroupState>
 {
     private static readonly StateAttributesMapping<AutocompleteInputGroupState> s_mapping = ComboboxStateMapping.CreateInput<AutocompleteInputGroupState>();
 

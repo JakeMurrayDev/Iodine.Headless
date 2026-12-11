@@ -44,7 +44,7 @@ public static class ComboboxClearDataAttributes
 // something to clear, through its exit transition, or always with KeepMounted (CMB-ANI-04).
 /// <summary>Represents the button that clears a combobox's value and input text, Base UI's <c>Combobox.Clear</c>, rendered as a <c>button</c>.</summary>
 /// <remarks>It renders while a value is selected (or, without a selection, while the input has text) and is not a tab stop; its default content is <c>x</c>.</remarks>
-public sealed class ComboboxClear : PartBase<ComboboxClearState>
+public sealed partial class ComboboxClear : PartBase<ComboboxClearState>
 {
     private static readonly StateAttributesMapping<ComboboxClearState> s_mapping = PopupStateMapping.CreateTrigger<ComboboxClearState>();
 

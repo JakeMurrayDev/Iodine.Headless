@@ -9,7 +9,7 @@ namespace Iodine.Headless.Blazor;
 /// Represents the element that groups a number field's input with its stepper buttons: Base UI's <c>NumberField.Group</c>,
 /// rendered as a <c>div</c> with <c>role="group"</c>. It must be placed within a <see cref="NumberFieldRoot"/>.
 /// </summary>
-public sealed class NumberFieldGroup : PartBase<NumberFieldGroupState>
+public sealed partial class NumberFieldGroup : PartBase<NumberFieldGroupState>
 {
     private const string DefaultTag = "div";
 

@@ -30,18 +30,19 @@ public class Store<TState>
     // Insertion-ordered and iterated live (UTL §8.2): a removed listener becomes a null tombstone, so a pass skips it, and
     // one added during a pass is appended and reached. Tombstones are compacted when no pass runs and they are at least
     // half the list, so a removal costs O(1) amortized (audit F13).
-    private readonly List<Action<TState>?> listeners = [];
+    private List<object?>? listeners;
 
     // Issue 417 (design point 10-142b (c), chosen by the user 2026-11-28; ADR 05 Amendments 2026-11-28): the selector
     // subscriptions, refreshed for a new record before any listener runs; tombstoned and compacted as the listeners are,
     // each knowing its own index (SelectorSubscription.StoreIndex).
-    private readonly List<SelectorSubscription<TState>?> subscriptions = [];
+    private List<SelectorSubscription<TState>?>? subscriptions;
     private Dictionary<Action<TState>, int>? listenerIndex;
     private TState state;
     private int updateTick;
     private int notifyDepth;
     private int listenerTombstones;
     private int subscriptionTombstones;
+    private int delegateListenerCount;
     private long bookkeepingSlots;
 
     // UTL-STA-14
@@ -85,9 +86,11 @@ public class Store<TState>
         ArgumentNullException.ThrowIfNull(listener);
         if (IndexOf(listener) < 0)
         {
+            listeners ??= [];
             listenerIndex?.Add(listener, listeners.Count);
             listeners.Add(listener);
-            if (listenerIndex is null && listeners.Count - listenerTombstones >= IndexThreshold)
+            delegateListenerCount++;
+            if (listenerIndex is null && delegateListenerCount >= IndexThreshold)
             {
                 IndexListeners();
             }
@@ -124,20 +127,34 @@ public class Store<TState>
             // Issue 417: React renders a commit's parts in one batch, each reading its snapshot of the committed record
             // (UTL-STA-26); here a listener can render outside a batch at once, and the parts it re-renders read their
             // selections, so all of them are refreshed before the first listener runs. Selectors do not write.
-            for (int i = 0; i < subscriptions.Count; i++)
+            if (subscriptions is not null)
             {
-                subscriptions[i]?.Refresh(next);
+                for (int i = 0; i < subscriptions.Count; i++)
+                {
+                    subscriptions[i]?.Refresh(next);
+                }
             }
 
-            for (int i = 0; i < listeners.Count; i++)
+            if (listeners is not null)
             {
-                if (tick != updateTick)
+                for (int i = 0; i < listeners.Count; i++)
                 {
-                    // A listener wrote again: that nested pass has already notified everyone with the newer record.
-                    return;
-                }
+                    if (tick != updateTick)
+                    {
+                        // A listener wrote again: that nested pass has already notified everyone with the newer record.
+                        return;
+                    }
 
-                listeners[i]?.Invoke(next);
+                    object? entry = listeners[i];
+                    if (entry is SelectorSubscription<TState> selectorSubscription)
+                    {
+                        selectorSubscription.NotifyIfChanged();
+                    }
+                    else if (entry is Action<TState> action)
+                    {
+                        action(next);
+                    }
+                }
             }
         }
         finally
@@ -271,9 +288,13 @@ public class Store<TState>
     /// <param name="subscription">The subscription.</param>
     internal void AddSubscription(SelectorSubscription<TState> subscription)
     {
-        bookkeepingSlots++;
+        subscriptions ??= [];
+        listeners ??= [];
+        bookkeepingSlots += 2;
         subscription.StoreIndex = subscriptions.Count;
         subscriptions.Add(subscription);
+        subscription.ListenerIndex = listeners.Count;
+        listeners.Add(subscription);
     }
 
     /// <summary>Removes a selector subscription from the ones refreshed before the listeners, even during a pass.</summary>
@@ -282,7 +303,7 @@ public class Store<TState>
     {
         bookkeepingSlots++;
         int index = subscription.StoreIndex;
-        if (index < 0 || index >= subscriptions.Count || !ReferenceEquals(subscriptions[index], subscription))
+        if (subscriptions is null || index < 0 || index >= subscriptions.Count || !ReferenceEquals(subscriptions[index], subscription))
         {
             return;
         }
@@ -290,6 +311,16 @@ public class Store<TState>
         subscriptions[index] = null;
         subscription.StoreIndex = -1;
         subscriptionTombstones++;
+
+        int listenerIdx = subscription.ListenerIndex;
+        if (listeners is not null && listenerIdx >= 0 && listenerIdx < listeners.Count && ReferenceEquals(listeners[listenerIdx], subscription))
+        {
+            bookkeepingSlots++;
+            listeners[listenerIdx] = null;
+            subscription.ListenerIndex = -1;
+            listenerTombstones++;
+        }
+
         CompactIfSparse();
     }
 
@@ -299,6 +330,11 @@ public class Store<TState>
     /// <returns>That part, or <see langword="null"/> when no part reads the store.</returns>
     internal IConsumerTaskOwner? FindSubscriberOwner()
     {
+        if (subscriptions is null)
+        {
+            return null;
+        }
+
         for (int i = 0; i < subscriptions.Count; i++)
         {
             if (subscriptions[i]?.Owner is { } owner)
@@ -320,10 +356,20 @@ public class Store<TState>
 
     private int IndexOf(Action<TState> listener)
     {
+        if (listeners is null)
+        {
+            return -1;
+        }
+
         if (listenerIndex is not null)
         {
             bookkeepingSlots++;
             return listenerIndex.TryGetValue(listener, out int indexed) ? indexed : -1;
+        }
+
+        if (delegateListenerCount == 0)
+        {
+            return -1;
         }
 
         for (int i = 0; i < listeners.Count; i++)
@@ -347,8 +393,9 @@ public class Store<TState>
             return;
         }
 
-        listeners[index] = null;
+        listeners![index] = null;
         listenerIndex?.Remove(listener);
+        delegateListenerCount--;
         listenerTombstones++;
         CompactIfSparse();
     }
@@ -361,18 +408,26 @@ public class Store<TState>
             return;
         }
 
-        if (listenerTombstones > 0 && listenerTombstones * 2 >= listeners.Count)
+        if (listeners is not null && listenerTombstones > 0 && listenerTombstones * 2 >= listeners.Count)
         {
             bookkeepingSlots += listeners.Count;
             listeners.RemoveAll(static listener => listener is null);
             listenerTombstones = 0;
+            for (int i = 0; i < listeners.Count; i++)
+            {
+                if (listeners[i] is SelectorSubscription<TState> sub)
+                {
+                    sub.ListenerIndex = i;
+                }
+            }
+
             if (listenerIndex is not null)
             {
                 IndexListeners();
             }
         }
 
-        if (subscriptionTombstones > 0 && subscriptionTombstones * 2 >= subscriptions.Count)
+        if (subscriptions is not null && subscriptionTombstones > 0 && subscriptionTombstones * 2 >= subscriptions.Count)
         {
             bookkeepingSlots += subscriptions.Count;
             subscriptions.RemoveAll(static subscription => subscription is null);
@@ -387,9 +442,14 @@ public class Store<TState>
 
     private void IndexListeners()
     {
+        if (listeners is null)
+        {
+            return;
+        }
+
         if (listenerIndex is null)
         {
-            listenerIndex = new Dictionary<Action<TState>, int>(listeners.Count * 2, ReferenceEqualityComparer.Instance);
+            listenerIndex = new Dictionary<Action<TState>, int>(delegateListenerCount * 2, ReferenceEqualityComparer.Instance);
         }
         else
         {
@@ -399,7 +459,7 @@ public class Store<TState>
         bookkeepingSlots += listeners.Count;
         for (int i = 0; i < listeners.Count; i++)
         {
-            if (listeners[i] is { } listener)
+            if (listeners[i] is Action<TState> listener)
             {
                 listenerIndex[listener] = i;
             }

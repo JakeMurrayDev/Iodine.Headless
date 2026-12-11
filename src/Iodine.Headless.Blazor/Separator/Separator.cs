@@ -21,7 +21,7 @@ public sealed partial record SeparatorState(Orientation Orientation);
 /// <c>data-orientation</c> attribute (the latter two for both orientations), and never a <c>tabindex</c>. An attribute the
 /// consumer supplies, such as a different <c>role</c>, replaces the built-in one.
 /// </remarks>
-public sealed class Separator : PartBase<SeparatorState>
+public sealed partial class Separator : PartBase<SeparatorState>
 {
     // 1. constants
     private const string DefaultTag = "div";

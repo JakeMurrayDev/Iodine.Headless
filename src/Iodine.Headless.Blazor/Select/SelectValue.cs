@@ -37,7 +37,7 @@ public static class SelectValueDataAttributes
 /// inside the root's markup. A part written elsewhere, such as in a <see cref="Microsoft.AspNetCore.Components.RenderFragment"/>
 /// field or in another component, names it: <c>TValue="string"</c>.
 /// </remarks>
-public sealed class SelectValue<TValue> : PartBase<SelectValueState<TValue>>
+public sealed partial class SelectValue<TValue> : PartBase<SelectValueState<TValue>>
 {
     private static readonly IReadOnlyList<TValue> s_empty = [];
 

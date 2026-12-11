@@ -48,7 +48,7 @@ public static class AlertDialogViewportDataAttributes
 /// <c>AlertDialog.Viewport</c>, rendered as a <c>div</c>.
 /// </summary>
 /// <remarks>Place it inside the alert dialog's portal, around the popup.</remarks>
-public sealed class AlertDialogViewport : PartBase<AlertDialogViewportState>
+public sealed partial class AlertDialogViewport : PartBase<AlertDialogViewportState>
 {
     private static readonly StateDataAttribute[] s_nestedDialogOpen = [new(AlertDialogViewportDataAttributes.NestedDialogOpen, string.Empty)];
 

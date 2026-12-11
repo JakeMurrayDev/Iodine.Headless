@@ -14,7 +14,7 @@ public sealed partial record ComboboxChipState(
 
 // Base UI's Combobox.Chip (combobox/chip/ComboboxChip.tsx; CMB §3.5). Over ComboboxChipBehavior.
 /// <summary>Represents one selected value of a multiple combobox, Base UI's <c>Combobox.Chip</c>, rendered as a <c>div</c>.</summary>
-public sealed class ComboboxChip : PartBase<ComboboxChipState>
+public sealed partial class ComboboxChip : PartBase<ComboboxChipState>
 {
     private ComboboxChipBehavior? behavior;
 

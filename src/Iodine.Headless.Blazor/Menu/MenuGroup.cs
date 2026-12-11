@@ -6,7 +6,7 @@ namespace Iodine.Headless.Blazor;
 // Base UI's Menu.Group (menu/group/MenuGroup.tsx); the contract is docs/components/menu.md §3.16 (MNU-ARIA-10). A shell over
 // MenuGroupBehavior, which ContextMenu's group composes too.
 /// <summary>Groups related items of a menu, Base UI's <c>Menu.Group</c>, rendered as a <c>div</c> with the <c>group</c> role.</summary>
-public sealed class MenuGroup : PartBase<EmptyState>
+public sealed partial class MenuGroup : PartBase<EmptyState>
 {
     private MenuGroupBehavior? behavior;
     private MenuFilterGroupContext? filterGroup;

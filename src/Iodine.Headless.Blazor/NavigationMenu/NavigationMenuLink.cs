@@ -32,7 +32,7 @@ public static class NavigationMenuLinkDataAttributes
 /// <summary>
 /// Represents a link of a navigation menu: Base UI's <c>NavigationMenu.Link</c>, rendered as an <c>a</c>.
 /// </summary>
-public sealed class NavigationMenuLink : PartBase<NavigationMenuLinkState>
+public sealed partial class NavigationMenuLink : PartBase<NavigationMenuLinkState>
 {
     private const string ArrowKeyPrefix = "Arrow";
 

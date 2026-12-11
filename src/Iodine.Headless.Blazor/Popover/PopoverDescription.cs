@@ -6,7 +6,7 @@ namespace Iodine.Headless.Blazor;
 // Base UI's Popover.Description (popover/description/PopoverDescription.tsx); the contract is docs/components/popover.md
 // §3.10, POP-STA-09, POP-DOM-42, POP-ARIA-06; the PopoverTitle shape.
 /// <summary>Represents a paragraph that describes a popover, Base UI's <c>Popover.Description</c>, rendered as a <c>p</c>.</summary>
-public sealed class PopoverDescription : PartBase<EmptyState>
+public sealed partial class PopoverDescription : PartBase<EmptyState>
 {
     private PopoverIdSync? sync;
 

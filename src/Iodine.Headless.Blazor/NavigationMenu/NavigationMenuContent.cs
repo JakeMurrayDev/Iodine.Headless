@@ -64,7 +64,7 @@ public static class NavigationMenuContentDataAttributes
 /// Represents the content of a navigation menu item, which moves into the viewport while the item is open: Base UI's
 /// <c>NavigationMenu.Content</c>, rendered as a <c>div</c>.
 /// </summary>
-public sealed class NavigationMenuContent : PartBase<NavigationMenuContentState>
+public sealed partial class NavigationMenuContent : PartBase<NavigationMenuContentState>
 {
     private const string OpenSelector = TransitionsOpenMarker.DataOpenSelector;
     private const string ExitingStyle = "position: absolute; top: 0; left: 0";

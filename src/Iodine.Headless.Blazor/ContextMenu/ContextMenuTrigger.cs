@@ -43,7 +43,7 @@ public static class ContextMenuTriggerDataAttributes
 /// on the event arguments skips it. The browser's own context menu stays suppressed over the trigger while the context
 /// menu is enabled.
 /// </remarks>
-public sealed class ContextMenuTrigger : PartBase<ContextMenuTriggerState>
+public sealed partial class ContextMenuTrigger : PartBase<ContextMenuTriggerState>
 {
     // ContextMenuTrigger.tsx:210-212.
     private const string TouchCalloutStyle = "-webkit-touch-callout: none";

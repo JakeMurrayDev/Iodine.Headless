@@ -56,7 +56,7 @@ internal sealed class CompositeRootBehavior : IDisposable
     private readonly Action stateChanged;
     private readonly Func<Exception, Task> dispatchException;
     private readonly EventCallback onKeyDown;
-    private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private LazySignal attachedSignal;
     private readonly RegistrationOrder<CompositeItemBehavior> items = new();
 
     // The audit of 2026-12-01 (Composite F3): the first registered item of each id, the one the root sends and joins, so a
@@ -266,7 +266,7 @@ internal sealed class CompositeRootBehavior : IDisposable
 
     /// <summary>Gets a task that completes when the behavior is attached to the root element.</summary>
     /// <value>A task that completes after the first interactive render has attached the behavior.</value>
-    public Task TwinAttached => attachedSource.Task;
+    public Task TwinAttached => attachedSignal.Task;
 
     // A deterministic measure of the registry's bookkeeping, which CompositeRegistryScalingTests reads instead of a wall
     // time (the StoreScalingTests precedent, ADR 05 Amendments 2026-12-01).
@@ -352,18 +352,30 @@ internal sealed class CompositeRootBehavior : IDisposable
             return;
         }
 
-        foreach (KeyValuePair<string, object> pair in additionalAttributes)
+        if (additionalAttributes is UnmatchedAttributesBag bag)
         {
-            if (!IsKeyDown(pair.Key))
+            ReadOnlySpan<KeyValuePair<string, object>> entries = bag.Span;
+            for (int i = 0; i < entries.Length; i++)
             {
-                continue;
+                InspectConsumerKeyDown(entries[i].Key, entries[i].Value);
             }
 
-            AttributeValue value = AttributeValue.FromObject(pair.Value);
-            if (MergeProps.IsHandler(pair.Key, value))
+            return;
+        }
+
+        if (additionalAttributes is Dictionary<string, object> dict)
+        {
+            foreach (KeyValuePair<string, object> pair in dict)
             {
-                consumerKeyDown = value;
+                InspectConsumerKeyDown(pair.Key, pair.Value);
             }
+
+            return;
+        }
+
+        foreach (KeyValuePair<string, object> pair in additionalAttributes)
+        {
+            InspectConsumerKeyDown(pair.Key, pair.Value);
         }
     }
 
@@ -475,7 +487,7 @@ internal sealed class CompositeRootBehavior : IDisposable
             attaching = false;
         }
 
-        attachedSource.TrySetResult();
+        attachedSignal.Complete();
 
         // Registrations that arrived while the attach was in flight.
         await FlushAsync();
@@ -512,11 +524,11 @@ internal sealed class CompositeRootBehavior : IDisposable
             return null;
         }
 
-        if (!attachedSource.Task.IsCompleted)
+        if (!attachedSignal.IsCompleted)
         {
             readWaitEndedSource ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            await Task.WhenAny(attachedSource.Task, readWaitEndedSource.Task);
-            if (!attachedSource.Task.IsCompleted)
+            await Task.WhenAny(attachedSignal.Task, readWaitEndedSource.Task);
+            if (!attachedSignal.IsCompleted)
             {
                 return null;
             }
@@ -1147,6 +1159,20 @@ internal sealed class CompositeRootBehavior : IDisposable
         catch (Exception exception) when (!task.IsCanceled)
         {
             await dispatchException(exception);
+        }
+    }
+
+    private void InspectConsumerKeyDown(string key, object? rawValue)
+    {
+        if (!IsKeyDown(key))
+        {
+            return;
+        }
+
+        AttributeValue value = AttributeValue.FromObject(rawValue);
+        if (MergeProps.IsHandler(key, value))
+        {
+            consumerKeyDown = value;
         }
     }
 

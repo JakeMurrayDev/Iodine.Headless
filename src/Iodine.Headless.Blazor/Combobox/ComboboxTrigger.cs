@@ -87,7 +87,7 @@ public static class ComboboxTriggerDataAttributes
 /// With the input inside the popup the trigger is the combobox: it carries the combobox's ARIA and the root's id. With the
 /// input outside, it is a button beside the input that is not a tab stop.
 /// </remarks>
-public sealed class ComboboxTrigger : PartBase<ComboboxTriggerState>
+public sealed partial class ComboboxTrigger : PartBase<ComboboxTriggerState>
 {
     private static readonly StateAttributesMapping<ComboboxTriggerState> s_mapping = ComboboxStateMapping.CreateInput<ComboboxTriggerState>();
 

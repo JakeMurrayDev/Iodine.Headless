@@ -15,7 +15,7 @@ namespace Iodine.Headless.Blazor;
 /// The indicator always carries the inline style <c>inset-inline-start: 0; height: inherit; width: P%</c>, where P is the
 /// percentage with full precision. A <c>style</c> the consumer supplies replaces those declarations key by key.
 /// </remarks>
-public sealed class MeterIndicator : PartBase<EmptyState>
+public sealed partial class MeterIndicator : PartBase<EmptyState>
 {
     // 1. constants
     private const string DefaultTag = "div";

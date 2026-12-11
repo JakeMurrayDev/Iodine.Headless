@@ -31,7 +31,7 @@ public static class DrawerIndentDataAttributes
 /// Represents a wrapper for the page content behind the drawers, Base UI's <c>Drawer.Indent</c>, rendered as a <c>div</c>.
 /// It is active while a drawer under the nearest <see cref="DrawerProvider"/> is open.
 /// </summary>
-public sealed class DrawerIndent : PartBase<DrawerIndentState>
+public sealed partial class DrawerIndent : PartBase<DrawerIndentState>
 {
     private const string RestingStyle = "--drawer-swipe-progress: 0";
 

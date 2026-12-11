@@ -18,7 +18,7 @@ namespace Iodine.Headless.Blazor;
 /// <remarks>
 /// A close button inside the popup also lets a modal popover trap focus; one outside the popup still closes it.
 /// </remarks>
-public sealed class PopoverClose : PartBase<EmptyState>
+public sealed partial class PopoverClose : PartBase<EmptyState>
 {
     private readonly EventCallback onClick;
     private readonly EventCallback onKeyDown;

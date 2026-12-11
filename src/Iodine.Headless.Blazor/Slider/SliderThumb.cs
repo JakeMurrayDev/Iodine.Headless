@@ -92,7 +92,7 @@ public static class SliderThumbDataAttributes
 /// <c>aria-label</c>, <c>aria-valuetext</c>, <c>aria-labelledby</c>, <c>aria-describedby</c>, <c>tabindex</c>,
 /// <c>onfocus</c>, <c>onblur</c> and <c>onkeydown</c> given to the thumb apply to the input.
 /// </remarks>
-public sealed class SliderThumb : PartBase<SliderThumbState>
+public sealed partial class SliderThumb : PartBase<SliderThumbState>
 {
     private const string DefaultTag = "div";
 

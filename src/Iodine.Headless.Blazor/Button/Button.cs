@@ -30,22 +30,20 @@ public static class ButtonDataAttributes
 /// another element through <see cref="PartBase{TState}.Render"/> while keeping button semantics, and can stay focusable
 /// while disabled.
 /// </summary>
-public sealed class Button : PartBase<ButtonState>
+public sealed partial class Button : PartBase<ButtonState>
 {
     private const string DefaultTag = "button";
 
     private static readonly ButtonState s_enabled = new(Disabled: false);
     private static readonly ButtonState s_disabled = new(Disabled: true);
 
-    private readonly EventCallback onKeyDown;
-    private readonly EventCallback onKeyUp;
+    private EventCallback onKeyDown;
+    private EventCallback onKeyUp;
     private ButtonBehavior? behavior;
 
     /// <summary>Initializes a new instance of the <see cref="Button"/> class.</summary>
     public Button()
     {
-        onKeyDown = CreateHandler<KeyboardEventArgs>("onkeydown", e => behavior!.HandleKeyDownAsync(e));
-        onKeyUp = CreateHandler<KeyboardEventArgs>("onkeyup", e => behavior!.HandleKeyUpAsync(e));
     }
 
     [Inject]
@@ -113,7 +111,7 @@ public sealed class Button : PartBase<ButtonState>
     /// <inheritdoc />
     protected override void OnInitialized()
     {
-        behavior = new ButtonBehavior(JSRuntime, Logger, DevelopmentLog, IdGenerator, StateHasChanged, DispatchExceptionAsync, onKeyDown, onKeyUp);
+        behavior = new ButtonBehavior(JSRuntime, Logger, DevelopmentLog, IdGenerator, StateHasChanged, DispatchExceptionAsync, default, default);
         base.OnInitialized();
     }
 
@@ -125,6 +123,17 @@ public sealed class Button : PartBase<ButtonState>
         behavior.FocusableWhenDisabled = FocusableWhenDisabled;
         behavior.Native = NativeButton;
         behavior.SetConsumerAttributes(AdditionalAttributes);
+        if (behavior.HasConsumerKeyDown && !onKeyDown.HasDelegate)
+        {
+            onKeyDown = CreateHandler<KeyboardEventArgs>("onkeydown", behavior.HandleKeyDownAsync);
+            behavior.SetKeyHandlers(onKeyDown, onKeyUp);
+        }
+
+        if (behavior.HasConsumerKeyUp && !onKeyUp.HasDelegate)
+        {
+            onKeyUp = CreateHandler<KeyboardEventArgs>("onkeyup", behavior.HandleKeyUpAsync);
+            behavior.SetKeyHandlers(onKeyDown, onKeyUp);
+        }
     }
 
     /// <inheritdoc />

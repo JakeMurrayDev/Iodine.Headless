@@ -52,7 +52,7 @@ namespace Iodine.Headless.Blazor;
 /// result is cut to <see cref="Length"/> characters.
 /// </para>
 /// </remarks>
-public sealed class OtpFieldRoot : PartBase<OtpFieldRootState>
+public sealed partial class OtpFieldRoot : PartBase<OtpFieldRootState>
 {
     private const string DefaultTag = "div";
     private const string AriaLabelledBy = "aria-labelledby";

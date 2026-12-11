@@ -15,7 +15,7 @@ namespace Iodine.Headless.Blazor;
 /// Moves the menu's positioner and popup to another part of the page, Base UI's <c>ContextMenu.Portal</c>; it renders a
 /// <c>div</c> node there.
 /// </summary>
-public sealed class ContextMenuPortal : PartBase<EmptyState>
+public sealed partial class ContextMenuPortal : PartBase<EmptyState>
 {
     private MenuPortalBehavior? behavior;
 

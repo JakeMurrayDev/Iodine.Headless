@@ -10,7 +10,7 @@ namespace Iodine.Headless.Blazor;
 // typeahead label's source (its id in the item's composite registration, CMP-STA-06) and the alignment reference of
 // aligned placement (its id in the store, SEL-POS-07). It renders a generated id for both.
 /// <summary>Represents the text of a select item, Base UI's <c>Select.ItemText</c>, rendered as a <c>div</c>.</summary>
-public sealed class SelectItemText : PartBase<EmptyState>
+public sealed partial class SelectItemText : PartBase<EmptyState>
 {
     private SelectItemContext? item;
 
@@ -86,20 +86,15 @@ public static class SelectItemIndicatorDataAttributes
 /// the item is selected.
 /// </summary>
 /// <remarks>Without content it shows ✔️.</remarks>
-public sealed class SelectItemIndicator : PartBase<SelectItemIndicatorState>
+public sealed partial class SelectItemIndicator : PartBase<SelectItemIndicatorState>, ISelectItemListener
 {
-    private readonly Action selectionChanged;
+    private static readonly SelectItemIndicatorState[] s_states = [new(false, null), new(true, null)];
+
     private SelectItemContext? item;
     private ItemIndicatorBehavior? behavior;
     private SelectItemIndicatorState? state;
 
-    /// <summary>Initializes a new instance of the <see cref="SelectItemIndicator"/> class.</summary>
-    public SelectItemIndicator()
-    {
-        selectionChanged = OnSelectionChanged;
-    }
-
-    private bool Shown => KeepMounted || behavior!.Selected;
+    private bool Shown => KeepMounted || (behavior?.Selected ?? item!.Selected);
 
     [Inject]
     private IJSRuntime JSRuntime { get; set; } = null!;
@@ -117,34 +112,58 @@ public sealed class SelectItemIndicator : PartBase<SelectItemIndicatorState>
     protected override string DefaultTagName => "span";
 
     /// <inheritdoc />
-    protected override SelectItemIndicatorState State => state ??= new SelectItemIndicatorState(behavior!.Selected, behavior.TransitionStatus);
+    protected override SelectItemIndicatorState State
+    {
+        get
+        {
+            bool selected = behavior?.Selected ?? item!.Selected;
+            TransitionStatus? status = behavior?.TransitionStatus;
+            if (status is null)
+            {
+                state = s_states[selected ? 1 : 0];
+                return state;
+            }
+
+            if (state is null || state.Selected != selected || state.TransitionStatus != status)
+            {
+                state = new SelectItemIndicatorState(selected, status);
+            }
+
+            return state;
+        }
+    }
 
     /// <summary>Gets a task that completes when the indicator's behavior is attached.</summary>
-    internal Task TwinAttached => behavior!.TwinAttached;
+    internal Task TwinAttached => behavior?.TwinAttached ?? Task.CompletedTask;
 
     /// <inheritdoc />
     private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataSelected;
+
+    /// <inheritdoc />
+    private protected override bool IsUnmounted => !Shown;
 
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The indicator is not inside a <see cref="SelectItem{TValue}"/>.</exception>
     protected override void OnInitialized()
     {
         item = SelectItemContext.Require(ItemContext);
-        behavior = new ItemIndicatorBehavior(JSRuntime, action => InvokeAsync(action), () =>
-        {
-            state = null;
-            StateHasChanged();
-        });
-        behavior.Initialize(item.Selected, KeepMounted);
-        item.AddListener(selectionChanged);
+        item.AddListener(this);
         base.OnInitialized();
     }
 
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
-        behavior!.Update(item!.Selected, KeepMounted);
-        state = null;
+        bool selected = item!.Selected;
+        if (behavior is not null)
+        {
+            behavior.Update(selected, KeepMounted);
+        }
+        else if (KeepMounted || selected)
+        {
+            EnsureBehavior(selected, KeepMounted);
+        }
+
         ChildContent ??= ItemIndicatorBehavior.DefaultContent;
     }
 
@@ -155,7 +174,7 @@ public sealed class SelectItemIndicator : PartBase<SelectItemIndicatorState>
         // with no exit; the shared behavior's exit holds for a kept-mounted one.
         if (!Shown)
         {
-            ((IPartHost)this).SetElement(null);
+            MarkUnmountedRender();
             return;
         }
 
@@ -163,14 +182,14 @@ public sealed class SelectItemIndicator : PartBase<SelectItemIndicatorState>
     }
 
     /// <inheritdoc />
-    protected override Task OnAfterRenderAsync(bool firstRender) => behavior!.AfterRenderAsync(Shown ? Element : null);
+    protected override Task OnAfterRenderAsync(bool firstRender) => behavior is null ? Task.CompletedTask : behavior.AfterRenderAsync(Shown ? Element : null);
 
     /// <inheritdoc />
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
-            item?.RemoveListener(selectionChanged);
+            item?.RemoveListener(this);
             behavior?.Dispose();
         }
 
@@ -178,14 +197,39 @@ public sealed class SelectItemIndicator : PartBase<SelectItemIndicatorState>
     }
 
     /// <inheritdoc />
-    protected override void AddPartAttributes(AttributeList attributes) => behavior!.AddPartAttributes(attributes);
-
-    private void OnSelectionChanged()
+    void ISelectItemListener.OnSelectedChanged()
     {
-        if (behavior!.Update(item!.Selected, KeepMounted))
+        bool selected = item!.Selected;
+        if (behavior is null)
         {
-            state = null;
+            if (KeepMounted || selected)
+            {
+                EnsureBehavior(selected, KeepMounted);
+                StateHasChanged();
+            }
+
+            return;
+        }
+
+        if (behavior.Update(selected, KeepMounted))
+        {
             StateHasChanged();
         }
     }
+
+    /// <inheritdoc />
+    protected override void AddPartAttributes(AttributeList attributes) => EnsureBehavior(item!.Selected, KeepMounted).AddPartAttributes(attributes);
+
+    private ItemIndicatorBehavior EnsureBehavior(bool selected, bool keepMounted)
+    {
+        if (behavior is null)
+        {
+            behavior = new ItemIndicatorBehavior(JSRuntime, InvokeAsync, OnBehaviorChanged);
+            behavior.Initialize(selected, keepMounted);
+        }
+
+        return behavior;
+    }
+
+    private void OnBehaviorChanged() => StateHasChanged();
 }

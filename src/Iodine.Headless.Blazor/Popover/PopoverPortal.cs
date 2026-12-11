@@ -34,7 +34,7 @@ internal sealed class PopoverPortalContext
 /// Represents the node a popover's positioner and backdrop are moved into, Base UI's <c>Popover.Portal</c>, rendered as a
 /// <c>div</c> appended to the document body by default.
 /// </summary>
-public sealed class PopoverPortal : PartBase<EmptyState>
+public sealed partial class PopoverPortal : PartBase<EmptyState>
 {
     private readonly PopoverPortalContext portalContext = new();
     private readonly RenderFragment cascadedContent;

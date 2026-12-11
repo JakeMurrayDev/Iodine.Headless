@@ -59,7 +59,7 @@ public static class TooltipPopupDataAttributes
 /// The container of the tooltip's content: Base UI's <c>Tooltip.Popup</c>, rendered as a <c>div</c>.
 /// </summary>
 /// <remarks>The part must be placed within a <see cref="TooltipPositioner"/>.</remarks>
-public sealed class TooltipPopup : PartBase<TooltipPopupState>
+public sealed partial class TooltipPopup : PartBase<TooltipPopupState>
 {
     private const string TransitionNone = "transition: none";
 

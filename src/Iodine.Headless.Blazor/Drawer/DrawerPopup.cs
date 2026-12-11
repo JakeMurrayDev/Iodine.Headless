@@ -112,7 +112,7 @@ public static class DrawerPopupCssVars
 /// Place it inside a <see cref="DrawerViewport"/> inside the drawer's portal. Focus moves to the popup itself when the drawer
 /// opens, stays inside it while the drawer is modal, and returns to the trigger when it closes.
 /// </remarks>
-public sealed class DrawerPopup : PartBase<DrawerPopupState>
+public sealed partial class DrawerPopup : PartBase<DrawerPopupState>
 {
     private static readonly StateDataAttribute[] s_expanded = [new(DrawerPopupDataAttributes.Expanded, string.Empty)];
     private static readonly StateDataAttribute[] s_nestedDrawerOpen = [new(DrawerPopupDataAttributes.NestedDrawerOpen, string.Empty)];

@@ -21,7 +21,7 @@ namespace Iodine.Headless.Blazor;
 /// <c>NumberField.ScrubAreaCursor</c>, rendered as a <c>span</c> in the document body. It must be placed within a
 /// <see cref="NumberFieldScrubArea"/>.
 /// </summary>
-public sealed class NumberFieldScrubAreaCursor : PartBase<NumberFieldScrubAreaCursorState>
+public sealed partial class NumberFieldScrubAreaCursor : PartBase<NumberFieldScrubAreaCursorState>
 {
     private const string DefaultTag = "span";
 

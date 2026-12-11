@@ -61,7 +61,7 @@ public static class MenuPopupDataAttributes
 // over MenuPopupBehavior, which ContextMenuPopup (track 7) shares.
 /// <summary>Represents a container for the menu's items, Base UI's <c>Menu.Popup</c>, rendered as a <c>div</c> with the <c>menu</c> role.</summary>
 /// <remarks>Place it inside the menu's positioner. Its items are navigated with the arrow keys and found by typing.</remarks>
-public sealed class MenuPopup : PartBase<MenuPopupState>
+public sealed partial class MenuPopup : PartBase<MenuPopupState>
 {
     private static readonly StateAttributesMapping<MenuPopupState> s_mapping = PopupStateMapping.CreatePopup<MenuPopupState>();
 

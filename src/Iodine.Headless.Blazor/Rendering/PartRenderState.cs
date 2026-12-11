@@ -42,69 +42,113 @@ internal interface IPartHost : IHandleEvent
 // ADR 16 rules 2, 3, 5, 7; ADR 02 decision 3
 /// <summary>Holds the per-instance state of the render pipeline.</summary>
 /// <remarks>
-/// The state is kept per instance so that a render allocates as little as possible.
-/// It is made of the attribute lists the pipeline fills each render, the scratch builder of the frame rewrite, the one real
-/// handler per event name, the class and style memo, and the one element-capture delegate. It is owned by
-/// <see cref="PartBase{TState}"/> and <see cref="RenderElement{TState}"/>.
+/// Scratch buffers (attribute lists, scratch builder, component parameters) are rented from a thread-local
+/// <see cref="RenderWorkspace"/> during each render pass so individual part instances stay lightweight. Only handler
+/// slots, the class and style memo, and the cached element-capture delegate live on the instance.
 /// </remarks>
 internal sealed class PartRenderState : IDisposable
 {
     private readonly IPartHost host;
-    private RenderTreeBuilder? scratch;
-    private AttributeList? hostWrapperAttributes;
-
-    public ClassMemo ClassMemo;
-
-    public StyleMemo StyleMemo;
+    private List<HandlerSlot>? slots;
+    private Action<ElementReference>? captureAction;
+    private ClassStyleMemos? memos;
 
     public PartRenderState(IPartHost host)
     {
         this.host = host;
-        CaptureAction = element => host.SetElement(element);
     }
 
-    public AttributeList PartAttributes { get; } = new();
+    public AttributeList Merged => RenderWorkspace.LastMerged;
 
-    public AttributeList Merged { get; } = new();
+    public bool HasSlots => slots is { Count: > 0 };
 
-    // ADR 02 Amendments 2026-10-27: created on the first render of a part that opts into the host wrapper, then reused.
-    public AttributeList HostWrapperAttributes => hostWrapperAttributes ??= new();
+    public List<HandlerSlot>? Slots => slots;
 
-    public List<HandlerSlot> Slots { get; } = [];
-
-    public List<KeyValuePair<string, object?>> ComponentParameters { get; } = [];
-
-    public Action<ElementReference> CaptureAction { get; }
-
-    public RenderTreeBuilder Scratch => scratch ??= new RenderTreeBuilder();
+    public Action<ElementReference> CaptureAction => captureAction ??= OnElementCaptured;
 
     /// <inheritdoc />
     public void Dispose()
     {
-        scratch?.Dispose();
-        scratch = null;
+    }
+
+    public string? MergeClass(string? substituteClass, string? consumerClass, string? functionClass, string? partClass)
+    {
+        if (memos is not null)
+        {
+            return memos.ClassMemo.Merge(substituteClass, consumerClass, functionClass, partClass);
+        }
+
+        bool hasSub = !string.IsNullOrEmpty(substituteClass);
+        bool hasCon = !string.IsNullOrEmpty(consumerClass);
+        bool hasFun = !string.IsNullOrEmpty(functionClass);
+        bool hasPart = !string.IsNullOrEmpty(partClass);
+        int count = (hasSub ? 1 : 0) + (hasCon ? 1 : 0) + (hasFun ? 1 : 0) + (hasPart ? 1 : 0);
+        if (count == 0)
+        {
+            return null;
+        }
+
+        if (count == 1)
+        {
+            return hasSub ? substituteClass : hasCon ? consumerClass : hasFun ? functionClass : partClass;
+        }
+
+        memos = new ClassStyleMemos();
+        return memos.ClassMemo.Merge(substituteClass, consumerClass, functionClass, partClass);
+    }
+
+    public string? MergeStyle(string? partStyle, string? consumerStyle, string? functionStyle, string? substituteStyle)
+    {
+        if (memos is not null)
+        {
+            return memos.StyleMemo.Merge(partStyle, consumerStyle, functionStyle, substituteStyle);
+        }
+
+        bool hasPart = !string.IsNullOrWhiteSpace(partStyle);
+        bool hasCon = !string.IsNullOrWhiteSpace(consumerStyle);
+        bool hasFun = !string.IsNullOrWhiteSpace(functionStyle);
+        bool hasSub = !string.IsNullOrWhiteSpace(substituteStyle);
+        int count = (hasPart ? 1 : 0) + (hasCon ? 1 : 0) + (hasFun ? 1 : 0) + (hasSub ? 1 : 0);
+        if (count == 0)
+        {
+            return null;
+        }
+
+        if (count == 1)
+        {
+            return hasPart ? partStyle : hasCon ? consumerStyle : hasFun ? functionStyle : substituteStyle;
+        }
+
+        memos = new ClassStyleMemos();
+        return memos.StyleMemo.Merge(partStyle, consumerStyle, functionStyle, substituteStyle);
     }
 
     public HandlerSlot GetOrAddSlot(string name)
     {
-        for (int i = 0; i < Slots.Count; i++)
+        List<HandlerSlot> list = slots ??= new List<HandlerSlot>(2);
+        for (int i = 0; i < list.Count; i++)
         {
-            if (string.Equals(Slots[i].Name, name, StringComparison.Ordinal))
+            if (string.Equals(list[i].Name, name, StringComparison.Ordinal))
             {
-                return Slots[i];
+                return list[i];
             }
         }
 
         HandlerSlot slot = new(name);
-        Slots.Add(slot);
+        list.Add(slot);
         return slot;
     }
 
     public void ResetSlots()
     {
-        for (int i = 0; i < Slots.Count; i++)
+        if (slots is not { Count: > 0 } list)
         {
-            Slots[i].Reset();
+            return;
+        }
+
+        for (int i = 0; i < list.Count; i++)
+        {
+            list[i].Reset();
         }
     }
 
@@ -126,31 +170,50 @@ internal sealed class PartRenderState : IDisposable
     {
         ArgumentException.ThrowIfNullOrEmpty(eventName);
         ArgumentNullException.ThrowIfNull(handler);
-        HandlerSlot slot = GetOrAddSlot(MergeProps.HandlerName(eventName));
-        slot.Typed = new EventCallback(host, new Func<TArgs, Task>(args => HandlerChain.InvokeAsync(args, slot.Substitute, slot.Consumer, handler)));
-        return slot.Typed;
+        string normalized = MergeProps.HandlerName(eventName);
+        List<HandlerSlot> list = slots ??= new List<HandlerSlot>(2);
+        TypedHandlerSlot<TArgs> typed = new(normalized, host, handler);
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (string.Equals(list[i].Name, normalized, StringComparison.Ordinal))
+            {
+                list[i] = typed;
+                return typed.Typed;
+            }
+        }
+
+        list.Add(typed);
+        return typed.Typed;
     }
 
     /// <summary>
     /// Returns the chain callback for a slot with no typed part handler but more than one outer handler.
     /// </summary>
     /// <param name="slot">The handler slot.</param>
-    /// <returns>The slot's chain callback, created once per slot.</returns>
-    public EventCallback OuterChain(HandlerSlot slot)
+    /// <returns>The slot's pre-boxed chain callback value, created once per slot.</returns>
+    public AttributeValue OuterChain(HandlerSlot slot)
     {
         if (!slot.Outer.HasDelegate)
         {
-            slot.Outer = new EventCallback(host, new Func<EventArgs?, Task>(args => HandlerChain.InvokeAsync(args, slot.Substitute, slot.Consumer, slot.Part)));
+            slot.InitializeOuter(host);
         }
 
-        return slot.Outer;
+        return slot.OuterValue;
+    }
+
+    private void OnElementCaptured(ElementReference element) => host.SetElement(element);
+
+    private sealed class ClassStyleMemos
+    {
+        public ClassMemo ClassMemo;
+        public StyleMemo StyleMemo;
     }
 }
 
 /// <summary>
 /// Holds the handlers of one event name across the three sources, refreshed each render and read at dispatch.
 /// </summary>
-internal sealed class HandlerSlot(string name)
+internal class HandlerSlot(string name)
 {
     public AttributeValue Substitute;
 
@@ -161,8 +224,14 @@ internal sealed class HandlerSlot(string name)
     /// <summary>Holds the callback that <see cref="PartRenderState.CreateHandler{TArgs}"/> made for this name, if any.</summary>
     public EventCallback Typed;
 
+    /// <summary>Holds the pre-boxed attribute value of <see cref="Typed"/> so emitting it allocates nothing per render.</summary>
+    public AttributeValue TypedValue;
+
     /// <summary>Holds the generic chain callback, made on first need.</summary>
     public EventCallback Outer;
+
+    /// <summary>Holds the pre-boxed attribute value of <see cref="Outer"/> so emitting it allocates nothing per render.</summary>
+    public AttributeValue OuterValue;
 
     /// <summary>Holds a value indicating whether the part added <see cref="Typed"/> this render.</summary>
     public bool TypedAdded;
@@ -176,6 +245,42 @@ internal sealed class HandlerSlot(string name)
         Consumer = default;
         Part = default;
     }
+
+    public void InitializeOuter(IPartHost host)
+    {
+        EventCallback callback = new(host, new Func<EventArgs?, Task>(InvokeOuterAsync));
+        Outer = callback;
+        // IOD2005: pre-boxed once on first need so RenderTreeBuilder.AddAttribute does not box per render.
+#pragma warning disable IOD2005
+        OuterValue = new AttributeValue(callback, (object)callback);
+#pragma warning restore IOD2005
+    }
+
+    private Task InvokeOuterAsync(EventArgs? args) => HandlerChain.InvokeAsync(args, Substitute, Consumer, Part);
+}
+
+/// <summary>
+/// Specialized handler slot that invokes the part's typed handler directly without allocating a separate closure display class.
+/// </summary>
+/// <typeparam name="TArgs">The event argument type.</typeparam>
+internal sealed class TypedHandlerSlot<TArgs> : HandlerSlot
+    where TArgs : EventArgs
+{
+    private readonly Func<TArgs, Task> handler;
+
+    public TypedHandlerSlot(string name, IPartHost host, Func<TArgs, Task> handler)
+        : base(name)
+    {
+        this.handler = handler;
+        EventCallback callback = new(host, new Func<TArgs, Task>(InvokeTypedAsync));
+        Typed = callback;
+        // IOD2005: pre-boxed once at creation so RenderTreeBuilder.AddAttribute does not box 32 B on every render.
+#pragma warning disable IOD2005
+        TypedValue = new AttributeValue(callback, (object)callback);
+#pragma warning restore IOD2005
+    }
+
+    private Task InvokeTypedAsync(TArgs args) => HandlerChain.InvokeAsync(args, Substitute, Consumer, handler);
 }
 
 // ADR 16 rule 5
@@ -212,22 +317,51 @@ internal struct ClassMemo
     // RND-DOM-14/15 and ADR 02 decision 2: substitute class, consumer string, consumer function, part classes.
     private static string? Join(string? a, string? b, string? c, string? d)
     {
-        string? joined = null;
-        Append(ref joined, a);
-        Append(ref joined, b);
-        Append(ref joined, c);
-        Append(ref joined, d);
-        return joined;
+        bool hasA = !string.IsNullOrEmpty(a);
+        bool hasB = !string.IsNullOrEmpty(b);
+        bool hasC = !string.IsNullOrEmpty(c);
+        bool hasD = !string.IsNullOrEmpty(d);
+        int count = (hasA ? 1 : 0) + (hasB ? 1 : 0) + (hasC ? 1 : 0) + (hasD ? 1 : 0);
+        if (count == 0)
+        {
+            return null;
+        }
+
+        if (count == 1)
+        {
+            return hasA ? a : hasB ? b : hasC ? c : d;
+        }
+
+        int length = (count - 1)
+            + (hasA ? a!.Length : 0)
+            + (hasB ? b!.Length : 0)
+            + (hasC ? c!.Length : 0)
+            + (hasD ? d!.Length : 0);
+
+        return string.Create(length, (a, b, c, d), static (dest, state) =>
+        {
+            int pos = 0;
+            Write(dest, ref pos, state.a);
+            Write(dest, ref pos, state.b);
+            Write(dest, ref pos, state.c);
+            Write(dest, ref pos, state.d);
+        });
     }
 
-    private static void Append(ref string? joined, string? value)
+    private static void Write(Span<char> dest, ref int pos, string? value)
     {
         if (string.IsNullOrEmpty(value))
         {
             return;
         }
 
-        joined = joined is null ? value : string.Concat(joined, " ", value);
+        if (pos > 0)
+        {
+            dest[pos++] = ' ';
+        }
+
+        value.AsSpan().CopyTo(dest[pos..]);
+        pos += value.Length;
     }
 }
 
@@ -259,7 +393,7 @@ internal struct StyleMemo
         substitute = substituteStyle;
         primed = true;
         // RND-DOM-16: part style, overridden by the consumer string, by the function, by the substitute; first-seen order kept.
-        result = MergeProps.MergeStyles(MergeProps.MergeStyles(MergeProps.MergeStyles(partStyle, consumerStyle), functionStyle), substituteStyle);
+        result = StyleDeclarations.MergeFour(partStyle, consumerStyle, functionStyle, substituteStyle);
         return result;
     }
 }

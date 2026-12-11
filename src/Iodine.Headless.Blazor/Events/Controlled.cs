@@ -30,6 +30,9 @@ namespace Iodine.Headless.Blazor;
 /// </remarks>
 public sealed class Controlled<T>
 {
+    private static readonly Task<bool> s_trueTask = Task.FromResult(true);
+    private static readonly Task<bool> s_falseTask = Task.FromResult(false);
+
     private readonly string name;
     private readonly string state;
     private readonly ILogger? logger;
@@ -196,11 +199,15 @@ public sealed class Controlled<T>
     /// call returns, fails the request.
     /// </para>
     /// </remarks>
-    public async Task<bool> NotifyAsync(T value, ChangeEventDetails details, EventCallback<ValueChangeEventArgs<T>> onValueChange)
+    public Task<bool> NotifyAsync(T value, ChangeEventDetails details, EventCallback<ValueChangeEventArgs<T>> onValueChange)
     {
         ArgumentNullException.ThrowIfNull(details);
-        await SynchronousPart(onValueChange.InvokeAsync(new ValueChangeEventArgs<T>(value, details)));
-        return !details.IsCanceled;
+        if (!onValueChange.HasDelegate)
+        {
+            return details.IsCanceled ? s_falseTask : s_trueTask;
+        }
+
+        return NotifySlowAsync(value, details, onValueChange);
     }
 
     /// <summary>
@@ -214,10 +221,15 @@ public sealed class Controlled<T>
     /// <c>@bind-Value:after</c> does not hold it; the rest of the callback is observed by the dispatch that started the
     /// request, as with <see cref="NotifyAsync"/>.
     /// </remarks>
-    public async Task CommitAsync(T value, EventCallback<T> valueChanged)
+    public Task CommitAsync(T value, EventCallback<T> valueChanged)
     {
-        await SynchronousPart(valueChanged.InvokeAsync(value));
-        SetValueIfUncontrolled(value);
+        if (!valueChanged.HasDelegate)
+        {
+            SetValueIfUncontrolled(value);
+            return Task.CompletedTask;
+        }
+
+        return CommitSlowAsync(value, valueChanged);
     }
 
     // EVD-ALG-03 with ADR 05 §2's added step; ADR 05 Amendments 2026-10-18, item 2
@@ -236,12 +248,51 @@ public sealed class Controlled<T>
     /// invokes <paramref name="valueChanged"/> and commits, because the browser has already changed the text, and returns
     /// <see langword="false"/> so the follow-up effects stay suppressed. When the value is controlled, the flag changes nothing.
     /// </remarks>
-    public async Task<bool> RequestAsync(
+    public Task<bool> RequestAsync(
         T value,
         ChangeEventDetails details,
         EventCallback<ValueChangeEventArgs<T>> onValueChange,
         EventCallback<T> valueChanged,
         bool nativeTextEdit = false)
+    {
+        ArgumentNullException.ThrowIfNull(details);
+        if (!onValueChange.HasDelegate && !valueChanged.HasDelegate)
+        {
+            if (!details.IsCanceled)
+            {
+                SetValueIfUncontrolled(value);
+                return s_trueTask;
+            }
+
+            if (nativeTextEdit && !isControlled)
+            {
+                SetValueIfUncontrolled(value);
+            }
+
+            return s_falseTask;
+        }
+
+        return RequestSlowAsync(value, details, onValueChange, valueChanged, nativeTextEdit);
+    }
+
+    private async Task<bool> NotifySlowAsync(T value, ChangeEventDetails details, EventCallback<ValueChangeEventArgs<T>> onValueChange)
+    {
+        await SynchronousPart(onValueChange.InvokeAsync(new ValueChangeEventArgs<T>(value, details)));
+        return !details.IsCanceled;
+    }
+
+    private async Task CommitSlowAsync(T value, EventCallback<T> valueChanged)
+    {
+        await SynchronousPart(valueChanged.InvokeAsync(value));
+        SetValueIfUncontrolled(value);
+    }
+
+    private async Task<bool> RequestSlowAsync(
+        T value,
+        ChangeEventDetails details,
+        EventCallback<ValueChangeEventArgs<T>> onValueChange,
+        EventCallback<T> valueChanged,
+        bool nativeTextEdit)
     {
         if (await NotifyAsync(value, details, onValueChange))
         {

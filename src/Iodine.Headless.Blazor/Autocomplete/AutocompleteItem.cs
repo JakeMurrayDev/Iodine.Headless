@@ -40,7 +40,7 @@ public static class AutocompleteItemDataAttributes
 /// the input. A consumer <c>onclick</c> runs first and can call <c>PreventPartHandler()</c> to skip the selection.
 /// </remarks>
 [CascadingTypeParameter(nameof(TValue))]
-public sealed class AutocompleteItem<TValue> : PartBase<AutocompleteItemState>
+public sealed partial class AutocompleteItem<TValue> : PartBase<AutocompleteItemState>
 {
     private readonly EventCallback onKeyDown;
     private readonly EventCallback onKeyUp;

@@ -69,6 +69,10 @@ internal sealed class CollapsiblePanelBehavior : IDisposable
     /// <param name="stateChanged">Renders the part again; called when the forced idle changes.</param>
     /// <param name="dispatchException">Routes an exception of a consumer handler that ran in a reveal to the part.</param>
     /// <param name="variables">The size variables the panel sets, or <see langword="null"/> for a collapsible panel's.</param>
+    /// <param name="openAtMount">
+    /// Whether the collapsible was open when the panel part was initialized, for a part that creates the behavior later than
+    /// that; <see langword="null"/>, the default, for one that creates it while initializing, which reads the open state now.
+    /// </param>
     public CollapsiblePanelBehavior(
         CollapsibleRootContext root,
         IJSRuntime jsRuntime,
@@ -76,7 +80,8 @@ internal sealed class CollapsiblePanelBehavior : IDisposable
         ILogger logger,
         Action stateChanged,
         Func<Exception, Task> dispatchException,
-        CollapsiblePanelVariables? variables = null)
+        CollapsiblePanelVariables? variables = null,
+        bool? openAtMount = null)
     {
         this.root = root;
         this.variables = variables ?? CollapsiblePanelVariables.Collapsible;
@@ -85,8 +90,10 @@ internal sealed class CollapsiblePanelBehavior : IDisposable
         this.logger = logger;
         this.stateChanged = stateChanged;
         this.dispatchException = dispatchException;
-        // COL-ANI-13: a panel open on its first render suppresses its opening keyframe animation until it closes.
-        preventMountAnimation = root.State.Open;
+        // COL-ANI-13: a panel open on its first render suppresses its opening keyframe animation until it closes. Base UI
+        // reads `open` when the panel component mounts (useCollapsiblePanel.ts:59, `useRef(open)`), not when its element
+        // first renders, so a part that creates the behavior later passes the state it was initialized with.
+        preventMountAnimation = openAtMount ?? root.State.Open;
     }
 
     /// <summary>Gets or sets a value indicating whether the element stays in the document while the panel is closed.</summary>

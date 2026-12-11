@@ -124,4 +124,71 @@
         Assert.Equal(element, part.Element!.Value.Id);
         Assert.True(Indicator(cut).HasAttribute("data-selected"));
     }
+
+    // The indicator builds its behavior only once it shows: one built by a later selection must still create its element
+    // in the starting phase, as an indicator built at mount and selected later does, and only one selected at mount skips it.
+    [Fact(DisplayName = "port: an indicator whose item is selected after mount renders data-starting-style, and one selected at mount does not")]
+    [Trait("Requirement", "RND-ANI-01")]
+    [Trait("Requirement", "SEL-STR-11")]
+    public async Task An_indicator_selected_after_mount_renders_data_starting_style()
+    {
+        string value = "b";
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="string" Value="@value" Open="true">
+            <SelectTrigger />
+            <SelectPositioner>
+                <SelectPopup>
+                    <SelectItem Value="@("a")">
+                        a
+                        <SelectItemIndicator data-testid="indicator" />
+                    </SelectItem>
+                    <SelectItem Value="@("b")">
+                        b
+                        <SelectItemIndicator data-testid="mounted" />
+                    </SelectItem>
+                </SelectPopup>
+            </SelectPositioner>
+        </SelectRoot>);
+
+        Assert.False(cut.Find("[data-testid=\"mounted\"]").HasAttribute("data-starting-style"));
+        Assert.Empty(cut.FindAll("[data-testid=\"indicator\"]"));
+
+        value = "a";
+        await RefreshAsync(cut);
+        Assert.True(Indicator(cut).HasAttribute("data-selected"));
+        Assert.True(Indicator(cut).HasAttribute("data-starting-style"));
+    }
+
+    [Fact(DisplayName = "port: an indicator whose item is selected by a click in a multiple select renders data-starting-style")]
+    [Trait("Requirement", "RND-ANI-01")]
+    [Trait("Requirement", "SEL-STR-11")]
+    public async Task An_indicator_selected_by_a_click_renders_data_starting_style()
+    {
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="string" Multiple="true" DefaultOpen="true" DefaultValues="@(new[] { "a" })">
+            <SelectTrigger>
+                <SelectValue />
+            </SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner>
+                    <SelectPopup>
+                        <SelectItem Value="@("a")">
+                            a
+                            <SelectItemIndicator data-testid="mounted" />
+                        </SelectItem>
+                        <SelectItem Value="@("b")">
+                            b
+                            <SelectItemIndicator data-testid="indicator" />
+                        </SelectItem>
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+        await PublishOrderAsync(cut);
+
+        Assert.False(cut.Find("[data-testid=\"mounted\"]").HasAttribute("data-starting-style"));
+        Assert.Empty(cut.FindAll("[data-testid=\"indicator\"]"));
+
+        await ClickOptionAsync(cut, "b");
+        Assert.True(Indicator(cut).HasAttribute("data-selected"));
+        Assert.True(Indicator(cut).HasAttribute("data-starting-style"));
+    }
 }

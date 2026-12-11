@@ -105,6 +105,7 @@ public sealed partial class AccordionPanel<TValue> : PartBase<AccordionPanelStat
     private bool panelRegistered;
     private bool effectiveKeepMounted;
     private bool effectiveHiddenUntilFound;
+    private bool openAtMount;
     private bool rendered;
 
     [Inject]
@@ -194,6 +195,8 @@ public sealed partial class AccordionPanel<TValue> : PartBase<AccordionPanelStat
         root = RootContext ?? throw AccordionRoot<TValue>.MissingRoot();
         collapsible = CollapsibleContext ?? throw CollapsiblePanel.MissingRoot();
         item = ItemContext ?? throw (AnyItemContext is null ? AccordionItem<TValue>.MissingItem() : AccordionRoot<TValue>.TypeMismatch("AccordionPanel"));
+        // COL-ANI-13 under the lazy behavior: a panel closed now and opened later must not suppress that open's animation.
+        openAtMount = collapsible.State.Open;
         item.AddListener(this);
         root.AddListener(this);
         base.OnInitialized();
@@ -316,7 +319,7 @@ public sealed partial class AccordionPanel<TValue> : PartBase<AccordionPanelStat
     {
         if (behavior is null)
         {
-            behavior = new CollapsiblePanelBehavior(collapsible!, JSRuntime, DevelopmentLog, Logger, StateHasChanged, DispatchExceptionAsync, CollapsiblePanelVariables.Accordion)
+            behavior = new CollapsiblePanelBehavior(collapsible!, JSRuntime, DevelopmentLog, Logger, StateHasChanged, DispatchExceptionAsync, CollapsiblePanelVariables.Accordion, openAtMount)
             {
                 KeepMounted = effectiveKeepMounted,
                 HiddenUntilFound = effectiveHiddenUntilFound,

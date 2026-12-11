@@ -96,6 +96,22 @@ public sealed class AccordionPortTests : IDisposable
         Assert.Equal("--accordion-panel-height: auto; --accordion-panel-width: auto; color: red; animation-name: none;", cut.Find("[data-testid=panel1]").GetAttribute("style"));
     }
 
+    // The panel builds its collapsible behavior only once it renders its element: a panel closed at mount builds it on its
+    // first open, which must still animate, since COL-ANI-13 is about the open state at the panel's mount.
+    [Fact(DisplayName = "port: a panel closed at mount and opened later renders no animation suppression and attaches without it")]
+    [Trait("Requirement", "ACC-ANI-01")]
+    [Trait("Requirement", "ACC-DOM-18")]
+    public void A_panel_closed_at_mount_and_opened_later_renders_no_animation_suppression()
+    {
+        IRenderedComponent<AccordionScenarios> cut = host.Render(AccordionScenario.OneItem, p => p.Add(x => x.PanelInlineStyle, "color: red"));
+        Assert.Empty(cut.FindAll("[data-testid=panel1]"));
+
+        cut.Find("button").Click();
+
+        Assert.Equal("--accordion-panel-height: auto; --accordion-panel-width: auto; color: red;", cut.Find("[data-testid=panel1]").GetAttribute("style"));
+        Assert.Contains("\"suppressOpenAnimation\":false", Assert.Single(host.AttachOptions(host.CollapsibleModule))!, StringComparison.Ordinal);
+    }
+
     [Fact(DisplayName = "port: the trigger attaches the button module as a non-composite button with its effective disabled state")]
     [Trait("Requirement", "ACC-DOM-12")]
     [Trait("Requirement", "ACC-API-14")]

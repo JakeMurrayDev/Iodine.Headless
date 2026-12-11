@@ -93,6 +93,7 @@ public sealed partial class SelectItemIndicator : PartBase<SelectItemIndicatorSt
     private SelectItemContext? item;
     private ItemIndicatorBehavior? behavior;
     private SelectItemIndicatorState? state;
+    private bool parametersApplied;
 
     private bool Shown => KeepMounted || (behavior?.Selected ?? item!.Selected);
 
@@ -164,6 +165,7 @@ public sealed partial class SelectItemIndicator : PartBase<SelectItemIndicatorSt
             EnsureBehavior(selected, KeepMounted);
         }
 
+        parametersApplied = true;
         ChildContent ??= ItemIndicatorBehavior.DefaultContent;
     }
 
@@ -225,7 +227,17 @@ public sealed partial class SelectItemIndicator : PartBase<SelectItemIndicatorSt
         if (behavior is null)
         {
             behavior = new ItemIndicatorBehavior(JSRuntime, InvokeAsync, OnBehaviorChanged);
-            behavior.Initialize(selected, keepMounted);
+            if (parametersApplied)
+            {
+                // RND-ANI-01: created by a selection after the first parameters, so the element it creates starts
+                // (data-starting-style); only an item selected at mount renders without a starting phase.
+                behavior.Initialize(selected: false, keepMounted);
+                behavior.Update(selected, keepMounted);
+            }
+            else
+            {
+                behavior.Initialize(selected, keepMounted);
+            }
         }
 
         return behavior;

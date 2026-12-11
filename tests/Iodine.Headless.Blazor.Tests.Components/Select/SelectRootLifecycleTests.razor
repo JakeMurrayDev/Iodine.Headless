@@ -889,6 +889,53 @@
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid=up]")));
     }
 
+    // Issue 534: when a scroll arrow unmounts on reaching an edge and later remounts as a new element, the previous
+    // transitions handle must be disposed and a new one attached to the remounted element so the next hide unmounts it.
+    [Fact(DisplayName = "port: a scroll arrow re-attaches its transitions handle when it remounts after hiding (issue 534)")]
+    [Trait("Requirement", "SEL-ANI-11")]
+    public async Task A_scroll_arrow_reattaches_its_transitions_handle_when_it_remounts_after_hiding()
+    {
+        BunitJSModuleInterop transitions = ReportFailureProbes.RecordTransitions(JSInterop);
+        cut = RenderSelect(@<SelectRoot TValue="string">
+            <SelectTrigger>Open</SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner AlignItemWithTrigger="false">
+                    <SelectPopup>
+                        <SelectScrollUpArrow data-testid="up" />
+                        <SelectList>
+                            <SelectItem Value="@("one")">One</SelectItem>
+                            <SelectItem Value="@("two")">Two</SelectItem>
+                        </SelectList>
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+        await OpenAsync(cut);
+        SelectTwin select = SelectTwinOf("\"part\":\"positioner\"")!;
+
+        // First show -> hide -> unmount.
+        await cut.InvokeAsync(() => select.OnArrowsChange("""{"up":true,"down":false}"""));
+        Assert.Single(cut.FindAll("[data-testid=up]"));
+        Assert.Equal(1, transitions.Invocations["attach"].Count(call => call.Arguments[1] is string json && json.Contains("\"openSelector\":\"[data-visible]\"", StringComparison.Ordinal)));
+        TransitionsTwin firstTwin = await cut.InvokeAsync(() => TransitionsProbes.TwinWhere(transitions, json => json.Contains("\"openSelector\":\"[data-visible]\"", StringComparison.Ordinal)));
+
+        await cut.InvokeAsync(() => select.OnArrowsChange("""{"up":false,"down":false}"""));
+        await cut.InvokeAsync(() => firstTwin.OnTransitionComplete("""{"open":false,"revision":2}"""));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid=up]")));
+
+        // Second show: a fresh DOM element renders with starting-style and gets a new transitions attach.
+        await cut.InvokeAsync(() => select.OnArrowsChange("""{"up":true,"down":false}"""));
+        Assert.Single(cut.FindAll("[data-testid=up]"));
+        Assert.True(cut.Find("[data-testid=up]").HasAttribute("data-starting-style"));
+        Assert.Equal(2, transitions.Invocations["attach"].Count(call => call.Arguments[1] is string json && json.Contains("\"openSelector\":\"[data-visible]\"", StringComparison.Ordinal)));
+
+        // Second hide: the new handle's completion unmounts the remounted arrow.
+        TransitionsTwin secondTwin = await cut.InvokeAsync(() => TransitionsProbes.TwinWhere(transitions, json => json.Contains("\"openSelector\":\"[data-visible]\"", StringComparison.Ordinal)));
+        await cut.InvokeAsync(() => select.OnArrowsChange("""{"up":false,"down":false}"""));
+        await cut.InvokeAsync(() => secondTwin.OnTransitionComplete("""{"open":false,"revision":4}"""));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("[data-testid=up]")));
+    }
+
     // The Tab press, the real focus and the module-written `tabindex="0"` of the focused option are L4; C# renders the
     // options with `tabindex="-1"` and the popup open or closed.
     [Fact(DisplayName = "does not leave a tabbable option while closed and kept mounted after tabbing out")]

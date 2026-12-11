@@ -28,6 +28,7 @@ import {
   getSideAxis,
   limitShift,
   offset,
+  platform as domPlatform,
   shift as floatingShift,
   size,
   type AutoUpdateOptions,
@@ -860,10 +861,25 @@ export function attach(
   const positionerLayer = writer.layer('positioning');
   const transitionLayer = writer.layer('transitions');
   const measuredLayer = writer.layer('positioning-measured');
-  // C# renders `pointer-events: none` in the pre-attach style, open or not (G5 of PR 168). The layer adopts it, so the
-  // first render drops it when no pass is pending, as for an open Positioner with nothing to position against.
-  positionerLayer.set('pointer-events', 'none');
-  let positionerDeclarations: Declarations = new Map([['pointer-events', 'none']]);
+  // Issue 532: C# renders the pre-attach positioner style (`PositionerBehavior.BuildInitialStyle`), open or not (G5 of
+  // PR 168). Adopt every declaration so the first render drops any that no longer apply (e.g. `top`, `left` and
+  // `--available-*` when Select enters aligned mode before the first pass, or `pointer-events` when no pass is pending).
+  const initialDeclarations: Declarations = new Map([
+    ['position', 'fixed'],
+    ['top', '0px'],
+    ['left', '0px'],
+    ['--available-width', '100vw'],
+    ['--available-height', '100vh'],
+    ['opacity', '0'],
+    ['pointer-events', 'none'],
+  ]);
+  for (const [property, value] of initialDeclarations) {
+    positionerLayer.set(property, value);
+  }
+  let positionerDeclarations: Declarations = initialDeclarations;
+  if (element.style.transition === 'none' || element.style.getPropertyValue('transition-property') === 'none') {
+    transitionLayer.set('transition', 'none');
+  }
   let arrowElement: HTMLElement | null = null;
   let arrowLayer: StyleLayer | null = null;
   let arrowDeclarations: Declarations = new Map();
@@ -1315,7 +1331,47 @@ export function attach(
       return;
     }
     const passReference = reference;
-    void computePosition(passReference, element, { placement, strategy: options.positionMethod ?? 'absolute', middleware: pipeline }).then((result) => {
+    const strategy = options.positionMethod ?? 'absolute';
+    // Issue 535: while `!isPositioned` the Positioner keeps `position: fixed` to prevent autoFocus scroll jumps, but
+    // Floating UI's `getTrueOffsetParent` returns `null` and `getClippingElementAncestors` treats the chain as fixed
+    // whenever `getComputedStyle(element).position === 'fixed'`. Measure synchronously with `positionerLayer` at
+    // `'absolute'` (under the consumer band, so a consumer `position: fixed` still wins) and restore `'fixed'` before
+    // returning so pass 1 computes true offsetParent-relative coordinates without ever exposing `position: absolute`.
+    const withTargetPosition = <T>(read: () => T): T => {
+      positionerLayer.set('position', 'absolute');
+      try {
+        return read();
+      } finally {
+        if (!isPositioned && !alignedActive) {
+          positionerLayer.set('position', 'fixed');
+        }
+      }
+    };
+    const passPlatform =
+      !isPositioned && !alignedActive && strategy === 'absolute'
+        ? {
+            ...domPlatform,
+            getOffsetParent(el: Element, polyfill?: Parameters<typeof domPlatform.getOffsetParent>[1]) {
+              return el === element
+                ? withTargetPosition(() => domPlatform.getOffsetParent(el, polyfill))
+                : domPlatform.getOffsetParent(el, polyfill);
+            },
+            getClippingRect(this: typeof domPlatform, args: Parameters<typeof domPlatform.getClippingRect>[0]) {
+              return args.element === element
+                ? withTargetPosition(() => domPlatform.getClippingRect.call(this, args))
+                : domPlatform.getClippingRect.call(this, args);
+            },
+            getDimensions(el: Element) {
+              return el === element ? withTargetPosition(() => domPlatform.getDimensions(el)) : domPlatform.getDimensions(el);
+            },
+          }
+        : undefined;
+    void computePosition(passReference, element, {
+      placement,
+      strategy,
+      middleware: pipeline,
+      ...(passPlatform ? { platform: passPlatform } : null),
+    }).then((result) => {
       if (disposed || passReference !== reference) {
         return;
       }

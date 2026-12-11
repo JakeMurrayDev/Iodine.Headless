@@ -8,7 +8,7 @@
 // the placement runs on them, as it does in Base UI. A scroll is the dispatched `scroll` event of `fireEvent.scroll` (the
 // stubbed `scrollTop` cannot be moved by a real wheel); the window-resize close uses a real viewport resize.
 import { type Page } from '@playwright/test';
-import { expect, test } from './helpers';
+import { expect, holdCircuit, test } from './helpers';
 import { gotoPopupFixture, pressControl, settle } from './suites/popupFixture';
 
 const positionerOf = (page: Page) => page.getByTestId('positioner');
@@ -22,6 +22,9 @@ const positionerStyle = (page: Page, property: string) =>
 /** A bounding-box edge of an element by test id. */
 const edge = (page: Page, testId: string, name: 'left' | 'right') =>
   page.getByTestId(testId).evaluate((element, side) => element.getBoundingClientRect()[side], name);
+
+const frames = (page: Page) =>
+  page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 
 const centerY = (page: Page, testId: string) =>
   page.getByTestId(testId).evaluate((element) => {
@@ -268,6 +271,48 @@ test.describe('Select.Popup', () => {
 
     await trigger.click();
     await expectItemAligned('selected-item-text');
+  });
+
+  // SEL-POS-07's port note of 2026-12-12 (the review of PR 539): C# resolves the texts against the order report it last
+  // joined, a round trip after the first positioning pass on Server. The popup showed at a placement without the first
+  // item's text and moved when the texts arrived; an open's first placement now waits, hidden, for them. The circuit holds
+  // the update that brings them, so a placement before it shows meanwhile. WebAssembly has no circuit message to hold and
+  // places once in either version (`@coverage-wasm`).
+  test('port: shows an open\'s first aligned placement once, with the item text, when the texts arrive after the first positioning pass', { tag: '@coverage-wasm' }, async ({ page, mode }) => {
+    const hold = await holdCircuit(page, { from: (text) => text.includes('\\u0022itemsRevision\\u0022:1') });
+    await gotoPopupFixture(page, mode, 'select-aligned-layout', { case: 'reopen' });
+    // Each placement the open shows, from its first visible frame.
+    await page.evaluate(() => {
+      const shown: string[] = [];
+      (window as unknown as { shownPlacements: string[] }).shownPlacements = shown;
+      const record = () => {
+        const positioner = document.querySelector<HTMLElement>('[data-testid="positioner"]');
+        if (positioner?.hasAttribute('data-open') && getComputedStyle(positioner).opacity !== '0') {
+          const rect = positioner.getBoundingClientRect();
+          const placement = `${Math.round(rect.left)},${Math.round(rect.top)},${Math.round(rect.height)}`;
+          if (shown.at(-1) !== placement) {
+            shown.push(placement);
+          }
+        }
+        requestAnimationFrame(record);
+      };
+      requestAnimationFrame(record);
+    });
+
+    hold.arm();
+    await triggerOf(page).click();
+    if (mode === 'server') {
+      await hold.opened();
+      await frames(page);
+    }
+    await hold.release();
+
+    await expect(positionerOf(page)).toHaveAttribute('data-side', 'none');
+    await expect
+      .poll(async () => Math.abs((await centerY(page, 'value')) - (await centerY(page, 'first-item-text'))))
+      .toBeLessThan(1);
+    await frames(page);
+    expect(await page.evaluate(() => (window as unknown as { shownPlacements: string[] }).shownPlacements)).toHaveLength(1);
   });
 
   test.describe('rtl alignment', () => {

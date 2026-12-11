@@ -4,7 +4,7 @@
 // `role="option"`, the arrows), with the geometry stubbed as Base UI's test stubs it.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { styleWriter } from './dom';
-import { attach, getArrowVisibility, getTargetScrollTop, POSITIONER_PART, SCROLL_ARROW_PART, TRIGGER_PART } from './select';
+import { attach, FIRST_PLACEMENT_WAIT_MS, getArrowVisibility, getTargetScrollTop, POSITIONER_PART, SCROLL_ARROW_PART, TRIGGER_PART } from './select';
 import type { TwinHandle } from './twin';
 import { createFakeTwin } from './test-support/fake-twin';
 
@@ -346,14 +346,16 @@ describe('select module: aligned placement (port titles)', () => {
   // `highlightItemOnHover`, the direction and `isPositioned` (select/popup/SelectPopup.tsx:407-419), not on the items or
   // their texts. Port deviation: a text the placement found missing that registers later re-places once (the port's texts
   // register after its first pass can run).
+  // An item renders its id, which the order report C# joined names (`firstItemId`).
   function option(text: string): HTMLElement {
     const item = document.createElement('div');
     item.setAttribute('role', 'option');
+    item.id = text.toLowerCase().replace(/\s+/g, '-');
     item.textContent = text;
     return item;
   }
 
-  function alignedPlacement(items: string[] = []) {
+  function alignedPlacement(items: string[] = [], overrides: Record<string, unknown> = {}) {
     Object.defineProperty(document.documentElement, 'clientHeight', { value: 800, configurable: true });
     Object.defineProperty(document.documentElement, 'clientWidth', { value: 1000, configurable: true });
     const trigger = document.createElement('button');
@@ -365,7 +367,9 @@ describe('select module: aligned placement (port titles)', () => {
     trigger.getBoundingClientRect = () => new DOMRect(100, 200, 160, 40);
     positioner.getBoundingClientRect = () => new DOMRect(110, 240, 180, 120);
     const fake = createFakeTwin();
-    const options = { part: POSITIONER_PART, open: true, mounted: true, alignItemWithTrigger: true, trigger: 0, popup: 1, selectedTextId: 'text-a' };
+    // C# has joined the order report of the rendered items, unless `overrides` says otherwise.
+    const firstItemId = items.length > 0 ? option(items[0]!).id : null;
+    const options = { part: POSITIONER_PART, open: true, mounted: true, alignItemWithTrigger: true, trigger: 0, popup: 1, selectedTextId: 'text-a', firstItemId, ...overrides };
     const handle = attach(positioner, JSON.stringify(options), fake.twin, [trigger, popup]);
     handles.push(handle);
     const placements = () => fake.reports.filter((report) => report.method === 'OnPlaced').length;
@@ -413,6 +417,65 @@ describe('select module: aligned placement (port titles)', () => {
     expect(placements()).toBe(1);
     update({ selectedTextId: 'text-b', firstTextId: 'text-first' });
     expect(placements()).toBe(2);
+  });
+
+  // SEL-POS-07's port note of 2026-12-12 (the review of PR 539): C# resolves the texts against the order report it last
+  // joined, which reaches it about a round trip after the first positioning pass. A placement before it showed the popup
+  // without the item text and moved it when the texts arrived. An open's first placement now waits, hidden, for the update
+  // whose report names the options rendered now, and places once with the texts it brings.
+  it('port: holds an open\'s first placement hidden until C# has joined the rendered items, then places once', () => {
+    vi.useFakeTimers();
+    const { positioner, placements, update } = alignedPlacement(['Item 0', 'Item 1'], { firstItemId: null, selectedTextId: null });
+    expect(placements()).toBe(0);
+    expect(positioner.style.opacity).toBe('0');
+    expect(positioner.style.pointerEvents).toBe('none');
+    expect(positioner.style.height).toBe('');
+
+    // An earlier open's report: its first item is not rendered now.
+    update({ firstItemId: 'item-9', selectedTextId: 'text-stale' });
+    expect(placements()).toBe(0);
+    expect(positioner.style.opacity).toBe('0');
+
+    update({ firstItemId: 'item-0', firstTextId: 'text-first' });
+    expect(placements()).toBe(1);
+    expect(positioner.style.opacity).toBe('');
+    expect(positioner.style.pointerEvents).toBe('');
+    expect(positioner.style.height).not.toBe('');
+
+    vi.advanceTimersByTime(FIRST_PLACEMENT_WAIT_MS);
+    expect(placements()).toBe(1);
+  });
+
+  // The bound ends a wait that has gone wrong (an order report that never comes): the placement runs with the texts C# has,
+  // and the next open waits again.
+  it('port: places an open\'s first placement once the wait for the rendered items runs out, and holds the next open again', () => {
+    vi.useFakeTimers();
+    const { positioner, placements, update } = alignedPlacement(['Item 0', 'Item 1'], { firstItemId: null });
+    vi.advanceTimersByTime(FIRST_PLACEMENT_WAIT_MS - 1);
+    expect(placements()).toBe(0);
+    expect(positioner.style.opacity).toBe('0');
+
+    vi.advanceTimersByTime(1);
+    expect(placements()).toBe(1);
+    expect(positioner.style.opacity).toBe('');
+
+    update({ open: false, mounted: false });
+    update({});
+    expect(placements()).toBe(1);
+    expect(positioner.style.opacity).toBe('0');
+    vi.advanceTimersByTime(FIRST_PLACEMENT_WAIT_MS);
+    expect(placements()).toBe(2);
+  });
+
+  // Only an open's first placement waits: a later one moves a popup already shown, as the deviation above does.
+  it('port: does not hold a placement within the open for items C# has not joined', () => {
+    const { positioner, popup, placements, update } = alignedPlacement(['Item 0', 'Item 1']);
+    expect(placements()).toBe(1);
+
+    popup.replaceChildren(...['Item 2', 'Item 3'].map(option));
+    update({ itemsRevision: 1, firstTextId: 'text-first' });
+    expect(placements()).toBe(2);
+    expect(positioner.style.opacity).toBe('');
   });
 
   // Issue 252 (SEL-POS-09, M6 track 3): with the heights kept through the items' registration (the title above), a

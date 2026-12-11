@@ -46,6 +46,7 @@ public sealed class SelectTwinContractTests
             HasSelectedValue = true,
             SelectedTextId = "base-ui-8",
             FirstTextId = "base-ui-9",
+            FirstItemId = "base-ui-10",
             ItemsRevision = 2,
             Trigger = 0,
             Popup = 1,
@@ -66,7 +67,7 @@ public sealed class SelectTwinContractTests
         IReadOnlyList<JSRuntimeInvocation> updates = handle.Invocations["update"];
         Assert.Equal(2, updates.Count);
         Assert.Equal(
-            """{"part":"positioner","open":true,"mounted":true,"ending":true,"alignItemWithTrigger":true,"touchOpened":true,"highlightItemOnHover":true,"rtl":true,"hasSelectedValue":true,"selectedTextId":"base-ui-8","firstTextId":"base-ui-9","itemsRevision":2,"trigger":0,"popup":1,"list":2,"value":3}""",
+            """{"part":"positioner","open":true,"mounted":true,"ending":true,"alignItemWithTrigger":true,"touchOpened":true,"highlightItemOnHover":true,"rtl":true,"hasSelectedValue":true,"selectedTextId":"base-ui-8","firstTextId":"base-ui-9","firstItemId":"base-ui-10","itemsRevision":2,"trigger":0,"popup":1,"list":2,"value":3}""",
             updates[0].Arguments[0]);
         Assert.Equal(
             """{"part":"scroll-arrow","open":false,"mounted":false,"positioner":0,"direction":"down"}""",

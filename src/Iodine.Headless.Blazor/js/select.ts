@@ -69,6 +69,13 @@ export const SELECTED_DELAY = 400;
 // select/scroll-arrow/SelectScrollArrow.tsx:118 (SEL-PTR-15/16).
 export const SCROLL_STEP_DELAY = 40;
 
+// SEL-POS-07's port note of 2026-12-12: an open's first aligned placement waits, hidden, for C# to join the rendered
+// items' order report, which resolves the texts it measures: about a round trip after the first positioning pass. Past
+// this bound, counted from the first attempt held, it places with the texts C# has. The bound ends only a wait that has
+// gone wrong (an order report that never comes), as `composite`'s bound on held keys does.
+/** The longest an open's first aligned placement waits for C# to join the rendered items, in milliseconds. */
+export const FIRST_PLACEMENT_WAIT_MS = 1_000;
+
 // SEL-POS-08 (select/popup/SelectPopup.tsx:286-297).
 const PADDING_X = 5;
 const TRIGGER_COLLISION_THRESHOLD = 20;
@@ -105,6 +112,7 @@ export interface SelectOptions extends TwinOptions {
   hasSelectedValue?: boolean;
   selectedTextId?: string | null;
   firstTextId?: string | null;
+  firstItemId?: string | null;
   itemsRevision?: number;
   trigger?: number | null;
   popup?: number | null;
@@ -337,6 +345,11 @@ function attachPositioner(element: SelectElement, initial: SelectOptions, twinRe
   let placementKey: string | null = null;
   // Issue 252: the option elements the placement measured.
   let placedItems: readonly HTMLElement[] = [];
+  // SEL-POS-07's port note of 2026-12-12: the open session whose first placement is held, the timer of its bound, and the
+  // last session whose bound ran out.
+  let heldSession: number | null = null;
+  let holdTimer: ReturnType<typeof setTimeout> | null = null;
+  let expiredSession: number | null = null;
   // Each open is a session of its own: a reopen during the exit places again (SelectPopup.tsx:407-419's `open`).
   let openSession = 0;
   let reportedArrows: { up: boolean; down: boolean } | null = null;
@@ -421,10 +434,64 @@ function attachPositioner(element: SelectElement, initial: SelectOptions, twinRe
   const resetPlacement = () => {
     positionerLayer.clear();
     popupLayer?.remove('--transform-origin');
+    clearHold();
     initialPlaced = false;
     reachedMaxHeight = false;
     placementKey = null;
     placedItems = [];
+  };
+
+  // SEL-POS-07's port note of 2026-12-12: C# resolves the texts the placement measures against the order report it last
+  // joined. Until that report names the options rendered now (its first item is one of them), the texts are an earlier
+  // open's or none, and a placement would show the popup without the item text and move it when the texts arrive.
+  const awaitingItems = (): boolean => {
+    if (expiredSession === openSession) {
+      return false;
+    }
+    const rendered = items();
+    if (rendered.length === 0) {
+      return false;
+    }
+    const first = options.firstItemId;
+    return !first || !rendered.some((item) => item.id === first);
+  };
+
+  // Keeps the Positioner hidden, as the positioning module does until its pass lands (`opacity: 0`, and `pointer-events:
+  // none` so the transparent popup takes no pointer), until the update that brings the items places it or the bound runs out.
+  const holdPlacement = () => {
+    positionerLayer.set('opacity', '0');
+    positionerLayer.set('pointer-events', 'none');
+    if (heldSession === openSession) {
+      return;
+    }
+    clearHoldTimer();
+    const session = openSession;
+    heldSession = session;
+    holdTimer = setTimeout(() => {
+      holdTimer = null;
+      expiredSession = session;
+      if (!disposed && alignedSent && session === openSession) {
+        setAligned(element, true, place);
+      }
+    }, FIRST_PLACEMENT_WAIT_MS);
+  };
+
+  const clearHoldTimer = () => {
+    if (holdTimer !== null) {
+      clearTimeout(holdTimer);
+      holdTimer = null;
+    }
+  };
+
+  // Ends a hold: the placement that follows in the same task shows the Positioner where it puts it.
+  const clearHold = () => {
+    if (heldSession === null) {
+      return;
+    }
+    heldSession = null;
+    clearHoldTimer();
+    positionerLayer.remove('opacity');
+    positionerLayer.remove('pointer-events');
   };
 
   // SEL-POS-07 (select/popup/SelectPopup.tsx:227-419).
@@ -435,10 +502,19 @@ function attachPositioner(element: SelectElement, initial: SelectOptions, twinRe
       return;
     }
 
+    // SEL-POS-07's port note of 2026-12-12: only an open's first placement waits; a later one moves a popup already shown.
+    if (!initialPlaced) {
+      if (awaitingItems()) {
+        holdPlacement();
+        return;
+      }
+      clearHold();
+    }
+
     const list = listElement();
     // SelectPopup.tsx:407-419: the elements, the List, `highlightItemOnHover`, the direction and the open, not the items or
     // their texts. Port deviation (SEL-POS-07): the texts register in C#'s render, so a text that was missing at the
-    // placement and registers later places once more.
+    // placement and registers later places once more (an open's first placement waits for the items' texts, above).
     const key = JSON.stringify([openSession, trigger.id, list !== null, options.highlightItemOnHover, options.rtl, options.selectedTextId != null, options.firstTextId != null]);
     if (initialPlaced && key === placementKey) {
       return;
@@ -903,6 +979,7 @@ function attachPositioner(element: SelectElement, initial: SelectOptions, twinRe
       if (arrowFrame !== null) {
         cancelAnimationFrame(arrowFrame);
       }
+      clearHoldTimer();
       element.removeEventListener('pointerover', onPointerOver);
       element.removeEventListener('pointerdown', onPointerDown);
       element.removeEventListener('pointermove', onPointerMove);

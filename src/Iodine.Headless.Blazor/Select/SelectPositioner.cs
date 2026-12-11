@@ -509,6 +509,7 @@ public sealed partial class SelectPositioner : PartBase<SelectPositionerState>
                 HasSelectedValue = hasSelectedValue!.Value,
                 SelectedTextId = current.SelectedTextId,
                 FirstTextId = current.FirstTextId,
+                FirstItemId = current.FirstItemId,
                 ItemsRevision = current.OrderRevision,
             },
             trigger: current.TriggerElement,

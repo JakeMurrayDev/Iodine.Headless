@@ -44,7 +44,7 @@ function runnerTraceOptions(trace: TraceOption, retry: number) {
  * runner's own `stopChunk` at the end of the test archives this one, so a failure keeps its trace (DOM snapshots
  * included) and a pass is discarded as before.
  */
-async function restartTracing(context: BrowserContext, trace: TraceOption, testInfo: TestInfo): Promise<void> {
+export async function restartTracing(context: BrowserContext, trace: TraceOption, testInfo: TestInfo): Promise<void> {
   const options = runnerTraceOptions(trace, testInfo.retry);
   if (!options) {
     return;

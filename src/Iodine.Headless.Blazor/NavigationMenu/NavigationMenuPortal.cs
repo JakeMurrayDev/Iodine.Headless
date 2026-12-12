@@ -28,7 +28,7 @@ internal sealed class NavigationMenuPortalContext
 /// Moves the navigation menu's popup into another part of the document, the body by default: Base UI's
 /// <c>NavigationMenu.Portal</c>, rendered as a <c>div</c>.
 /// </summary>
-public sealed class NavigationMenuPortal : PartBase<EmptyState>
+public sealed partial class NavigationMenuPortal : PartBase<EmptyState>
 {
     private readonly NavigationMenuPortalContext portalContext = new();
     private readonly RenderFragment cascadedContent;

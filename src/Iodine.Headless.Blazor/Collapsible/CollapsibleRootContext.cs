@@ -104,7 +104,12 @@ internal sealed class CollapsibleRootContext : ComponentStore<CollapsibleRootSto
         }
 
         CountOpenChange(open.Value);
-        Update(static (state, values) => Evaluated(state, values.Open) with { Disabled = values.Disabled }, (Open: open.Value, Disabled: disabled));
+        CollapsibleRootStoreState current = State;
+        (bool nextMounted, TransitionStatus? nextStatus) = TransitionStatusRules.Evaluate(open.Value, current.Mounted, current.TransitionStatus, deferEndingState: true);
+        if (current.Open != open.Value || current.Disabled != disabled || current.Mounted != nextMounted || current.TransitionStatus != nextStatus)
+        {
+            SetState(current with { Open = open.Value, Disabled = disabled, Mounted = nextMounted, TransitionStatus = nextStatus });
+        }
     }
 
     /// <summary>Runs one open request: the consumer's callback, then the commit unless it was canceled.</summary>
@@ -127,7 +132,12 @@ internal sealed class CollapsibleRootContext : ComponentStore<CollapsibleRootSto
     public void ApplyOpen(bool value)
     {
         CountOpenChange(value);
-        Update(static (state, value) => Evaluated(state, value), value);
+        CollapsibleRootStoreState current = State;
+        (bool nextMounted, TransitionStatus? nextStatus) = TransitionStatusRules.Evaluate(value, current.Mounted, current.TransitionStatus, deferEndingState: true);
+        if (current.Open != value || current.Mounted != nextMounted || current.TransitionStatus != nextStatus)
+        {
+            SetState(current with { Open = value, Mounted = nextMounted, TransitionStatus = nextStatus });
+        }
     }
 
     /// <summary>Takes the root's status from its element, where JavaScript flips it.</summary>

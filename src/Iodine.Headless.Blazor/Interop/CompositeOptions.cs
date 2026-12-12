@@ -210,4 +210,17 @@ internal sealed record CompositeItemRegistration(
     /// </value>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool OmitTabIndex { get; init; }
+
+    /// <summary>Gets a value indicating whether the composite root handles the item's button activation and disabled-press suppression.</summary>
+    /// <value>
+    /// <see langword="true"/> when the item delegates its button behavior to the composite module instead of attaching its own button handle;
+    /// the default is <see langword="false"/>, which is not sent.
+    /// </value>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DelegateButton { get; init; }
+
+    /// <summary>Gets a value indicating whether a delegated button item is declared a native <c>button</c>.</summary>
+    /// <value><see langword="true"/> for a native <c>button</c>; the default is <see langword="false"/>, which is not sent.</value>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ButtonNative { get; init; }
 }

@@ -1,4 +1,5 @@
 using Iodine.Headless.Blazor.Interop;
+using Iodine.Headless.Blazor.Utilities;
 using Microsoft.AspNetCore.Components;
 
 namespace Iodine.Headless.Blazor;
@@ -10,7 +11,7 @@ namespace Iodine.Headless.Blazor;
 /// <summary>One part's handle on the <c>interactions</c> module: its attach, its option sends and its release.</summary>
 internal sealed class InteractionsAttachment : IAsyncDisposable
 {
-    private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private LazySignal attachedSignal;
     private TwinHandle<InteractionsOptions>? handle;
     private InteractionsOptions? sentOptions;
     private bool attaching;
@@ -33,7 +34,7 @@ internal sealed class InteractionsAttachment : IAsyncDisposable
 
     /// <summary>Gets a task that completes when the first attach succeeded.</summary>
     /// <value>A task that completes after the first interactive render has attached the handle.</value>
-    public Task Attached => attachedSource.Task;
+    public Task Attached => attachedSignal.Task;
 
     /// <summary>Gets the number of option records sent since the attach, the attach's included.</summary>
     /// <value>The count, which an unchanged render does not move.</value>
@@ -106,7 +107,7 @@ internal sealed class InteractionsAttachment : IAsyncDisposable
 
             sentOptions = options;
             Sends++;
-            attachedSource.TrySetResult();
+            attachedSignal.Complete();
 
             // A render while the attach was in flight returned early: send what changed meanwhile.
         }

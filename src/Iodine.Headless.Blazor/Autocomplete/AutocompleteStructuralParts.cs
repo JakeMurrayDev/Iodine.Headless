@@ -11,7 +11,7 @@ namespace Iodine.Headless.Blazor;
 // Base UI's Combobox.Icon (combobox/icon/AutocompleteIcon.tsx; CMB §3.11, STR-08): a span hidden from assistive technology with
 // "▼" by default.
 /// <summary>Represents the icon of an autocomplete's trigger, Base UI's <c>Autocomplete.Icon</c>, rendered as a <c>span</c>.</summary>
-public sealed class AutocompleteIcon : PartBase<EmptyState>
+public sealed partial class AutocompleteIcon : PartBase<EmptyState>
 {
     [CascadingParameter]
     private ComboboxStore? Root { get; set; }
@@ -38,7 +38,7 @@ public sealed class AutocompleteIcon : PartBase<EmptyState>
 
 // Base UI's Combobox.Row (combobox/row/AutocompleteRow.tsx; CMB §3.23): role="row", its items gridcells.
 /// <summary>Represents a row of an autocomplete's grid, Base UI's <c>Autocomplete.Row</c>, rendered as a <c>div</c>.</summary>
-public sealed class AutocompleteRow : PartBase<EmptyState>
+public sealed partial class AutocompleteRow : PartBase<EmptyState>
 {
     private readonly ComboboxRowBehavior behavior = new();
 
@@ -101,7 +101,7 @@ public sealed class AutocompleteCollection<TValue> : ComponentBase, IDisposable
 /// <summary>Represents a group of an autocomplete's items, Base UI's <c>Autocomplete.Group</c>, rendered as a <c>div</c>.</summary>
 /// <typeparam name="TValue">The type of the items' values; inferred from the enclosing root.</typeparam>
 [CascadingTypeParameter(nameof(TValue))]
-public sealed class AutocompleteGroup<TValue> : PartBase<EmptyState>
+public sealed partial class AutocompleteGroup<TValue> : PartBase<EmptyState>
 {
     private ComboboxGroupBehavior<TValue>? behavior;
 
@@ -170,7 +170,7 @@ public sealed class AutocompleteGroup<TValue> : PartBase<EmptyState>
 
 // Base UI's Combobox.GroupLabel (combobox/group-label/AutocompleteGroupLabel.tsx; CMB §3.22): aria-hidden, the group's label.
 /// <summary>Represents the label of an autocomplete group, Base UI's <c>Autocomplete.GroupLabel</c>, rendered as a <c>div</c>.</summary>
-public sealed class AutocompleteGroupLabel : PartBase<EmptyState>
+public sealed partial class AutocompleteGroupLabel : PartBase<EmptyState>
 {
     private ComboboxGroupLabelBehavior? behavior;
 

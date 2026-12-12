@@ -34,7 +34,7 @@ public static class MenuClearDataAttributes
 /// while the query is not empty.
 /// </summary>
 /// <remarks>It must be placed in a menu wrapped in <see cref="MenuFilterProvider"/>.</remarks>
-public sealed class MenuClear : PartBase<MenuClearState>
+public sealed partial class MenuClear : PartBase<MenuClearState>
 {
     private readonly EventCallback onClick;
     private readonly EventCallback onKeyDown;

@@ -1,7 +1,7 @@
 ---
 title: C#
 subtitle: A guide to the C# types the components use.
-description: The C# types of Iodine Headless Blazor, the Blazor port of Base UI - parameters, state records, generic type parameters, event arguments and details, attribute constants and nullable annotations.
+description: The C# types of Iodine Headless Blazor, the Blazor port of Base UI - parameters, state records, generic type parameters, event arguments and details, attribute constants, nullable annotations and content that reads static data.
 ---
 
 Base UI describes its types in TypeScript namespaces, such as `Tooltip.Root.Props` and `Tooltip.Root.State`. Here every part is a C# class, and its types are ordinary C# types beside it. They are all in the `Iodine.Headless.Blazor` namespace, except the render pipeline's own types (`RenderProps<TState>`, `RenderElement<TState>`, `MergeProps`, `EmptyState`), which are in `Iodine.Headless.Blazor.Rendering`.
@@ -123,6 +123,26 @@ The library is compiled with nullable reference types enabled, and its annotatio
 - **Slots are `RenderFragment?`.** `ChildContent`, `Render` and the template parameters can be left out.
 - **A part's `Element` is `ElementReference?`.** It is `null` before the first render, while the part is disabled with `Enabled="false"`, and under a `RenderFunction`.
 - **A `TValue` that can be empty is yours to make nullable.** A select with nothing selected holds `default(TValue)`; bind a `string?` field to make that `null` explicit in your code.
+
+## Content that reads static data
+
+A part renders again when something it receives changes. When its parent renders and nothing changed, a part skips that render if its content captures nothing. Content that reads only literals and static members compiles to one cached delegate, the same on every render, so skipping it saves most of the cost of a parent render. Content that reads static data that changes keeps its last render instead:
+
+```razor title="Tabs.razor"
+<TabsTab Value="@("overview")">@Resources.Overview</TabsTab>
+```
+
+After a `CurrentUICulture` change, the tab above keeps its old label until it renders for another reason. Content that reads a field, a parameter or an injected service, such as an `IStringLocalizer`, captures its component, and a part always renders it again.
+
+To turn the skip off for the whole app, set the runtime switch in the project file:
+
+```xml title="MyApp.csproj"
+<ItemGroup>
+  <RuntimeHostConfigurationOption Include="Iodine.Headless.Blazor.SkipStaticContentRenders" Value="false" />
+</ItemGroup>
+```
+
+Or call `AppContext.SetSwitch("Iodine.Headless.Blazor.SkipStaticContentRenders", false)` at startup, before the first render.
 
 ## Other types
 

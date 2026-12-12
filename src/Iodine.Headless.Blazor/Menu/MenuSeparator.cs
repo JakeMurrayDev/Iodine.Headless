@@ -22,7 +22,7 @@ public static class MenuSeparatorDataAttributes
 // (MNU-STR-10, DOM-27, ARIA-12). Its own part over SeparatorAttributes (the ToolbarSeparator precedent; ADR 08 Amendments
 // 2026-11-03 (3), chosen by the user).
 /// <summary>Represents a line that separates items of a menu, Base UI's <c>Menu.Separator</c>, rendered as a <c>div</c>.</summary>
-public sealed class MenuSeparator : PartBase<MenuSeparatorState>
+public sealed partial class MenuSeparator : PartBase<MenuSeparatorState>
 {
     private MenuSeparatorState? state;
 

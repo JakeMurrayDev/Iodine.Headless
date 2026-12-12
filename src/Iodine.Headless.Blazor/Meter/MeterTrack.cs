@@ -10,7 +10,7 @@ namespace Iodine.Headless.Blazor;
 /// <c>Meter.Track</c>, rendered as a <c>div</c>.
 /// </summary>
 /// <remarks>The track adds nothing to its element; it carries only the attributes the consumer supplies.</remarks>
-public sealed class MeterTrack : PartBase<EmptyState>
+public sealed partial class MeterTrack : PartBase<EmptyState>
 {
     // 1. constants
     private const string DefaultTag = "div";

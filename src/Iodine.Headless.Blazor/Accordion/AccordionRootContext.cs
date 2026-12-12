@@ -4,6 +4,13 @@ using Microsoft.Extensions.Logging;
 
 namespace Iodine.Headless.Blazor;
 
+/// <summary>Receives notifications from an <see cref="AccordionRootContext"/> without allocating per-item delegates.</summary>
+internal interface IAccordionRootListener
+{
+    /// <summary>Notifies the listener that the accordion root's value or settings changed.</summary>
+    void OnRootChanged();
+}
+
 // Base UI's AccordionRootContext (accordion/root/AccordionRootContext.ts): the Root-level settings every Item and Panel reads
 // (ACC-API-05..07, ACC-API-11/16/17) and the value with its request (ACC-STA-04..07, ACC-EVT-03/04/09). A plain listener list
 // cascaded fixed (ADR 16 rule 9; the RadioGroupContext precedent, design point R3 of M2): a change of the value or a setting
@@ -12,7 +19,7 @@ namespace Iodine.Headless.Blazor;
 /// <summary>The part of an accordion root's shared state that does not depend on the type of its value.</summary>
 internal abstract class AccordionRootContext
 {
-    private readonly ListenerList<Action> listeners = new();
+    private readonly ListenerList<object> listeners = new();
 
     /// <summary>Gets a value indicating whether every item ignores user interaction.</summary>
     /// <value>The root's <c>Disabled</c> parameter.</value>
@@ -40,16 +47,31 @@ internal abstract class AccordionRootContext
     /// <param name="listener">The listener.</param>
     public void AddListener(Action listener) => listeners.Add(listener);
 
+    /// <summary>Adds a listener interface without allocating a delegate.</summary>
+    /// <param name="listener">The listener.</param>
+    public void AddListener(IAccordionRootListener listener) => listeners.Add(listener);
+
     /// <summary>Removes a listener.</summary>
     /// <param name="listener">The listener.</param>
     public void RemoveListener(Action listener) => listeners.Remove(listener);
 
+    /// <summary>Removes a listener interface.</summary>
+    /// <param name="listener">The listener.</param>
+    public void RemoveListener(IAccordionRootListener listener) => listeners.Remove(listener);
+
     /// <summary>Runs every listener, in the order they were added.</summary>
     protected void Publish()
     {
-        foreach (Action listener in listeners.InOrder())
+        foreach (object listener in listeners.InOrder())
         {
-            listener();
+            if (listener is IAccordionRootListener typed)
+            {
+                typed.OnRootChanged();
+            }
+            else
+            {
+                ((Action)listener)();
+            }
         }
     }
 }
@@ -64,7 +86,12 @@ internal abstract class AccordionRootContext
 /// <typeparam name="TValue">The type of the items' values.</typeparam>
 internal sealed class AccordionRootContext<TValue> : AccordionRootContext
 {
+    private static readonly Task<bool> s_trueTask = Task.FromResult(true);
+
     private readonly Controlled<IReadOnlyList<TValue>> valueState;
+    private AccordionItemState<TValue>? defaultClosedItemState;
+    private AccordionHeaderState<TValue>? defaultClosedHeaderState;
+    private AccordionTriggerState<TValue>? defaultClosedTriggerState;
 
     /// <summary>Initializes a new instance of the <see cref="AccordionRootContext{TValue}"/> class.</summary>
     /// <param name="logger">The logger of the root's development warnings, or <see langword="null"/>.</param>
@@ -97,6 +124,59 @@ internal sealed class AccordionRootContext<TValue> : AccordionRootContext
     /// <value>The root's render request, or <see langword="null"/>.</value>
     public Action? Committed { get; set; }
 
+    /// <summary>Gets a shared closed item state matching this root's current value and orientation for default closed items.</summary>
+    public AccordionItemState<TValue> GetDefaultClosedItemState()
+    {
+        AccordionItemState<TValue>? cached = defaultClosedItemState;
+        if (cached is null || !ReferenceEquals(cached.Value, Value) || cached.Orientation != Orientation)
+        {
+            cached = new AccordionItemState<TValue>(Value, false, Orientation, Hidden: true, Index: -1, Open: false);
+            defaultClosedItemState = cached;
+        }
+
+        return cached;
+    }
+
+    /// <summary>Gets a shared header state when <paramref name="itemState"/> is this root's default closed item state.</summary>
+    /// <param name="itemState">The item's state record.</param>
+    /// <returns>The cached header state, or a new header state when the item differs from the default closed state.</returns>
+    public AccordionHeaderState<TValue> GetHeaderState(AccordionItemState<TValue> itemState)
+    {
+        if (ReferenceEquals(itemState, defaultClosedItemState))
+        {
+            AccordionHeaderState<TValue>? cached = defaultClosedHeaderState;
+            if (cached is null || !ReferenceEquals(cached.Value, itemState.Value) || cached.Orientation != itemState.Orientation)
+            {
+                cached = new AccordionHeaderState<TValue>(itemState.Value, false, itemState.Orientation, Hidden: true, Index: -1, Open: false);
+                defaultClosedHeaderState = cached;
+            }
+
+            return cached;
+        }
+
+        return new AccordionHeaderState<TValue>(itemState.Value, itemState.Disabled, itemState.Orientation, itemState.Hidden, itemState.Index, itemState.Open);
+    }
+
+    /// <summary>Gets a shared trigger state when <paramref name="itemState"/> is this root's default closed item state.</summary>
+    /// <param name="itemState">The item's state record.</param>
+    /// <returns>The cached trigger state, or a new trigger state when the item differs from the default closed state.</returns>
+    public AccordionTriggerState<TValue> GetTriggerState(AccordionItemState<TValue> itemState)
+    {
+        if (ReferenceEquals(itemState, defaultClosedItemState))
+        {
+            AccordionTriggerState<TValue>? cached = defaultClosedTriggerState;
+            if (cached is null || !ReferenceEquals(cached.Value, itemState.Value) || cached.Orientation != itemState.Orientation)
+            {
+                cached = new AccordionTriggerState<TValue>(itemState.Value, false, itemState.Orientation, Hidden: true, Index: -1, Open: false);
+                defaultClosedTriggerState = cached;
+            }
+
+            return cached;
+        }
+
+        return new AccordionTriggerState<TValue>(itemState.Value, itemState.Disabled, itemState.Orientation, itemState.Hidden, itemState.Index, itemState.Open);
+    }
+
     /// <summary>Applies the parameters of one parameter set and notifies the items when anything they read changed.</summary>
     /// <param name="multiple">The root's <c>Multiple</c>.</param>
     /// <param name="disabled">The root's <c>Disabled</c>.</param>
@@ -125,9 +205,27 @@ internal sealed class AccordionRootContext<TValue> : AccordionRootContext
     /// <param name="nextOpen">The open state the item asked for.</param>
     /// <param name="details">The item's details, shared with the item's own callback.</param>
     /// <returns>A task whose result is <see langword="true"/> when the request was not canceled.</returns>
-    public async Task<bool> RequestAsync(TValue identity, bool nextOpen, ChangeEventDetails details)
+    public Task<bool> RequestAsync(TValue identity, bool nextOpen, ChangeEventDetails details)
     {
         IReadOnlyList<TValue> next = AccordionValues.Next(Value, identity, nextOpen, Multiple);
+        if (!OnValueChange.HasDelegate && !ValueChanged.HasDelegate && !details.IsCanceled)
+        {
+            valueState.SetValueIfUncontrolled(next);
+            if (!valueState.IsControlled)
+            {
+                Value = next;
+                Publish();
+                Committed?.Invoke();
+            }
+
+            return s_trueTask;
+        }
+
+        return RequestSlowAsync(next, details);
+    }
+
+    private async Task<bool> RequestSlowAsync(IReadOnlyList<TValue> next, ChangeEventDetails details)
+    {
         if (!await valueState.NotifyAsync(next, details, OnValueChange))
         {
             return false;

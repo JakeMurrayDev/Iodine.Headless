@@ -60,15 +60,20 @@ public sealed class AttributeList : IReadOnlyList<AttributeEntry>
         }
     }
 
+    /// <summary>Gets a zero-allocation span over the entries currently in the list.</summary>
+    internal ReadOnlySpan<AttributeEntry> Span => entries.AsSpan(0, count);
+
     /// <summary>Returns the position of the entry named <paramref name="name"/>.</summary>
     /// <param name="name">The attribute name, compared ordinally.</param>
     /// <returns>The zero-based index of the entry, or <c>-1</c> if the list has no entry with that name.</returns>
     public int IndexOf(string name)
     {
         AttributeEntry[] items = entries;
+        int len = name.Length;
         for (int i = 0; i < count; i++)
         {
-            if (string.Equals(items[i].Name, name, StringComparison.Ordinal))
+            string candidate = items[i].Name;
+            if (ReferenceEquals(candidate, name) || (candidate.Length == len && string.Equals(candidate, name, StringComparison.Ordinal)))
             {
                 return i;
             }
@@ -238,6 +243,24 @@ public sealed class AttributeList : IReadOnlyList<AttributeEntry>
     /// <inheritdoc />
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 #pragma warning restore IOD2005
+
+    /// <summary>Appends an entry known not to exist in the list yet, bypassing the linear scan.</summary>
+    /// <param name="name">The attribute name.</param>
+    /// <param name="value">The attribute value.</param>
+    internal void AppendUnique(string name, AttributeValue value)
+    {
+        if (!value.HasValue)
+        {
+            return;
+        }
+
+        if (count == entries.Length)
+        {
+            Array.Resize(ref entries, Math.Max(DefaultCapacity, count * 2));
+        }
+
+        entries[count++] = new AttributeEntry(name, value);
+    }
 
     private void RemoveAt(int index)
     {

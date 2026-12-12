@@ -42,7 +42,7 @@ public static class DrawerTriggerDataAttributes
 /// <see cref="PopupHandle{TPayload}.OpenAsync"/>.
 /// </remarks>
 [CascadingTypeParameter(nameof(TPayload))]
-public sealed class DrawerTrigger<TPayload> : PartBase<DrawerTriggerState>
+public sealed partial class DrawerTrigger<TPayload> : PartBase<DrawerTriggerState>
 {
     private static readonly StateAttributesMapping<DrawerTriggerState> s_mapping = PopupStateMapping.CreateTrigger<DrawerTriggerState>();
 

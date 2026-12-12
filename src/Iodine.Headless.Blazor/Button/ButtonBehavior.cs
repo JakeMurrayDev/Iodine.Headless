@@ -1,5 +1,6 @@
 using Iodine.Headless.Blazor.Interop;
 using Iodine.Headless.Blazor.Rendering;
+using Iodine.Headless.Blazor.Utilities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Logging;
@@ -46,10 +47,10 @@ internal sealed class ButtonBehavior : IDisposable
     private readonly PartIdGenerator idGenerator;
     private readonly Action stateChanged;
     private readonly Func<Exception, Task> dispatchException;
-    private readonly EventCallback onKeyDown;
-    private readonly EventCallback onKeyUp;
     private readonly EventCallback onClick;
-    private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private EventCallback onKeyDown;
+    private EventCallback onKeyUp;
+    private LazySignal attachedSignal;
     private AttributeValue consumerKeyDown;
     private AttributeValue consumerKeyUp;
     private AttributeValue consumerClick;
@@ -181,7 +182,13 @@ internal sealed class ButtonBehavior : IDisposable
 
     /// <summary>Gets a task that completes when the behavior is attached to the element.</summary>
     /// <value>A task that completes after the first interactive render has attached the behavior.</value>
-    public Task TwinAttached => attachedSource.Task;
+    public Task TwinAttached => attachedSignal.Task;
+
+    /// <summary>Gets a value indicating whether the consumer supplied an <c>onkeydown</c> handler.</summary>
+    public bool HasConsumerKeyDown => consumerKeyDown.IsHandler;
+
+    /// <summary>Gets a value indicating whether the consumer supplied an <c>onkeyup</c> handler.</summary>
+    public bool HasConsumerKeyUp => consumerKeyUp.IsHandler;
 
 
     /// <inheritdoc />
@@ -206,6 +213,76 @@ internal sealed class ButtonBehavior : IDisposable
         }
     }
 
+    /// <summary>Determines whether the consumer's attributes supply an <c>onkeydown</c> or <c>onkeyup</c> handler.</summary>
+    /// <param name="additionalAttributes">The part's unmatched attributes.</param>
+    /// <returns><see langword="true"/> when a consumer key handler is present; otherwise, <see langword="false"/>.</returns>
+    public static bool HasConsumerKeyHandlers(IReadOnlyDictionary<string, object>? additionalAttributes)
+    {
+        if (additionalAttributes is null)
+        {
+            return false;
+        }
+
+        if (additionalAttributes is UnmatchedAttributesBag bag)
+        {
+            ReadOnlySpan<KeyValuePair<string, object>> entries = bag.Span;
+            for (int i = 0; i < entries.Length; i++)
+            {
+                string key = entries[i].Key;
+                if ((IsKeyDown(key) || IsKeyUp(key)) && MergeProps.IsHandler(key, AttributeValue.FromObject(entries[i].Value)))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        if (additionalAttributes is Dictionary<string, object> dict)
+        {
+            foreach (KeyValuePair<string, object> pair in dict)
+            {
+                if ((IsKeyDown(pair.Key) || IsKeyUp(pair.Key)) && MergeProps.IsHandler(pair.Key, AttributeValue.FromObject(pair.Value)))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        foreach (KeyValuePair<string, object> pair in additionalAttributes)
+        {
+            if ((IsKeyDown(pair.Key) || IsKeyUp(pair.Key)) && MergeProps.IsHandler(pair.Key, AttributeValue.FromObject(pair.Value)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Finds the consumer's <c>onclick</c> handler when present.</summary>
+    /// <param name="additionalAttributes">The part's unmatched attributes.</param>
+    /// <returns>The handler, or the default value when none is supplied.</returns>
+    public static AttributeValue FindConsumerClick(IReadOnlyDictionary<string, object>? additionalAttributes)
+    {
+        if (additionalAttributes is null || !additionalAttributes.TryGetValue("onclick", out object? rawValue))
+        {
+            return default;
+        }
+
+        AttributeValue value = AttributeValue.FromObject(rawValue);
+        return MergeProps.IsHandler("onclick", value) ? value : default;
+    }
+
+    /// <summary>Determines whether a consumer handler is forwarded when button behavior is delegated or elided.</summary>
+    /// <param name="eventName">The event's attribute name in lowercase.</param>
+    /// <param name="disabled">Whether the element is disabled.</param>
+    /// <returns><see langword="false"/> for key handlers and, while disabled, press handlers; otherwise, <see langword="true"/>.</returns>
+    public static bool ForwardsWhenDelegated(string eventName, bool disabled) =>
+        !(IsKeyDown(eventName) || IsKeyUp(eventName) || (disabled && IsGated(eventName)));
+
     /// <summary>Finds the consumer's key handlers, which the part declines and runs itself.</summary>
     /// <param name="additionalAttributes">The part's unmatched attributes.</param>
     public void SetConsumerAttributes(IReadOnlyDictionary<string, object>? additionalAttributes)
@@ -223,39 +300,40 @@ internal sealed class ButtonBehavior : IDisposable
             return;
         }
 
+        if (additionalAttributes is UnmatchedAttributesBag bag)
+        {
+            ReadOnlySpan<KeyValuePair<string, object>> entries = bag.Span;
+            for (int i = 0; i < entries.Length; i++)
+            {
+                InspectConsumerAttribute(entries[i].Key, entries[i].Value);
+            }
+
+            return;
+        }
+
+        if (additionalAttributes is Dictionary<string, object> dict)
+        {
+            foreach (KeyValuePair<string, object> pair in dict)
+            {
+                InspectConsumerAttribute(pair.Key, pair.Value);
+            }
+
+            return;
+        }
+
         foreach (KeyValuePair<string, object> pair in additionalAttributes)
         {
-            bool keyDown = IsKeyDown(pair.Key);
-            bool click = IsClick(pair.Key);
-            bool pointerDown = Hold is not null && IsPointerDown(pair.Key);
-            if (!keyDown && !click && !pointerDown && !IsKeyUp(pair.Key))
-            {
-                continue;
-            }
-
-            AttributeValue value = AttributeValue.FromObject(pair.Value);
-            if (!MergeProps.IsHandler(pair.Key, value))
-            {
-                continue;
-            }
-
-            if (pointerDown)
-            {
-                Hold!.ConsumerPointerDown = value;
-            }
-            else if (click)
-            {
-                consumerClick = value;
-            }
-            else if (keyDown)
-            {
-                consumerKeyDown = value;
-            }
-            else
-            {
-                consumerKeyUp = value;
-            }
+            InspectConsumerAttribute(pair.Key, pair.Value);
         }
+    }
+
+    /// <summary>Sets the part's key handlers lazily once a consumer supplies <c>onkeydown</c> or <c>onkeyup</c>.</summary>
+    /// <param name="keyDown">The part's <c>onkeydown</c> handler.</param>
+    /// <param name="keyUp">The part's <c>onkeyup</c> handler.</param>
+    public void SetKeyHandlers(EventCallback keyDown, EventCallback keyUp)
+    {
+        onKeyDown = keyDown;
+        onKeyUp = keyUp;
     }
 
     /// <summary>Determines whether the consumer's handler for an event is rendered on the element.</summary>
@@ -313,59 +391,53 @@ internal sealed class ButtonBehavior : IDisposable
         }
     }
 
+    /// <summary>Determines whether the button requires a browser-side twin handle in its current configuration.</summary>
+    /// <param name="composite"><see langword="true"/> for an item of a composite widget.</param>
+    /// <returns><see langword="true"/> when the browser-side module has active behavior for the current options; otherwise, <see langword="false"/>.</returns>
+    public bool NeedsTwin(bool composite) =>
+        DevelopmentWarnings.IsEnabled
+        || !Native
+        || Disabled
+        || composite
+        || HiddenInput
+        || ReadOnly
+        || SuppressEnter
+        || InputItem
+        || Hold is not null
+        || DisabledElementCheck;
+
     /// <summary>Attaches the twin after the first render that showed the element, then sends options that changed.</summary>
     /// <param name="enabled">Whether the part rendered its element.</param>
     /// <param name="element">The element, or <see langword="null"/> under a substitute callback or component root.</param>
     /// <param name="id">The part's id (the consumer's or the generated one), or <see langword="null"/>.</param>
     /// <param name="composite"><see langword="true"/> for an item of a composite widget.</param>
     /// <returns>A task that completes when the module has the options.</returns>
-    public async Task AfterRenderAsync(bool enabled, ElementReference? element, string? id, bool composite)
+    public Task AfterRenderAsync(bool enabled, ElementReference? element, string? id, bool composite)
     {
         if (!enabled)
         {
-            // Nothing is rendered: the element the module listened on is gone.
-            if (handle is { } released)
-            {
-                handle = null;
-                sentOptions = null;
-                await released.DisposeAsync();
-            }
-
-            return;
+            return handle is null ? Task.CompletedTask : DetachAsync();
         }
 
         if (handle is not null)
         {
             ButtonOptions? next = NextOptions(composite);
-            if (next is not null)
+            if (next is null)
             {
-                sentOptions = next;
-                await handle.UpdateAsync(next);
+                return Task.CompletedTask;
             }
 
-            return;
+            sentOptions = next;
+            return handle.UpdateAsync(next).AsTask();
         }
 
-        string? elementId = null;
-        if (element is null)
+        if (!NeedsTwin(composite))
         {
-            elementId = id ?? lateId;
-            if (elementId is null)
-            {
-                // A substitute whose root is a component leaves no element reference: render an id, attach next time.
-                lateId = idGenerator.Next();
-                stateChanged();
-                return;
-            }
+            attachedSignal.Complete();
+            return Task.CompletedTask;
         }
 
-        twin ??= CreateTwin();
-        ButtonOptions options = Options(composite);
-        sentOptions = options;
-        handle = elementId is null
-            ? await twin.AttachAsync(element!.Value, options)
-            : await twin.AttachAsync(elementId, options);
-        attachedSource.TrySetResult();
+        return AttachSlowAsync(element, id, composite);
     }
 
     /// <summary>Runs the consumer's <c>onkeydown</c> handler from the part's own, unless a decision already ran it.</summary>
@@ -443,6 +515,40 @@ internal sealed class ButtonBehavior : IDisposable
     private static bool IsKeyDown(string name) => string.Equals(name, "onkeydown", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsKeyUp(string name) => string.Equals(name, "onkeyup", StringComparison.OrdinalIgnoreCase);
+
+    private async Task DetachAsync()
+    {
+        if (handle is { } released)
+        {
+            handle = null;
+            sentOptions = null;
+            await released.DisposeAsync();
+        }
+    }
+
+    private async Task AttachSlowAsync(ElementReference? element, string? id, bool composite)
+    {
+        string? elementId = null;
+        if (element is null)
+        {
+            elementId = id ?? lateId;
+            if (elementId is null)
+            {
+                // A substitute whose root is a component leaves no element reference: render an id, attach next time.
+                lateId = idGenerator.Next();
+                stateChanged();
+                return;
+            }
+        }
+
+        twin ??= CreateTwin();
+        ButtonOptions options = Options(composite);
+        sentOptions = options;
+        handle = elementId is null
+            ? await twin.AttachAsync(element!.Value, options)
+            : await twin.AttachAsync(elementId, options);
+        attachedSignal.Complete();
+    }
 
     private ButtonTwin CreateTwin()
     {
@@ -744,6 +850,40 @@ internal sealed class ButtonBehavior : IDisposable
         }
 
         return consumer.InvokeAsync(e);
+    }
+
+    private void InspectConsumerAttribute(string key, object? rawValue)
+    {
+        bool keyDown = IsKeyDown(key);
+        bool click = IsClick(key);
+        bool pointerDown = Hold is not null && IsPointerDown(key);
+        if (!keyDown && !click && !pointerDown && !IsKeyUp(key))
+        {
+            return;
+        }
+
+        AttributeValue value = AttributeValue.FromObject(rawValue);
+        if (!MergeProps.IsHandler(key, value))
+        {
+            return;
+        }
+
+        if (pointerDown)
+        {
+            Hold!.ConsumerPointerDown = value;
+        }
+        else if (click)
+        {
+            consumerClick = value;
+        }
+        else if (keyDown)
+        {
+            consumerKeyDown = value;
+        }
+        else
+        {
+            consumerKeyUp = value;
+        }
     }
 
     /// <summary>The click a decision ran the consumer's handler for, matched against Blazor's dispatch of it.</summary>

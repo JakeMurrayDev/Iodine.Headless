@@ -1,5 +1,6 @@
 using Iodine.Headless.Blazor.Interop;
 using Iodine.Headless.Blazor.Rendering;
+using Iodine.Headless.Blazor.Utilities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
@@ -37,7 +38,7 @@ internal sealed class CollapsiblePanelBehavior : IDisposable
     private readonly ILogger logger;
     private readonly Action stateChanged;
     private readonly Func<Exception, Task> dispatchException;
-    private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private LazySignal attachedSignal;
     private CollapsibleTwin? twin;
     private TwinHandle<CollapsibleOptions>? handle;
     private string? handleKey;
@@ -68,6 +69,10 @@ internal sealed class CollapsiblePanelBehavior : IDisposable
     /// <param name="stateChanged">Renders the part again; called when the forced idle changes.</param>
     /// <param name="dispatchException">Routes an exception of a consumer handler that ran in a reveal to the part.</param>
     /// <param name="variables">The size variables the panel sets, or <see langword="null"/> for a collapsible panel's.</param>
+    /// <param name="openAtMount">
+    /// Whether the collapsible was open when the panel part was initialized, for a part that creates the behavior later than
+    /// that; <see langword="null"/>, the default, for one that creates it while initializing, which reads the open state now.
+    /// </param>
     public CollapsiblePanelBehavior(
         CollapsibleRootContext root,
         IJSRuntime jsRuntime,
@@ -75,7 +80,8 @@ internal sealed class CollapsiblePanelBehavior : IDisposable
         ILogger logger,
         Action stateChanged,
         Func<Exception, Task> dispatchException,
-        CollapsiblePanelVariables? variables = null)
+        CollapsiblePanelVariables? variables = null,
+        bool? openAtMount = null)
     {
         this.root = root;
         this.variables = variables ?? CollapsiblePanelVariables.Collapsible;
@@ -84,8 +90,10 @@ internal sealed class CollapsiblePanelBehavior : IDisposable
         this.logger = logger;
         this.stateChanged = stateChanged;
         this.dispatchException = dispatchException;
-        // COL-ANI-13: a panel open on its first render suppresses its opening keyframe animation until it closes.
-        preventMountAnimation = root.State.Open;
+        // COL-ANI-13: a panel open on its first render suppresses its opening keyframe animation until it closes. Base UI
+        // reads `open` when the panel component mounts (useCollapsiblePanel.ts:59, `useRef(open)`), not when its element
+        // first renders, so a part that creates the behavior later passes the state it was initialized with.
+        preventMountAnimation = openAtMount ?? root.State.Open;
     }
 
     /// <summary>Gets or sets a value indicating whether the element stays in the document while the panel is closed.</summary>
@@ -119,7 +127,7 @@ internal sealed class CollapsiblePanelBehavior : IDisposable
 
     /// <summary>Gets a task that completes when the module is first attached to the panel's element.</summary>
     /// <value>A task for the fixtures.</value>
-    public Task TwinAttached => attachedSource.Task;
+    public Task TwinAttached => attachedSignal.Task;
 
     /// <inheritdoc />
     public void Dispose()
@@ -172,6 +180,15 @@ internal sealed class CollapsiblePanelBehavior : IDisposable
     /// <param name="mounted">Whether the panel is mounted.</param>
     /// <returns><see langword="true"/> while the panel is closed and no longer mounted.</returns>
     public static bool IsHidden(bool open, bool mounted) => !open && !mounted;
+
+    /// <summary>Adopts an id already registered with the root before this behavior was lazily constructed.</summary>
+    /// <param name="id">The already-registered non-empty id, or <see langword="null"/> for the default id.</param>
+    /// <param name="wasRegistered">Whether the id is already registered with the root.</param>
+    public void AdoptRegisteredId(string? id, bool wasRegistered)
+    {
+        registeredId = id;
+        registered = wasRegistered;
+    }
 
     // COL-STA-09, COL-EDGE-09; CollapsiblePanel.tsx:61-69 (registeredId = idProp || undefined).
     /// <summary>Registers the panel's id with the root, or re-registers it when it changed.</summary>
@@ -275,52 +292,27 @@ internal sealed class CollapsiblePanelBehavior : IDisposable
     /// <param name="rendered">Whether this render rendered the element.</param>
     /// <param name="element">The element, or <see langword="null"/> when a substitute callback or component rendered it.</param>
     /// <returns>A task that completes when the module has the new options.</returns>
-    public async Task AfterRenderAsync(bool rendered, ElementReference? element)
+    public Task AfterRenderAsync(bool rendered, ElementReference? element)
     {
         if (!rendered)
         {
-            await DetachAsync();
-            return;
+            return handle is null ? Task.CompletedTask : DetachAsync();
         }
 
         string key = element?.Id ?? PanelId;
-        if (handle is not null && !string.Equals(handleKey, key, StringComparison.Ordinal))
+        if (handle is not null && string.Equals(handleKey, key, StringComparison.Ordinal))
         {
-            await DetachAsync();
-        }
-
-        if (handle is not null)
-        {
-            CollapsibleOptions next = Options();
-            // Without an element reference the module re-resolves its element on every update (COL-ANI-15/18/19).
-            if (element is null || next != sentOptions)
+            if (element is not null && OptionsUnchanged())
             {
-                sentOptions = next;
-                await handle.UpdateAsync(next);
+                return Task.CompletedTask;
             }
 
-            return;
+            CollapsibleOptions next = Options();
+            sentOptions = next;
+            return handle.UpdateAsync(next).AsTask();
         }
 
-        twin ??= CreateTwin();
-        CollapsibleOptions options = Options();
-        // Frozen from the attach call on: a render that lands before the module answers keeps the values it attached with.
-        Freeze();
-        try
-        {
-            handle = element is { } reference ? await twin.AttachAsync(reference, options) : await twin.AttachAsync(PanelId, options);
-        }
-        catch (JSException)
-        {
-            // A render function withheld the element: an exit in its ending phase has nothing left to animate (COL-ANI-18).
-            Unfreeze();
-            root.CompleteExitIfEnding();
-            return;
-        }
-
-        handleKey = key;
-        sentOptions = options;
-        attachedSource.TrySetResult();
+        return AfterRenderSlowAsync(element, key);
     }
 
     // COL-DOM-18: the variables, then the consumer's style, then the suppression.
@@ -363,6 +355,53 @@ internal sealed class CollapsiblePanelBehavior : IDisposable
             OpenRevision = root.OpenRevision,
             Style = consumerStyle,
         };
+    }
+
+    private bool OptionsUnchanged()
+    {
+        if (sentOptions is not { } sent)
+        {
+            return false;
+        }
+
+        CollapsibleRootStoreState state = root.State;
+        return sent.Open == state.Open
+            && sent.Mounted == state.Mounted
+            && sent.Status == renderedStatus
+            && sent.KeepMounted == KeepMounted
+            && sent.HiddenUntilFound == HiddenUntilFound
+            && sent.SuppressOpenAnimation == (state.Open && (preventMountAnimation || preventActivityResumeAnimation))
+            && string.Equals(sent.PanelId, PanelId, StringComparison.Ordinal)
+            && sent.OpenRevision == root.OpenRevision
+            && string.Equals(sent.Style, consumerStyle, StringComparison.Ordinal);
+    }
+
+    private async Task AfterRenderSlowAsync(ElementReference? element, string key)
+    {
+        if (handle is not null)
+        {
+            await DetachAsync();
+        }
+
+        twin ??= CreateTwin();
+        CollapsibleOptions options = Options();
+        // Frozen from the attach call on: a render that lands before the module answers keeps the values it attached with.
+        Freeze();
+        try
+        {
+            handle = element is { } reference ? await twin.AttachAsync(reference, options) : await twin.AttachAsync(PanelId, options);
+        }
+        catch (JSException)
+        {
+            // A render function withheld the element: an exit in its ending phase has nothing left to animate (COL-ANI-18).
+            Unfreeze();
+            root.CompleteExitIfEnding();
+            return;
+        }
+
+        handleKey = key;
+        sentOptions = options;
+        attachedSignal.Complete();
     }
 
     private void Freeze()

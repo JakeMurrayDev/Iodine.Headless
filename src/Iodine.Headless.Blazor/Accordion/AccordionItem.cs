@@ -50,7 +50,7 @@ public static class AccordionItemDataAttributes
 /// </summary>
 /// <typeparam name="TValue">The type of the items' values, which the item takes from its root.</typeparam>
 [CascadingTypeParameter(nameof(TValue))]
-public sealed class AccordionItem<TValue> : PartBase<AccordionItemState<TValue>>
+public sealed partial class AccordionItem<TValue> : PartBase<AccordionItemState<TValue>>, IAccordionItemListener
 {
     private const string DefaultTag = "div";
 
@@ -58,7 +58,6 @@ public sealed class AccordionItem<TValue> : PartBase<AccordionItemState<TValue>>
 
     private readonly RenderFragment renderPart;
     private readonly RenderFragment renderItemCascade;
-    private readonly Action itemChanged;
     private readonly Action indexChanged;
     private AccordionItemContext<TValue>? context;
     private CompositeListItemBehavior? listItem;
@@ -70,8 +69,7 @@ public sealed class AccordionItem<TValue> : PartBase<AccordionItemState<TValue>>
     {
         renderPart = base.BuildRenderTree;
         renderItemCascade = BuildItemCascade;
-        itemChanged = StateHasChanged;
-        indexChanged = () => context!.SetIndex(listItem!.Index);
+        indexChanged = OnIndexChanged;
     }
 
     [Inject]
@@ -133,6 +131,9 @@ public sealed class AccordionItem<TValue> : PartBase<AccordionItemState<TValue>>
     /// <inheritdoc />
     protected override bool UsesGeneratedId => true;
 
+    /// <inheritdoc />
+    bool IAccordionItemListener.ReadsState => ClassValue is not null || StyleValue is not null || RenderFunction is not null;
+
     /// <summary>Gets the shared state the item cascades to its parts.</summary>
     /// <value>The context; available from the first render.</value>
     internal AccordionItemContext<TValue> Context => context!;
@@ -155,7 +156,7 @@ public sealed class AccordionItem<TValue> : PartBase<AccordionItemState<TValue>>
         fallbackValue = IdGenerator.Next();
         CollapsibleRootContext collapsible = new(IdGenerator.Next(), Logger);
         context = new AccordionItemContext<TValue>(root, collapsible, IdGenerator.Next());
-        context.AddListener(itemChanged);
+        context.AddListener(this);
         base.OnInitialized();
         listItem = new CompositeListItemBehavior(ListContext, indexChanged);
     }
@@ -191,16 +192,21 @@ public sealed class AccordionItem<TValue> : PartBase<AccordionItemState<TValue>>
         if (disposing && context is not null)
         {
             listItem?.Dispose();
-            context.RemoveListener(itemChanged);
+            context.RemoveListener(this);
             context.Dispose();
         }
 
         base.Dispose(disposing);
     }
 
+    /// <inheritdoc />
+    void IAccordionItemListener.OnItemChanged(bool valueOnly) => StateHasChanged();
+
     // ACC-EDGE-02 (the PRG-EDGE-01 precedent: `Iodine: ` for `Base UI: `, the part names for the context names).
     internal static InvalidOperationException MissingItem() =>
         new("Iodine: The `AccordionItem` context is missing. Accordion parts must be placed within `<AccordionItem>`.");
+
+    private void OnIndexChanged() => context!.SetIndex(listItem!.Index);
 
     private void BuildItemCascade(RenderTreeBuilder builder)
     {

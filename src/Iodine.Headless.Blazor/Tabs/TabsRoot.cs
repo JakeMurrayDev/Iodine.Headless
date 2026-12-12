@@ -61,7 +61,7 @@ public static class TabsRootDataAttributes
 /// <see cref="InvalidOperationException"/> when it is initialized.
 /// </remarks>
 [CascadingTypeParameter(nameof(TValue))]
-public sealed class TabsRoot<TValue> : PartBase<TabsRootState>
+public sealed partial class TabsRoot<TValue> : PartBase<TabsRootState>
 {
     private const string DefaultTag = "div";
 
@@ -112,13 +112,13 @@ public sealed class TabsRoot<TValue> : PartBase<TabsRootState>
     /// activation then only raises <see cref="OnValueChange"/> and <see cref="ValueChanged"/>. <see langword="null"/>
     /// activates no tab.
     /// </value>
-    [Parameter]
+    [Parameter, DoesNotAffectRender]
     public TValue Value { get; set; } = default!;
 
     // ADR 05 §2: the binding half of @bind-Value.
     /// <summary>Gets or sets the callback that receives the new value after a user activation that was not canceled.</summary>
     /// <value>The callback <c>@bind-Value</c> supplies, invoked after <see cref="OnValueChange"/>.</value>
-    [Parameter]
+    [Parameter, DoesNotAffectRender]
     public EventCallback<TValue> ValueChanged { get; set; }
 
     // TAB-API-02; ADR 08 Amendments 2026-10-26
@@ -127,7 +127,7 @@ public sealed class TabsRoot<TValue> : PartBase<TabsRootState>
     /// The value. Read at the first render only; <see langword="null"/> activates no tab. Without it, a tab whose value is
     /// the number zero is active (for a numeric <typeparamref name="TValue"/>), as Base UI's default value <c>0</c> is.
     /// </value>
-    [Parameter]
+    [Parameter, DoesNotAffectRender]
     public TValue DefaultValue { get; set; } = default!;
 
     // TAB-API-03, TAB-EVT-01..05; ADR 05 §3 (the details are a subclass).
@@ -140,7 +140,7 @@ public sealed class TabsRoot<TValue> : PartBase<TabsRootState>
     /// <see cref="EventReason.None"/> and the click or focus event, and calling <see cref="ChangeEventDetails.Cancel"/>
     /// keeps the current value.
     /// </value>
-    [Parameter]
+    [Parameter, DoesNotAffectRender]
     public EventCallback<ValueChangeEventArgs<TValue>> OnValueChange { get; set; }
 
     // TAB-API-04; ADR 08 Amendments 2026-10-26 (non-nullable, default Horizontal).
@@ -216,14 +216,9 @@ public sealed class TabsRoot<TValue> : PartBase<TabsRootState>
     }
 
     /// <inheritdoc />
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override Task OnAfterRenderAsync(bool firstRender)
     {
-        if (disposed)
-        {
-            return;
-        }
-
-        await panelList!.AfterRenderAsync(Enabled, Element, Id);
+        return disposed ? Task.CompletedTask : panelList!.AfterRenderAsync(Enabled, Element, Id);
     }
 
     /// <inheritdoc />

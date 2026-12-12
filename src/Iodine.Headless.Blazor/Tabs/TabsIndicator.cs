@@ -1,5 +1,6 @@
 using Iodine.Headless.Blazor.Interop;
 using Iodine.Headless.Blazor.Rendering;
+using Iodine.Headless.Blazor.Utilities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.JSInterop;
@@ -76,13 +77,13 @@ public static class TabsIndicatorCssVars
 /// the active tab's position and size as CSS variables, so it can be styled to follow the active tab.
 /// </summary>
 /// <remarks>The part must be placed within a <see cref="TabsList"/>.</remarks>
-public sealed class TabsIndicator : PartBase<TabsIndicatorState>
+public sealed partial class TabsIndicator : PartBase<TabsIndicatorState>
 {
     private const string DefaultTag = "span";
 
     private readonly Action rootChanged;
     private readonly Action<TabsIndicatorMeasurement> onMeasurement;
-    private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private LazySignal attachedSignal;
     private TabsRootContext? root;
     private TabsIndicatorState? state;
     private TabsTabPosition? position;
@@ -130,7 +131,7 @@ public sealed class TabsIndicator : PartBase<TabsIndicatorState>
     // For the fixtures (tests/Iodine.Headless.Blazor.Fixtures.Client): a browser test waits for the module before it measures.
     /// <summary>Gets a task that completes when the indicator's tabs behavior is first attached to its element.</summary>
     /// <value>A task that completes after the first interactive render that showed the element.</value>
-    internal Task TwinAttached => attachedSource.Task;
+    internal Task TwinAttached => attachedSignal.Task;
 
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The indicator is not placed within a <see cref="TabsRoot{TValue}"/> and a <see cref="TabsList"/>.</exception>
@@ -334,7 +335,7 @@ public sealed class TabsIndicator : PartBase<TabsIndicatorState>
         frozenStyle = renderedStyle;
         frozenHidden = renderedHidden;
         handle = Element is { } element ? await twin.AttachAsync(element, options) : await twin.AttachAsync(elementId!, options);
-        attachedSource.TrySetResult();
+        attachedSignal.Complete();
     }
 
     private TabsOptions BuildOptions()

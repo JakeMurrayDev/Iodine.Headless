@@ -22,7 +22,7 @@ public static class SelectIconDataAttributes
 // (a consumer's wins) and the default glyph ▼, the trigger mapping's `data-popup-open` while open.
 /// <summary>Represents an icon that marks a select's trigger, Base UI's <c>Select.Icon</c>, rendered as a <c>span</c>.</summary>
 /// <remarks>Without content it shows ▼.</remarks>
-public sealed class SelectIcon : PartBase<SelectIconState>
+public sealed partial class SelectIcon : PartBase<SelectIconState>
 {
     private const string DefaultGlyph = "▼";
 

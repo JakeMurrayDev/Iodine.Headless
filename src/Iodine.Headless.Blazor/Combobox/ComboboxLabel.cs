@@ -30,7 +30,7 @@ public sealed partial record ComboboxLabelState(
 /// The label's id is always the root's id followed by <c>-label</c>. It labels the trigger; when the input outside the popup
 /// is the form control, use a native <c>label</c> or a <see cref="FieldLabel"/> instead.
 /// </remarks>
-public sealed class ComboboxLabel : PartBase<ComboboxLabelState>
+public sealed partial class ComboboxLabel : PartBase<ComboboxLabelState>
 {
     private const string MouseDownEvent = "onmousedown";
 

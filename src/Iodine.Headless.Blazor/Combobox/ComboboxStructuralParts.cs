@@ -7,7 +7,7 @@ namespace Iodine.Headless.Blazor;
 // Base UI's Combobox.Icon (combobox/icon/ComboboxIcon.tsx; CMB §3.11, STR-08): a span hidden from assistive technology with
 // "▼" by default.
 /// <summary>Represents the icon of a combobox's trigger, Base UI's <c>Combobox.Icon</c>, rendered as a <c>span</c>.</summary>
-public sealed class ComboboxIcon : PartBase<EmptyState>
+public sealed partial class ComboboxIcon : PartBase<EmptyState>
 {
     [CascadingParameter]
     private ComboboxStore? Root { get; set; }
@@ -34,7 +34,7 @@ public sealed class ComboboxIcon : PartBase<EmptyState>
 
 // Base UI's Combobox.Row (combobox/row/ComboboxRow.tsx; CMB §3.23): role="row", its items gridcells.
 /// <summary>Represents a row of a combobox's grid, Base UI's <c>Combobox.Row</c>, rendered as a <c>div</c>.</summary>
-public sealed class ComboboxRow : PartBase<EmptyState>
+public sealed partial class ComboboxRow : PartBase<EmptyState>
 {
     private readonly ComboboxRowBehavior behavior = new();
 
@@ -97,7 +97,7 @@ public sealed class ComboboxCollection<TValue> : ComponentBase, IDisposable
 /// <summary>Represents a group of a combobox's items, Base UI's <c>Combobox.Group</c>, rendered as a <c>div</c>.</summary>
 /// <typeparam name="TValue">The type of the items' values; inferred from the enclosing root.</typeparam>
 [CascadingTypeParameter(nameof(TValue))]
-public sealed class ComboboxGroup<TValue> : PartBase<EmptyState>
+public sealed partial class ComboboxGroup<TValue> : PartBase<EmptyState>
 {
     private ComboboxGroupBehavior<TValue>? behavior;
 
@@ -166,7 +166,7 @@ public sealed class ComboboxGroup<TValue> : PartBase<EmptyState>
 
 // Base UI's Combobox.GroupLabel (combobox/group-label/ComboboxGroupLabel.tsx; CMB §3.22): aria-hidden, the group's label.
 /// <summary>Represents the label of a combobox group, Base UI's <c>Combobox.GroupLabel</c>, rendered as a <c>div</c>.</summary>
-public sealed class ComboboxGroupLabel : PartBase<EmptyState>
+public sealed partial class ComboboxGroupLabel : PartBase<EmptyState>
 {
     private ComboboxGroupLabelBehavior? behavior;
 

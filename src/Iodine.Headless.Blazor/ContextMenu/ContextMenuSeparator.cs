@@ -27,7 +27,7 @@ public static class ContextMenuSeparatorDataAttributes
 /// Represents a line that separates items of a context menu, Base UI's <c>ContextMenu.Separator</c>, rendered as a
 /// <c>div</c>.
 /// </summary>
-public sealed class ContextMenuSeparator : PartBase<ContextMenuSeparatorState>
+public sealed partial class ContextMenuSeparator : PartBase<ContextMenuSeparatorState>
 {
     private ContextMenuSeparatorState? state;
 

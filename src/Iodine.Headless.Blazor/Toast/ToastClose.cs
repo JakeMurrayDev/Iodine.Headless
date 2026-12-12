@@ -31,7 +31,7 @@ public static class ToastCloseDataAttributes
 /// <summary>
 /// Represents a button that closes its toast. Base UI's <c>Toast.Close</c>; it renders a <c>button</c>.
 /// </summary>
-public sealed class ToastClose : PartBase<ToastCloseState>
+public sealed partial class ToastClose : PartBase<ToastCloseState>
 {
     private readonly EventCallback onClick;
     private readonly EventCallback onKeyDown;

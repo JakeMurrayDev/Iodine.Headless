@@ -10,7 +10,7 @@ namespace Iodine.Headless.Blazor;
 /// Represents a paragraph that describes the dialog, Base UI's <c>Dialog.Description</c>, rendered as an <c>p</c>. The dialog's popup names it in
 /// <c>aria-describedby</c>.
 /// </summary>
-public sealed class DialogDescription : PartBase<EmptyState>
+public sealed partial class DialogDescription : PartBase<EmptyState>
 {
     private readonly DialogLabelBehavior behavior = new(description: true);
 

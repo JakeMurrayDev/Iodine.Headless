@@ -43,7 +43,7 @@ public static class ProgressRootDataAttributes
 /// One visually hidden <c>span</c> follows the child content. An attribute the consumer supplies, such as
 /// <c>aria-valuetext</c>, replaces the built-in one.
 /// </remarks>
-public sealed class ProgressRoot : PartBase<ProgressRootState>
+public sealed partial class ProgressRoot : PartBase<ProgressRootState>
 {
     // 1. constants
     private const string DefaultTag = "div";
@@ -120,6 +120,9 @@ public sealed class ProgressRoot : PartBase<ProgressRootState>
 
     /// <inheritdoc />
     protected override StateAttributesMapping<ProgressRootState>? StateAttributesMapping => s_mapping;
+
+    /// <inheritdoc />
+    private protected override bool CanSkipParameterRender => GetAriaValueText is null;
 
     // 7. lifecycle methods
     /// <inheritdoc />

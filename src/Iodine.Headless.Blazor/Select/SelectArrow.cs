@@ -39,7 +39,7 @@ public static class SelectArrowDataAttributes
 // PositionerArrowBehavior (the Popover precedent), `aria-hidden`, nothing rendered while aligned placement is active.
 /// <summary>Represents an arrow pointing from a select's popup to its anchor, Base UI's <c>Select.Arrow</c>, rendered as a <c>div</c>.</summary>
 /// <remarks>It renders nothing while the popup is placed over the trigger.</remarks>
-public sealed class SelectArrow : PartBase<SelectArrowState>
+public sealed partial class SelectArrow : PartBase<SelectArrowState>
 {
     private static readonly StateAttributesMapping<SelectArrowState> s_mapping = PopupStateMapping.CreateOpen<SelectArrowState>();
 

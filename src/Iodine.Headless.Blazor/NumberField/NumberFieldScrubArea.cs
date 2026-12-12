@@ -22,7 +22,7 @@ namespace Iodine.Headless.Blazor;
 /// Represents an area the user can press and drag to change a number field's value: Base UI's
 /// <c>NumberField.ScrubArea</c>, rendered as a <c>span</c>. It must be placed within a <see cref="NumberFieldRoot"/>.
 /// </summary>
-public sealed class NumberFieldScrubArea : PartBase<NumberFieldScrubAreaState>
+public sealed partial class NumberFieldScrubArea : PartBase<NumberFieldScrubAreaState>
 {
     private const string DefaultTag = "span";
 

@@ -71,6 +71,12 @@ internal sealed class DialogTriggerBehavior<TPayload> : IAsyncDisposable
     /// <summary>Gets a task that completes once the button and the press handles have attached.</summary>
     public Task TwinAttached => Task.WhenAll(button.TwinAttached, interactions.TwinAttached);
 
+    /// <summary>Gets a value indicating whether the consumer supplied an <c>onkeydown</c> handler.</summary>
+    public bool HasConsumerKeyDown => button.HasConsumerKeyDown;
+
+    /// <summary>Gets a value indicating whether the consumer supplied an <c>onkeyup</c> handler.</summary>
+    public bool HasConsumerKeyUp => button.HasConsumerKeyUp;
+
     /// <summary>Attaches the button and press handles and re-registers the trigger after the render.</summary>
     /// <param name="enabled">Whether the part rendered its element.</param>
     /// <param name="element">The trigger's element, or <see langword="null"/> under a substitute callback.</param>
@@ -78,7 +84,7 @@ internal sealed class DialogTriggerBehavior<TPayload> : IAsyncDisposable
     /// <param name="disabled">The trigger's <c>Disabled</c>.</param>
     /// <returns>A task that completes when the handles have their options and the batch boundary has run.</returns>
     /// <remarks>Call it from the part's <c>OnAfterRenderAsync</c>.</remarks>
-    public async Task OnAfterRenderAsync(bool enabled, ElementReference? element, string? id, bool disabled)
+    public Task OnAfterRenderAsync(bool enabled, ElementReference? element, string? id, bool disabled)
     {
         button.Disabled = disabled;
 
@@ -87,9 +93,13 @@ internal sealed class DialogTriggerBehavior<TPayload> : IAsyncDisposable
         // root's store through a render no parameter set precedes, so the token is read from the current store here.
         interactions.SessionToken = trigger.Store.SessionToken;
         Task pressed = interactions.AfterRenderAsync(enabled, element, id);
-        await button.AfterRenderAsync(enabled, element, id, composite: false);
-        await pressed;
-        await trigger.OnAfterRenderAsync(element);
+        Task buttonTask = button.AfterRenderAsync(enabled, element, id, composite: false);
+        if (buttonTask.IsCompletedSuccessfully && pressed.IsCompletedSuccessfully)
+        {
+            return trigger.OnAfterRenderAsync(element);
+        }
+
+        return FinishAfterRenderAsync(buttonTask, pressed, element);
     }
 
     /// <inheritdoc />
@@ -105,6 +115,11 @@ internal sealed class DialogTriggerBehavior<TPayload> : IAsyncDisposable
         button.Dispose();
         await interactions.DisposeAsync();
     }
+
+    /// <summary>Sets the part's key handlers lazily once a consumer supplies <c>onkeydown</c> or <c>onkeyup</c>.</summary>
+    /// <param name="keyDown">The part's <c>onkeydown</c> handler.</param>
+    /// <param name="keyUp">The part's <c>onkeyup</c> handler.</param>
+    public void SetKeyHandlers(EventCallback keyDown, EventCallback keyUp) => button.SetKeyHandlers(keyDown, keyUp);
 
     /// <summary>Resolves the store, registers the trigger and configures its button and press, at each parameter set.</summary>
     /// <param name="cascadedStore">The store of the enclosing root, or <see langword="null"/>.</param>
@@ -163,6 +178,13 @@ internal sealed class DialogTriggerBehavior<TPayload> : IAsyncDisposable
     /// <param name="e">The event arguments.</param>
     /// <returns>The consumer handler's task.</returns>
     public Task HandleKeyUpAsync(KeyboardEventArgs e) => button.HandleKeyUpAsync(e);
+
+    private async Task FinishAfterRenderAsync(Task buttonTask, Task pressed, ElementReference? element)
+    {
+        await buttonTask;
+        await pressed;
+        await trigger.OnAfterRenderAsync(element);
+    }
 
     // The record is rebuilt only when the id or the disabled state changed (ADR 16 rule 7).
     private InteractionsTriggerOptions Options(string? id, bool disabled)

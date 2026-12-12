@@ -53,17 +53,17 @@ internal sealed class DialogBackdropBehavior : IAsyncDisposable
     }
 
     /// <inheritdoc />
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         if (disposed)
         {
-            return;
+            return ValueTask.CompletedTask;
         }
 
         disposed = true;
         subscription?.Dispose();
         Register(null);
-        await transitions.DisposeAsync();
+        return transitions.DisposeAsync();
     }
 
     /// <summary>Subscribes to the root's state, once.</summary>

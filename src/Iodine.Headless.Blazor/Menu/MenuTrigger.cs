@@ -41,7 +41,7 @@ public static class MenuTriggerDataAttributes
 /// <see cref="MenuRoot{TPayload}.TriggerId"/> and <see cref="PopupHandle{TPayload}.OpenAsync"/> name.
 /// </remarks>
 [CascadingTypeParameter(nameof(TPayload))]
-public sealed class MenuTrigger<TPayload> : PartBase<MenuTriggerState>
+public sealed partial class MenuTrigger<TPayload> : PartBase<MenuTriggerState>
 {
     private static readonly StateAttributesMapping<MenuTriggerState> s_mapping = PopupStateMapping.CreatePressableTrigger<MenuTriggerState>();
 

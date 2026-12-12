@@ -54,7 +54,7 @@ public static class MenuViewportCssVars
 /// Holds the menu's content and animates it when the menu moves between triggers, Base UI's <c>Menu.Viewport</c>, rendered
 /// as a <c>div</c>.
 /// </summary>
-public sealed class MenuViewport : PartBase<MenuViewportState>
+public sealed partial class MenuViewport : PartBase<MenuViewportState>
 {
     private MenuViewportBehavior? behavior;
     private MenuViewportState? state;

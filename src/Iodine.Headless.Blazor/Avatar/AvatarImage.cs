@@ -67,7 +67,7 @@ public static class AvatarImageDataAttributes
 /// rendered and loads in place.
 /// </summary>
 /// <remarks>The part must be placed within an <see cref="AvatarRoot"/>.</remarks>
-public sealed class AvatarImage : PartBase<AvatarImageState>
+public sealed partial class AvatarImage : PartBase<AvatarImageState>
 {
     private const string DefaultTag = "img";
     private const string KeptMountedOpenSelector = ":not([aria-hidden])";

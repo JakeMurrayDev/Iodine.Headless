@@ -16,7 +16,7 @@ public sealed partial record MenuRadioGroupState(bool Disabled);
 /// <summary>Groups related radio items of a menu, Base UI's <c>Menu.RadioGroup</c>, rendered as a <c>div</c> with the <c>group</c> role.</summary>
 /// <typeparam name="TValue">The type of the group's value and its items' values.</typeparam>
 [CascadingTypeParameter(nameof(TValue))]
-public sealed class MenuRadioGroup<TValue> : PartBase<MenuRadioGroupState>
+public sealed partial class MenuRadioGroup<TValue> : PartBase<MenuRadioGroupState>
 {
     private readonly MenuRadioGroupBehavior<TValue> behavior;
     private MenuRadioGroupState state = new(false);

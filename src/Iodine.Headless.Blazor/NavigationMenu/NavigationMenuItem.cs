@@ -18,7 +18,7 @@ namespace Iodine.Headless.Blazor;
 /// trigger and its content, or holds a link.
 /// </summary>
 /// <typeparam name="TValue">The type of the value of the root.</typeparam>
-public sealed class NavigationMenuItem<TValue> : PartBase<EmptyState>
+public sealed partial class NavigationMenuItem<TValue> : PartBase<EmptyState>
 {
     private const string MissingValueMessage =
         "Iodine: A `NavigationMenuItem` without a `Value` is identified by a generated id, which needs a `TValue` of `string`. "

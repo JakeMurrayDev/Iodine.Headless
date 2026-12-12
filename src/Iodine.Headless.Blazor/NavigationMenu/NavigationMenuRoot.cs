@@ -51,7 +51,7 @@ public sealed partial record NavigationMenuRootState(bool Open, bool Nested);
 /// </para>
 /// </remarks>
 [CascadingTypeParameter(nameof(TValue))]
-public sealed class NavigationMenuRoot<TValue> : PartBase<NavigationMenuRootState>
+public sealed partial class NavigationMenuRoot<TValue> : PartBase<NavigationMenuRootState>
 {
     // NAV-PTR-16, NAV-PTR-17: an intentional outside press for both pointer types; a press on any NavigationMenu trigger is
     // never outside (track 2's option, the cross-menu selector of NavigationMenuList.tsx:54-65).

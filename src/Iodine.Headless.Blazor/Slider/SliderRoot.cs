@@ -103,7 +103,7 @@ public static class SliderRootDataAttributes
 /// are limited to <see cref="Min"/> and <see cref="Max"/> and kept in ascending order for display; pointer input snaps to
 /// the <see cref="Step"/> grid that starts at <see cref="Min"/>.
 /// </remarks>
-public sealed class SliderRoot : PartBase<SliderRootState>
+public sealed partial class SliderRoot : PartBase<SliderRootState>
 {
     private const string DefaultTag = "div";
     private const string DefaultFormat = "#,##0.###";

@@ -72,7 +72,7 @@ public static class AutocompletePositionerCssVars
 // ComboboxPositionerBehavior with Popover's parameters (CMB-API-50).
 /// <summary>Represents the element that positions an autocomplete's popup against its anchor, Base UI's <c>Autocomplete.Positioner</c>.</summary>
 /// <remarks>Place it inside a <see cref="AutocompletePortal"/>. Its anchor is the input group, else the input; the trigger when the input is inside the popup.</remarks>
-public sealed class AutocompletePositioner : PartBase<AutocompletePositionerState>
+public sealed partial class AutocompletePositioner : PartBase<AutocompletePositionerState>
 {
     private static readonly StateAttributesMapping<AutocompletePositionerState> s_mapping = PopupStateMapping.CreateOpen<AutocompletePositionerState>();
 

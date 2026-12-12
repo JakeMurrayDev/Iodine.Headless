@@ -65,7 +65,7 @@ public static class SwitchThumbDataAttributes
 /// Represents the movable part of a switch, a styling hook that mirrors its root's state: Base UI's <c>Switch.Thumb</c>,
 /// rendered as a <c>span</c>. It must be placed within a <see cref="SwitchRoot"/>.
 /// </summary>
-public sealed class SwitchThumb : PartBase<SwitchThumbState>
+public sealed partial class SwitchThumb : PartBase<SwitchThumbState>
 {
     private const string DefaultTag = "span";
 

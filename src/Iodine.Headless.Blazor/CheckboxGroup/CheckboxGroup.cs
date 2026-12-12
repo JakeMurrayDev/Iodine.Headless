@@ -48,7 +48,7 @@ public static class CheckboxGroupDataAttributes
 /// <c>CheckboxGroup</c>, rendered as a <c>div</c> with <c>role="group"</c>. A <see cref="CheckboxRoot"/> with
 /// <see cref="CheckboxRoot.Parent"/> set ticks or clears all of them when <see cref="AllValues"/> lists them.
 /// </summary>
-public sealed class CheckboxGroup : PartBase<CheckboxGroupState>
+public sealed partial class CheckboxGroup : PartBase<CheckboxGroupState>
 {
     private const string DefaultTag = "div";
 

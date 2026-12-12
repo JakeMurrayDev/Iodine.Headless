@@ -4,12 +4,15 @@
 
 @*
     The container every fixture renders (ADR 06 §2): the readiness marker data-interactive, the renderer's name
-    (ADR-09/1), and the session token the tests use to reach this page's clock and diagnostics.
+    (ADR-09/1), the session token the tests use to reach this page's clock and diagnostics, and whether the renderer's
+    runtime has the development warnings on (the Debug host) or off (the Release production host, ADR 06 Amendments
+    2026-12-12).
 *@
 <div data-fixture="@Name"
      data-interactive="@(RendererInfo.IsInteractive ? "true" : "false")"
      data-renderer="@RendererInfo.Name"
      data-session="@Session.Token"
+     data-development-warnings="@(Iodine.Headless.Blazor.DevelopmentWarnings.IsEnabled ? "on" : "off")"
      @attributes="AdditionalAttributes">
     @ChildContent
 </div>

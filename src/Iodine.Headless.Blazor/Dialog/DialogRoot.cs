@@ -33,6 +33,17 @@ namespace Iodine.Headless.Blazor;
 public sealed class DialogRoot<TPayload> : ComponentBase, IAsyncDisposable
 {
     private DialogRootBehavior<TPayload>? behavior;
+    private bool hasRendered;
+    private bool inSetParameters;
+    private bool lastOpen;
+    private DialogModality lastModality;
+    private bool lastDisablePointerDismissal;
+    private string? lastTriggerId;
+    private DialogHandle<TPayload>? lastHandle;
+    private RenderFragment? lastChildContent;
+    private RenderFragment<TPayload?>? lastPayloadContent;
+    private IDialogRootContext? lastParentContext;
+    private IFloatingNodeContext? lastFloatingParent;
 
     // Created at the first parameter set, once the services are injected.
     private DialogRootBehavior<TPayload> Behavior => behavior ?? throw new InvalidOperationException("Iodine: `DialogRoot` is used before its first parameter set.");
@@ -135,7 +146,15 @@ public sealed class DialogRoot<TPayload> : ComponentBase, IAsyncDisposable
     {
         behavior ??= new DialogRootBehavior<TPayload>(DialogMode.Dialog, JSRuntime, StateHasChanged, DispatchExceptionAsync);
         behavior.SetParameters(parameters, IdGenerator, Logger);
-        return base.SetParametersAsync(parameters);
+        inSetParameters = true;
+        try
+        {
+            return base.SetParametersAsync(parameters);
+        }
+        finally
+        {
+            inSetParameters = false;
+        }
     }
 
     /// <inheritdoc />
@@ -150,7 +169,54 @@ public sealed class DialogRoot<TPayload> : ComponentBase, IAsyncDisposable
     }
 
     /// <inheritdoc />
-    protected override void BuildRenderTree(RenderTreeBuilder builder) => Behavior.BuildRenderTree(builder);
+    protected override bool ShouldRender()
+    {
+        if (!hasRendered || !inSetParameters)
+        {
+            return true;
+        }
+
+        if (PayloadContent is not null || lastPayloadContent is not null
+            || Handle is not null || lastHandle is not null
+            || !ReferenceEquals(ChildContent, lastChildContent)
+            || !PartRenderFragments.CanSkip(ChildContent))
+        {
+            return true;
+        }
+
+        if (ToModality(Modal) != lastModality || DisablePointerDismissal != lastDisablePointerDismissal
+            || !string.Equals(TriggerId, lastTriggerId, StringComparison.Ordinal)
+            || !ReferenceEquals(Handle, lastHandle)
+            || !ReferenceEquals(ParentContext, lastParentContext)
+            || !ReferenceEquals(FloatingParent, lastFloatingParent))
+        {
+            return true;
+        }
+
+        if (Open != lastOpen && !Behavior.Store.HasBoundaryParts)
+        {
+            return true;
+        }
+
+        lastOpen = Open;
+        return false;
+    }
+
+    /// <inheritdoc />
+    protected override void BuildRenderTree(RenderTreeBuilder builder)
+    {
+        hasRendered = true;
+        lastOpen = Open;
+        lastModality = ToModality(Modal);
+        lastDisablePointerDismissal = DisablePointerDismissal;
+        lastTriggerId = TriggerId;
+        lastHandle = Handle;
+        lastChildContent = ChildContent;
+        lastPayloadContent = PayloadContent;
+        lastParentContext = ParentContext;
+        lastFloatingParent = FloatingParent;
+        Behavior.BuildRenderTree(builder);
+    }
 
     /// <inheritdoc />
     protected override Task OnAfterRenderAsync(bool firstRender) => Behavior.OnAfterRenderAsync();

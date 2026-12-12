@@ -16,7 +16,7 @@ namespace Iodine.Headless.Blazor;
 /// The viewport and the popup must be placed inside it. Its <c>class</c>, <c>style</c> and other attributes apply to the
 /// moved element.
 /// </remarks>
-public sealed class DialogPortal : PartBase<EmptyState>
+public sealed partial class DialogPortal : PartBase<EmptyState>
 {
     private DialogPortalBehavior? behavior;
 

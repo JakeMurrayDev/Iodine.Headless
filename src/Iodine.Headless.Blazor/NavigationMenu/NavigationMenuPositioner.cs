@@ -89,7 +89,7 @@ public static class NavigationMenuPositionerCssVars
 /// Positions the navigation menu's popup against the active trigger: Base UI's <c>NavigationMenu.Positioner</c>, rendered
 /// as a <c>div</c>.
 /// </summary>
-public sealed class NavigationMenuPositioner : PartBase<NavigationMenuPositionerState>
+public sealed partial class NavigationMenuPositioner : PartBase<NavigationMenuPositionerState>
 {
     private const int ResizeInstantMilliseconds = 100;
 
@@ -515,7 +515,7 @@ public static class NavigationMenuArrowDataAttributes
 /// Represents an arrow that points from the navigation menu's popup to the active trigger: Base UI's
 /// <c>NavigationMenu.Arrow</c>, rendered as a <c>div</c>.
 /// </summary>
-public sealed class NavigationMenuArrow : PartBase<NavigationMenuArrowState>
+public sealed partial class NavigationMenuArrow : PartBase<NavigationMenuArrowState>
 {
     private static readonly StateAttributesMapping<NavigationMenuArrowState> s_mapping = PopupStateMapping.CreateOpen<NavigationMenuArrowState>();
 

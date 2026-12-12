@@ -23,7 +23,7 @@ namespace Iodine.Headless.Blazor;
 /// Represents the clipping viewport of the navigation menu's current content: Base UI's <c>NavigationMenu.Viewport</c>,
 /// rendered as a <c>div</c>.
 /// </summary>
-public sealed class NavigationMenuViewport : PartBase<EmptyState>
+public sealed partial class NavigationMenuViewport : PartBase<EmptyState>
 {
     private readonly RenderFragment inlineContent;
     private readonly Action<ElementReference> captureTarget;

@@ -46,7 +46,7 @@ public static class MenuRadioItemIndicatorDataAttributes
 /// <summary>
 /// Indicates whether the menu radio item is checked, Base UI's <c>Menu.RadioItemIndicator</c>, rendered as a <c>span</c>.
 /// </summary>
-public sealed class MenuRadioItemIndicator : PartBase<MenuRadioItemIndicatorState>
+public sealed partial class MenuRadioItemIndicator : PartBase<MenuRadioItemIndicatorState>
 {
     private static readonly StateAttributesMapping<MenuRadioItemIndicatorState> s_mapping = MenuItemStateMapping.Create<MenuRadioItemIndicatorState>();
 

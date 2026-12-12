@@ -45,7 +45,7 @@ public static class PreviewCardArrowDataAttributes
 /// assistive technology.
 /// </summary>
 /// <remarks>The part must be placed within a <see cref="PreviewCardPositioner"/>, normally inside the <see cref="PreviewCardPopup"/>.</remarks>
-public sealed class PreviewCardArrow : PartBase<PreviewCardArrowState>
+public sealed partial class PreviewCardArrow : PartBase<PreviewCardArrowState>
 {
     private static readonly StateAttributesMapping<PreviewCardArrowState> s_mapping = PopupStateMapping.CreateOpen<PreviewCardArrowState>();
 

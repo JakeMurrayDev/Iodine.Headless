@@ -18,7 +18,7 @@ namespace Iodine.Headless.Blazor;
 /// root's <c>aria-valuetext</c> instead. Use <see cref="ValueContent"/> to render something else; plain child content is
 /// ignored.
 /// </remarks>
-public sealed class MeterValue : PartBase<EmptyState>
+public sealed partial class MeterValue : PartBase<EmptyState>
 {
     // 1. constants
     private const string DefaultTag = "span";

@@ -48,7 +48,7 @@ public static class FieldDescriptionDataAttributes
 /// Represents a paragraph that describes a field's control: Base UI's <c>Field.Description</c>, rendered as a <c>p</c>. It
 /// belongs inside a <see cref="FieldRoot"/>; the control lists its id in <c>aria-describedby</c>.
 /// </summary>
-public sealed class FieldDescription : PartBase<FieldDescriptionState>
+public sealed partial class FieldDescription : PartBase<FieldDescriptionState>
 {
     private const string DefaultTag = "p";
 

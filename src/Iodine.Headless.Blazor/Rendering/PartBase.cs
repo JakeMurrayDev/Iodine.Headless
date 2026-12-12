@@ -11,17 +11,25 @@ namespace Iodine.Headless.Blazor.Rendering;
 /// host element through the render pipeline.
 /// </summary>
 /// <typeparam name="TState">The type of the part's state record, a <c>sealed partial record</c> marked <see cref="PartStateAttribute"/>.</typeparam>
-public abstract class PartBase<TState> : ComponentBase, IComponent, IPartHost, IConsumerTaskOwner, IDisposable
+public abstract class PartBase<TState> : ComponentBase, IComponent, IPartHost, IConsumerTaskOwner, IRenderNotifier, IDisposable
     where TState : class, IPartState<TState>
 {
-    private readonly PartRenderState renderState;
+    private PartRenderState? renderState;
+    private UnmatchedAttributesBag? unmatchedBag;
+    private RenderFragment? lastIncomingChildContent;
+    private TState? lastRenderedState;
     private string? generatedId;
     private IDisposable? selectorSubscription;
+    private bool hasRendered;
+    private bool inSetParameters;
+    private bool parametersChanged;
+    private bool lastRenderedEnabled;
+    private bool lastRenderedValidating;
+    private bool lastRenderedUnmounted;
 
     /// <summary>Initializes a new instance of the <see cref="PartBase{TState}"/> class.</summary>
     protected PartBase()
     {
-        renderState = new PartRenderState(this);
     }
 
     [Inject]
@@ -198,6 +206,18 @@ public abstract class PartBase<TState> : ComponentBase, IComponent, IPartHost, I
     /// <value><see langword="false"/>, the default, for a part that never renders it.</value>
     private protected virtual bool Validating => false;
 
+    /// <summary>Gets a value indicating whether this part can skip a parameter-triggered render when no parameter or state changed.</summary>
+    /// <value><see langword="true"/> by default; override to return <see langword="false"/> when rendering depends on external mutable state not tracked in <see cref="State"/>.</value>
+    private protected virtual bool CanSkipParameterRender => true;
+
+    /// <summary>Gets a value indicating whether the part's element is currently unmounted and renders no child content.</summary>
+    /// <value><see langword="false"/> by default; override on conditionally mounted parts such as closed panels or portals.</value>
+    private protected virtual bool IsUnmounted => false;
+
+    /// <summary>Gets a value indicating whether this part can skip re-rendering stateless child fragments when no parameter or state changed.</summary>
+    /// <value><see langword="true"/> by default.</value>
+    private protected virtual bool CanSkipStatelessChildren => true;
+
     // RND-DOM-27
     /// <inheritdoc />
     /// <remarks>Draws the generated id when <see cref="UsesGeneratedId"/> is <see langword="true"/> (drawn in render order) and calls <see cref="SubscribeSelectors"/>; a part that overrides this calls the base.</remarks>
@@ -212,6 +232,69 @@ public abstract class PartBase<TState> : ComponentBase, IComponent, IPartHost, I
     }
 
     /// <inheritdoc />
+    public override Task SetParametersAsync(ParameterView parameters)
+    {
+        inSetParameters = true;
+        try
+        {
+            if (TryAssignParameters(in parameters, out bool changed))
+            {
+                parametersChanged = changed;
+                return base.SetParametersAsync(ParameterView.Empty);
+            }
+
+            parametersChanged = true;
+            return base.SetParametersAsync(parameters);
+        }
+        finally
+        {
+            inSetParameters = false;
+        }
+    }
+
+    /// <inheritdoc />
+    protected override bool ShouldRender()
+    {
+        if (!hasRendered || !inSetParameters || parametersChanged)
+        {
+            return true;
+        }
+
+        if (ClassValue is not null || StyleValue is not null || RenderFunction is not null)
+        {
+            return true;
+        }
+
+        if (Enabled != lastRenderedEnabled || !CanSkipParameterRender)
+        {
+            return true;
+        }
+
+        bool unmounted = IsUnmounted;
+        if (unmounted != lastRenderedUnmounted)
+        {
+            return true;
+        }
+
+        if (Enabled && (!ReferenceEquals(lastRenderedState, State) || Validating != lastRenderedValidating))
+        {
+            return true;
+        }
+
+        if (!Enabled || unmounted)
+        {
+            return false;
+        }
+
+        if (!CanSkipStatelessChildren)
+        {
+            return lastIncomingChildContent is not null || Render is not null;
+        }
+
+        return !CanSkipFragment(lastIncomingChildContent) || !CanSkipFragment(Render);
+    }
+
+    /// <inheritdoc />
     /// <exception cref="InvalidOperationException">
     /// Both <see cref="Render"/> and <see cref="RenderFunction"/> are set; the <see cref="Render"/> fragment does not have
     /// exactly one root element or component; or a Blazor event directive (<c>@on…:preventDefault</c> or
@@ -221,40 +304,65 @@ public abstract class PartBase<TState> : ComponentBase, IComponent, IPartHost, I
     {
         // The components this render creates are not this part's: their state must not capture it as its owner.
         ConsumerTasks.SuspendOwner(this);
-        AttributeList partAttributes = renderState.PartAttributes;
-        partAttributes.Clear();
-        TState? state = null;
-        if (Enabled)
+        hasRendered = true;
+        lastRenderedEnabled = Enabled;
+        if (!Enabled && Render is null && RenderFunction is null)
         {
-            state = State;
-            if (generatedId is not null)
-            {
-                partAttributes.Set("id", generatedId);
-            }
-
-            AddPartAttributes(partAttributes);
-            if (Validating)
-            {
-                partAttributes.Set("data-validating", string.Empty);
-            }
+            lastRenderedState = null;
+            lastRenderedValidating = false;
+            lastRenderedUnmounted = IsUnmounted;
+            Element = null;
+            return;
         }
 
-        RenderPipeline.Render(builder, renderState, this, new RenderInputs<TState>
+        RenderWorkspace workspace = RenderWorkspace.Rent();
+        try
         {
-            State = state,
-            Mapping = StateAttributesMapping,
-            PartAttributes = partAttributes,
-            ConsumerAttributes = AdditionalAttributes,
-            ClassValue = ClassValue,
-            StyleValue = StyleValue,
-            Render = Render,
-            RenderFunction = RenderFunction,
-            ChildContent = ChildContent,
-            DefaultTagName = DefaultTagName,
-            Enabled = Enabled,
-            RequiresContent = RequiresContent,
-            OpenMarker = TransitionsOpen,
-        });
+            AttributeList partAttributes = workspace.PartAttributes;
+            partAttributes.Clear();
+            TState? state = null;
+            bool validating = false;
+            if (Enabled)
+            {
+                state = State;
+                if (generatedId is not null)
+                {
+                    partAttributes.AppendUnique("id", generatedId);
+                }
+
+                AddPartAttributes(partAttributes);
+                validating = Validating;
+                if (validating)
+                {
+                    partAttributes.Set("data-validating", string.Empty);
+                }
+            }
+
+            lastRenderedState = state;
+            lastRenderedValidating = validating;
+            lastRenderedUnmounted = IsUnmounted;
+
+            RenderPipeline.Render(builder, renderState ??= new PartRenderState(this), workspace, this, new RenderInputs<TState>
+            {
+                State = state,
+                Mapping = StateAttributesMapping,
+                PartAttributes = partAttributes,
+                ConsumerAttributes = AdditionalAttributes,
+                ClassValue = ClassValue,
+                StyleValue = StyleValue,
+                Render = Render,
+                RenderFunction = RenderFunction,
+                ChildContent = ChildContent,
+                DefaultTagName = DefaultTagName,
+                Enabled = Enabled,
+                RequiresContent = RequiresContent,
+                OpenMarker = TransitionsOpen,
+            });
+        }
+        finally
+        {
+            RenderWorkspace.Return(workspace);
+        }
     }
 
     // ADR 05 Amendments 2026-12-01 (review item 2): the state a part creates while its parameters are set (its
@@ -293,7 +401,7 @@ public abstract class PartBase<TState> : ComponentBase, IComponent, IPartHost, I
         {
             selectorSubscription?.Dispose();
             selectorSubscription = null;
-            renderState.Dispose();
+            renderState?.Dispose();
         }
     }
 
@@ -330,6 +438,9 @@ public abstract class PartBase<TState> : ComponentBase, IComponent, IPartHost, I
 
     /// <inheritdoc />
     Task IConsumerTaskOwner.DispatchConsumerFailureAsync(Exception exception) => DispatchExceptionAsync(exception);
+
+    /// <inheritdoc />
+    void IRenderNotifier.RequestRender() => StateHasChanged();
 
     /// <inheritdoc />
     void IPartHost.SetElement(ElementReference? element) => Element = element;
@@ -473,7 +584,7 @@ public abstract class PartBase<TState> : ComponentBase, IComponent, IPartHost, I
                 $"Iodine: `{GetType().Name}` already subscribed to a store. A part has one store subscription: add every selection to the subscription `SubscribeTo` returned.");
         }
 
-        SelectorSubscription<TStoreState> subscription = new(store, StateHasChanged);
+        SelectorSubscription<TStoreState> subscription = new(store, (IRenderNotifier)this);
         selectorSubscription = subscription;
         return subscription;
     }
@@ -498,7 +609,7 @@ public abstract class PartBase<TState> : ComponentBase, IComponent, IPartHost, I
     /// </remarks>
     protected EventCallback CreateHandler<TArgs>(string eventName, Func<TArgs, Task> handler)
         where TArgs : EventArgs
-        => renderState.CreateHandler(eventName, handler);
+        => (renderState ??= new PartRenderState(this)).CreateHandler(eventName, handler);
 
     /// <summary>Creates the one real handler for <paramref name="eventName"/> from a synchronous handler.</summary>
     /// <typeparam name="TArgs">The type of the event arguments.</typeparam>
@@ -519,6 +630,275 @@ public abstract class PartBase<TState> : ComponentBase, IComponent, IPartHost, I
             handler(args);
             return Task.CompletedTask;
         });
+    }
+
+    /// <summary>Assigns known parameters directly from <paramref name="parameters"/> without reflection or dictionary allocation.</summary>
+    /// <param name="parameters">The incoming parameter view.</param>
+    /// <param name="changed">Set to <see langword="true"/> if any parameter value changed relative to the previous pass.</param>
+    /// <returns><see langword="true"/> if this part handled parameter assignment; <see langword="false"/> to fall back to reflection.</returns>
+    private protected virtual bool TryAssignParameters(in ParameterView parameters, out bool changed)
+    {
+        changed = true;
+        return false;
+    }
+
+    // ADR 16 Amendments 2026-12-12 (rule 11).
+    /// <summary>Determines whether the part may skip re-rendering a fragment its parent passed again.</summary>
+    /// <param name="fragment">The fragment to inspect.</param>
+    /// <returns><see langword="true"/> when the fragment is <see langword="null"/>, or captures nothing while the static-content skip is on.</returns>
+    private protected static bool CanSkipFragment(RenderFragment? fragment) => PartRenderFragments.CanSkip(fragment);
+
+    /// <summary>Records an unmounted render pass for a part that returns before invoking <see cref="BuildRenderTree"/>.</summary>
+    private protected void MarkUnmountedRender()
+    {
+        hasRendered = true;
+        lastRenderedEnabled = Enabled;
+        lastRenderedUnmounted = true;
+        lastRenderedState = null;
+        lastRenderedValidating = false;
+        Element = null;
+    }
+
+    /// <summary>Tries to assign one of the base parameters shared by every part.</summary>
+    /// <param name="name">The parameter name.</param>
+    /// <param name="value">The parameter value.</param>
+    /// <param name="changed">Set to <see langword="true"/> when the value changed.</param>
+    /// <param name="explicitBag">Set to <see langword="true"/> when <see cref="AdditionalAttributes"/> was passed explicitly by name.</param>
+    /// <param name="sawChildContent">Set to <see langword="true"/> when <see cref="ChildContent"/> was present in the parameter view.</param>
+    /// <param name="fallback">Set to <see langword="true"/> if the value type requires Blazor's reflection fallback.</param>
+    /// <returns><see langword="true"/> if <paramref name="name"/> matched a base parameter; otherwise, <see langword="false"/>.</returns>
+    private protected bool TryAssignBaseParameter(string name, object? value, ref bool changed, ref bool explicitBag, ref bool sawChildContent, ref bool fallback)
+    {
+        switch (name.Length)
+        {
+            case 6 when string.Equals(name, nameof(Render), StringComparison.OrdinalIgnoreCase):
+                if (value is null)
+                {
+                    if (Render is not null)
+                    {
+                        changed = true;
+                        Render = null;
+                    }
+
+                    return true;
+                }
+
+                if (value is RenderFragment nextRender)
+                {
+                    if (!ReferenceEquals(Render, nextRender))
+                    {
+                        changed = true;
+                        Render = nextRender;
+                    }
+
+                    return true;
+                }
+
+                fallback = true;
+                return true;
+
+            case 7 when string.Equals(name, nameof(Enabled), StringComparison.OrdinalIgnoreCase):
+                if (value is bool nextEnabled)
+                {
+                    if (Enabled != nextEnabled)
+                    {
+                        changed = true;
+                        Enabled = nextEnabled;
+                    }
+
+                    return true;
+                }
+
+                fallback = true;
+                return true;
+
+            case 10 when string.Equals(name, nameof(ClassValue), StringComparison.OrdinalIgnoreCase):
+                if (value is null)
+                {
+                    if (ClassValue is not null)
+                    {
+                        changed = true;
+                        ClassValue = null;
+                    }
+
+                    return true;
+                }
+
+                if (value is Func<TState, string?> nextClassValue)
+                {
+                    if (!ReferenceEquals(ClassValue, nextClassValue))
+                    {
+                        changed = true;
+                        ClassValue = nextClassValue;
+                    }
+
+                    return true;
+                }
+
+                fallback = true;
+                return true;
+
+            case 10 when string.Equals(name, nameof(StyleValue), StringComparison.OrdinalIgnoreCase):
+                if (value is null)
+                {
+                    if (StyleValue is not null)
+                    {
+                        changed = true;
+                        StyleValue = null;
+                    }
+
+                    return true;
+                }
+
+                if (value is Func<TState, string?> nextStyleValue)
+                {
+                    if (!ReferenceEquals(StyleValue, nextStyleValue))
+                    {
+                        changed = true;
+                        StyleValue = nextStyleValue;
+                    }
+
+                    return true;
+                }
+
+                fallback = true;
+                return true;
+
+            case 12 when string.Equals(name, nameof(ChildContent), StringComparison.OrdinalIgnoreCase):
+                if (value is null)
+                {
+                    sawChildContent = true;
+                    if (lastIncomingChildContent is not null)
+                    {
+                        changed = true;
+                        lastIncomingChildContent = null;
+                    }
+
+                    ChildContent = null;
+                    return true;
+                }
+
+                if (value is RenderFragment nextChild)
+                {
+                    sawChildContent = true;
+                    if (!ReferenceEquals(lastIncomingChildContent, nextChild))
+                    {
+                        changed = true;
+                        lastIncomingChildContent = nextChild;
+                    }
+
+                    ChildContent = nextChild;
+                    return true;
+                }
+
+                fallback = true;
+                return true;
+
+            case 14 when string.Equals(name, nameof(RenderFunction), StringComparison.OrdinalIgnoreCase):
+                if (value is null)
+                {
+                    if (RenderFunction is not null)
+                    {
+                        changed = true;
+                        RenderFunction = null;
+                    }
+
+                    return true;
+                }
+
+                if (value is RenderFragment<RenderProps<TState>> nextRenderFunction)
+                {
+                    if (!ReferenceEquals(RenderFunction, nextRenderFunction))
+                    {
+                        changed = true;
+                        RenderFunction = nextRenderFunction;
+                    }
+
+                    return true;
+                }
+
+                fallback = true;
+                return true;
+
+            case 20 when string.Equals(name, nameof(AdditionalAttributes), StringComparison.OrdinalIgnoreCase):
+                if (value is null)
+                {
+                    if (AdditionalAttributes is not null)
+                    {
+                        changed = true;
+                        AdditionalAttributes = null;
+                    }
+
+                    explicitBag = true;
+                    return true;
+                }
+
+                if (value is IReadOnlyDictionary<string, object> nextBag)
+                {
+                    // An explicit consumer dictionary may be mutated in place between renders, so always mark changed.
+                    changed = true;
+                    AdditionalAttributes = nextBag;
+                    explicitBag = true;
+                    return true;
+                }
+
+                fallback = true;
+                return true;
+
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>Captures an unmatched attribute into the reusable per-instance bag.</summary>
+    /// <param name="name">The attribute name.</param>
+    /// <param name="value">The attribute value.</param>
+    /// <param name="hasUnmatched">Tracks whether unmatched attributes were seen in this pass.</param>
+    private protected void CaptureUnmatchedAttribute(string name, object? value, ref bool hasUnmatched)
+    {
+        if (!hasUnmatched)
+        {
+            hasUnmatched = true;
+            (unmatchedBag ??= new UnmatchedAttributesBag()).BeginCapture();
+        }
+
+        unmatchedBag!.Capture(name, value!);
+    }
+
+    /// <summary>Finalizes parameter assignment and unmatched attribute capture for this parameter pass.</summary>
+    /// <param name="hasUnmatched">Whether any unmatched attributes were captured.</param>
+    /// <param name="explicitBag">Whether <see cref="AdditionalAttributes"/> was passed explicitly by name.</param>
+    /// <param name="sawChildContent">Whether <see cref="ChildContent"/> was present in the parameter view.</param>
+    /// <param name="changed">Set to <see langword="true"/> if the captured parameters changed.</param>
+    /// <returns><see langword="true"/> if assignment succeeded; <see langword="false"/> to fall back to reflection.</returns>
+    private protected bool FinishParameterPass(bool hasUnmatched, bool explicitBag, bool sawChildContent, ref bool changed)
+    {
+        if (explicitBag && hasUnmatched)
+        {
+            return false;
+        }
+
+        if (!sawChildContent && ChildContent is null && lastIncomingChildContent is not null)
+        {
+            lastIncomingChildContent = null;
+            changed = true;
+        }
+
+        if (hasUnmatched)
+        {
+            if (unmatchedBag!.EndCapture())
+            {
+                changed = true;
+            }
+
+            if (!ReferenceEquals(AdditionalAttributes, unmatchedBag))
+            {
+                changed = true;
+                AdditionalAttributes = unmatchedBag;
+            }
+        }
+
+        return true;
     }
 
     // The sweep of the families' fire-and-forget calls (2026-12-02; ADR 05 Amendments 2026-12-02): a module's report, a twin's

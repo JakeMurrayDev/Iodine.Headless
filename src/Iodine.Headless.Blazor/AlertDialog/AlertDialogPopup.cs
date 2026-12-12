@@ -63,7 +63,7 @@ public static class AlertDialogPopupCssVars
 /// Place it inside the alert dialog's portal. Focus moves into it when the alert dialog opens, stays inside it while the
 /// alert dialog is open, and returns to the trigger when it closes.
 /// </remarks>
-public sealed class AlertDialogPopup : PartBase<AlertDialogPopupState>
+public sealed partial class AlertDialogPopup : PartBase<AlertDialogPopupState>
 {
     private static readonly StateDataAttribute[] s_nestedDialogOpen = [new(AlertDialogPopupDataAttributes.NestedDialogOpen, string.Empty)];
 

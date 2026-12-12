@@ -127,7 +127,7 @@ internal sealed class SelectPositionerContext
 /// Represents the element that positions a select's popup, over the trigger or against it, Base UI's
 /// <c>Select.Positioner</c>, rendered as a <c>div</c>.
 /// </summary>
-public sealed class SelectPositioner : PartBase<SelectPositionerState>
+public sealed partial class SelectPositioner : PartBase<SelectPositionerState>
 {
     private static readonly StateAttributesMapping<SelectPositionerState> s_mapping = PopupStateMapping.CreateOpen<SelectPositionerState>();
     private static readonly CollisionAvoidance s_dropdown = new(FallbackAxisSide: FallbackAxisSide.None);
@@ -294,6 +294,9 @@ public sealed class SelectPositioner : PartBase<SelectPositionerState>
 
     /// <inheritdoc />
     private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.DataOpen;
+
+    /// <inheritdoc />
+    private protected override bool CanSkipStatelessChildren => false;
 
     /// <inheritdoc />
     public override Task SetParametersAsync(ParameterView parameters)
@@ -506,6 +509,7 @@ public sealed class SelectPositioner : PartBase<SelectPositionerState>
                 HasSelectedValue = hasSelectedValue!.Value,
                 SelectedTextId = current.SelectedTextId,
                 FirstTextId = current.FirstTextId,
+                FirstItemId = current.FirstItemId,
                 ItemsRevision = current.OrderRevision,
             },
             trigger: current.TriggerElement,

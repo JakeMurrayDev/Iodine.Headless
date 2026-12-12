@@ -1,5 +1,6 @@
 using Iodine.Headless.Blazor.Interop;
 using Iodine.Headless.Blazor.Rendering;
+using Iodine.Headless.Blazor.Utilities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.Extensions.Logging;
@@ -46,7 +47,7 @@ internal sealed class DialogPopupBehavior : IAsyncDisposable
     private readonly PopupScrollLockBehavior scrollLock;
     private readonly DialogTransitions transitions;
     private readonly PopupModuleAttachment keys;
-    private readonly TaskCompletionSource keyStopSent = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private LazySignal keyStopSignal;
     private IDialogRootContext? context;
     private PopupPortalContext? portal;
     private IDisposable? subscription;
@@ -101,7 +102,7 @@ internal sealed class DialogPopupBehavior : IAsyncDisposable
     /// <param name="element">The popup's element.</param>
     /// <param name="id">The id the popup rendered.</param>
     /// <returns>A task that completes when the modules have their options.</returns>
-    public async Task OnAfterRenderAsync(ElementReference? element, string? id)
+    public Task OnAfterRenderAsync(ElementReference? element, string? id)
     {
         IDialogRootContext root = context!;
         if (element is not null)
@@ -127,21 +128,29 @@ internal sealed class DialogPopupBehavior : IAsyncDisposable
         Task moved = PopupPortalContext.WhenMoved(portal);
         Task transitioned = transitions.SyncAsync(element, root, root.PortalKeepMounted, moved);
         Task stopped = StopCompositeKeysAsync(element, moved);
-        Task focused = keyStopSent.Task.IsCompleted ? focus.AfterRenderAsync(element, id) : FocusOnceKeyStopSentAsync(element, id);
+        Task focused = keyStopSignal.IsCompleted ? focus.AfterRenderAsync(element, id) : FocusOnceKeyStopSentAsync(element, id);
         Task pressed = floating.AfterRenderAsync(enabled: true, element, id);
         // Audit 2026-12-01 (dialog F4): a kept-mounted modal popup's lock attaches while closed, so every open is an update.
         bool modal = root.Modality == DialogModality.Modal;
         Task locked = scrollLock.ApplyAsync(element, root.Open && modal, attachWhileDisabled: root.PortalKeepMounted && modal);
-        await Task.WhenAll(transitioned, focused, pressed, locked, stopped);
-        await root.AtBatchBoundaryAsync();
+        if (transitioned.IsCompletedSuccessfully
+            && focused.IsCompletedSuccessfully
+            && pressed.IsCompletedSuccessfully
+            && locked.IsCompletedSuccessfully
+            && stopped.IsCompletedSuccessfully)
+        {
+            return root.AtBatchBoundaryAsync();
+        }
+
+        return FinishAfterRenderAsync(transitioned, focused, pressed, locked, stopped, root);
     }
 
     /// <inheritdoc />
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         if (disposed)
         {
-            return;
+            return ValueTask.CompletedTask;
         }
 
         disposed = true;
@@ -161,11 +170,16 @@ internal sealed class DialogPopupBehavior : IAsyncDisposable
         ValueTask scrollLockDisposed = scrollLock.DisposeAsync();
         ValueTask transitionsDisposed = transitions.DisposeAsync();
         ValueTask keysDisposed = keys.DisposeAsync();
-        await focusDisposed;
-        await floatingDisposed;
-        await scrollLockDisposed;
-        await transitionsDisposed;
-        await keysDisposed;
+        if (focusDisposed.IsCompletedSuccessfully
+            && floatingDisposed.IsCompletedSuccessfully
+            && scrollLockDisposed.IsCompletedSuccessfully
+            && transitionsDisposed.IsCompletedSuccessfully
+            && keysDisposed.IsCompletedSuccessfully)
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        return FinishDisposeAsync(focusDisposed, floatingDisposed, scrollLockDisposed, transitionsDisposed, keysDisposed);
     }
 
     /// <summary>Checks the part's placement and subscribes to the root's state, once.</summary>
@@ -260,6 +274,21 @@ internal sealed class DialogPopupBehavior : IAsyncDisposable
     /// <summary>Renders the inside guard after the popup.</summary>
     /// <param name="builder">The part's render tree builder.</param>
     public void BuildAfterElement(RenderTreeBuilder builder) => focus.BuildAfterElement(builder);
+
+    private static async Task FinishAfterRenderAsync(Task transitioned, Task focused, Task pressed, Task locked, Task stopped, IDialogRootContext root)
+    {
+        await Task.WhenAll(transitioned, focused, pressed, locked, stopped);
+        await root.AtBatchBoundaryAsync();
+    }
+
+    private static async ValueTask FinishDisposeAsync(ValueTask focusDisposed, ValueTask floatingDisposed, ValueTask scrollLockDisposed, ValueTask transitionsDisposed, ValueTask keysDisposed)
+    {
+        await focusDisposed;
+        await floatingDisposed;
+        await scrollLockDisposed;
+        await transitionsDisposed;
+        await keysDisposed;
+    }
 
     // DLG-DOM-19: the count as a number; the common values are cached so a render allocates nothing.
     private static string NestedDialogsStyle(int count) => count switch
@@ -410,7 +439,7 @@ internal sealed class DialogPopupBehavior : IAsyncDisposable
     // stop, so a behavior that meets a second element before its stop is not known to happen.
     private async Task FocusOnceKeyStopSentAsync(ElementReference? element, string? id)
     {
-        await keyStopSent.Task;
+        await keyStopSignal.Task;
         await focus.AfterRenderAsync(element, id);
     }
 
@@ -422,7 +451,7 @@ internal sealed class DialogPopupBehavior : IAsyncDisposable
     {
         if (element is not { } target)
         {
-            keyStopSent.TrySetResult();
+            keyStopSignal.Complete();
             return;
         }
 
@@ -443,7 +472,7 @@ internal sealed class DialogPopupBehavior : IAsyncDisposable
         finally
         {
             // A failed import leaves no stop to wait for: the focus manager attaches as it did before the order.
-            keyStopSent.TrySetResult();
+            keyStopSignal.Complete();
         }
 
         await synced;

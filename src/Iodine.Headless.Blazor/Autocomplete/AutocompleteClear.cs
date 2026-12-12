@@ -48,7 +48,7 @@ public static class AutocompleteClearDataAttributes
 // something to clear, through its exit transition, or always with KeepMounted (CMB-ANI-04).
 /// <summary>Represents the button that clears an autocomplete's value and input text, Base UI's <c>Autocomplete.Clear</c>, rendered as a <c>button</c>.</summary>
 /// <remarks>It renders while a value is selected (or, without a selection, while the input has text) and is not a tab stop; its default content is <c>x</c>.</remarks>
-public sealed class AutocompleteClear : PartBase<AutocompleteClearState>
+public sealed partial class AutocompleteClear : PartBase<AutocompleteClearState>
 {
     private static readonly StateAttributesMapping<AutocompleteClearState> s_mapping = PopupStateMapping.CreateTrigger<AutocompleteClearState>();
 

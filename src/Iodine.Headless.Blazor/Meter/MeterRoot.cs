@@ -19,7 +19,7 @@ namespace Iodine.Headless.Blazor;
 /// <c>aria-labelledby</c>; one visually hidden <c>span</c> follows the child content. An attribute the consumer supplies,
 /// such as <c>aria-valuetext</c>, replaces the built-in one.
 /// </remarks>
-public sealed class MeterRoot : PartBase<EmptyState>
+public sealed partial class MeterRoot : PartBase<EmptyState>
 {
     // 1. constants
     private const string DefaultTag = "div";
@@ -80,6 +80,9 @@ public sealed class MeterRoot : PartBase<EmptyState>
 
     /// <inheritdoc />
     protected override EmptyState State => EmptyState.Instance;
+
+    /// <inheritdoc />
+    private protected override bool CanSkipParameterRender => GetAriaValueText is null;
 
     // 7. lifecycle methods
     /// <inheritdoc />

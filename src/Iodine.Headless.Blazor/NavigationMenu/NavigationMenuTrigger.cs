@@ -58,7 +58,7 @@ internal static class NavigationMenuMarkers
 /// Represents the trigger of a navigation menu item, which opens its content on hover or press: Base UI's
 /// <c>NavigationMenu.Trigger</c>, rendered as a <c>button</c>.
 /// </summary>
-public sealed class NavigationMenuTrigger : PartBase<NavigationMenuTriggerState>
+public sealed partial class NavigationMenuTrigger : PartBase<NavigationMenuTriggerState>
 {
     private const string ArrowKeyPrefix = "Arrow";
     private const string ListScope = "ul";
@@ -495,7 +495,7 @@ public static class NavigationMenuIconDataAttributes
 /// Represents an icon that shows whether its item is open: Base UI's <c>NavigationMenu.Icon</c>, rendered as a <c>span</c>
 /// hidden from assistive technology.
 /// </summary>
-public sealed class NavigationMenuIcon : PartBase<NavigationMenuIconState>
+public sealed partial class NavigationMenuIcon : PartBase<NavigationMenuIconState>
 {
     private static readonly StateAttributesMapping<NavigationMenuIconState> s_mapping = PopupStateMapping.CreateTrigger<NavigationMenuIconState>();
     private static readonly RenderFragment s_defaultContent = static builder => builder.AddContent(0, "▼");

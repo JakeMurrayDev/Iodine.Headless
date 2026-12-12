@@ -63,7 +63,7 @@ public static class FieldLabelDataAttributes
 /// for an element other than a <c>label</c>, the control references the label through <c>aria-labelledby</c> instead and a
 /// click on the label moves focus to the control.
 /// </remarks>
-public sealed class FieldLabel : PartBase<FieldLabelState>
+public sealed partial class FieldLabel : PartBase<FieldLabelState>
 {
     private const string DefaultTag = "label";
     private const string MouseDownEvent = "onmousedown";

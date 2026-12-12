@@ -29,7 +29,7 @@ public static class ContextMenuLinkItemDataAttributes
 // Base UI's Menu.LinkItem (menu/link-item/MenuLinkItem.tsx); the contract is docs/components/menu.md §3.10 (MNU-API-40,
 // DOM-15). A thin shell over MenuItemBehavior (kind LinkItem: an anchor, no button behavior, no Disabled).
 /// <summary>Represents a link in a context menu, Base UI's <c>ContextMenu.LinkItem</c>, rendered as an <c>a</c> element.</summary>
-public sealed class ContextMenuLinkItem : PartBase<ContextMenuLinkItemState>
+public sealed partial class ContextMenuLinkItem : PartBase<ContextMenuLinkItemState>
 {
     private readonly EventCallback onClick;
     private readonly EventCallback onKeyDown;

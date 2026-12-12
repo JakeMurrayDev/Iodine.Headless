@@ -25,7 +25,7 @@ public sealed partial record ComboboxListState(
 /// <see cref="GroupContent"/> for the root's <c>ItemGroups</c>; or put the items in it directly.
 /// </remarks>
 [CascadingTypeParameter(nameof(TValue))]
-public sealed class ComboboxList<TValue> : PartBase<ComboboxListState>
+public sealed partial class ComboboxList<TValue> : PartBase<ComboboxListState>
 {
     private readonly EventCallback onKeyDown;
     private ComboboxListBehavior<TValue>? behavior;

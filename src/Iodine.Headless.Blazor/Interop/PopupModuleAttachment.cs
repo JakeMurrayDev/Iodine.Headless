@@ -1,3 +1,4 @@
+using Iodine.Headless.Blazor.Utilities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 
@@ -12,7 +13,7 @@ namespace Iodine.Headless.Blazor.Interop;
 /// <summary>Attaches a part's <c>popup</c> handle and sends its options when they changed.</summary>
 internal sealed class PopupModuleAttachment : IAsyncDisposable
 {
-    private readonly TaskCompletionSource attached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private LazySignal attachedSignal;
     private TwinHandle<PopupOptions>? handle;
     private string? attachedId;
     private string? targetId;
@@ -31,7 +32,7 @@ internal sealed class PopupModuleAttachment : IAsyncDisposable
     public PopupTwin Twin { get; }
 
     /// <summary>Gets a task that completes when the handle has attached the first time.</summary>
-    public Task Attached => attached.Task;
+    public Task Attached => attachedSignal.Task;
 
     /// <summary>Gets the number of option records sent after the attach.</summary>
     public int Updates { get; private set; }
@@ -128,6 +129,6 @@ internal sealed class PopupModuleAttachment : IAsyncDisposable
         sent = options;
         handle = attachedHandle;
         attachedId = element.Id;
-        attached.TrySetResult();
+        attachedSignal.Complete();
     }
 }

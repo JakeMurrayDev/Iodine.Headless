@@ -108,7 +108,7 @@ public static class SelectTriggerDataAttributes
 /// inside the root's markup. A part written elsewhere, such as in a <see cref="Microsoft.AspNetCore.Components.RenderFragment"/>
 /// field or in another component, names it: <c>TValue="string"</c>.
 /// </remarks>
-public sealed class SelectTrigger<TValue> : PartBase<SelectTriggerState<TValue>>
+public sealed partial class SelectTrigger<TValue> : PartBase<SelectTriggerState<TValue>>
 {
     private static readonly IReadOnlyList<TValue> s_empty = [];
     private static readonly InteractionsClickOptions s_click = new() { Event = "mousedown" };
@@ -142,6 +142,9 @@ public sealed class SelectTrigger<TValue> : PartBase<SelectTriggerState<TValue>>
     private SelectTriggerState<TValue>? state;
     private int stateVersion = -1;
     private FieldStateSnapshot renderedSnapshot;
+    private string? renderedFieldLabelId;
+    private string? renderedDescribedBy;
+    private bool renderedAriaInvalid;
     private ITimer? forceMountTimer;
 
     /// <summary>Initializes a new instance of the <see cref="SelectTrigger{TValue}"/> class.</summary>
@@ -247,6 +250,19 @@ public sealed class SelectTrigger<TValue> : PartBase<SelectTriggerState<TValue>>
     // ADR 19 decision 8.
     /// <inheritdoc />
     private protected override bool Validating => renderedSnapshot.Validating;
+
+    /// <inheritdoc />
+    private protected override bool CanSkipParameterRender
+    {
+        get
+        {
+            SelectField? selectField = store?.Field;
+            return selectField is null
+                || (string.Equals(selectField.FieldLabelId, renderedFieldLabelId, StringComparison.Ordinal)
+                    && string.Equals(selectField.DescribedBy(null), renderedDescribedBy, StringComparison.Ordinal)
+                    && selectField.AriaInvalid == renderedAriaInvalid);
+        }
+    }
 
     /// <summary>Gets a task that completes when the trigger's behaviors are attached.</summary>
     internal Task TwinsAttached => Task.WhenAll(button!.TwinAttached, interactions!.TwinAttached, reference!.TwinAttached);
@@ -375,7 +391,9 @@ public sealed class SelectTrigger<TValue> : PartBase<SelectTriggerState<TValue>>
         }
 
         // SEL-ARIA-05 (resolveAriaLabelledBy): the field's label, else the select label.
-        if ((field?.FieldLabelId ?? labelId!.Value) is { } labelledBy)
+        string? fieldLabelId = field?.FieldLabelId;
+        renderedFieldLabelId = fieldLabelId;
+        if ((fieldLabelId ?? labelId!.Value) is { } labelledBy)
         {
             attributes.Set("aria-labelledby", labelledBy);
         }
@@ -390,7 +408,9 @@ public sealed class SelectTrigger<TValue> : PartBase<SelectTriggerState<TValue>>
             attributes.Set("aria-required", "true");
         }
 
-        if (field?.AriaInvalid == true)
+        bool ariaInvalid = field?.AriaInvalid == true;
+        renderedAriaInvalid = ariaInvalid;
+        if (ariaInvalid)
         {
             attributes.Set("aria-invalid", "true");
         }
@@ -411,8 +431,12 @@ public sealed class SelectTrigger<TValue> : PartBase<SelectTriggerState<TValue>>
     protected override void FinishAttributes(AttributeList attributes)
     {
         attributes.Set("role", "combobox");
+        SelectField? field = store!.Field;
         string? consumer = attributes.TryGetValue("aria-describedby", out AttributeValue current) && current.TryGetValue(out string text) ? text : null;
-        if (store!.Field?.DescribedBy(consumer) is { } describedBy)
+        string? fieldDescribedBy = field?.DescribedBy(null);
+        renderedDescribedBy = fieldDescribedBy;
+        string? describedBy = consumer is null ? fieldDescribedBy : field?.DescribedBy(consumer);
+        if (describedBy is not null)
         {
             attributes.Set("aria-describedby", describedBy);
         }
@@ -474,8 +498,13 @@ public sealed class SelectTrigger<TValue> : PartBase<SelectTriggerState<TValue>>
 
     private void OnFieldChanged()
     {
+        SelectField? field = store!.Field;
         SelectTriggerState<TValue>? previous = state;
-        if (previous is null || previous != State)
+        if (previous is null
+            || previous != State
+            || !string.Equals(field?.FieldLabelId, renderedFieldLabelId, StringComparison.Ordinal)
+            || !string.Equals(field?.DescribedBy(null), renderedDescribedBy, StringComparison.Ordinal)
+            || (field?.AriaInvalid == true) != renderedAriaInvalid)
         {
             StateHasChanged();
         }

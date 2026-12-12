@@ -27,7 +27,7 @@ public static class ToastDescriptionDataAttributes
 /// renders a <c>p</c>, and nothing when it has no content.
 /// </summary>
 /// <remarks>Its content is <see cref="PartBase{TState}.ChildContent"/>, else the toast's description fragment, else its description text.</remarks>
-public sealed class ToastDescription : PartBase<ToastDescriptionState>
+public sealed partial class ToastDescription : PartBase<ToastDescriptionState>
 {
     private ToastRootContext? root;
     private ToastLabelBehavior? label;

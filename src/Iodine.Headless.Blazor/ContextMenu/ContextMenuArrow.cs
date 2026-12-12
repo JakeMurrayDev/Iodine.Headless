@@ -38,7 +38,7 @@ public static class ContextMenuArrowDataAttributes
 // Base UI's Menu.Arrow (menu/arrow/MenuArrow.tsx); the contract is docs/components/menu.md §3.8 (MNU-DOM-11, POS-07). A thin
 // shell over MenuArrowBehavior (PositionerArrowBehavior, as Popover's).
 /// <summary>Represents an arrow that points at the menu's anchor, Base UI's <c>ContextMenu.Arrow</c>, rendered as a <c>div</c>.</summary>
-public sealed class ContextMenuArrow : PartBase<ContextMenuArrowState>
+public sealed partial class ContextMenuArrow : PartBase<ContextMenuArrowState>
 {
     private static readonly StateAttributesMapping<ContextMenuArrowState> s_mapping = PopupStateMapping.CreateOpen<ContextMenuArrowState>();
 

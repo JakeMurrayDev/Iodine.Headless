@@ -37,7 +37,7 @@ public static class ScrollAreaThumbDataAttributes
 /// Represents the thumb of a scroll area scrollbar: Base UI's <c>ScrollArea.Thumb</c>, rendered as a <c>div</c> whose length
 /// and position follow the viewport's scroll.
 /// </summary>
-public sealed class ScrollAreaThumb : PartBase<ScrollAreaThumbState>
+public sealed partial class ScrollAreaThumb : PartBase<ScrollAreaThumbState>
 {
     private const string DefaultTag = "div";
     private const string VerticalStyle = "height: var(--scroll-area-thumb-height)";

@@ -43,7 +43,7 @@ public static class CollapsibleTriggerDataAttributes
 /// Represents the button that opens and closes a collapsible's panel, Base UI's <c>Collapsible.Trigger</c>, rendered as
 /// a <c>button</c>.
 /// </summary>
-public sealed class CollapsibleTrigger : PartBase<CollapsibleTriggerState>
+public sealed partial class CollapsibleTrigger : PartBase<CollapsibleTriggerState>
 {
     private const string DefaultTag = "button";
     private const string OpenAttributeSelector = TransitionsOpenMarker.DataPanelOpenSelector;

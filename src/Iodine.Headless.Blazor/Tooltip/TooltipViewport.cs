@@ -64,7 +64,7 @@ public static class TooltipViewportCssVars
 /// The content renders inside a <c>div</c> with <c>data-current</c>; while the tooltip moves to another trigger, a copy of
 /// the previous content is shown in a <c>div</c> with <c>data-previous</c> before it.
 /// </remarks>
-public sealed class TooltipViewport : PartBase<TooltipViewportState>
+public sealed partial class TooltipViewport : PartBase<TooltipViewportState>
 {
     private readonly RenderFragment current;
     private PopupModuleAttachment? module;

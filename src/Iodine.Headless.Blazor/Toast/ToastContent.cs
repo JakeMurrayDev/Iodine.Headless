@@ -28,7 +28,7 @@ public static class ToastContentDataAttributes
 // and DOM mutation of its subtree (TST-ANI-03) is the `toast` module's content role (M6 track 9b): its handle observes the
 // element and asks its Root's handle, named by the Root's element, to measure again; the Root reports the height.
 /// <summary>Represents the container of a toast's contents. Base UI's <c>Toast.Content</c>; it renders a <c>div</c>.</summary>
-public sealed class ToastContent : PartBase<ToastContentState>
+public sealed partial class ToastContent : PartBase<ToastContentState>
 {
     private ToastRootContext? root;
     private ToastRootSubscription? subscription;

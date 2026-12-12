@@ -16,7 +16,7 @@ namespace Iodine.Headless.Blazor;
 /// <c>div</c> appended to the document body by default.
 /// </summary>
 /// <remarks>Its content renders from the trigger's first focus or the first open, and stays rendered, hidden while closed.</remarks>
-public sealed class SelectPortal : PartBase<EmptyState>
+public sealed partial class SelectPortal : PartBase<EmptyState>
 {
     private PopupPortalBehavior? portal;
     private SelectStore? store;
@@ -59,6 +59,12 @@ public sealed class SelectPortal : PartBase<EmptyState>
 
     /// <inheritdoc />
     protected override string? HostWrapperTagName => "div";
+
+    /// <inheritdoc />
+    private protected override bool IsUnmounted => !(rendered!.Value && PopupPortalBehavior.RendersNode(Container));
+
+    /// <inheritdoc />
+    private protected override bool CanSkipStatelessChildren => false;
 
     /// <inheritdoc />
     public override Task SetParametersAsync(ParameterView parameters)

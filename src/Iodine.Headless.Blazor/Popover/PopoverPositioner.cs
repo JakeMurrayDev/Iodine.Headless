@@ -84,7 +84,7 @@ public static class PopoverPositionerCssVars
 /// Represents the element that positions a popover against its trigger, Base UI's <c>Popover.Positioner</c>, rendered as
 /// a <c>div</c>.
 /// </summary>
-public sealed class PopoverPositioner : PartBase<PopoverPositionerState>
+public sealed partial class PopoverPositioner : PartBase<PopoverPositionerState>
 {
     private static readonly StateAttributesMapping<PopoverPositionerState> s_mapping = PopupStateMapping.CreateOpen<PopoverPositionerState>();
 

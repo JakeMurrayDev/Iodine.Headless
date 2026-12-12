@@ -44,7 +44,7 @@ public static class AlertDialogBackdropDataAttributes
 /// Pressing it does not close the alert dialog. A backdrop inside a nested alert dialog renders nothing unless
 /// <see cref="ForceRender"/> is set.
 /// </remarks>
-public sealed class AlertDialogBackdrop : PartBase<AlertDialogBackdropState>
+public sealed partial class AlertDialogBackdrop : PartBase<AlertDialogBackdropState>
 {
     private static readonly StateAttributesMapping<AlertDialogBackdropState> s_mapping = PopupStateMapping.CreateOpen<AlertDialogBackdropState>();
 

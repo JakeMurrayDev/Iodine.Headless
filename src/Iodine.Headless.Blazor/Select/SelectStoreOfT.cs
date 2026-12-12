@@ -110,6 +110,9 @@ internal sealed class SelectStore<TValue> : SelectStore
     public override string? FirstTextId => firstTextId;
 
     /// <inheritdoc />
+    public override string? FirstItemId => orderedIds.Length > 0 ? orderedIds[0] : null;
+
+    /// <inheritdoc />
     public override int ItemCount => orderedIds.Length;
 
     /// <summary>Gets the item values in rendered order.</summary>

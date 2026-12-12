@@ -65,7 +65,7 @@ public static class InputDataAttributes
 /// context of every change, and inside a field the context's validation messages for the value make the field invalid.
 /// </para>
 /// </remarks>
-public sealed class Input : PartBase<InputState>
+public sealed partial class Input : PartBase<InputState>
 {
     private const string DefaultTag = "input";
 

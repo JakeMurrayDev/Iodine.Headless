@@ -49,7 +49,7 @@ public static class ContextMenuCheckboxItemIndicatorDataAttributes
 /// <summary>
 /// Indicates whether the menu checkbox item is checked, Base UI's <c>ContextMenu.CheckboxItemIndicator</c>, rendered as a <c>span</c>.
 /// </summary>
-public sealed class ContextMenuCheckboxItemIndicator : PartBase<ContextMenuCheckboxItemIndicatorState>
+public sealed partial class ContextMenuCheckboxItemIndicator : PartBase<ContextMenuCheckboxItemIndicatorState>
 {
     private static readonly StateAttributesMapping<ContextMenuCheckboxItemIndicatorState> s_mapping = MenuItemStateMapping.Create<ContextMenuCheckboxItemIndicatorState>();
 

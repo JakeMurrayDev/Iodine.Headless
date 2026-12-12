@@ -24,7 +24,7 @@ public sealed partial record NavigationMenuListState(bool Open);
 /// Represents the list of a navigation menu's items: Base UI's <c>NavigationMenu.List</c>, rendered as a <c>ul</c>. The
 /// arrow keys of the root's orientation move between its triggers and links.
 /// </summary>
-public sealed class NavigationMenuList : PartBase<NavigationMenuListState>
+public sealed partial class NavigationMenuList : PartBase<NavigationMenuListState>
 {
     private readonly EventCallback onKeyDown;
     private NavigationMenuRootContext? root;

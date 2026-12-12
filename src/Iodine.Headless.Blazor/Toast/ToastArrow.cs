@@ -33,7 +33,7 @@ public static class ToastArrowDataAttributes
 // shared PositionerArrowBehavior: `aria-hidden="true"`, its generated id published through the positioner's context, the
 // style and placement frozen from the Positioner's attach (the TooltipArrow shape). No parameters of its own.
 /// <summary>Displays an element positioned against the toast's anchor. Base UI's <c>Toast.Arrow</c>; it renders a <c>div</c>.</summary>
-public sealed class ToastArrow : PartBase<ToastArrowState>
+public sealed partial class ToastArrow : PartBase<ToastArrowState>
 {
     private PositionerArrowBehavior? behavior;
     private ToastArrowState? state;

@@ -42,7 +42,7 @@ public static class ContextMenuRadioItemDataAttributes
 // DOM-16, ARIA-09, EVT-09). A thin shell over MenuItemBehavior and MenuRadioItemBehavior.
 /// <summary>Represents a context menu item that works like a radio button, Base UI's <c>ContextMenu.RadioItem</c>, rendered as a <c>div</c>.</summary>
 /// <typeparam name="TValue">The type of the item's value, the group's.</typeparam>
-public sealed class ContextMenuRadioItem<TValue> : PartBase<ContextMenuRadioItemState>
+public sealed partial class ContextMenuRadioItem<TValue> : PartBase<ContextMenuRadioItemState>
 {
     private static readonly StateAttributesMapping<ContextMenuRadioItemState> s_mapping = MenuItemStateMapping.Create<ContextMenuRadioItemState>();
 

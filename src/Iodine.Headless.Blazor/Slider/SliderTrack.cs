@@ -73,7 +73,7 @@ public static class SliderTrackDataAttributes
 /// Represents the track of a slider: Base UI's <c>Slider.Track</c>, rendered as a <c>div</c> with <c>position: relative</c>,
 /// the containing block of the indicator and the thumbs.
 /// </summary>
-public sealed class SliderTrack : PartBase<SliderTrackState>
+public sealed partial class SliderTrack : PartBase<SliderTrackState>
 {
     private const string DefaultTag = "div";
 

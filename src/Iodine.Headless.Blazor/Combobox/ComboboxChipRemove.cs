@@ -16,7 +16,7 @@ public sealed partial record ComboboxChipRemoveState(
 // Base UI's Combobox.ChipRemove (combobox/chip-remove/ComboboxChipRemove.tsx; CMB §3.6). Over ComboboxChipRemoveBehavior.
 /// <summary>Represents the button that removes a combobox chip's value, Base UI's <c>Combobox.ChipRemove</c>, rendered as a <c>button</c>.</summary>
 /// <remarks>It is not a tab stop; a click, Enter or Space removes the chip's value and moves the focus to the input.</remarks>
-public sealed class ComboboxChipRemove : PartBase<ComboboxChipRemoveState>
+public sealed partial class ComboboxChipRemove : PartBase<ComboboxChipRemoveState>
 {
     private readonly EventCallback onKeyDown;
 

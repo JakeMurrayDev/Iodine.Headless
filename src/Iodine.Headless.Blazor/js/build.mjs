@@ -61,25 +61,83 @@ if (options.entries.length === 0) {
 
 const debug = options.configuration !== 'Release';
 
+// In Release builds, trim each library entry point to the exports C# interop and browser tests call, letting esbuild
+// tree-shake unit-test-only helpers and shrink entry re-export shims. Fixture entries are not in this map and pass through.
+const runtimeExports = {
+  'js/initializer.ts': ['beforeWebStart', 'beforeStart', 'afterWebStarted', 'afterStarted'],
+  'js/dom.ts': ['attach', 'markRuntime', 'readDefaultLocale', 'getCssDimensions', 'getPseudoElementBounds'],
+  'js/interactions.ts': ['attach', 'readPlatformFlags'],
+  'js/transitions.ts': ['attach', 'retainExit'],
+  'js/focus-manager.ts': ['attach', 'isTabbable', 'tabbable'],
+  'js/scroll-lock.ts': ['attach', 'scrollLockCount'],
+  'js/button.ts': ['attach'],
+  'js/collapsible.ts': ['attach'],
+  'js/composite.ts': ['attach'],
+  'js/form.ts': ['attach'],
+  'js/tabs.ts': ['attach'],
+  'js/portal.ts': ['attach'],
+  'js/positioning.ts': ['attach'],
+  'js/popup.ts': ['attach'],
+  'js/navigation-menu.ts': ['attach'],
+  'js/combobox.ts': ['attach'],
+  'js/context-menu.ts': ['attach'],
+  'js/menu-filter.ts': ['attach'],
+  'js/select.ts': ['attach'],
+  'js/scroll-area.ts': ['attach'],
+  'js/slider.ts': ['attach'],
+  'js/drawer.ts': ['attach'],
+  'js/number-field.ts': ['attach'],
+  'js/toast.ts': ['attach'],
+  'js/otp-field.ts': ['attach'],
+};
+
+const entryPoints = debug
+  ? options.entries
+  : options.entries.map((entry) =>
+      Object.hasOwn(runtimeExports, entry.in) ? { in: `iodine-entry:${entry.in}`, out: entry.out } : entry,
+    );
+
+const plugins = debug
+  ? []
+  : [
+      {
+        name: 'iodine-runtime-entries',
+        setup(build) {
+          build.onResolve({ filter: /^iodine-entry:/ }, (args) => ({
+            path: args.path.slice('iodine-entry:'.length),
+            namespace: 'iodine-entry',
+          }));
+          build.onLoad({ filter: /.*/, namespace: 'iodine-entry' }, (args) => ({
+            contents: `export { ${runtimeExports[args.path].join(', ')} } from './${args.path}';\n`,
+            resolveDir: options.root,
+            loader: 'ts',
+          }));
+        },
+      },
+    ];
+
 if (options.clean !== undefined) {
   await rm(resolve(options.root, options.clean), { recursive: true, force: true });
 }
 
 const result = await esbuild.build({
   absWorkingDir: options.root,
-  entryPoints: options.entries,
+  entryPoints,
   outdir: options.outdir,
   bundle: true,
   format: 'esm',
   platform: 'browser',
   target: 'es2022',
   splitting: true,
+  treeShaking: true,
   chunkNames: 'js/chunks/[name]-[hash]',
   sourcemap: debug ? 'linked' : false,
   minify: !debug,
+  drop: debug ? [] : ['debugger'],
   legalComments: 'inline',
   logLevel: 'warning',
   metafile: true,
+  plugins,
 });
 
 if (options.manifest !== undefined) {
@@ -91,7 +149,7 @@ if (options.manifest !== undefined) {
   const inputs = Object.fromEntries(
     Object.entries(result.metafile.outputs)
       .sort(([left], [right]) => left.localeCompare(right))
-      .map(([output, meta]) => [output, Object.keys(meta.inputs).sort()]),
+      .map(([output, meta]) => [output, Object.keys(meta.inputs).filter((input) => !input.startsWith('iodine-entry:')).sort()]),
   );
   await writeFile(manifest.replace(/\.manifest\.txt$|$/, '.inputs.json'), `${JSON.stringify(inputs, null, 2)}\n`);
 }

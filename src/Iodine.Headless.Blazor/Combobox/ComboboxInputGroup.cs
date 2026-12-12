@@ -81,7 +81,7 @@ public static class ComboboxInputGroupDataAttributes
 // state is the field's with the root's disabled state and the popup's flags (CMB-STA-02), projected by the input's mapping.
 /// <summary>Represents the group around a combobox's input and its buttons, Base UI's <c>Combobox.InputGroup</c>, rendered as a <c>div</c>.</summary>
 /// <remarks>A press on the group outside its buttons focuses the input and opens the popup; the popup is positioned against the group.</remarks>
-public sealed class ComboboxInputGroup : PartBase<ComboboxInputGroupState>
+public sealed partial class ComboboxInputGroup : PartBase<ComboboxInputGroupState>
 {
     private static readonly StateAttributesMapping<ComboboxInputGroupState> s_mapping = ComboboxStateMapping.CreateInput<ComboboxInputGroupState>();
 

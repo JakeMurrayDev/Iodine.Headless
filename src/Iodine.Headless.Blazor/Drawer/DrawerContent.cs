@@ -10,7 +10,7 @@ namespace Iodine.Headless.Blazor;
 /// Represents a container for the drawer's content, Base UI's <c>Drawer.Content</c>, rendered as a <c>div</c>. Text inside
 /// it stays selectable with a mouse or a pen while the drawer can be swiped.
 /// </summary>
-public sealed class DrawerContent : PartBase<EmptyState>
+public sealed partial class DrawerContent : PartBase<EmptyState>
 {
     /// <summary>Represents the marker attribute the content renders: <c>data-drawer-content</c>.</summary>
     internal const string ContentAttribute = "data-drawer-content";

@@ -32,7 +32,7 @@ internal sealed record PreviewCardPortalContext(bool KeepMounted)
 /// <c>PreviewCard.Portal</c>, rendered as a <c>div</c> node.
 /// </summary>
 /// <remarks>The part must be placed within a <see cref="PreviewCardRoot{TPayload}"/>.</remarks>
-public sealed class PreviewCardPortal : PartBase<EmptyState>
+public sealed partial class PreviewCardPortal : PartBase<EmptyState>
 {
     private PreviewCardStoreView? view;
     private PopupPortalBehavior? portal;

@@ -10,7 +10,7 @@ namespace Iodine.Headless.Blazor;
 /// Represents a heading that labels the dialog, Base UI's <c>Dialog.Title</c>, rendered as an <c>h2</c>. The dialog's popup names it in
 /// <c>aria-labelledby</c>.
 /// </summary>
-public sealed class DialogTitle : PartBase<EmptyState>
+public sealed partial class DialogTitle : PartBase<EmptyState>
 {
     private readonly DialogLabelBehavior behavior = new(description: false);
 

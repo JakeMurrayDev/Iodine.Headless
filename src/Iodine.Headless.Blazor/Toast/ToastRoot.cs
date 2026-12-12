@@ -94,7 +94,7 @@ public static class ToastRootCssVars
 // ADR 08 Amendments 2026-11-18 (chosen by the user 2026-11-18): TData is inferred through the Toast parameter.
 /// <summary>Represents one toast. Base UI's <c>Toast.Root</c>; it renders a <c>div</c>.</summary>
 /// <typeparam name="TData">The type of the custom data the toast carries.</typeparam>
-public sealed class ToastRoot<TData> : PartBase<ToastRootState>
+public sealed partial class ToastRoot<TData> : PartBase<ToastRootState>
 {
     private const string RestingMovement = "--toast-swipe-movement-x: 0px; --toast-swipe-movement-y: 0px";
 

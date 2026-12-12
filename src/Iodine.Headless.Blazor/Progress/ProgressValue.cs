@@ -37,7 +37,7 @@ public static class ProgressValueDataAttributes
 /// <c>aria-hidden="true"</c>, because assistive technology reads the root's <c>aria-valuetext</c> instead. Use
 /// <see cref="ValueContent"/> to render something else; plain child content is ignored.
 /// </remarks>
-public sealed class ProgressValue : PartBase<ProgressValueState>
+public sealed partial class ProgressValue : PartBase<ProgressValueState>
 {
     // 1. constants
     private const string DefaultTag = "span";

@@ -58,6 +58,13 @@ public readonly struct AttributeValue : IUnion
         kind = value.HasDelegate ? AttributeValueKind.Callback : AttributeValueKind.None;
     }
 
+    internal AttributeValue(EventCallback value, object? boxedCallback)
+    {
+        reference = boxedCallback;
+        callback = value;
+        kind = value.HasDelegate ? AttributeValueKind.Callback : AttributeValueKind.None;
+    }
+
     /// <summary>Initializes a new instance of the <see cref="AttributeValue"/> struct that holds a delegate.</summary>
     /// <param name="value">The delegate.</param>
     public AttributeValue(MulticastDelegate value)
@@ -89,7 +96,7 @@ public readonly struct AttributeValue : IUnion
     {
         AttributeValueKind.String => reference,
         AttributeValueKind.Boolean => boolean,
-        AttributeValueKind.Callback => callback,
+        AttributeValueKind.Callback => reference ?? callback,
         AttributeValueKind.Delegate => reference,
         _ => null,
     };
@@ -289,7 +296,15 @@ public readonly struct AttributeValue : IUnion
                 builder.AddAttribute(sequence, name, boolean);
                 break;
             case AttributeValueKind.Callback:
-                builder.AddAttribute(sequence, name, callback);
+                if (reference is not null)
+                {
+                    builder.AddAttribute(sequence, name, reference);
+                }
+                else
+                {
+                    builder.AddAttribute(sequence, name, callback);
+                }
+
                 break;
             case AttributeValueKind.Delegate:
                 builder.AddAttribute(sequence, name, (MulticastDelegate)reference!);

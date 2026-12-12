@@ -50,6 +50,9 @@ internal sealed record SelectOptions : TwinOptions
     /// <summary>Gets the id of the first item's text element, or <see langword="null"/>.</summary>
     public string? FirstTextId { get; init; }
 
+    /// <summary>Gets the id of the first item of the order report the store last joined, or <see langword="null"/>; the texts are resolved against that report.</summary>
+    public string? FirstItemId { get; init; }
+
     /// <summary>Gets a counter moved when the items changed, which re-runs a placement from cleared heights.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int ItemsRevision { get; init; }

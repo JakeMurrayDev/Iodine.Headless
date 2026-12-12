@@ -35,6 +35,24 @@ namespace Iodine.Headless.Blazor;
 public sealed class MenuRoot<TPayload> : ComponentBase, IAsyncDisposable
 {
     private MenuRootBehavior<TPayload>? behavior;
+    private bool hasRendered;
+    private bool inSetParameters;
+    private bool lastOpen;
+    private bool? lastModal;
+    private bool lastDisabled;
+    private bool lastLoopFocus = true;
+    private bool lastHighlight = true;
+    private Orientation lastOrientation = Orientation.Vertical;
+    private bool lastCloseParent;
+    private string? lastTriggerId;
+    private MenuHandle<TPayload>? lastHandle;
+    private RenderFragment? lastChildContent;
+    private RenderFragment<TPayload?>? lastPayloadContent;
+    private IFloatingNodeContext? lastFloatingParent;
+    private MenuRootContext? lastEnclosingMenu;
+    private IMenuParentContext? lastParentContext;
+    private DirectionProviderContext? lastDirectionContext;
+    private MenuFilterProviderContext? lastFilterProvider;
 
     [Inject]
     private PartIdGenerator Ids { get; set; } = null!;
@@ -202,7 +220,15 @@ public sealed class MenuRoot<TPayload> : ComponentBase, IAsyncDisposable
         // MNU-STA-05: the touch guard runs under the application's TimeProvider (ADR 06 §2 "Clocks").
         behavior ??= new MenuRootBehavior<TPayload>("Menu", isSubmenu: false, JSRuntime, Platform, StateHasChanged, InvokeAsync, DispatchExceptionAsync, Services.GetService<TimeProvider>() ?? TimeProvider.System);
         behavior.SetParameters(parameters, Ids, Logger);
-        return base.SetParametersAsync(parameters);
+        inSetParameters = true;
+        try
+        {
+            return base.SetParametersAsync(parameters);
+        }
+        finally
+        {
+            inSetParameters = false;
+        }
     }
 
     /// <inheritdoc />
@@ -226,7 +252,58 @@ public sealed class MenuRoot<TPayload> : ComponentBase, IAsyncDisposable
     }
 
     /// <inheritdoc />
-    protected override void BuildRenderTree(RenderTreeBuilder builder) => behavior!.BuildRenderTree(builder);
+    protected override bool ShouldRender()
+    {
+        if (!hasRendered || !inSetParameters)
+        {
+            return true;
+        }
+
+        if (PayloadContent is not null || lastPayloadContent is not null
+            || !ReferenceEquals(ChildContent, lastChildContent)
+            || !PartRenderFragments.CanSkip(ChildContent))
+        {
+            return true;
+        }
+
+        if (Open != lastOpen || Modal != lastModal || Disabled != lastDisabled || LoopFocus != lastLoopFocus
+            || HighlightItemOnHover != lastHighlight || Orientation != lastOrientation || CloseParentOnEsc != lastCloseParent
+            || !string.Equals(TriggerId, lastTriggerId, StringComparison.Ordinal)
+            || !ReferenceEquals(Handle, lastHandle)
+            || !ReferenceEquals(FloatingParent, lastFloatingParent)
+            || !ReferenceEquals(EnclosingMenu, lastEnclosingMenu)
+            || !ReferenceEquals(ParentContext, lastParentContext)
+            || !ReferenceEquals(DirectionContext, lastDirectionContext)
+            || !ReferenceEquals(FilterProvider, lastFilterProvider))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <inheritdoc />
+    protected override void BuildRenderTree(RenderTreeBuilder builder)
+    {
+        hasRendered = true;
+        lastOpen = Open;
+        lastModal = Modal;
+        lastDisabled = Disabled;
+        lastLoopFocus = LoopFocus;
+        lastHighlight = HighlightItemOnHover;
+        lastOrientation = Orientation;
+        lastCloseParent = CloseParentOnEsc;
+        lastTriggerId = TriggerId;
+        lastHandle = Handle;
+        lastChildContent = ChildContent;
+        lastPayloadContent = PayloadContent;
+        lastFloatingParent = FloatingParent;
+        lastEnclosingMenu = EnclosingMenu;
+        lastParentContext = ParentContext;
+        lastDirectionContext = DirectionContext;
+        lastFilterProvider = FilterProvider;
+        behavior!.BuildRenderTree(builder);
+    }
 
     /// <inheritdoc />
     protected override Task OnAfterRenderAsync(bool firstRender) => behavior!.OnAfterRenderAsync(firstRender);

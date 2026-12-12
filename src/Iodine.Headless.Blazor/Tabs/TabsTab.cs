@@ -57,16 +57,16 @@ public static class TabsTabDataAttributes
 /// </summary>
 /// <typeparam name="TValue">The type of the tab's value, which is the type of its root's value.</typeparam>
 /// <remarks>The part must be placed within a <see cref="TabsList"/>.</remarks>
-public sealed class TabsTab<TValue> : PartBase<TabsTabState>
+public sealed partial class TabsTab<TValue> : PartBase<TabsTabState>
 {
     private const string DefaultTag = "button";
     private const string ArrowKeyPrefix = "Arrow";
     private const string ClickType = "click";
 
-    private readonly EventCallback onKeyDown;
-    private readonly EventCallback onKeyUp;
     private readonly Action<bool> rootChanged;
     private readonly Entry entry;
+    private EventCallback onKeyDown;
+    private EventCallback onKeyUp;
     private TabsRootContext<TValue>? root;
     private TabsListContext? list;
     private ButtonBehavior? behavior;
@@ -85,8 +85,6 @@ public sealed class TabsTab<TValue> : PartBase<TabsTabState>
     /// <summary>Initializes a new instance of the <see cref="TabsTab{TValue}"/> class.</summary>
     public TabsTab()
     {
-        onKeyDown = CreateHandler<KeyboardEventArgs>("onkeydown", HandleKeyDownAsync);
-        onKeyUp = CreateHandler<KeyboardEventArgs>("onkeyup", e => behavior!.HandleKeyUpAsync(e));
         rootChanged = OnRootChanged;
         entry = new Entry(this);
     }
@@ -161,7 +159,7 @@ public sealed class TabsTab<TValue> : PartBase<TabsTabState>
     // For the fixtures (tests/Iodine.Headless.Blazor.Fixtures.Client): a browser test waits for the button module's listeners.
     /// <summary>Gets a task that completes when the tab's button behavior is attached to its element.</summary>
     /// <value>A task that completes after the first interactive render has attached it.</value>
-    internal Task TwinAttached => behavior!.TwinAttached;
+    internal Task TwinAttached => behavior?.TwinAttached ?? Task.CompletedTask;
 
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">
@@ -182,21 +180,41 @@ public sealed class TabsTab<TValue> : PartBase<TabsTabState>
         root = RootContext;
         list = TabsListContext.Require(ListContext);
         root.AddTabListener(rootChanged);
-        behavior = new ButtonBehavior(JSRuntime, Logger, DevelopmentLog, IdGenerator, StateHasChanged, DispatchExceptionAsync, onKeyDown, onKeyUp)
-        {
-            FocusableWhenDisabled = true,
-        };
-        item = new CompositeItemBehavior(CompositeContext, "TabsTab", onKeyDown);
+        item = new CompositeItemBehavior(CompositeContext, "TabsTab", default);
         base.OnInitialized();
     }
 
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
-        behavior!.Disabled = Disabled;
-        behavior.Native = NativeButton;
-        behavior.SetConsumerAttributes(AdditionalAttributes);
-        item!.SetRegistration(Id, AdditionalAttributes);
+        if (behavior is null && (DevelopmentWarnings.IsEnabled || ButtonBehavior.HasConsumerKeyHandlers(AdditionalAttributes)))
+        {
+            behavior = new ButtonBehavior(JSRuntime, Logger, DevelopmentLog, IdGenerator, StateHasChanged, DispatchExceptionAsync, onKeyDown, onKeyUp)
+            {
+                FocusableWhenDisabled = true,
+            };
+        }
+
+        if (behavior is not null)
+        {
+            behavior.Disabled = Disabled;
+            behavior.Native = NativeButton;
+            behavior.SetConsumerAttributes(AdditionalAttributes);
+            if (behavior.HasConsumerKeyDown && !onKeyDown.HasDelegate)
+            {
+                onKeyDown = CreateHandler<KeyboardEventArgs>("onkeydown", HandleKeyDownAsync);
+                behavior.SetKeyHandlers(onKeyDown, onKeyUp);
+                item!.SetKeyDownHandler(onKeyDown);
+            }
+
+            if (behavior.HasConsumerKeyUp && !onKeyUp.HasDelegate)
+            {
+                onKeyUp = CreateHandler<KeyboardEventArgs>("onkeyup", behavior.HandleKeyUpAsync);
+                behavior.SetKeyHandlers(onKeyDown, onKeyUp);
+            }
+        }
+
+        item!.SetRegistration(Id, AdditionalAttributes, Disabled, focusableWhenDisabled: true, delegateButton: behavior is null, buttonNative: NativeButton);
 
         // TAB-PTR-09, UBT-EVT-03: a disabled tab's key handlers are not invoked, so the List's key handling runs none either.
         item.SetConsumerAttributes(Disabled ? null : AdditionalAttributes);
@@ -230,23 +248,35 @@ public sealed class TabsTab<TValue> : PartBase<TabsTabState>
     }
 
     /// <inheritdoc />
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override Task OnAfterRenderAsync(bool firstRender)
     {
         if (disposed)
         {
-            return;
+            return Task.CompletedTask;
         }
 
-        await behavior!.AfterRenderAsync(Enabled, Element, Id, composite: true);
-        await item!.AfterRenderAsync(Element);
+        if (behavior is not null)
+        {
+            Task buttonTask = behavior.AfterRenderAsync(Enabled, Element, Id, composite: true);
+            if (!buttonTask.IsCompletedSuccessfully)
+            {
+                return FinishAfterRenderAsync(buttonTask);
+            }
+        }
 
-        // TAB-STA-06..12: post-commit C# state work, as Base UI's layout effect on the registry (ADR 01's "EVD-STA-07,
-        // CMP-STA-10, FFI registration" row).
+        Task itemTask = item!.AfterRenderAsync(Element);
+        if (!itemTask.IsCompletedSuccessfully)
+        {
+            return FinishAfterItemRenderAsync(itemTask);
+        }
+
         if (metadataChanged)
         {
             metadataChanged = false;
-            await root!.TabChangedAsync();
+            return root!.TabChangedAsync();
         }
+
+        return Task.CompletedTask;
     }
 
     /// <inheritdoc />
@@ -273,7 +303,14 @@ public sealed class TabsTab<TValue> : PartBase<TabsTabState>
     protected override void AddPartAttributes(AttributeList attributes)
     {
         // TAB-DOM-10, TAB-ARIA-06: the focusable-when-disabled composite button (type, aria-disabled, no disabled).
-        behavior!.AddAttributes(attributes, Id, composite: true);
+        if (behavior is not null)
+        {
+            behavior.AddAttributes(attributes, Id, composite: true);
+        }
+        else
+        {
+            ButtonAttributeWriter.Write(attributes, NativeButton, Disabled, focusableWhenDisabled: true, composite: true);
+        }
 
         // TAB-DOM-09: the composite item's tabindex replaces the writer's; a consumer tabindex still wins at the merge.
         item!.AddAttributes(attributes);
@@ -311,7 +348,8 @@ public sealed class TabsTab<TValue> : PartBase<TabsTabState>
             return false;
         }
 
-        return behavior!.ForwardsConsumerHandler(eventName) && item!.ForwardsConsumerHandler(eventName);
+        return (behavior is not null ? behavior.ForwardsConsumerHandler(eventName) : ButtonBehavior.ForwardsWhenDelegated(eventName, Disabled))
+            && item!.ForwardsConsumerHandler(eventName);
     }
 
     private static MouseEventArgs ToMouseEventArgs(EventSnapshot snapshot)
@@ -329,6 +367,27 @@ public sealed class TabsTab<TValue> : PartBase<TabsTabState>
     }
 
     private static FocusEventArgs ToFocusEventArgs(EventSnapshot snapshot) => new() { Type = snapshot.Type };
+
+    private async Task FinishAfterRenderAsync(Task buttonTask)
+    {
+        await buttonTask;
+        await item!.AfterRenderAsync(Element);
+        if (metadataChanged)
+        {
+            metadataChanged = false;
+            await root!.TabChangedAsync();
+        }
+    }
+
+    private async Task FinishAfterItemRenderAsync(Task itemTask)
+    {
+        await itemTask;
+        if (metadataChanged)
+        {
+            metadataChanged = false;
+            await root!.TabChangedAsync();
+        }
+    }
 
     private AttributeValue FindConsumerHandler(string eventName)
     {

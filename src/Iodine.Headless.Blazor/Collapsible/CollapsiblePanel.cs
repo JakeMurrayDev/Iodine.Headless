@@ -58,7 +58,7 @@ public static class CollapsiblePanelCssVars
 /// <c>--collapsible-panel-height</c> and <c>--collapsible-panel-width</c> CSS variables, so that its height or width can be
 /// animated between 0 and the content's size.
 /// </summary>
-public sealed class CollapsiblePanel : PartBase<CollapsiblePanelState>
+public sealed partial class CollapsiblePanel : PartBase<CollapsiblePanelState>
 {
     private const string DefaultTag = "div";
 

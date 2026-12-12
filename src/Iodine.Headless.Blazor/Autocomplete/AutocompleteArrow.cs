@@ -46,7 +46,7 @@ public static class AutocompleteArrowDataAttributes
 // Base UI's Combobox.Arrow (combobox/arrow/AutocompleteArrow.tsx; CMB §3.16). Over ComboboxArrowBehavior: aria-hidden, the
 // positioner's arrow mirror (side, align, uncentered) and its arrow element registration.
 /// <summary>Represents an arrow pointing from an autocomplete's popup to its anchor, Base UI's <c>Autocomplete.Arrow</c>, rendered as a <c>div</c>.</summary>
-public sealed class AutocompleteArrow : PartBase<AutocompleteArrowState>
+public sealed partial class AutocompleteArrow : PartBase<AutocompleteArrowState>
 {
     private static readonly StateAttributesMapping<AutocompleteArrowState> s_mapping = PopupStateMapping.CreateOpen<AutocompleteArrowState>();
 

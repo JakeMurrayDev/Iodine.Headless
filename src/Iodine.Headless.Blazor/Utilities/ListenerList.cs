@@ -17,7 +17,7 @@ namespace Iodine.Headless.Blazor.Utilities;
 /// <summary>Holds a context's listeners in the order they were added, with amortized constant-time addition and removal.</summary>
 /// <typeparam name="TListener">The type of the listeners.</typeparam>
 internal sealed class ListenerList<TListener>
-    where TListener : Delegate
+    where TListener : class
 {
     // The store's threshold (Store<TState>.IndexThreshold): below it a scan is as cheap as a lookup.
     private const int IndexThreshold = 16;
@@ -316,6 +316,8 @@ internal sealed class ListenerList<TListener>
         public bool Equals(TListener? x, TListener? y) => x is null ? y is null : x.Equals(y);
 
         /// <inheritdoc />
-        public int GetHashCode(TListener obj) => obj.Target is { } target ? RuntimeHelpers.GetHashCode(target) : obj.GetType().GetHashCode();
+        public int GetHashCode(TListener obj) => obj is Delegate del
+            ? (del.Target is { } target ? RuntimeHelpers.GetHashCode(target) : del.GetType().GetHashCode())
+            : RuntimeHelpers.GetHashCode(obj);
     }
 }

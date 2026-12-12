@@ -71,7 +71,7 @@ public static class RadioGroupDataAttributes
 /// <see cref="InvalidOperationException"/> when it is initialized.
 /// </remarks>
 [CascadingTypeParameter(nameof(TValue))]
-public sealed class RadioGroup<TValue> : PartBase<RadioGroupState>
+public sealed partial class RadioGroup<TValue> : PartBase<RadioGroupState>
 {
     private const string DefaultTag = "div";
 

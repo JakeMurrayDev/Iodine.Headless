@@ -61,7 +61,7 @@ public static class ToggleGroupDataAttributes
 /// <see cref="Multiple"/> each activation adds or removes one identity. A toggle's identity is its <c>Value</c>, or a
 /// generated id when it has none.
 /// </remarks>
-public sealed class ToggleGroup : PartBase<ToggleGroupState>
+public sealed partial class ToggleGroup : PartBase<ToggleGroupState>
 {
     private const string DefaultTag = "div";
 

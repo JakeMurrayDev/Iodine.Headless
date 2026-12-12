@@ -25,7 +25,7 @@ public static class AutocompleteSeparatorDataAttributes
 // Base UI's Combobox.Separator (combobox/separator/AutocompleteSeparator.tsx; CMB §3.26, STR-08): the listbox separator's
 // attributes (ListboxSeparatorAttributes, UTL), data-orientation from the state.
 /// <summary>Represents a separator between an autocomplete's items, Base UI's <c>Autocomplete.Separator</c>, rendered as a <c>div</c>.</summary>
-public sealed class AutocompleteSeparator : PartBase<AutocompleteSeparatorState>
+public sealed partial class AutocompleteSeparator : PartBase<AutocompleteSeparatorState>
 {
     private AutocompleteSeparatorState state = new(Blazor.Orientation.Horizontal);
 

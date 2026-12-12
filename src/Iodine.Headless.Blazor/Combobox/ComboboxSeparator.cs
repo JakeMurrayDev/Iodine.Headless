@@ -21,7 +21,7 @@ public static class ComboboxSeparatorDataAttributes
 // Base UI's Combobox.Separator (combobox/separator/ComboboxSeparator.tsx; CMB §3.26, STR-08): the listbox separator's
 // attributes (ListboxSeparatorAttributes, UTL), data-orientation from the state.
 /// <summary>Represents a separator between a combobox's items, Base UI's <c>Combobox.Separator</c>, rendered as a <c>div</c>.</summary>
-public sealed class ComboboxSeparator : PartBase<ComboboxSeparatorState>
+public sealed partial class ComboboxSeparator : PartBase<ComboboxSeparatorState>
 {
     private ComboboxSeparatorState state = new(Blazor.Orientation.Horizontal);
 

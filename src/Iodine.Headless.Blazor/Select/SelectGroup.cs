@@ -28,7 +28,7 @@ internal sealed class SelectGroupContext
 // Base UI's Select.Group (select/group/SelectGroup.tsx); SEL-DOM-41, SEL-ARIA-11: a `div` with `role="group"` and
 // `aria-labelledby` while a GroupLabel is mounted; the context is cascaded fixed and the slot renders the group again.
 /// <summary>Represents a group of related items in a select's list, Base UI's <c>Select.Group</c>, rendered as a <c>div</c>.</summary>
-public sealed class SelectGroup : PartBase<EmptyState>
+public sealed partial class SelectGroup : PartBase<EmptyState>
 {
     private readonly SelectGroupContext context = new();
     private readonly RenderFragment cascadedContent;
@@ -86,7 +86,7 @@ public sealed class SelectGroup : PartBase<EmptyState>
 // withdrawn when it goes away, and `aria-hidden="true"` unless the consumer gives one.
 /// <summary>Represents the label of a select group, Base UI's <c>Select.GroupLabel</c>, rendered as a <c>div</c>.</summary>
 /// <remarks>It is hidden from assistive technology; the group's accessible name still comes from it.</remarks>
-public sealed class SelectGroupLabel : PartBase<EmptyState>
+public sealed partial class SelectGroupLabel : PartBase<EmptyState>
 {
     private SelectGroupContext? group;
     private string? publishedId;
@@ -165,7 +165,7 @@ public static class SelectSeparatorDataAttributes
 // Base UI's Select.Separator (select/separator/SelectSeparator.tsx over utils/listbox-separator/ListboxSeparator.tsx);
 // SEL-API-48, SEL-DOM-46, SEL-ARIA-15: track 4's ListboxSeparatorAttributes (RND-STR-11) and the orientation from the state.
 /// <summary>Represents a separator between the items of a select's list, Base UI's <c>Select.Separator</c>, rendered as a <c>div</c>.</summary>
-public sealed class SelectSeparator : PartBase<SelectSeparatorState>
+public sealed partial class SelectSeparator : PartBase<SelectSeparatorState>
 {
     private static readonly SelectSeparatorState s_horizontal = new(Orientation.Horizontal);
     private static readonly SelectSeparatorState s_vertical = new(Orientation.Vertical);

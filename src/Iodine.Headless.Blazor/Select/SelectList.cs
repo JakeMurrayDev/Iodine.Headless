@@ -12,7 +12,7 @@ namespace Iodine.Headless.Blazor;
 // no `aria-orientation`; the scrollbar class while a scroll arrow is mounted and the popup was not opened by touch; its
 // aligned layout style is the `select` module's (SEL-DOM-32, JS).
 /// <summary>Represents the list of a select's items, Base UI's <c>Select.List</c>, rendered as a <c>div</c>.</summary>
-public sealed class SelectList : PartBase<EmptyState>
+public sealed partial class SelectList : PartBase<EmptyState>
 {
     private SelectStore? store;
     private SelectModuleAttachment? module;

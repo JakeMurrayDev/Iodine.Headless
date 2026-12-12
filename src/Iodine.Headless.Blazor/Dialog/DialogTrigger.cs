@@ -41,23 +41,21 @@ public static class DialogTriggerDataAttributes
 /// <see cref="PopupHandle{TPayload}.OpenAsync"/>.
 /// </remarks>
 [CascadingTypeParameter(nameof(TPayload))]
-public sealed class DialogTrigger<TPayload> : PartBase<DialogTriggerState>
+public sealed partial class DialogTrigger<TPayload> : PartBase<DialogTriggerState>
 {
     private static readonly StateAttributesMapping<DialogTriggerState> s_mapping = PopupStateMapping.CreateTrigger<DialogTriggerState>();
+    private static readonly DialogTriggerState[] s_states = [new(false, false), new(false, true), new(true, false), new(true, true)];
 
     private readonly EventCallback onClick;
-    private readonly EventCallback onKeyDown;
-    private readonly EventCallback onKeyUp;
+    private EventCallback onKeyDown;
+    private EventCallback onKeyUp;
     private DialogTriggerBehavior<TPayload>? behavior;
-    private DialogTriggerState state = new(false, false);
     private bool payloadSupplied;
 
     /// <summary>Initializes a new instance of the <see cref="DialogTrigger{TPayload}"/> class.</summary>
     public DialogTrigger()
     {
         onClick = CreateHandler<MouseEventArgs>("onclick", e => behavior!.HandleClickAsync(e));
-        onKeyDown = CreateHandler<KeyboardEventArgs>("onkeydown", e => behavior!.HandleKeyDownAsync(e));
-        onKeyUp = CreateHandler<KeyboardEventArgs>("onkeyup", e => behavior!.HandleKeyUpAsync(e));
     }
 
     [Inject]
@@ -104,19 +102,7 @@ public sealed class DialogTrigger<TPayload> : PartBase<DialogTriggerState>
 
     // The pipeline reads the state before the part's attributes, so the record follows the store here.
     /// <inheritdoc />
-    protected override DialogTriggerState State
-    {
-        get
-        {
-            bool open = behavior!.IsOpenedByTrigger;
-            if (state.Open != open || state.Disabled != Disabled)
-            {
-                state = new DialogTriggerState(Disabled, open);
-            }
-
-            return state;
-        }
-    }
+    protected override DialogTriggerState State => s_states[(Disabled ? 2 : 0) | (behavior!.IsOpenedByTrigger ? 1 : 0)];
 
     /// <inheritdoc />
     protected override StateAttributesMapping<DialogTriggerState>? StateAttributesMapping => s_mapping;
@@ -137,7 +123,7 @@ public sealed class DialogTrigger<TPayload> : PartBase<DialogTriggerState>
     /// <inheritdoc />
     protected override void OnInitialized()
     {
-        behavior = new DialogTriggerBehavior<TPayload>(this, "DialogTrigger", "DialogRoot", JSRuntime, Logger, DevelopmentLog, IdGenerator, StateHasChanged, DispatchExceptionAsync, onKeyDown, onKeyUp, onClick);
+        behavior = new DialogTriggerBehavior<TPayload>(this, "DialogTrigger", "DialogRoot", JSRuntime, Logger, DevelopmentLog, IdGenerator, StateHasChanged, DispatchExceptionAsync, default, default, onClick);
         base.OnInitialized();
     }
 
@@ -145,6 +131,17 @@ public sealed class DialogTrigger<TPayload> : PartBase<DialogTriggerState>
     protected override void OnParametersSet()
     {
         behavior!.Apply(RootStore, Handle, Id, Element, payloadSupplied, Payload, NativeButton, Disabled, AdditionalAttributes);
+        if (behavior.HasConsumerKeyDown && !onKeyDown.HasDelegate)
+        {
+            onKeyDown = CreateHandler<KeyboardEventArgs>("onkeydown", behavior.HandleKeyDownAsync);
+            behavior.SetKeyHandlers(onKeyDown, onKeyUp);
+        }
+
+        if (behavior.HasConsumerKeyUp && !onKeyUp.HasDelegate)
+        {
+            onKeyUp = CreateHandler<KeyboardEventArgs>("onkeyup", behavior.HandleKeyUpAsync);
+            behavior.SetKeyHandlers(onKeyDown, onKeyUp);
+        }
     }
 
     /// <inheritdoc />

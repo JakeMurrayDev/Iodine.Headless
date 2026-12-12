@@ -15,8 +15,18 @@ namespace Iodine.Headless.Blazor;
 /// <summary>The behavior of a dialog-family close button.</summary>
 internal sealed class DialogCloseBehavior : IDisposable
 {
-    private readonly ButtonBehavior button;
+    private readonly IJSRuntime jsRuntime;
+    private readonly ILogger logger;
+    private readonly ButtonDevelopmentLog developmentLog;
+    private readonly PartIdGenerator idGenerator;
+    private readonly Action requestRender;
+    private readonly Func<Exception, Task> dispatchException;
+    private EventCallback onKeyDown;
+    private EventCallback onKeyUp;
+    private ButtonBehavior? button;
     private IDialogRootContext? context;
+    private bool nativeButton = true;
+    private bool disabled;
 
     /// <summary>Initializes a new instance of the <see cref="DialogCloseBehavior"/> class.</summary>
     /// <param name="jsRuntime">The runtime the button's twin imports its module through.</param>
@@ -29,11 +39,28 @@ internal sealed class DialogCloseBehavior : IDisposable
     /// <param name="onKeyUp">The part's own <c>onkeyup</c> handler.</param>
     public DialogCloseBehavior(IJSRuntime jsRuntime, ILogger logger, ButtonDevelopmentLog developmentLog, PartIdGenerator idGenerator, Action requestRender, Func<Exception, Task> dispatchException, EventCallback onKeyDown, EventCallback onKeyUp)
     {
-        button = new ButtonBehavior(jsRuntime, logger, developmentLog, idGenerator, requestRender, dispatchException, onKeyDown, onKeyUp);
+        this.jsRuntime = jsRuntime;
+        this.logger = logger;
+        this.developmentLog = developmentLog;
+        this.idGenerator = idGenerator;
+        this.requestRender = requestRender;
+        this.dispatchException = dispatchException;
+        this.onKeyDown = onKeyDown;
+        this.onKeyUp = onKeyUp;
+        if (DevelopmentWarnings.IsEnabled)
+        {
+            button = new ButtonBehavior(jsRuntime, logger, developmentLog, idGenerator, requestRender, dispatchException, onKeyDown, onKeyUp);
+        }
     }
 
     /// <summary>Gets a task that completes once the button's handle has attached.</summary>
-    public Task TwinAttached => button.TwinAttached;
+    public Task TwinAttached => button?.TwinAttached ?? Task.CompletedTask;
+
+    /// <summary>Gets a value indicating whether the consumer supplied an <c>onkeydown</c> handler.</summary>
+    public bool HasConsumerKeyDown => button?.HasConsumerKeyDown ?? false;
+
+    /// <summary>Gets a value indicating whether the consumer supplied an <c>onkeyup</c> handler.</summary>
+    public bool HasConsumerKeyUp => button?.HasConsumerKeyUp ?? false;
 
     /// <summary>Attaches the button's handle after the render.</summary>
     /// <param name="enabled">Whether the part rendered its element.</param>
@@ -43,12 +70,37 @@ internal sealed class DialogCloseBehavior : IDisposable
     /// <returns>A task that completes when the handle has its options.</returns>
     public Task OnAfterRenderAsync(bool enabled, ElementReference? element, string? id, bool disabled)
     {
+        this.disabled = disabled;
+        if (button is null)
+        {
+            if (!disabled && nativeButton && !DevelopmentWarnings.IsEnabled)
+            {
+                return Task.CompletedTask;
+            }
+
+            button = new ButtonBehavior(jsRuntime, logger, developmentLog, idGenerator, requestRender, dispatchException, onKeyDown, onKeyUp)
+            {
+                Native = nativeButton,
+                FocusableWhenDisabled = null,
+            };
+        }
+
         button.Disabled = disabled;
         return button.AfterRenderAsync(enabled, element, id, composite: false);
     }
 
     /// <inheritdoc />
-    public void Dispose() => button.Dispose();
+    public void Dispose() => button?.Dispose();
+
+    /// <summary>Sets the part's key handlers lazily once a consumer supplies <c>onkeydown</c> or <c>onkeyup</c>.</summary>
+    /// <param name="keyDown">The part's <c>onkeydown</c> handler.</param>
+    /// <param name="keyUp">The part's <c>onkeyup</c> handler.</param>
+    public void SetKeyHandlers(EventCallback keyDown, EventCallback keyUp)
+    {
+        onKeyDown = keyDown;
+        onKeyUp = keyUp;
+        button?.SetKeyHandlers(keyDown, keyUp);
+    }
 
     /// <summary>Configures the button at each parameter set.</summary>
     /// <param name="rootContext">The enclosing root's context.</param>
@@ -58,10 +110,20 @@ internal sealed class DialogCloseBehavior : IDisposable
     public void Apply(IDialogRootContext rootContext, bool nativeButton, bool disabled, IReadOnlyDictionary<string, object>? additionalAttributes)
     {
         context = rootContext;
-        button.Native = nativeButton;
-        button.FocusableWhenDisabled = null;
-        button.Disabled = disabled;
-        button.SetConsumerAttributes(additionalAttributes);
+        this.nativeButton = nativeButton;
+        this.disabled = disabled;
+        if (button is null && (DevelopmentWarnings.IsEnabled || !nativeButton || disabled || ButtonBehavior.HasConsumerKeyHandlers(additionalAttributes)))
+        {
+            button = new ButtonBehavior(jsRuntime, logger, developmentLog, idGenerator, requestRender, dispatchException, onKeyDown, onKeyUp);
+        }
+
+        if (button is not null)
+        {
+            button.Native = nativeButton;
+            button.FocusableWhenDisabled = null;
+            button.Disabled = disabled;
+            button.SetConsumerAttributes(additionalAttributes);
+        }
     }
 
     /// <summary>Adds the button's attributes and the part's <c>onclick</c>.</summary>
@@ -71,15 +133,24 @@ internal sealed class DialogCloseBehavior : IDisposable
     /// <param name="onClick">The part's own <c>onclick</c> handler.</param>
     public void AddAttributes(AttributeList attributes, string? id, bool disabled, EventCallback onClick)
     {
-        button.Disabled = disabled;
+        this.disabled = disabled;
         attributes.Set("onclick", onClick);
-        button.AddAttributes(attributes, id, composite: false);
+        if (button is not null)
+        {
+            button.Disabled = disabled;
+            button.AddAttributes(attributes, id, composite: false);
+        }
+        else
+        {
+            ButtonAttributeWriter.Write(attributes, nativeButton, disabled, focusableWhenDisabled: null, composite: false);
+        }
     }
 
     /// <summary>Determines whether the consumer's handler for an event is rendered on the element.</summary>
     /// <param name="eventName">The event's attribute name in lowercase.</param>
     /// <returns><see langword="false"/> for a handler the button runs or withholds; otherwise <see langword="true"/>.</returns>
-    public bool ForwardsConsumerHandler(string eventName) => button.ForwardsConsumerHandler(eventName);
+    public bool ForwardsConsumerHandler(string eventName) =>
+        button is not null ? button.ForwardsConsumerHandler(eventName) : ButtonBehavior.ForwardsWhenDelegated(eventName, disabled);
 
     /// <summary>Requests the close of an open dialog, after the consumer's <c>onclick</c> did not veto it.</summary>
     /// <param name="e">The click's arguments.</param>
@@ -98,10 +169,10 @@ internal sealed class DialogCloseBehavior : IDisposable
     /// <summary>Runs the consumer's <c>onkeydown</c> through the button.</summary>
     /// <param name="e">The event arguments.</param>
     /// <returns>The consumer handler's task.</returns>
-    public Task HandleKeyDownAsync(KeyboardEventArgs e) => button.HandleKeyDownAsync(e);
+    public Task HandleKeyDownAsync(KeyboardEventArgs e) => button?.HandleKeyDownAsync(e) ?? Task.CompletedTask;
 
     /// <summary>Runs the consumer's <c>onkeyup</c> through the button.</summary>
     /// <param name="e">The event arguments.</param>
     /// <returns>The consumer handler's task.</returns>
-    public Task HandleKeyUpAsync(KeyboardEventArgs e) => button.HandleKeyUpAsync(e);
+    public Task HandleKeyUpAsync(KeyboardEventArgs e) => button?.HandleKeyUpAsync(e) ?? Task.CompletedTask;
 }

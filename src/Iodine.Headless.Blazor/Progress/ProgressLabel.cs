@@ -35,7 +35,7 @@ public static class ProgressLabelDataAttributes
 /// The label takes the <c>id</c> the consumer supplies, or a generated one. The root's <c>aria-labelledby</c> follows the
 /// most recently published id and is removed when the label is removed or disabled.
 /// </remarks>
-public sealed class ProgressLabel : PartBase<ProgressLabelState>
+public sealed partial class ProgressLabel : PartBase<ProgressLabelState>
 {
     // 1. constants
     private const string DefaultTag = "span";

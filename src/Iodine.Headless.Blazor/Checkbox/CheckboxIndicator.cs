@@ -106,7 +106,7 @@ public static class CheckboxIndicatorDataAttributes
 /// ticked or mixed and through its exit transition, or always with <see cref="KeepMounted"/>.
 /// </summary>
 /// <remarks>The part must be placed within a <see cref="CheckboxRoot"/>.</remarks>
-public sealed class CheckboxIndicator : PartBase<CheckboxIndicatorState>
+public sealed partial class CheckboxIndicator : PartBase<CheckboxIndicatorState>
 {
     private const string DefaultTag = "span";
 

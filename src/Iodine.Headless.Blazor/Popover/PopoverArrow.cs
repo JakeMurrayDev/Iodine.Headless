@@ -41,7 +41,7 @@ public static class PopoverArrowDataAttributes
 // POP-ARIA-07. Track 2's PositionerArrowBehavior: aria-hidden="true", position: absolute under the consumer's style, the
 // placement from the mirror until the Positioner's module writes it; the module finds the Arrow by its generated id.
 /// <summary>Represents an arrow that points from a popover to its anchor, Base UI's <c>Popover.Arrow</c>, rendered as a <c>div</c>.</summary>
-public sealed class PopoverArrow : PartBase<PopoverArrowState>
+public sealed partial class PopoverArrow : PartBase<PopoverArrowState>
 {
     private static readonly StateAttributesMapping<PopoverArrowState> s_mapping = PopupStateMapping.CreateOpen<PopoverArrowState>();
 

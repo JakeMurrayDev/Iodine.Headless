@@ -81,7 +81,7 @@ internal sealed class ToastPositionerContext(PositionerContext positioner)
 /// then the positioner's default. Render anchored toasts in a provider of their own, so the stacking variables of other
 /// toasts do not apply to them.
 /// </remarks>
-public sealed class ToastPositioner<TData> : PartBase<ToastPositionerState>
+public sealed partial class ToastPositioner<TData> : PartBase<ToastPositionerState>
 {
     private ToastProviderContext<TData>? provider;
     private PositionerBehavior? behavior;

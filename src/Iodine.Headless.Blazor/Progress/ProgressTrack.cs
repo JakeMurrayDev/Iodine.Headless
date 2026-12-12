@@ -29,7 +29,7 @@ public static class ProgressTrackDataAttributes
 /// <c>Progress.Track</c>, rendered as a <c>div</c>. It belongs inside a <see cref="ProgressRoot"/>.
 /// </summary>
 /// <remarks>The track adds nothing to its element but the status data attribute; it carries the attributes the consumer supplies.</remarks>
-public sealed class ProgressTrack : PartBase<ProgressTrackState>
+public sealed partial class ProgressTrack : PartBase<ProgressTrackState>
 {
     // 1. constants
     private const string DefaultTag = "div";

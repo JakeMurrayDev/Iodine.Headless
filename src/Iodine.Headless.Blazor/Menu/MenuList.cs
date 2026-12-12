@@ -13,7 +13,7 @@ namespace Iodine.Headless.Blazor;
 /// Groups a menu's items so other content can share the popup, Base UI's <c>Menu.List</c>, rendered as a <c>div</c> with the
 /// <c>menu</c> role.
 /// </summary>
-public sealed class MenuList : PartBase<EmptyState>
+public sealed partial class MenuList : PartBase<EmptyState>
 {
     private MenuListBehavior? behavior;
     private MenuFilterModuleAttachment? filterModule;

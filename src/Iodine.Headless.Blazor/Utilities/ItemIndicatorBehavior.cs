@@ -22,10 +22,11 @@ internal sealed class ItemIndicatorBehavior
     public static readonly RenderFragment DefaultContent = builder => builder.AddContent(0, "✔️");
 
     private readonly IJSRuntime jsRuntime;
+    private readonly Func<Action, Task> invokeAsync;
     private readonly Action changed;
-    private readonly Action<TransitionStatusChange> onStatus;
-    private readonly Action<bool> onCompleted;
-    private readonly TaskCompletionSource attached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private Action<TransitionStatusChange>? onStatus;
+    private Action<bool>? onCompleted;
+    private LazySignal attachedSignal;
     private TransitionsTwin? twin;
     private TwinHandle<TransitionsOptions>? handle;
     private TransitionsOptions? sent;
@@ -45,9 +46,8 @@ internal sealed class ItemIndicatorBehavior
     public ItemIndicatorBehavior(IJSRuntime jsRuntime, Func<Action, Task> invokeAsync, Action changed)
     {
         this.jsRuntime = jsRuntime;
+        this.invokeAsync = invokeAsync;
         this.changed = changed;
-        onStatus = change => _ = invokeAsync(() => Mirror(change.Status, change.Mounted));
-        onCompleted = open => _ = invokeAsync(() => Complete(open));
     }
 
     /// <summary>Gets a value indicating whether the item is selected.</summary>
@@ -63,7 +63,7 @@ internal sealed class ItemIndicatorBehavior
     public TransitionStatus? TransitionStatus => status;
 
     /// <summary>Gets a task that completes once the element's transitions handle has attached the first time.</summary>
-    public Task TwinAttached => attached.Task;
+    public Task TwinAttached => attachedSignal.Task;
 
     /// <summary>Releases the transitions twin.</summary>
     public void Dispose()
@@ -76,8 +76,16 @@ internal sealed class ItemIndicatorBehavior
         disposed = true;
         if (twin is not null)
         {
-            twin.StatusChanged -= onStatus;
-            twin.TransitionCompleted -= onCompleted;
+            if (onStatus is not null)
+            {
+                twin.StatusChanged -= onStatus;
+            }
+
+            if (onCompleted is not null)
+            {
+                twin.TransitionCompleted -= onCompleted;
+            }
+
             _ = twin.DisposeAsync().AsTask();
             twin = null;
         }
@@ -131,14 +139,35 @@ internal sealed class ItemIndicatorBehavior
     /// <summary>Attaches or updates the element's transitions handle after a render.</summary>
     /// <param name="rendered">The part's element, or <see langword="null"/> when it rendered none.</param>
     /// <returns>A task that completes when the handle is attached or updated.</returns>
-    public async Task AfterRenderAsync(ElementReference? rendered)
+    public Task AfterRenderAsync(ElementReference? rendered)
     {
         if (disposed)
         {
-            return;
+            return Task.CompletedTask;
         }
 
         element = Shown ? rendered : null;
+        if (element is null && handle is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        if (handle is not null && element is not null && string.Equals(handle.Key, element.Value.Id, StringComparison.Ordinal))
+        {
+            if (sent!.KeepMounted == KeepMounted)
+            {
+                return Task.CompletedTask;
+            }
+
+            sent = sent with { KeepMounted = KeepMounted, OpenRevision = openRevision };
+            return handle.UpdateAsync(sent).AsTask();
+        }
+
+        return AfterRenderSlowAsync();
+    }
+
+    private async Task AfterRenderSlowAsync()
+    {
         if (element is null || (handle is not null && !string.Equals(handle.Key, element.Value.Id, StringComparison.Ordinal)))
         {
             if (handle is { } released)
@@ -154,21 +183,11 @@ internal sealed class ItemIndicatorBehavior
             }
         }
 
-        if (handle is not null)
-        {
-            // With OpenSelector the module reads the selection from the applied batch; only KeepMounted is sent again.
-            if (sent!.KeepMounted != KeepMounted)
-            {
-                sent = sent with { KeepMounted = KeepMounted, OpenRevision = openRevision };
-                await handle.UpdateAsync(sent);
-            }
-
-            return;
-        }
-
         if (twin is null)
         {
             twin = new TransitionsTwin(jsRuntime);
+            onStatus ??= change => _ = invokeAsync(() => Mirror(change.Status, change.Mounted));
+            onCompleted ??= open => _ = invokeAsync(() => Complete(open));
             twin.StatusChanged += onStatus;
             twin.TransitionCompleted += onCompleted;
             twin.OpenRevision = () => openRevision;
@@ -185,7 +204,7 @@ internal sealed class ItemIndicatorBehavior
             OpenRevision = openRevision,
         };
         handle = await twin.AttachAsync(element.Value, sent);
-        attached.TrySetResult();
+        attachedSignal.Complete();
     }
 
     // The C# half of the transition machine for this render (TransitionStatusRules): an element created selected starts in

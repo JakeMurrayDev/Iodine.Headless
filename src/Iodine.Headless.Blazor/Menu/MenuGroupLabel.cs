@@ -7,7 +7,7 @@ namespace Iodine.Headless.Blazor;
 // DOM-19, ARIA-11). A shell over MenuGroupLabelBehavior, which ContextMenu's group label composes too.
 /// <summary>Represents the label of a menu group, Base UI's <c>Menu.GroupLabel</c>, rendered as a <c>div</c>.</summary>
 /// <remarks>Place it inside a <see cref="MenuGroup"/> or a <see cref="MenuRadioGroup{TValue}"/>.</remarks>
-public sealed class MenuGroupLabel : PartBase<EmptyState>
+public sealed partial class MenuGroupLabel : PartBase<EmptyState>
 {
     private readonly MenuGroupLabelBehavior behavior = new("Menu");
 

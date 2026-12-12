@@ -102,6 +102,26 @@ internal static class RenderPipeline
     public static void Render<TState>(RenderTreeBuilder builder, PartRenderState state, IPartHost host, in RenderInputs<TState> inputs)
         where TState : class, IPartState<TState>
     {
+        RenderWorkspace workspace = RenderWorkspace.Rent();
+        try
+        {
+            RenderCore(builder, state, workspace, host, in inputs);
+        }
+        finally
+        {
+            RenderWorkspace.Return(workspace);
+        }
+    }
+
+    internal static void Render<TState>(RenderTreeBuilder builder, PartRenderState state, RenderWorkspace workspace, IPartHost host, in RenderInputs<TState> inputs)
+        where TState : class, IPartState<TState>
+    {
+        RenderCore(builder, state, workspace, host, in inputs);
+    }
+
+    private static void RenderCore<TState>(RenderTreeBuilder builder, PartRenderState state, RenderWorkspace workspace, IPartHost host, in RenderInputs<TState> inputs)
+        where TState : class, IPartState<TState>
+    {
         // ADR 02 decision 1 (always on, ADR 02 Amendments 2026-10-20).
         if (inputs.Render is not null && inputs.RenderFunction is not null)
         {
@@ -119,7 +139,7 @@ internal static class RenderPipeline
         // ADR 02 Amendments 2026-11-18 (Toast DP11, TST-DOM-16, TST-DOM-19; settled by the orchestrator 2026-11-18): a part
         // that requires content and has none renders nothing, as when it is disabled, unless its substitute element brings
         // children of its own. A substitute callback is always rendered: only the callback knows what it returns.
-        if (inputs.RequiresContent && inputs.ChildContent is null && inputs.RenderFunction is null && !Pass<TState>.SubstituteHasChildren(state, inputs.Render))
+        if (inputs.RequiresContent && inputs.ChildContent is null && inputs.RenderFunction is null && !Pass<TState>.SubstituteHasChildren(workspace, inputs.Render))
         {
             host.SetElement(null);
             return;
@@ -136,16 +156,16 @@ internal static class RenderPipeline
         if (wrapperTag is not null)
         {
             builder.OpenElement(HostWrapperSequence, wrapperTag);
-            AttributeList wrapperAttributes = state.HostWrapperAttributes;
+            AttributeList wrapperAttributes = workspace.HostWrapperAttributes;
             wrapperAttributes.Clear();
             host.AddHostWrapperAttributes(wrapperAttributes);
-            foreach (AttributeEntry entry in wrapperAttributes)
+            foreach (AttributeEntry entry in wrapperAttributes.Span)
             {
                 entry.Value.EmitTo(builder, HostWrapperAttributeSequence, entry.Name);
             }
         }
 
-        Pass<TState> pass = new(builder, state, host, inputs);
+        Pass<TState> pass = new(builder, state, workspace, host, inputs);
         pass.Run();
 
         if (wrapperTag is not null)
@@ -162,14 +182,15 @@ internal static class RenderPipeline
     /// <summary>Holds the locals of one render.</summary>
     /// <typeparam name="TState">The type of the part's state record.</typeparam>
     /// <remarks>It is a struct so the pipeline allocates nothing of its own per render.</remarks>
-    private ref struct Pass<TState>(RenderTreeBuilder builder, PartRenderState state, IPartHost host, in RenderInputs<TState> inputs)
+    private ref struct Pass<TState>(RenderTreeBuilder builder, PartRenderState state, RenderWorkspace workspace, IPartHost host, in RenderInputs<TState> inputs)
         where TState : class, IPartState<TState>
     {
         private readonly RenderTreeBuilder builder = builder;
         private readonly PartRenderState state = state;
+        private readonly RenderWorkspace workspace = workspace;
         private readonly IPartHost host = host;
         private readonly RenderInputs<TState> inputs = inputs;
-        private readonly AttributeList merged = state.Merged;
+        private readonly AttributeList merged = workspace.Merged;
         private string? partClass;
         private string? partStyle;
         private string? consumerClass;
@@ -182,7 +203,10 @@ internal static class RenderPipeline
         {
             state.ResetSlots();
             merged.Clear();
-            state.ComponentParameters.Clear();
+            if (workspace.HasComponentParameters)
+            {
+                workspace.ComponentParameters.Clear();
+            }
 
             // RND §2.1 rows 1–2: state data attributes, then part-supplied, then consumer-supplied attributes.
             inputs.State?.ProjectStateAttributes(inputs.Mapping, new StateAttributeWriter(merged));
@@ -210,7 +234,7 @@ internal static class RenderPipeline
             }
 
             // Row 5: the substitute element's own attributes win; its children replace the part's.
-            RenderTreeBuilder scratch = state.Scratch;
+            RenderTreeBuilder scratch = workspace.Scratch;
             scratch.Clear();
             inputs.Render(scratch);
             ArrayRange<RenderTreeFrame> frames = scratch.GetFrames();
@@ -246,14 +270,14 @@ internal static class RenderPipeline
         // Whether the substitute element's root brings children of its own: an element with a child frame that renders
         // something, a markup root with inner markup, or a component given its own ChildContent. The substitute is rendered
         // into the scratch builder here and again by the pass, only for a part that requires content and has none.
-        public static bool SubstituteHasChildren(PartRenderState state, RenderFragment? render)
+        public static bool SubstituteHasChildren(RenderWorkspace workspace, RenderFragment? render)
         {
             if (render is null)
             {
                 return false;
             }
 
-            RenderTreeBuilder scratch = state.Scratch;
+            RenderTreeBuilder scratch = workspace.Scratch;
             scratch.Clear();
             render(scratch);
             ArrayRange<RenderTreeFrame> frames = scratch.GetFrames();
@@ -308,7 +332,7 @@ internal static class RenderPipeline
                 return;
             }
 
-            foreach (AttributeEntry entry in inputs.PartAttributes)
+            foreach (AttributeEntry entry in inputs.PartAttributes.Span)
             {
                 if (IsClass(entry.Name))
                 {
@@ -342,43 +366,70 @@ internal static class RenderPipeline
 
         private void MergeConsumerAttributes()
         {
-            if (inputs.ConsumerAttributes is null)
+            IReadOnlyDictionary<string, object>? consumer = inputs.ConsumerAttributes;
+            if (consumer is null)
             {
                 return;
             }
 
-            foreach (KeyValuePair<string, object> pair in inputs.ConsumerAttributes)
+            if (consumer is UnmatchedAttributesBag bag)
             {
-                ThrowIfDirective(pair.Key, "the part");
-                if (IsClass(pair.Key))
+                ReadOnlySpan<KeyValuePair<string, object>> entries = bag.Span;
+                for (int i = 0; i < entries.Length; i++)
                 {
-                    consumerClass = pair.Value as string ?? pair.Value?.ToString();
+                    MergeConsumerEntry(entries[i].Key, entries[i].Value);
                 }
-                else if (IsStyle(pair.Key))
+
+                return;
+            }
+
+            if (consumer is Dictionary<string, object> dict)
+            {
+                foreach (KeyValuePair<string, object> pair in dict)
                 {
-                    consumerStyle = pair.Value as string ?? pair.Value?.ToString();
+                    MergeConsumerEntry(pair.Key, pair.Value);
+                }
+
+                return;
+            }
+
+            foreach (KeyValuePair<string, object> pair in consumer)
+            {
+                MergeConsumerEntry(pair.Key, pair.Value);
+            }
+        }
+
+        private void MergeConsumerEntry(string key, object? rawValue)
+        {
+            ThrowIfDirective(key, "the part");
+            if (IsClass(key))
+            {
+                consumerClass = rawValue as string ?? rawValue?.ToString();
+            }
+            else if (IsStyle(key))
+            {
+                consumerStyle = rawValue as string ?? rawValue?.ToString();
+            }
+            else
+            {
+                AttributeValue value = AttributeValue.FromObject(rawValue);
+                if (!value.HasValue)
+                {
+                    return;
+                }
+
+                if (MergeProps.IsHandler(key, value))
+                {
+                    // ADR 02 Amendments 2026-10-21: the part may leave a consumer handler off the element.
+                    string name = MergeProps.HandlerName(key);
+                    if (host.ForwardsConsumerHandler(name))
+                    {
+                        state.GetOrAddSlot(name).Consumer = value;
+                    }
                 }
                 else
                 {
-                    AttributeValue value = AttributeValue.FromObject(pair.Value);
-                    if (!value.HasValue)
-                    {
-                        continue;
-                    }
-
-                    if (MergeProps.IsHandler(pair.Key, value))
-                    {
-                        // ADR 02 Amendments 2026-10-21: the part may leave a consumer handler off the element.
-                        string name = MergeProps.HandlerName(pair.Key);
-                        if (host.ForwardsConsumerHandler(name))
-                        {
-                            state.GetOrAddSlot(name).Consumer = value;
-                        }
-                    }
-                    else
-                    {
-                        merged.Set(pair.Key, value);
-                    }
+                    merged.Set(key, value);
                 }
             }
         }
@@ -457,7 +508,7 @@ internal static class RenderPipeline
                     }
                     else
                     {
-                        state.ComponentParameters.Add(new KeyValuePair<string, object?>(name, frame.AttributeValue));
+                        workspace.ComponentParameters.Add(new KeyValuePair<string, object?>(name, frame.AttributeValue));
                     }
                 }
             }
@@ -468,43 +519,45 @@ internal static class RenderPipeline
         // Rows 3–5 for class and style (memoized, ADR 16 rule 5), then one real handler per event (ADR 02 decision 3).
         private void Finish(string? classFunction, string? styleFunction)
         {
-            string? cls = state.ClassMemo.Merge(substituteClass, consumerClass, classFunction, partClass);
+            string? cls = state.MergeClass(substituteClass, consumerClass, classFunction, partClass);
             if (cls is not null)
             {
                 merged.Set(MergeProps.ClassAttribute, cls);
             }
 
-            string? style = state.StyleMemo.Merge(partStyle, consumerStyle, styleFunction, substituteStyle);
+            string? style = state.MergeStyle(partStyle, consumerStyle, styleFunction, substituteStyle);
             if (style is not null)
             {
                 merged.Set(MergeProps.StyleAttribute, style);
             }
 
-            List<HandlerSlot> slots = state.Slots;
-            for (int i = 0; i < slots.Count; i++)
+            if (state.Slots is { Count: > 0 } slots)
             {
-                HandlerSlot slot = slots[i];
-                if (slot.TypedAdded)
+                for (int i = 0; i < slots.Count; i++)
                 {
-                    // The part's own handler, added this render (issue 87): its callback is the real one and runs the chain
-                    // itself. A created handler the part did not add is left off, so the event reaches C# only when the
-                    // part asks for it (ADR 16 rule 6).
-                    merged.Set(slot.Name, slot.Typed);
-                    continue;
-                }
+                    HandlerSlot slot = slots[i];
+                    if (slot.TypedAdded)
+                    {
+                        // The part's own handler, added this render (issue 87): its callback is the real one and runs the chain
+                        // itself. A created handler the part did not add is left off, so the event reaches C# only when the
+                        // part asks for it (ADR 16 rule 6).
+                        merged.Set(slot.Name, slot.TypedValue);
+                        continue;
+                    }
 
-                int count = (slot.Substitute.IsHandler ? 1 : 0) + (slot.Consumer.IsHandler ? 1 : 0) + (slot.Part.IsHandler ? 1 : 0);
-                if (count == 0)
-                {
-                    merged.Remove(slot.Name);
-                }
-                else if (count == 1)
-                {
-                    merged.Set(slot.Name, slot.Substitute.IsHandler ? slot.Substitute : slot.Consumer.IsHandler ? slot.Consumer : slot.Part);
-                }
-                else
-                {
-                    merged.Set(slot.Name, state.OuterChain(slot));
+                    int count = (slot.Substitute.IsHandler ? 1 : 0) + (slot.Consumer.IsHandler ? 1 : 0) + (slot.Part.IsHandler ? 1 : 0);
+                    if (count == 0)
+                    {
+                        merged.Remove(slot.Name);
+                    }
+                    else if (count == 1)
+                    {
+                        merged.Set(slot.Name, slot.Substitute.IsHandler ? slot.Substitute : slot.Consumer.IsHandler ? slot.Consumer : slot.Part);
+                    }
+                    else
+                    {
+                        merged.Set(slot.Name, state.OuterChain(slot));
+                    }
                 }
             }
 
@@ -514,10 +567,13 @@ internal static class RenderPipeline
             {
                 // A substitute component's own parameters win over the merged attributes (EmitSubstituteComponent), so the
                 // state the element shows counts them; the list is empty on every other path.
-                List<KeyValuePair<string, object?>> own = state.ComponentParameters;
-                for (int i = 0; i < own.Count; i++)
+                if (workspace.HasComponentParameters)
                 {
-                    merged.Set(own[i].Key, AttributeValue.FromObject(own[i].Value));
+                    List<KeyValuePair<string, object?>> own = workspace.ComponentParameters;
+                    for (int i = 0; i < own.Count; i++)
+                    {
+                        merged.Set(own[i].Key, AttributeValue.FromObject(own[i].Value));
+                    }
                 }
 
                 IReadOnlyDictionary<string, object>? consumer = inputs.ConsumerAttributes;
@@ -654,9 +710,9 @@ internal static class RenderPipeline
             builder.OpenComponent(HostSequence, root.ComponentType);
             builder.SetKey(root.ComponentKey);
 
-            List<KeyValuePair<string, object?>> own = state.ComponentParameters;
+            List<KeyValuePair<string, object?>> own = workspace.ComponentParameters;
             bool hasOwnChildContent = false;
-            foreach (AttributeEntry entry in merged)
+            foreach (AttributeEntry entry in merged.Span)
             {
                 if (!ContainsName(own, entry.Name))
                 {
@@ -694,7 +750,7 @@ internal static class RenderPipeline
 
         private readonly void EmitMergedAttributes()
         {
-            foreach (AttributeEntry entry in merged)
+            foreach (AttributeEntry entry in merged.Span)
             {
                 entry.Value.EmitTo(builder, AttributeSequence, entry.Name);
             }

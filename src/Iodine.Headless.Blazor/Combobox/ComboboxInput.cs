@@ -85,7 +85,7 @@ public static class ComboboxInputDataAttributes
 /// Outside the popup it is the combobox: it carries the combobox's ARIA and opens the list as the user types or presses it.
 /// Inside the popup it filters the list while the trigger carries the combobox's ARIA.
 /// </remarks>
-public sealed class ComboboxInput : PartBase<ComboboxInputState>
+public sealed partial class ComboboxInput : PartBase<ComboboxInputState>
 {
     private static readonly StateAttributesMapping<ComboboxInputState> s_mapping = ComboboxStateMapping.CreateInput<ComboboxInputState>();
 

@@ -59,7 +59,7 @@ public static class PreviewCardPopupDataAttributes
 /// The container of the preview card's content: Base UI's <c>PreviewCard.Popup</c>, rendered as a <c>div</c>.
 /// </summary>
 /// <remarks>The part must be placed within a <see cref="PreviewCardPositioner"/>.</remarks>
-public sealed class PreviewCardPopup : PartBase<PreviewCardPopupState>
+public sealed partial class PreviewCardPopup : PartBase<PreviewCardPopupState>
 {
     private const string TransitionNone = "transition: none";
 

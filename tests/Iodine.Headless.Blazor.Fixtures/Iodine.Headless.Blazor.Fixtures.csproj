@@ -7,11 +7,15 @@
   </PropertyGroup>
 
   <!--
-    The library's development warnings are on in both modes, as in a Debug build of an app, so the specs can read them
-    from the captured diagnostics (ADR 06 §2; first needed by the Collapsible warnings, COL-EDGE-02/03).
+    The library's development warnings follow the configuration, as in an app. Debug (the host Playwright's first
+    webServer runs) has them on in both modes, so the specs can read them from the captured diagnostics (ADR 06 §2; first
+    needed by the Collapsible warnings, COL-EDGE-02/03). Release (the production host, published by the second webServer)
+    has them off, and the WebAssembly client's trimmer folds the switch to false (ADR 06 Amendments 2026-12-12), so the
+    specs run the paths a production app takes, such as a composite item's button without a twin.
   -->
   <ItemGroup>
-    <RuntimeHostConfigurationOption Include="Iodine.Headless.Blazor.DevelopmentWarnings" Value="true" />
+    <RuntimeHostConfigurationOption Include="Iodine.Headless.Blazor.DevelopmentWarnings" Value="true" Condition="'$(Configuration)' != 'Release'" />
+    <RuntimeHostConfigurationOption Include="Iodine.Headless.Blazor.DevelopmentWarnings" Value="false" Trim="true" Condition="'$(Configuration)' == 'Release'" />
   </ItemGroup>
 
   <ItemGroup>

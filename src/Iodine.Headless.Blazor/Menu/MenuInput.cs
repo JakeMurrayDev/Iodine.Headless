@@ -34,7 +34,7 @@ public static class MenuInputDataAttributes
 /// the <c>searchbox</c> role.
 /// </summary>
 /// <remarks>It must be placed in a menu wrapped in <see cref="MenuFilterProvider"/>.</remarks>
-public sealed class MenuInput : PartBase<MenuInputState>
+public sealed partial class MenuInput : PartBase<MenuInputState>
 {
     private readonly EventCallback onKeyDown;
     private CompositeRootBehavior? reference;

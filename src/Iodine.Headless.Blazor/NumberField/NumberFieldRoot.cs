@@ -43,7 +43,7 @@ namespace Iodine.Headless.Blazor;
 /// types, the typed text stays until the input loses focus or a step changes the value.
 /// </para>
 /// </remarks>
-public sealed class NumberFieldRoot : PartBase<NumberFieldRootState>
+public sealed partial class NumberFieldRoot : PartBase<NumberFieldRootState>
 {
     private const string DefaultTag = "div";
     private const string NumericInputMode = "numeric";

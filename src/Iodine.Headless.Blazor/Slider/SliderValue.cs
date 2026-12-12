@@ -80,7 +80,7 @@ public static class SliderValueDataAttributes
 /// The part shows each value formatted with the root's format string and culture, joined with an en dash for a range
 /// slider. Use <see cref="ValueContent"/> to render something else.
 /// </remarks>
-public sealed class SliderValue : PartBase<SliderValueState>
+public sealed partial class SliderValue : PartBase<SliderValueState>
 {
     private const string DefaultTag = "output";
     private const string Separator = " \u2013 ";

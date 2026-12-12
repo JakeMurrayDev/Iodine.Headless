@@ -2,6 +2,7 @@ using System.Globalization;
 using Iodine.Headless.Blazor.Interop;
 using Iodine.Headless.Blazor.Rendering;
 using Iodine.Headless.Blazor.Store;
+using Iodine.Headless.Blazor.Utilities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.JSInterop;
@@ -76,7 +77,7 @@ public static class TabsPanelDataAttributes
 /// active; an <c>inert</c> attribute supplied by the consumer replaces it on the element, while the browser-side behavior
 /// still plays the enter and exit transitions from the panel's own open state.
 /// </remarks>
-public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
+public sealed partial class TabsPanel<TValue> : PartBase<TabsPanelState>
 {
     private const string DefaultTag = "div";
     private const string UnpublishedIndex = "-1";
@@ -87,9 +88,9 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
     private const string OpenSelector = TransitionsOpenMarker.NotInertSelector;
 
     private readonly Action rootChanged;
-    private readonly Action<TransitionStatusChange> onTransitionStatus;
-    private readonly Action<bool> onTransitionCompleted;
-    private readonly TaskCompletionSource attachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private Action<TransitionStatusChange>? onTransitionStatus;
+    private Action<bool>? onTransitionCompleted;
+    private LazySignal attachedSignal;
     private TabsRootContext<TValue>? root;
     private TabsPanelState? state;
     private bool open;
@@ -113,8 +114,6 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
     public TabsPanel()
     {
         rootChanged = OnRootChanged;
-        onTransitionStatus = change => _ = InvokeAsync(() => MirrorTransition(change.Status, change.Mounted));
-        onTransitionCompleted = completedOpen => _ = InvokeAsync(() => CompleteTransition(completedOpen));
     }
 
     [Inject]
@@ -157,10 +156,13 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
     // For the fixtures (tests/Iodine.Headless.Blazor.Fixtures.Client): a browser test waits for the module before it selects.
     /// <summary>Gets a task that completes when the panel's transitions behavior is first attached to its element.</summary>
     /// <value>A task that completes after the first interactive render that showed the element.</value>
-    internal Task TwinAttached => attachedSource.Task;
+    internal Task TwinAttached => attachedSignal.Task;
 
     /// <inheritdoc />
     private protected override Func<AttributeList, bool>? TransitionsOpen => TransitionsOpenMarker.NotInert;
+
+    /// <inheritdoc />
+    private protected override bool IsUnmounted => !Rendered;
 
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">
@@ -203,7 +205,7 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
         {
             // The element is gone: a later one is created with the direction of its own first render.
             renderedDirection = null;
-            ((IPartHost)this).SetElement(null);
+            MarkUnmountedRender();
             return;
         }
 
@@ -211,18 +213,14 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
     }
 
     /// <inheritdoc />
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override Task OnAfterRenderAsync(bool firstRender)
     {
-        if (disposed)
+        if (disposed || (!Rendered && transitionsHandle is null && listItem is null))
         {
-            return;
+            return Task.CompletedTask;
         }
 
-        await SyncTransitionAsync();
-        if (listItem is not null)
-        {
-            await listItem.AfterRenderAsync(Element);
-        }
+        return FinishAfterRenderAsync();
     }
 
     /// <inheritdoc />
@@ -242,8 +240,16 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
 
             if (transitionsTwin is not null)
             {
-                transitionsTwin.StatusChanged -= onTransitionStatus;
-                transitionsTwin.TransitionCompleted -= onTransitionCompleted;
+                if (onTransitionStatus is not null)
+                {
+                    transitionsTwin.StatusChanged -= onTransitionStatus;
+                }
+
+                if (onTransitionCompleted is not null)
+                {
+                    transitionsTwin.TransitionCompleted -= onTransitionCompleted;
+                }
+
                 _ = transitionsTwin.DisposeAsync().AsTask();
                 transitionsTwin = null;
             }
@@ -403,6 +409,15 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
         StateHasChanged();
     }
 
+    private async Task FinishAfterRenderAsync()
+    {
+        await SyncTransitionAsync();
+        if (listItem is not null)
+        {
+            await listItem.AfterRenderAsync(Element);
+        }
+    }
+
     private async Task SyncTransitionAsync()
     {
         ElementReference? element = Rendered ? Element : null;
@@ -436,6 +451,8 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
         if (transitionsTwin is null)
         {
             transitionsTwin = new TransitionsTwin(JSRuntime);
+            onTransitionStatus ??= change => _ = InvokeAsync(() => MirrorTransition(change.Status, change.Mounted));
+            onTransitionCompleted ??= completedOpen => _ = InvokeAsync(() => CompleteTransition(completedOpen));
             transitionsTwin.StatusChanged += onTransitionStatus;
             transitionsTwin.TransitionCompleted += onTransitionCompleted;
             transitionsTwin.OpenRevision = () => openRevision;
@@ -454,7 +471,7 @@ public sealed class TabsPanel<TValue> : PartBase<TabsPanelState>
             OpenRevision = openRevision,
         };
         transitionsHandle = await transitionsTwin.AttachAsync(element.Value, sentOptions);
-        attachedSource.TrySetResult();
+        attachedSignal.Complete();
     }
 
     // Returns whether the state changed; a new record is made only then (ADR 16 rule 7).

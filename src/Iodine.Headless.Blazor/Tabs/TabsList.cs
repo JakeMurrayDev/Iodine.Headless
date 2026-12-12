@@ -1,5 +1,6 @@
 using Iodine.Headless.Blazor.Interop;
 using Iodine.Headless.Blazor.Rendering;
+using Iodine.Headless.Blazor.Utilities;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.JSInterop;
@@ -44,7 +45,7 @@ public static class TabsListDataAttributes
 /// list is one tab stop, and the arrow keys, Home and End move focus between its tabs.
 /// </summary>
 /// <remarks>The part must be placed within a <see cref="TabsRoot{TValue}"/>.</remarks>
-public sealed class TabsList : PartBase<TabsListState>
+public sealed partial class TabsList : PartBase<TabsListState>
 {
     private const string DefaultTag = "div";
 
@@ -56,7 +57,7 @@ public sealed class TabsList : PartBase<TabsListState>
     private readonly Action<TabsTabEvent> onTabEvent;
     private readonly Action<TabsActivationDirection> onDirection;
     private readonly Action onItems;
-    private readonly TaskCompletionSource tabsAttachedSource = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private LazySignal tabsAttachedSignal;
     private TabsRootContext? root;
     private CompositeRootBehavior? composite;
     private TabsListContext? listContext;
@@ -124,7 +125,7 @@ public sealed class TabsList : PartBase<TabsListState>
     // For the fixtures (tests/Iodine.Headless.Blazor.Fixtures.Client): a browser test waits for both twins' listeners.
     /// <summary>Gets a task that completes when the list's composite and tabs behaviors are attached to its element.</summary>
     /// <value>A task that completes after the first interactive render has attached them.</value>
-    internal Task TwinAttached => Task.WhenAll(composite!.TwinAttached, tabsAttachedSource.Task);
+    internal Task TwinAttached => Task.WhenAll(composite!.TwinAttached, tabsAttachedSignal.Task);
 
     // For TabsReportScalingTests: the registry whose lookups by element id the test counts.
     /// <summary>Gets the registry the list shares with its tabs.</summary>
@@ -371,7 +372,7 @@ public sealed class TabsList : PartBase<TabsListState>
         TabsOptions options = BuildOptions();
         sentOptions = options;
         handle = elementId is null ? await twin.AttachAsync(Element!.Value, options) : await twin.AttachAsync(elementId, options);
-        tabsAttachedSource.TrySetResult();
+        tabsAttachedSignal.Complete();
     }
 
     private TabsOptions BuildOptions()

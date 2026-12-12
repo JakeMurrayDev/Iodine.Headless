@@ -114,7 +114,7 @@ internal sealed class TooltipPositionerContext(PositionerContext positioner)
 /// Positions the tooltip's popup against its trigger: Base UI's <c>Tooltip.Positioner</c>, rendered as a <c>div</c>.
 /// </summary>
 /// <remarks>The part must be placed within a <see cref="TooltipPortal"/> inside a <see cref="TooltipRoot{TPayload}"/>.</remarks>
-public sealed class TooltipPositioner : PartBase<TooltipPositionerState>
+public sealed partial class TooltipPositioner : PartBase<TooltipPositionerState>
 {
     private const string InertStyle = "pointer-events: none;";
 

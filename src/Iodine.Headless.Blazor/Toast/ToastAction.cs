@@ -35,7 +35,7 @@ public static class ToastActionDataAttributes
 /// The toast's <see cref="ToastObject{TData}.ActionAttributes"/> take precedence over the attributes written on the part,
 /// and its <see cref="ToastObject{TData}.ActionContent"/> over the part's content.
 /// </remarks>
-public sealed class ToastAction : PartBase<ToastActionState>
+public sealed partial class ToastAction : PartBase<ToastActionState>
 {
     private readonly EventCallback onKeyDown;
     private readonly EventCallback onKeyUp;

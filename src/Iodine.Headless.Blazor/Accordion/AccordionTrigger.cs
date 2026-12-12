@@ -53,16 +53,15 @@ public static class AccordionTriggerDataAttributes
 /// <c>button</c>.
 /// </summary>
 /// <typeparam name="TValue">The type of the items' values, which the trigger takes from its item.</typeparam>
-public sealed class AccordionTrigger<TValue> : PartBase<AccordionTriggerState<TValue>>
+public sealed partial class AccordionTrigger<TValue> : PartBase<AccordionTriggerState<TValue>>, IAccordionItemListener
 {
     private const string DefaultTag = "button";
 
     private static readonly StateAttributesMapping<AccordionTriggerState<TValue>> s_mapping = AccordionStateMapping.CreateTrigger<AccordionTriggerState<TValue>>();
 
     private readonly EventCallback onClick;
-    private readonly EventCallback onKeyDown;
-    private readonly EventCallback onKeyUp;
-    private readonly Action itemChanged;
+    private EventCallback onKeyDown;
+    private EventCallback onKeyUp;
     private ButtonBehavior? button;
     private CollapsibleRootContext? collapsible;
     private AccordionItemContext<TValue>? item;
@@ -76,9 +75,6 @@ public sealed class AccordionTrigger<TValue> : PartBase<AccordionTriggerState<TV
     public AccordionTrigger()
     {
         onClick = CreateHandler<MouseEventArgs>("onclick", HandleClickAsync);
-        onKeyDown = CreateHandler<KeyboardEventArgs>("onkeydown", e => button!.HandleKeyDownAsync(e));
-        onKeyUp = CreateHandler<KeyboardEventArgs>("onkeyup", e => button!.HandleKeyUpAsync(e));
-        itemChanged = OnItemChanged;
     }
 
     [Inject]
@@ -138,7 +134,7 @@ public sealed class AccordionTrigger<TValue> : PartBase<AccordionTriggerState<TV
             if (state is null || !ReferenceEquals(current, renderedItemState))
             {
                 renderedItemState = current;
-                state = new AccordionTriggerState<TValue>(current.Value, current.Disabled, current.Orientation, current.Hidden, current.Index, current.Open);
+                state = item.Root.GetTriggerState(current);
             }
 
             return state;
@@ -148,10 +144,13 @@ public sealed class AccordionTrigger<TValue> : PartBase<AccordionTriggerState<TV
     /// <inheritdoc />
     protected override StateAttributesMapping<AccordionTriggerState<TValue>>? StateAttributesMapping => s_mapping;
 
+    /// <inheritdoc />
+    bool IAccordionItemListener.ReadsState => ClassValue is not null || StyleValue is not null || RenderFunction is not null;
+
     // For the fixtures: completes once the button behavior is attached to the trigger's element.
     /// <summary>Gets a task that completes when the trigger's behavior is attached to its element.</summary>
     /// <value>A task that completes after the first interactive render has attached it.</value>
-    internal Task TwinAttached => button!.TwinAttached;
+    internal Task TwinAttached => button?.TwinAttached ?? Task.CompletedTask;
 
     /// <inheritdoc />
     /// <exception cref="InvalidOperationException">The trigger is not inside an <see cref="AccordionItem{TValue}"/> of its value type.</exception>
@@ -159,17 +158,36 @@ public sealed class AccordionTrigger<TValue> : PartBase<AccordionTriggerState<TV
     {
         collapsible = CollapsibleContext ?? throw CollapsiblePanel.MissingRoot();
         item = ItemContext ?? throw (AnyItemContext is null ? AccordionItem<TValue>.MissingItem() : AccordionRoot<TValue>.TypeMismatch("AccordionTrigger"));
-        item.AddListener(itemChanged);
-        button = new ButtonBehavior(JSRuntime, Logger, DevelopmentLog, IdGenerator, StateHasChanged, DispatchExceptionAsync, onKeyDown, onKeyUp);
+        item.AddListener(this);
         base.OnInitialized();
     }
 
     /// <inheritdoc />
     protected override void OnParametersSet()
     {
-        button!.Native = NativeButton;
-        button.FocusableWhenDisabled = null;
-        button.SetConsumerAttributes(AdditionalAttributes);
+        bool disabled = EffectiveDisabled;
+        if (button is null && (DevelopmentWarnings.IsEnabled || !NativeButton || disabled || ButtonBehavior.HasConsumerKeyHandlers(AdditionalAttributes)))
+        {
+            button = new ButtonBehavior(JSRuntime, Logger, DevelopmentLog, IdGenerator, StateHasChanged, DispatchExceptionAsync, onKeyDown, onKeyUp);
+        }
+
+        if (button is not null)
+        {
+            button.Native = NativeButton;
+            button.FocusableWhenDisabled = null;
+            button.SetConsumerAttributes(AdditionalAttributes);
+            if (button.HasConsumerKeyDown && !onKeyDown.HasDelegate)
+            {
+                onKeyDown = CreateHandler<KeyboardEventArgs>("onkeydown", button.HandleKeyDownAsync);
+                button.SetKeyHandlers(onKeyDown, onKeyUp);
+            }
+
+            if (button.HasConsumerKeyUp && !onKeyUp.HasDelegate)
+            {
+                onKeyUp = CreateHandler<KeyboardEventArgs>("onkeyup", button.HandleKeyUpAsync);
+                button.SetKeyHandlers(onKeyDown, onKeyUp);
+            }
+        }
 
         // ACC-STA-11: a non-empty id registers; a change re-registers; removing it restores the generated id.
         string? next = AdditionalAttributes is not null && AdditionalAttributes.TryGetValue("id", out object? id) && id is string { Length: > 0 } text ? text : null;
@@ -191,7 +209,23 @@ public sealed class AccordionTrigger<TValue> : PartBase<AccordionTriggerState<TV
     /// <inheritdoc />
     protected override Task OnAfterRenderAsync(bool firstRender)
     {
-        button!.Disabled = EffectiveDisabled;
+        bool disabled = EffectiveDisabled;
+        if (button is null)
+        {
+            if (!disabled && NativeButton && !DevelopmentWarnings.IsEnabled)
+            {
+                return Task.CompletedTask;
+            }
+
+            button = new ButtonBehavior(JSRuntime, Logger, DevelopmentLog, IdGenerator, StateHasChanged, DispatchExceptionAsync, onKeyDown, onKeyUp)
+            {
+                Native = NativeButton,
+                FocusableWhenDisabled = null,
+            };
+            button.SetConsumerAttributes(AdditionalAttributes);
+        }
+
+        button.Disabled = disabled;
         return button.AfterRenderAsync(Enabled, Element, RenderedId, composite: false);
     }
 
@@ -203,7 +237,7 @@ public sealed class AccordionTrigger<TValue> : PartBase<AccordionTriggerState<TV
             button?.Dispose();
             if (item is not null)
             {
-                item.RemoveListener(itemChanged);
+                item.RemoveListener(this);
                 if (registered)
                 {
                     registered = false;
@@ -216,6 +250,15 @@ public sealed class AccordionTrigger<TValue> : PartBase<AccordionTriggerState<TV
     }
 
     /// <inheritdoc />
+    void IAccordionItemListener.OnItemChanged(bool valueOnly)
+    {
+        if (!ReferenceEquals(item!.State, renderedItemState))
+        {
+            StateHasChanged();
+        }
+    }
+
+    /// <inheritdoc />
     protected override void SubscribeSelectors()
     {
         panelId = SubscribeTo(collapsible!).Select(CollapsibleRootStoreState.PanelIdSelector);
@@ -225,7 +268,7 @@ public sealed class AccordionTrigger<TValue> : PartBase<AccordionTriggerState<TV
     protected override void AddPartAttributes(AttributeList attributes)
     {
         // The gate reads the effective state of this render (the item's Disabled can change without a parameter set).
-        button!.Disabled = EffectiveDisabled;
+        bool disabled = EffectiveDisabled;
         bool isOpen = item!.State.Open;
         string id = RenderedId;
         attributes.Set("id", id);
@@ -236,13 +279,21 @@ public sealed class AccordionTrigger<TValue> : PartBase<AccordionTriggerState<TV
 
         attributes.Set("aria-expanded", isOpen ? "true" : "false");
         attributes.Set("onclick", onClick);
-        button.AddAttributes(attributes, id, composite: false);
+        if (button is not null)
+        {
+            button.Disabled = disabled;
+            button.AddAttributes(attributes, id, composite: false);
+        }
+        else
+        {
+            ButtonAttributeWriter.Write(attributes, NativeButton, disabled, focusableWhenDisabled: null, composite: false);
+        }
     }
 
     /// <inheritdoc />
     protected override bool ForwardsConsumerHandler(string eventName)
     {
-        return button!.ForwardsConsumerHandler(eventName);
+        return button is not null ? button.ForwardsConsumerHandler(eventName) : ButtonBehavior.ForwardsWhenDelegated(eventName, EffectiveDisabled);
     }
 
     // ACC-API-15: an empty id is not the trigger's id (registeredId = idProp || undefined; id = registeredId ?? default).
@@ -252,14 +303,6 @@ public sealed class AccordionTrigger<TValue> : PartBase<AccordionTriggerState<TV
         if (attributes.TryGetValue("id", out AttributeValue id) && id.TryGetValue(out string text) && text.Length == 0)
         {
             attributes.Set("id", item!.DefaultTriggerId);
-        }
-    }
-
-    private void OnItemChanged()
-    {
-        if (!ReferenceEquals(item!.State, renderedItemState))
-        {
-            StateHasChanged();
         }
     }
 

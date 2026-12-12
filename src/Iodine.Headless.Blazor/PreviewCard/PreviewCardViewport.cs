@@ -64,7 +64,7 @@ public static class PreviewCardViewportCssVars
 /// The content renders inside a <c>div</c> with <c>data-current</c>; while the preview card moves to another trigger, a copy of
 /// the previous content is shown in a <c>div</c> with <c>data-previous</c> before it.
 /// </remarks>
-public sealed class PreviewCardViewport : PartBase<PreviewCardViewportState>
+public sealed partial class PreviewCardViewport : PartBase<PreviewCardViewportState>
 {
     private readonly RenderFragment current;
     private PopupModuleAttachment? module;

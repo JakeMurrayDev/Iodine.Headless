@@ -55,7 +55,7 @@ public static class ToolbarInputDataAttributes
 /// ignores pointer presses and keys other than Tab, and is still submitted with its form. Substituting an
 /// <see cref="Input"/> is supported for its attributes; its key handling is the toolbar's.
 /// </remarks>
-public sealed class ToolbarInput : PartBase<ToolbarInputState>
+public sealed partial class ToolbarInput : PartBase<ToolbarInputState>
 {
     private const string DefaultTag = "input";
 

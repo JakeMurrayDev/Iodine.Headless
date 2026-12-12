@@ -49,7 +49,7 @@ public static class FieldItemDataAttributes
 /// <c>div</c>. A <see cref="FieldLabel"/> and a <see cref="FieldDescription"/> inside it label and describe the control
 /// inside it.
 /// </summary>
-public sealed class FieldItem : PartBase<FieldItemState>
+public sealed partial class FieldItem : PartBase<FieldItemState>
 {
     private const string DefaultTag = "div";
 

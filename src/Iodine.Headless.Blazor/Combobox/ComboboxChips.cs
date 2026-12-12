@@ -9,7 +9,7 @@ namespace Iodine.Headless.Blazor;
 // Base UI's Combobox.Chips (combobox/chips/ComboboxChips.tsx; CMB §3.4). Over ComboboxChipsBehavior; no state of its own.
 /// <summary>Represents the container of a multiple combobox's chips, Base UI's <c>Combobox.Chips</c>, rendered as a <c>div</c>.</summary>
 /// <remarks>The arrow keys move between its chips, Backspace or Delete removes one, and a press outside a chip focuses the input.</remarks>
-public sealed class ComboboxChips : PartBase<EmptyState>
+public sealed partial class ComboboxChips : PartBase<EmptyState>
 {
     private readonly EventCallback onMouseDown;
 

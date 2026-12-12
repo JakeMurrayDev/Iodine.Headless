@@ -81,7 +81,7 @@ public static class ScrollAreaRootCssVars
 /// Represents the root of a scroll area: Base UI's <c>ScrollArea.Root</c>, rendered as a <c>div</c>. It groups the
 /// viewport, its scrollbars and the corner, and holds the state they share.
 /// </summary>
-public sealed class ScrollAreaRoot : PartBase<ScrollAreaRootState>
+public sealed partial class ScrollAreaRoot : PartBase<ScrollAreaRootState>
 {
     private const string DefaultTag = "div";
     private const string OwnStyle = "position: relative";

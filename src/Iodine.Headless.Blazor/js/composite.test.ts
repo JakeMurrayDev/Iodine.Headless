@@ -2650,3 +2650,88 @@ describe('composite active-item follow (port)', () => {
     expect(byTestId('2')!.getAttribute('tabindex')).toBe('0');
   });
 });
+
+describe('composite delegated button behavior', () => {
+  it('activates non-native delegated items on Enter and Space and skips defaultPrevented Space on option/menuitem roles', () => {
+    const el1 = item('d1');
+    el1.setAttribute('role', 'option');
+    const el2 = item('d2');
+    el2.setAttribute('role', 'menuitem');
+    mountGroup([el1, el2], {
+      items: [
+        { id: el1.id, tabIndex: null, delegateButton: true, buttonNative: false },
+        { id: el2.id, tabIndex: null, delegateButton: true, buttonNative: false },
+      ],
+    });
+
+    let clicks1 = 0;
+    el1.addEventListener('click', () => {
+      clicks1 += 1;
+    });
+    const enterEvent = keyDown(el1, 'Enter');
+    expect(enterEvent.defaultPrevented).toBe(true);
+    expect(clicks1).toBe(1);
+
+    const spaceEvent = keyDown(el1, ' ');
+    expect(spaceEvent.defaultPrevented).toBe(true);
+    expect(clicks1).toBe(2);
+
+    // Typeahead already prevented Space on a menuitem role: delegated button must not click it.
+    let clicks2 = 0;
+    el2.addEventListener('click', () => {
+      clicks2 += 1;
+    });
+    const preventedSpace = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+    preventedSpace.preventDefault();
+    el2.dispatchEvent(preventedSpace);
+    expect(clicks2).toBe(0);
+  });
+
+  it('activates native delegated buttons on Space keydown and prevents Space keyup', () => {
+    const btn = document.createElement('button');
+    btn.id = 'delegated-btn-1';
+    btn.setAttribute('data-testid', 'btn1');
+    btn.setAttribute('role', 'tab');
+    mountGroup([btn], {
+      items: [{ id: btn.id, tabIndex: null, delegateButton: true, buttonNative: true }],
+    });
+
+    let clicks = 0;
+    btn.addEventListener('click', () => {
+      clicks += 1;
+    });
+    const down = keyDown(btn, ' ');
+    expect(down.defaultPrevented).toBe(true);
+    expect(clicks).toBe(1);
+
+    const up = new KeyboardEvent('keyup', { key: ' ', bubbles: true, cancelable: true });
+    btn.dispatchEvent(up);
+    expect(up.defaultPrevented).toBe(true);
+  });
+
+  it('suppresses clicks, pointerdown, and non-Tab keys on disabled delegated items and clears stray native disabled', () => {
+    const btn = document.createElement('button');
+    btn.id = 'delegated-disabled-1';
+    btn.setAttribute('data-testid', 'dis1');
+    btn.disabled = true;
+    mountGroup([btn], {
+      items: [{ id: btn.id, tabIndex: null, disabled: true, focusableWhenDisabled: true, delegateButton: true, buttonNative: true }],
+    });
+
+    expect(btn.disabled).toBe(false);
+
+    const enter = keyDown(btn, 'Enter');
+    expect(enter.defaultPrevented).toBe(true);
+
+    const tab = keyDown(btn, 'Tab');
+    expect(tab.defaultPrevented).toBe(false);
+
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+    btn.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true);
+
+    const pointer = new MouseEvent('pointerdown', { bubbles: true, cancelable: true });
+    btn.dispatchEvent(pointer);
+    expect(pointer.defaultPrevented).toBe(true);
+  });
+});

@@ -80,7 +80,7 @@ public static class MenuPositionerCssVars
 // shell over MenuPositionerBehavior, which ContextMenuPositioner (track 7) shares; `null` parameters are read by parent
 // kind (MNU-API-26..30).
 /// <summary>Positions the menu against its anchor, Base UI's <c>Menu.Positioner</c>, rendered as a <c>div</c>.</summary>
-public sealed class MenuPositioner : PartBase<MenuPositionerState>
+public sealed partial class MenuPositioner : PartBase<MenuPositionerState>
 {
     private static readonly StateAttributesMapping<MenuPositionerState> s_mapping = PopupStateMapping.CreateOpen<MenuPositionerState>();
 

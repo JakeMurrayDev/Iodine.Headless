@@ -4,6 +4,7 @@
 @using Bunit
 @using Microsoft.Extensions.DependencyInjection
 @using Microsoft.Extensions.Time.Testing
+@using System.Text.Json
 @*
     L2: SelectPositioner.test.tsx beside its conformance suite (M5 track 9). Its `positionerConformanceTests` and the kept-mounted
     positioner's coordinates are the positioning module's (L3, L4: tests/browser/positioning.spec.ts, select.spec.ts); the one
@@ -52,5 +53,39 @@
         Assert.Contains("left: 0px", style, StringComparison.Ordinal);
         Assert.DoesNotContain("transform", style, StringComparison.Ordinal);
         // The coordinates a placement wrote are the positioning module's to reset (L4).
+    }
+
+    // SEL-POS-07's port note of 2026-12-12: the texts the positioner sends are resolved against the order report the store
+    // last joined. It sends that report's first item too, which the `select` module looks for among the options rendered
+    // now before an open's first placement: until the report of this open's items is joined, it holds the placement.
+    [Fact(DisplayName = "port: the positioner sends the first item of the order report its texts were resolved against")]
+    [Trait("Requirement", "SEL-POS-07")]
+    public async Task Sends_the_first_item_of_the_order_report_its_texts_were_resolved_against()
+    {
+        IRenderedComponent<SelectHost> cut = RenderSelect(@<SelectRoot TValue="string" DefaultOpen="true">
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectPortal>
+                <SelectPositioner>
+                    <SelectPopup>
+                        <SelectItem Value="@("a")"><SelectItemText data-testid="first-text">A</SelectItemText></SelectItem>
+                        <SelectItem Value="@("b")"><SelectItemText>B</SelectItemText></SelectItem>
+                    </SelectPopup>
+                </SelectPositioner>
+            </SelectPortal>
+        </SelectRoot>);
+
+        using (JsonDocument before = JsonDocument.Parse(LastSelectOptions("\"part\":\"positioner\"")!))
+        {
+            Assert.False(before.RootElement.TryGetProperty("firstItemId", out _));
+            Assert.False(before.RootElement.TryGetProperty("firstTextId", out _));
+        }
+
+        await PublishOrderAsync(cut);
+
+        string firstItem = cut.FindAll("[role=\"option\"]")[0].Id!;
+        string firstText = cut.Find("[data-testid=\"first-text\"]").Id!;
+        using JsonDocument after = JsonDocument.Parse(LastSelectOptions("\"part\":\"positioner\"")!);
+        Assert.Equal(firstItem, after.RootElement.GetProperty("firstItemId").GetString());
+        Assert.Equal(firstText, after.RootElement.GetProperty("firstTextId").GetString());
     }
 }

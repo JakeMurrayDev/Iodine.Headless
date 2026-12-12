@@ -35,7 +35,7 @@ public static class ToolbarLinkDataAttributes
 /// A link is never disabled: neither the toolbar's <c>Disabled</c> nor a group's reaches it. Its <c>href</c> and every
 /// other attribute are forwarded unchanged.
 /// </remarks>
-public sealed class ToolbarLink : PartBase<ToolbarLinkState>
+public sealed partial class ToolbarLink : PartBase<ToolbarLinkState>
 {
     private const string DefaultTag = "a";
 

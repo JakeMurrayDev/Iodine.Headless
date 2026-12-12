@@ -51,7 +51,7 @@ public static class AccordionRootDataAttributes
 /// initialized.
 /// </remarks>
 [CascadingTypeParameter(nameof(TValue))]
-public sealed class AccordionRoot<TValue> : PartBase<AccordionRootState<TValue>>
+public sealed partial class AccordionRoot<TValue> : PartBase<AccordionRootState<TValue>>
 {
     private const string DefaultTag = "div";
 
@@ -68,7 +68,7 @@ public sealed class AccordionRoot<TValue> : PartBase<AccordionRootState<TValue>>
     public AccordionRoot()
     {
         renderPart = base.BuildRenderTree;
-        committed = StateHasChanged;
+        committed = OnCommitted;
     }
 
     [Inject]
@@ -90,19 +90,19 @@ public sealed class AccordionRoot<TValue> : PartBase<AccordionRootState<TValue>>
     /// accordion: an item's request then only raises <see cref="OnValueChange"/> and <see cref="ValueChanged"/>. To let the
     /// accordion own the value, use <see cref="DefaultValue"/> instead. <see langword="null"/> opens no item.
     /// </value>
-    [Parameter]
+    [Parameter, DoesNotAffectRender]
     public IReadOnlyList<TValue>? Value { get; set; }
 
     // ADR 05 §2: the binding half of @bind-Value.
     /// <summary>Gets or sets the callback that receives the new value after a request that was not canceled.</summary>
     /// <value>The callback <c>@bind-Value</c> supplies, invoked after <see cref="OnValueChange"/> with a new list.</value>
-    [Parameter]
+    [Parameter, DoesNotAffectRender]
     public EventCallback<IReadOnlyList<TValue>> ValueChanged { get; set; }
 
     // ACC-API-02
     /// <summary>Gets or sets the values of the items initially open, when the accordion owns the value.</summary>
     /// <value>The values, read on the first render only; <see langword="null"/>, the default, opens no item.</value>
-    [Parameter]
+    [Parameter, DoesNotAffectRender]
     public IReadOnlyList<TValue>? DefaultValue { get; set; }
 
     // ACC-API-03, ACC-EVT-03/04
@@ -113,7 +113,7 @@ public sealed class AccordionRoot<TValue> : PartBase<AccordionRootState<TValue>>
     /// <see cref="EventReason.None"/> for a find-in-page reveal. Calling <see cref="ChangeEventDetails.Cancel"/> keeps the
     /// current value.
     /// </value>
-    [Parameter]
+    [Parameter, DoesNotAffectRender]
     public EventCallback<ValueChangeEventArgs<IReadOnlyList<TValue>>> OnValueChange { get; set; }
 
     // ACC-API-04
@@ -122,7 +122,7 @@ public sealed class AccordionRoot<TValue> : PartBase<AccordionRootState<TValue>>
     /// <see langword="true"/> to let items open and close independently; the default is <see langword="false"/>, under which
     /// opening an item closes the one that was open.
     /// </value>
-    [Parameter]
+    [Parameter, DoesNotAffectRender]
     public bool Multiple { get; set; }
 
     // ACC-API-05
@@ -288,4 +288,12 @@ public sealed class AccordionRoot<TValue> : PartBase<AccordionRootState<TValue>>
     // from its own Value first, so `Value="1"` in an AccordionRoot of int? is an AccordionItem of int.
     internal static InvalidOperationException TypeMismatch(string part) =>
         new($"Iodine: An `{part}` must have the `TValue` of its `AccordionRoot`. Set `TValue` on the part, or give `Value` the root's type, for example `Value=\"(int?)1\"` in an `AccordionRoot` of `int?`.");
+
+    private void OnCommitted()
+    {
+        if (ClassValue is not null || StyleValue is not null || RenderFunction is not null)
+        {
+            StateHasChanged();
+        }
+    }
 }

@@ -20,7 +20,7 @@
 // Decision points (ADR 04 §3, fallback run for both; names chosen by the user 2026-10-22, ADR 04 Amendments 2026-10-22):
 // `navigate`, the consumer's onKeyDown veto against key handling (EVD-EVT-26, CMP-EVT-12, RDG-API-12), and `select`,
 // the focus-driven selection (ADR 04 Amendments 2026-10-20).
-import { dispatchClickWithModifiers, findHiddenInput, isElementDisabled } from './button';
+import { dispatchClickWithModifiers, findHiddenInput, isButtonElement, isElementDisabled, isValidLinkElement, markActivated, wasActivated } from './button';
 import { decide } from './decide';
 import { activeElement, closest, compositeKeyBoundaryOf, contains, getTarget, isElement, isElementVisible, isHiddenByStyles, isHTMLElement, isKeyClaimed, ownerDocument, platform } from './dom';
 import { eventInfo, type EventInfo } from './event-info';
@@ -1174,6 +1174,10 @@ export interface CompositeItemRegistration {
   index?: number | undefined;
   /** Whether the item renders no `tabindex` and the module writes none; absent for `false`. */
   omitTabIndex?: boolean | undefined;
+  /** Whether this composite root delegates button activation and disabled-press suppression for the item; absent for `false`. */
+  delegateButton?: boolean | undefined;
+  /** Whether a delegated button item is declared a native `<button>`; absent for `false`. */
+  buttonNative?: boolean | undefined;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1510,9 +1514,78 @@ interface AttachedItem {
   disabled: boolean;
   focusableWhenDisabled: boolean;
   omitTabIndex: boolean;
+  delegateButton: boolean;
+  buttonNative: boolean;
   label: string | null | undefined;
   textId: string | null;
   index: number | null;
+}
+
+function correctDelegatedDisabled(attached: AttachedItem): void {
+  if (!attached.delegateButton || !isButtonElement(attached.element)) {
+    return;
+  }
+  const partRendersDisabled = attached.buttonNative && !attached.focusableWhenDisabled;
+  if (attached.disabled && !partRendersDisabled && attached.element.disabled) {
+    attached.element.disabled = false;
+  }
+}
+
+function handleDelegatedButtonKeyDown(event: KeyboardEvent, attached: AttachedItem): void {
+  const { element, disabled, focusableWhenDisabled, buttonNative } = attached;
+  if (disabled && focusableWhenDisabled && event.key !== 'Tab') {
+    event.preventDefault();
+  }
+  if (disabled || wasActivated(event) || event.target !== element) {
+    return;
+  }
+  const isButton = isButtonElement(element);
+  const isLink = !buttonNative && isValidLinkElement(element);
+  const isEnter = event.key === 'Enter';
+  const isSpace = event.key === ' ';
+  const role = element.getAttribute('role');
+  const isTextNavigationRole = role?.startsWith('menuitem') || role === 'option' || role === 'gridcell';
+  if (isSpace) {
+    if (event.defaultPrevented && isTextNavigationRole) {
+      return;
+    }
+    event.preventDefault();
+    if (!buttonNative || isButton) {
+      markActivated(event);
+      dispatchClickWithModifiers(element, event);
+    }
+    return;
+  }
+  if (buttonNative || !isEnter || isLink || event.defaultPrevented) {
+    return;
+  }
+  event.preventDefault();
+  markActivated(event);
+  dispatchClickWithModifiers(element, event);
+}
+
+function handleDelegatedButtonKeyUp(event: KeyboardEvent, attached: AttachedItem): void {
+  if (attached.disabled) {
+    return;
+  }
+  if (event.target === attached.element && attached.buttonNative && isButtonElement(attached.element) && event.key === ' ') {
+    event.preventDefault();
+  }
+}
+
+function findDelegatedItem(event: Event, root: Element, itemsByElement: ReadonlyMap<Element, AttachedItem>): AttachedItem | undefined {
+  for (const node of event.composedPath()) {
+    if (node === root) {
+      break;
+    }
+    if (isElement(node)) {
+      const attached = itemsByElement.get(node);
+      if (attached?.delegateButton) {
+        return attached;
+      }
+    }
+  }
+  return undefined;
 }
 
 // The registry's part of an item registration: a change re-registers the item (CMP-STA-07, CMP-STA-17).
@@ -1874,6 +1947,8 @@ function attachGroup(
           disabled: registration.disabled ?? false,
           focusableWhenDisabled: registration.focusableWhenDisabled ?? false,
           omitTabIndex: registration.omitTabIndex ?? false,
+          delegateButton: registration.delegateButton ?? false,
+          buttonNative: registration.buttonNative ?? false,
           label: registeredLabel(registration.label),
           textId: registration.textId ?? null,
           index: registration.index ?? null,
@@ -1908,6 +1983,7 @@ function attachGroup(
     itemsByElement = new Map();
     next.forEach((attached) => {
       itemsByElement.set(attached.element, attached);
+      correctDelegatedDisabled(attached);
       // NAV-DOM-21 (M5 track 1, Deliverable 10): an item registered without a tabindex keeps its native focusability.
       if (attached.tabIndex != null || attached.omitTabIndex) {
         consumerTabIndexes.add(attached.element);
@@ -2138,9 +2214,34 @@ function attachGroup(
     }
   };
 
+  const onDelegatedKeyDown = (event: KeyboardEvent): void => {
+    const delegated = findDelegatedItem(event, root, itemsByElement);
+    if (delegated) {
+      handleDelegatedButtonKeyDown(event, delegated);
+    }
+    void onKeyDown(event);
+  };
+
+  const onDelegatedKeyUp = (event: KeyboardEvent): void => {
+    const delegated = findDelegatedItem(event, root, itemsByElement);
+    if (delegated) {
+      handleDelegatedButtonKeyUp(event, delegated);
+    }
+  };
+
+  const onDelegatedDisabledPress = (event: Event): void => {
+    const delegated = findDelegatedItem(event, root, itemsByElement);
+    if (delegated?.disabled) {
+      event.preventDefault();
+    }
+  };
+
   const listeners: [string, EventListener, boolean][] = [
     ['keydown', onKeyDownCapture as EventListener, true],
-    ['keydown', ((event: KeyboardEvent) => void onKeyDown(event)) as EventListener, false],
+    ['keydown', onDelegatedKeyDown as EventListener, false],
+    ['keyup', onDelegatedKeyUp as EventListener, false],
+    ['click', onDelegatedDisabledPress, true],
+    ['pointerdown', onDelegatedDisabledPress, true],
     ['focusin', onFocusIn as EventListener, false],
     ['focusout', onFocusOut as EventListener, false],
     ['mousemove', onMouseMove as EventListener, false],
@@ -4201,6 +4302,8 @@ function attachList(
           disabled: registration.disabled ?? false,
           focusableWhenDisabled: registration.focusableWhenDisabled ?? false,
           omitTabIndex: registration.omitTabIndex ?? false,
+          delegateButton: registration.delegateButton ?? false,
+          buttonNative: registration.buttonNative ?? false,
           label: registeredLabel(registration.label),
           textId: registration.textId ?? null,
           index: registration.index ?? null,
@@ -4228,7 +4331,10 @@ function attachList(
     });
     items = next;
     itemsByElement = new Map();
-    next.forEach((attached) => itemsByElement.set(attached.element, attached));
+    next.forEach((attached) => {
+      itemsByElement.set(attached.element, attached);
+      correctDelegatedDisabled(attached);
+    });
     return changed;
   };
 
@@ -4357,6 +4463,12 @@ function attachList(
     if (!isFloating && isElementDisabled(element)) {
       return;
     }
+    if (isFloating) {
+      const delegated = findDelegatedItem(event, element, itemsByElement);
+      if (delegated) {
+        handleDelegatedButtonKeyDown(event, delegated);
+      }
+    }
     const dispatch: KeyDispatch = { event, vetoed: null, stopped: false };
     // ADR 01's row of a popup element the opening render creates: a key the unattached list acts on waits for it.
     if (isFloating || options.typeaheadOnly === true || !holdKey(state, handle, dispatch, runHeldKey)) {
@@ -4399,10 +4511,27 @@ function attachList(
 
   const onFocusOut = (event: FocusEvent): void => typeaheadFocusOut(state, handle, event);
 
+  const onListDelegatedKeyUp = (event: KeyboardEvent): void => {
+    const delegated = findDelegatedItem(event, element, itemsByElement);
+    if (delegated) {
+      handleDelegatedButtonKeyUp(event, delegated);
+    }
+  };
+
+  const onListDelegatedDisabledPress = (event: Event): void => {
+    const delegated = findDelegatedItem(event, element, itemsByElement);
+    if (delegated?.disabled) {
+      event.preventDefault();
+    }
+  };
+
   const listeners: [string, EventListener, boolean][] = isFloating
     ? [
         ['keydown', onKeyDownCapture as EventListener, true],
         ['keydown', onKeyDown as EventListener, false],
+        ['keyup', onListDelegatedKeyUp as EventListener, false],
+        ['click', onListDelegatedDisabledPress, true],
+        ['pointerdown', onListDelegatedDisabledPress, true],
         ['focusout', onFocusOut as EventListener, false],
         ['focusin', ((event: FocusEvent) => enabledOf(handle.list()) && itemFocus(state, handle, event)) as EventListener, false],
         ['click', ((event: MouseEvent) => enabledOf(handle.list()) && itemClick(state, handle, event)) as EventListener, false],

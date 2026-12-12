@@ -21,6 +21,10 @@ public sealed class PartIdGenerator
     /// <remarks>The prefix is a DOM-level literal that keeps Base UI's form.</remarks>
     public const string Prefix = "base-ui-";
 
+    private const int CachedCount = 256;
+
+    private static readonly string[] s_defaultIds = CreateDefaultIds();
+
     private string prefix = Prefix;
     private int last;
 
@@ -38,7 +42,16 @@ public sealed class PartIdGenerator
     /// <see cref="Prefix"/> followed by the next number of this generator, starting at 1 (<c>base-ui-1</c>); under a
     /// <see cref="PartIdScope"/>, <see cref="Prefix"/>, the scope, a hyphen and the next number (<c>base-ui-w-2</c>).
     /// </returns>
-    public string Next() => prefix + (++last).ToString(CultureInfo.InvariantCulture);
+    public string Next()
+    {
+        int next = ++last;
+        if (Scope is null && (uint)(next - 1) < (uint)s_defaultIds.Length)
+        {
+            return s_defaultIds[next - 1];
+        }
+
+        return string.Create(CultureInfo.InvariantCulture, $"{prefix}{next}");
+    }
 
     /// <summary>Sets this runtime's scope, unless a different one is already set.</summary>
     /// <param name="scope">The prefix of the <see cref="PartIdScope"/>.</param>
@@ -53,5 +66,16 @@ public sealed class PartIdGenerator
         }
 
         return string.Equals(Scope, scope, StringComparison.Ordinal);
+    }
+
+    private static string[] CreateDefaultIds()
+    {
+        string[] ids = new string[CachedCount];
+        for (int i = 0; i < CachedCount; i++)
+        {
+            ids[i] = string.Create(CultureInfo.InvariantCulture, $"{Prefix}{i + 1}");
+        }
+
+        return ids;
     }
 }

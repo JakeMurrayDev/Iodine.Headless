@@ -36,7 +36,7 @@ public static class ComboboxBackdropDataAttributes
 // role="presentation", hidden while the popup is unmounted, user-select: none under the consumer's style, its own
 // TransitionsTwin writing the status attributes.
 /// <summary>Represents an overlay beneath a combobox's popup, Base UI's <c>Combobox.Backdrop</c>, rendered as a <c>div</c>.</summary>
-public sealed class ComboboxBackdrop : PartBase<ComboboxBackdropState>
+public sealed partial class ComboboxBackdrop : PartBase<ComboboxBackdropState>
 {
     private static readonly StateAttributesMapping<ComboboxBackdropState> s_mapping = PopupStateMapping.CreateOpen<ComboboxBackdropState>();
 

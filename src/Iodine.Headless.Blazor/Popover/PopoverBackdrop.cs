@@ -38,7 +38,7 @@ public static class PopoverBackdropDataAttributes
 // hover-opened, under the consumer's style (POP-DOM-35); its own TransitionsTwin writes the status attributes (the
 // Collapsible precedent, TRN-ANI-02). It may render anywhere under the Root (POP-STR-08).
 /// <summary>Represents an overlay beneath a popover, Base UI's <c>Popover.Backdrop</c>, rendered as a <c>div</c>.</summary>
-public sealed class PopoverBackdrop : PartBase<PopoverBackdropState>
+public sealed partial class PopoverBackdrop : PartBase<PopoverBackdropState>
 {
     private const string BaseStyle = "user-select: none; -webkit-user-select: none";
     private const string HoverStyle = "user-select: none; -webkit-user-select: none; pointer-events: none";

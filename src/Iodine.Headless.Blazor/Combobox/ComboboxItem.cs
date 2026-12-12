@@ -41,7 +41,7 @@ public static class ComboboxItemDataAttributes
 /// the input. A consumer <c>onclick</c> runs first and can call <c>PreventPartHandler()</c> to skip the selection.
 /// </remarks>
 [CascadingTypeParameter(nameof(TValue))]
-public sealed class ComboboxItem<TValue> : PartBase<ComboboxItemState>
+public sealed partial class ComboboxItem<TValue> : PartBase<ComboboxItemState>
 {
     private readonly EventCallback onKeyDown;
     private readonly EventCallback onKeyUp;

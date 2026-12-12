@@ -73,7 +73,7 @@ public static class NavigationMenuPopupCssVars
 /// Represents the container of the navigation menu's content: Base UI's <c>NavigationMenu.Popup</c>, rendered as a
 /// <c>nav</c>.
 /// </summary>
-public sealed class NavigationMenuPopup : PartBase<NavigationMenuPopupState>
+public sealed partial class NavigationMenuPopup : PartBase<NavigationMenuPopupState>
 {
     private const string OpenSelector = TransitionsOpenMarker.DataOpenSelector;
     private const string StartingStyle = "transition: none";
@@ -340,7 +340,7 @@ public static class NavigationMenuBackdropDataAttributes
 /// Represents an overlay behind the navigation menu's popup: Base UI's <c>NavigationMenu.Backdrop</c>, rendered as a
 /// <c>div</c>.
 /// </summary>
-public sealed class NavigationMenuBackdrop : PartBase<NavigationMenuBackdropState>
+public sealed partial class NavigationMenuBackdrop : PartBase<NavigationMenuBackdropState>
 {
     private const string OpenSelector = TransitionsOpenMarker.DataOpenSelector;
     private const string BaseStyle = "user-select: none; -webkit-user-select: none";

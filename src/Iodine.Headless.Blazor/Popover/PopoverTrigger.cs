@@ -56,7 +56,7 @@ public static class PopoverTriggerDataAttributes
 /// <see cref="PopoverRoot{TPayload}.TriggerId"/> and <see cref="PopupHandle{TPayload}.OpenAsync"/> name.
 /// </remarks>
 [CascadingTypeParameter(nameof(TPayload))]
-public sealed class PopoverTrigger<TPayload> : PartBase<PopoverTriggerState>, IPopoverTriggerPart
+public sealed partial class PopoverTrigger<TPayload> : PartBase<PopoverTriggerState>, IPopoverTriggerPart
 {
     // POP-OPEN_DELAY (popover/utils/constants.ts:1).
     private const int OpenDelay = 300;

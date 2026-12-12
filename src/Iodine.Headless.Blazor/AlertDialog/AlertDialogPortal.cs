@@ -17,7 +17,7 @@ namespace Iodine.Headless.Blazor;
 /// The viewport and the popup must be placed inside it. Its <c>class</c>, <c>style</c> and other attributes apply to the
 /// moved element. While the alert dialog is open, an invisible backdrop inside it covers the page.
 /// </remarks>
-public sealed class AlertDialogPortal : PartBase<EmptyState>
+public sealed partial class AlertDialogPortal : PartBase<EmptyState>
 {
     private DialogPortalBehavior? behavior;
 

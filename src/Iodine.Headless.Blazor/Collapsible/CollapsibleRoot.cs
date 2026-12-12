@@ -47,7 +47,7 @@ public static class CollapsibleRootDataAttributes
 /// Represents the root of a collapsible, Base UI's <c>Collapsible.Root</c>, rendered as a <c>div</c>: it owns the open
 /// state that its <see cref="CollapsibleTrigger"/> toggles and its <see cref="CollapsiblePanel"/> shows.
 /// </summary>
-public sealed class CollapsibleRoot : PartBase<CollapsibleRootState>
+public sealed partial class CollapsibleRoot : PartBase<CollapsibleRootState>
 {
     private const string DefaultTag = "div";
     private const string OpenAttributeSelector = TransitionsOpenMarker.DataOpenSelector;

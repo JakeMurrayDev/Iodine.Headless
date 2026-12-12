@@ -32,20 +32,25 @@ public static class MenuItemDataAttributes
 // Base UI's Menu.Item (menu/item/MenuItem.tsx); the contract is docs/components/menu.md §3.9 (MNU-STR-08, API-34..39,
 // DOM-13/14, ARIA-07). A thin shell over MenuItemBehavior.
 /// <summary>Represents an individual interactive item in a menu, Base UI's <c>Menu.Item</c>, rendered as a <c>div</c>.</summary>
-public sealed class MenuItem : PartBase<MenuItemState>
+public sealed partial class MenuItem : PartBase<MenuItemState>
 {
+    private static readonly MenuItemState[] s_states =
+    [
+        new(false, false),
+        new(false, true),
+        new(true, false),
+        new(true, true),
+    ];
+
     private readonly EventCallback onClick;
-    private readonly EventCallback onKeyDown;
-    private readonly EventCallback onKeyUp;
+    private EventCallback onKeyDown;
+    private EventCallback onKeyUp;
     private MenuItemBehavior? behavior;
-    private MenuItemState state = new(false, false);
 
     /// <summary>Initializes a new instance of the <see cref="MenuItem"/> class.</summary>
     public MenuItem()
     {
         onClick = CreateHandler<MouseEventArgs>("onclick", e => behavior!.HandleClickAsync(e));
-        onKeyDown = CreateHandler<KeyboardEventArgs>("onkeydown", e => behavior!.HandleKeyDownAsync(e));
-        onKeyUp = CreateHandler<KeyboardEventArgs>("onkeyup", e => behavior!.HandleKeyUpAsync(e));
     }
 
     [Inject]
@@ -97,20 +102,7 @@ public sealed class MenuItem : PartBase<MenuItemState>
     protected override string DefaultTagName => "div";
 
     /// <inheritdoc />
-    protected override MenuItemState State
-    {
-        get
-        {
-            bool highlighted = behavior!.Highlighted;
-            bool disabled = behavior.Disabled;
-            if (state.Disabled != disabled || state.Highlighted != highlighted)
-            {
-                state = new MenuItemState(disabled, highlighted);
-            }
-
-            return state;
-        }
-    }
+    protected override MenuItemState State => s_states[(behavior!.Disabled ? 2 : 0) | (behavior.Highlighted ? 1 : 0)];
 
     /// <inheritdoc />
     protected override bool UsesGeneratedId => true;
@@ -121,14 +113,28 @@ public sealed class MenuItem : PartBase<MenuItemState>
     /// <inheritdoc />
     protected override void OnInitialized()
     {
-        behavior = new MenuItemBehavior("Menu", MenuItemKind.Item, JSRuntime, Logger, DevelopmentLog, IdGenerator, StateHasChanged, DispatchExceptionAsync, onClick, onKeyDown, onKeyUp);
+        behavior = new MenuItemBehavior("Menu", MenuItemKind.Item, JSRuntime, Logger, DevelopmentLog, IdGenerator, StateHasChanged, DispatchExceptionAsync, onClick, default, default);
         behavior.FilterGroup = FilterGroup;
         behavior.Subscribe(RootContext, ListRoot);
         base.OnInitialized();
     }
 
     /// <inheritdoc />
-    protected override void OnParametersSet() => behavior!.Apply(LandedId, new MenuItemParameters(Disabled, Label, NativeButton, CloseOnClick), AdditionalAttributes, ChildContent ?? Render);
+    protected override void OnParametersSet()
+    {
+        behavior!.Apply(LandedId, new MenuItemParameters(Disabled, Label, NativeButton, CloseOnClick), AdditionalAttributes, ChildContent ?? Render);
+        if (behavior.HasConsumerKeyDown && !onKeyDown.HasDelegate)
+        {
+            onKeyDown = CreateHandler<KeyboardEventArgs>("onkeydown", behavior.HandleKeyDownAsync);
+            behavior.SetKeyHandlers(onKeyDown, onKeyUp);
+        }
+
+        if (behavior.HasConsumerKeyUp && !onKeyUp.HasDelegate)
+        {
+            onKeyUp = CreateHandler<KeyboardEventArgs>("onkeyup", behavior.HandleKeyUpAsync);
+            behavior.SetKeyHandlers(onKeyDown, onKeyUp);
+        }
+    }
 
     // MNU-STA-15 (M5 track 12): an item the menu's filter hides renders nothing.
     /// <inheritdoc />

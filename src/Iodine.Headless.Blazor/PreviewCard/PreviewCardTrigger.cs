@@ -46,7 +46,7 @@ public static class PreviewCardTriggerDataAttributes
 /// </para>
 /// </remarks>
 [CascadingTypeParameter(nameof(TPayload))]
-public sealed class PreviewCardTrigger<TPayload> : PartBase<PreviewCardTriggerState>
+public sealed partial class PreviewCardTrigger<TPayload> : PartBase<PreviewCardTriggerState>
 {
     private static readonly StateAttributesMapping<PreviewCardTriggerState> s_mapping = PopupStateMapping.CreateTrigger<PreviewCardTriggerState>();
 

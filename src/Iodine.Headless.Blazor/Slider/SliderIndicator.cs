@@ -76,7 +76,7 @@ public static class SliderIndicatorDataAttributes
 /// Represents the filled part of a slider's track: Base UI's <c>Slider.Indicator</c>, rendered as a <c>div</c> that spans from
 /// the start of the track to the thumb, or between the first and the last thumb of a range slider.
 /// </summary>
-public sealed class SliderIndicator : PartBase<SliderIndicatorState>
+public sealed partial class SliderIndicator : PartBase<SliderIndicatorState>
 {
     private const string DefaultTag = "div";
 

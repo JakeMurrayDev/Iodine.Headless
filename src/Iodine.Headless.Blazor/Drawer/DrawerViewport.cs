@@ -58,7 +58,7 @@ public static class DrawerViewportCssVars
 /// <c>Drawer.Viewport</c>, rendered as a <c>div</c>.
 /// </summary>
 /// <remarks>Place it inside the drawer's portal, around the popup.</remarks>
-public sealed class DrawerViewport : PartBase<DrawerViewportState>
+public sealed partial class DrawerViewport : PartBase<DrawerViewportState>
 {
     // DRW-DOM-22: the popup's open mapping, and nestedDialogOpen never projected (Nested keeps the default, data-nested).
     private static readonly StateAttributesMapping<DrawerViewportState> s_mapping = PopupStateMapping.CreateOpen<DrawerViewportState>()

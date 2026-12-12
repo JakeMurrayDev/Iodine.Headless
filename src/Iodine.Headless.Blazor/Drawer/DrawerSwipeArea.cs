@@ -53,7 +53,7 @@ public static class DrawerSwipeAreaDataAttributes
 /// Place it along the edge the drawer opens from. It is hidden from assistive technology and takes no pointer events while
 /// the drawer is open or the area is disabled.
 /// </remarks>
-public sealed class DrawerSwipeArea : PartBase<DrawerSwipeAreaState>
+public sealed partial class DrawerSwipeArea : PartBase<DrawerSwipeAreaState>
 {
     private const string PanX = "touch-action: pan-x";
     private const string PanY = "touch-action: pan-y";

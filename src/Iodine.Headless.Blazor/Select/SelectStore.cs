@@ -74,6 +74,9 @@ internal abstract class SelectStore : PopupLifecycleStore<SelectStoreState>, IFl
     /// <summary>Gets the id of the text element of the first item, or <see langword="null"/>.</summary>
     public abstract string? FirstTextId { get; }
 
+    /// <summary>Gets the id of the first item in rendered order, as the list last reported them, or <see langword="null"/>.</summary>
+    public abstract string? FirstItemId { get; }
+
     /// <summary>Gets the number of items in rendered order, as the list last reported them.</summary>
     public abstract int ItemCount { get; }
 

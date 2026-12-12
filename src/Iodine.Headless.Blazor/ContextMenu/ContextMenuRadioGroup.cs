@@ -19,7 +19,7 @@ public sealed partial record ContextMenuRadioGroupState(bool Disabled);
 /// <summary>Groups related radio items of a context menu, Base UI's <c>ContextMenu.RadioGroup</c>, rendered as a <c>div</c> with the <c>group</c> role.</summary>
 /// <typeparam name="TValue">The type of the group's value and its items' values.</typeparam>
 [CascadingTypeParameter(nameof(TValue))]
-public sealed class ContextMenuRadioGroup<TValue> : PartBase<ContextMenuRadioGroupState>
+public sealed partial class ContextMenuRadioGroup<TValue> : PartBase<ContextMenuRadioGroupState>
 {
     private readonly MenuRadioGroupBehavior<TValue> behavior;
     private ContextMenuRadioGroupState state = new(false);

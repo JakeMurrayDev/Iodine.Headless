@@ -506,7 +506,7 @@ public sealed class SelectRoot<TValue> : ComponentBase, IAsyncDisposable
             return true;
         }
 
-        if (!ReferenceEquals(ChildContent, lastChildContent) || !PartRenderFragments.IsStateless(ChildContent))
+        if (!ReferenceEquals(ChildContent, lastChildContent) || !PartRenderFragments.CanSkip(ChildContent))
         {
             return true;
         }

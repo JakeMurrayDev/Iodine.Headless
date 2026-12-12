@@ -217,3 +217,22 @@ The cause is the state the earlier tests of a full run leave in the process: bUn
 **2026-12-06, the package becomes `Iodine.Headless.Blazor` ([ADR 17](17-product-name-and-package-identity.md) Amendments 2026-12-06, chosen by the user the same day).** Every live `Iodine.Headless` in this record (package, namespace, project, solution, path, `_content/`) reads `Iodine.Headless.Blazor`, every `IodineHeadless` name (`AddIodineHeadless`) reads its `IodineHeadlessBlazor` form and `iodine-headless` reads `iodine-headless-blazor`; the `iodine-*` names, the `IOD` ids, the `Iodine: ` prefix and the `IODINE_` variables are unchanged, and the text above is kept as written.
 
 **2026-12-10, one budget for ADR 19's passes ([ADR 19](19-external-form-validators.md) verification item 6).** `Form/FormValidatorAllocationBudgetTests`: a keystroke on a field in `OnChange` mode, in a form of twenty fields with one registered validator that answers synchronously with no message, from the module's report to the end of its handling. The figure is 1,424 B in four Release runs: the 1,160 B of the same keystroke with no validator (`FormFieldsAllocationBudgetTests`), plus 264 B for the pass (its request, the pass with its slot array, the slot and the slot's cancellation source). The request builds the form's values only when a validator reads them.
+
+**2026-12-12, a part skips a parent's render of content that captures nothing, unless the app turns the skip off (the review of [PR 539](https://github.com/JakeMurrayDev/Iodine.Headless.Blazor/pull/539), finding 3; option "opt-out switch", chosen by the user the same day).** PR 539 added the skip without a record; the review found it leaves content stale, and this entry records the skip, its cost and its switch.
+
+*Rule added to §A:*
+
+11. When a parent renders a part again and nothing the part receives changed, its `ChildContent` and `Render` included, the part skips the render if each of those fragments is `null`, a static method or a compiler-cached lambda that captures nothing (its target is the `<>c` closure class): `PartBase.ShouldRender` through `PartRenderFragments.CanSkip`. `DialogRoot`, `MenuRoot` and `SelectRoot` apply the same test to their `ChildContent` in their own `ShouldRender`; Select's Positioner, Popup and Portal never skip for their content. The runtime switch `Iodine.Headless.Blazor.SkipStaticContentRenders` set to `false` turns the skip off: `AppContext.SetSwitch` before the first render, or `<RuntimeHostConfigurationOption Include="Iodine.Headless.Blazor.SkipStaticContentRenders" Value="false" />`. The library reads it once.
+
+*§C, amended.* The rejection of `ShouldRender` by parameter comparison stands for content that captures state, since such a lambda is a new delegate on every parent render. Content that captures nothing is the same delegate on every render, yet it can read static data: a resource string (`Resources.Overview`) after a `CurrentUICulture` change, `DateTime.Now`, a static store. Blazor counts every delegate parameter as changed and renders such content again; under the skip it keeps its last render until something the part receives changes. That is the accepted cost, and an app whose content reads such data turns the skip off. Content that reads an injected service (`IStringLocalizer`) or a field of its component captures the component, so it is never skipped.
+
+*Why on by default.* The BenchmarkDotNet probes of PR 539 (Release, macOS arm64, short job; not committed), with the skip and without it:
+
+| Scenario | With the skip | Without |
+|---|---|---|
+| A parent renders with nothing changed: Accordion of 20 items, Menu of 25, Tabs of 20 | 0.26, 0.31, 0.29 µs (328–352 B) | 33.8, 16.5, 15.5 µs (3.2–6.1 KB) |
+| A state toggle: Accordion of 20, Dialog, Select of 30, Tabs of 20 | 8.2, 3.9, 5.1, 2.8 µs (0.6–3.7 KB) | 7.9, 8.9, 36.4, 18.9 µs (3.1–11.7 KB) |
+
+Every L1 and L2 test and every allocation budget passes under either setting, so no budget depends on the skip.
+
+*The evidence.* `Rendering/StaticContentSkipTests` (L2), alone in a collection without parallelization because the switch is process-wide: a Button and the three roots whose content reads a static property render the new text when their parent renders with the switch off, and keep the old text with it on. Red first: the switch-off title failed against a skip that ignored the switch, at the Button, and at each root when that root alone ignored it; the switch-on title failed with the skip forced off.

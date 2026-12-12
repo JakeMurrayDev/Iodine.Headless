@@ -291,7 +291,7 @@ public abstract class PartBase<TState> : ComponentBase, IComponent, IPartHost, I
             return lastIncomingChildContent is not null || Render is not null;
         }
 
-        return !IsStatelessFragment(lastIncomingChildContent) || !IsStatelessFragment(Render);
+        return !CanSkipFragment(lastIncomingChildContent) || !CanSkipFragment(Render);
     }
 
     /// <inheritdoc />
@@ -642,10 +642,10 @@ public abstract class PartBase<TState> : ComponentBase, IComponent, IPartHost, I
         return false;
     }
 
-    /// <summary>Determines whether a render fragment is stateless (null, static method, or compiler-cached non-capturing lambda).</summary>
+    /// <summary>Determines whether the part may skip re-rendering a fragment its parent passed again (ADR 16 Amendments 2026-12-12).</summary>
     /// <param name="fragment">The fragment to inspect.</param>
-    /// <returns><see langword="true"/> when the fragment captures no mutable instance state.</returns>
-    private protected static bool IsStatelessFragment(RenderFragment? fragment) => PartRenderFragments.IsStateless(fragment);
+    /// <returns><see langword="true"/> when the fragment is <see langword="null"/>, or captures nothing while the static-content skip is on.</returns>
+    private protected static bool CanSkipFragment(RenderFragment? fragment) => PartRenderFragments.CanSkip(fragment);
 
     /// <summary>Records an unmounted render pass for a part that returns before invoking <see cref="BuildRenderTree"/>.</summary>
     private protected void MarkUnmountedRender()

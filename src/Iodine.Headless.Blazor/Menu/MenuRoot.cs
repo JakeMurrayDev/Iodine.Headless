@@ -261,7 +261,7 @@ public sealed class MenuRoot<TPayload> : ComponentBase, IAsyncDisposable
 
         if (PayloadContent is not null || lastPayloadContent is not null
             || !ReferenceEquals(ChildContent, lastChildContent)
-            || !PartRenderFragments.IsStateless(ChildContent))
+            || !PartRenderFragments.CanSkip(ChildContent))
         {
             return true;
         }

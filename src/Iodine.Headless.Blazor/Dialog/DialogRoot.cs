@@ -179,7 +179,7 @@ public sealed class DialogRoot<TPayload> : ComponentBase, IAsyncDisposable
         if (PayloadContent is not null || lastPayloadContent is not null
             || Handle is not null || lastHandle is not null
             || !ReferenceEquals(ChildContent, lastChildContent)
-            || !PartRenderFragments.IsStateless(ChildContent))
+            || !PartRenderFragments.CanSkip(ChildContent))
         {
             return true;
         }

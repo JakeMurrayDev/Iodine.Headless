@@ -1,0 +1,25 @@
+@* Parts whose content reads only static data, so the compiler caches each ChildContent as one lambda that captures
+   nothing (ADR 16 Amendments 2026-12-12). A new Revision renders this component again and changes nothing the parts
+   receive, except the select's controlled value: a pass where that value changes is the one SelectRoot may skip. *@
+<Button data-testid="button">@StaticContentConsumer.Label</Button>
+
+<DialogRoot TPayload="NoPayload">
+    <span data-testid="dialog">@StaticContentConsumer.Label</span>
+</DialogRoot>
+
+<MenuRoot TPayload="NoPayload">
+    <span data-testid="menu">@StaticContentConsumer.Label</span>
+</MenuRoot>
+
+<SelectRoot TValue="string" Value="@(Revision % 2 == 0 ? "a" : "b")">
+    <span data-testid="select">@StaticContentConsumer.Label</span>
+</SelectRoot>
+
+@code {
+    /// <summary>Gets or sets the text the content of every part reads.</summary>
+    public static string Label { get; set; } = "one";
+
+    /// <summary>Gets or sets a number whose change renders this component again.</summary>
+    [Parameter]
+    public int Revision { get; set; }
+}

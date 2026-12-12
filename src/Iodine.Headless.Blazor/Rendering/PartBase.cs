@@ -642,7 +642,8 @@ public abstract class PartBase<TState> : ComponentBase, IComponent, IPartHost, I
         return false;
     }
 
-    /// <summary>Determines whether the part may skip re-rendering a fragment its parent passed again (ADR 16 Amendments 2026-12-12).</summary>
+    // ADR 16 Amendments 2026-12-12 (rule 11).
+    /// <summary>Determines whether the part may skip re-rendering a fragment its parent passed again.</summary>
     /// <param name="fragment">The fragment to inspect.</param>
     /// <returns><see langword="true"/> when the fragment is <see langword="null"/>, or captures nothing while the static-content skip is on.</returns>
     private protected static bool CanSkipFragment(RenderFragment? fragment) => PartRenderFragments.CanSkip(fragment);

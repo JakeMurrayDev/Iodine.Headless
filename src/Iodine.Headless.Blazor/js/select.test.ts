@@ -467,8 +467,9 @@ describe('select module: aligned placement (port titles)', () => {
     expect(placements()).toBe(2);
   });
 
-  // Only an open's first placement waits: a later one moves a popup already shown, as the deviation above does.
-  it('port: does not hold a placement within the open for items C# has not joined', () => {
+  // Only an open's first placement waits: a later one moves a popup already shown, as the deviation above does. A
+  // coverage port: the base never holds a placement, so the title guards the hold's scope.
+  it('port: does not hold a placement within the open for items C# has not joined', { tags: ['coverage'] }, () => {
     const { positioner, popup, placements, update } = alignedPlacement(['Item 0', 'Item 1']);
     expect(placements()).toBe(1);
 

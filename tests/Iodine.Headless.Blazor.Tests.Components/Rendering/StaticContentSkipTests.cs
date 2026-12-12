@@ -28,7 +28,6 @@ public sealed class StaticContentSkipTests : BunitContext
 
     [Fact(DisplayName = "port: with the static-content skip off, a part and the Dialog, Menu and Select roots render again content that reads static data when their parent renders")]
     [Trait("Requirement", "ADR16-11")]
-    [Trait("Coverage", "adr16-2026-12-12")]
     public void With_the_skip_off_parts_render_again_content_that_reads_static_data()
     {
         string[] texts = RenderWithSkip(enabled: false);
@@ -38,7 +37,6 @@ public sealed class StaticContentSkipTests : BunitContext
 
     [Fact(DisplayName = "port: with the static-content skip on, the default, a part and the Dialog, Menu and Select roots keep content that captures nothing when their parent renders with nothing else changed")]
     [Trait("Requirement", "ADR16-11")]
-    [Trait("Coverage", "adr16-2026-12-12")]
     public void With_the_skip_on_parts_keep_content_that_captures_nothing()
     {
         string[] texts = RenderWithSkip(enabled: true);
